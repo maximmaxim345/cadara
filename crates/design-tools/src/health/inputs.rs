@@ -9,7 +9,7 @@ use modeling_module::{
     persistent_data::Step,
 };
 
-const SKETCH_BUDGET: usize = 256;
+pub(super) const SKETCH_BUDGET: usize = 256;
 const BYTES_PER_ITEM: usize = 128;
 
 // A small number of curves can still include many spline points, pattern

@@ -2346,7 +2346,9 @@ mod extrude {
                 design::execute(p, t, &cache(), LengthUnit::default())?;
                 Ok(json!("x".repeat(desktop_mcp::transport::MAX_REPLY)))
             });
-        assert_eq!(f.finish(&mut auth, writer, done), Err(Error::TooLarge));
+        let refused = f.finish(&mut auth, writer, done).unwrap_err();
+        assert_eq!(refused.code(), "too_large");
+        assert!(refused.limit().is_some());
         assert_eq!(f.project.log_len(), len);
         assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
     }

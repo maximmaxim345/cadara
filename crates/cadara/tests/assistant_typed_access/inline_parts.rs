@@ -508,7 +508,11 @@ fn revert_keeps_the_pattern_limit_when_a_parameter_grew() {
         } else {
             typed_by_hand(&mut w, plain, [Part::SetParameter(many)]);
         }
-        assert_eq!(w.undo_batch(key), Err(Error::TooLarge), "{inline}");
+        let undone = w.undo_batch(key);
+        assert!(
+            matches!(undone, Err(Error::Limit(limit)) if limit.most == 256),
+            "{inline}"
+        );
     }
 }
 

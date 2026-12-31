@@ -258,6 +258,15 @@ struct Window {
     channel: Uuid,
 }
 
+/// Whether `result` names the limit it goes over, at the operation `at` of a batch.
+fn over_limit<T>(result: &Result<T, Error>, at: Option<usize>) -> bool {
+    match result {
+        Err(Error::Operation { index, source }) => at == Some(*index) && source.limit().is_some(),
+        Err(error) => at.is_none() && error.limit().is_some(),
+        Ok(_) => false,
+    }
+}
+
 impl Window {
     fn new(project: Project) -> Self {
         Self::with_role(project, Role::Main)

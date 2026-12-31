@@ -88,6 +88,8 @@ pub fn text(s: &str) -> String {
 #[cfg(feature = "schema")]
 pub mod schema;
 
+use uuid::Uuid;
+
 /// Maximum number of rows in one page of design data.
 pub const PAGE_SIZE: usize = 32;
 
@@ -104,6 +106,66 @@ pub const NAME_TAKEN: &str =
     texts::untranslated("Two operations name their output the same. Give each its own as.");
 pub const NAME_UNKNOWN: &str = texts::untranslated("The operation refers to a name no earlier operation of this batch on the same document and inline_part gives. Set it there with as, and refer to it with ref.");
 
+/// A limit a request goes over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Limit {
+    /// What is counted, with its unit, at the start of a sentence.
+    pub what: &'static str,
+    pub most: u64,
+    /// How much the request needs, `None` when the count stopped at `most`.
+    pub needs: Option<u64>,
+    /// The step of the design that needs it. The step an operation adds has no ID to name yet.
+    pub step: Option<Uuid>,
+}
+
+impl Limit {
+    #[must_use]
+    pub const fn new(what: &'static str, most: u64, needs: u64) -> Self {
+        Self {
+            what,
+            most,
+            needs: Some(needs),
+            step: None,
+        }
+    }
+
+    /// A limit whose count stopped as soon as it went over `most`.
+    #[must_use]
+    pub const fn over(what: &'static str, most: u64) -> Self {
+        Self {
+            what,
+            most,
+            needs: None,
+            step: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn at(mut self, step: Option<Uuid>) -> Self {
+        self.step = step;
+        self
+    }
+}
+
+impl std::fmt::Display for Limit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self {
+            what, most, needs, ..
+        } = self;
+        if let Some(needs) = needs {
+            let limit = texts::untranslated("the limit is");
+            write!(f, "{what}: {needs}, {limit} {most}.")?;
+        } else {
+            let limit = texts::untranslated("more than the limit of");
+            write!(f, "{what}: {limit} {most}.")?;
+        }
+        self.step.map_or(Ok(()), |step| {
+            let at = texts::untranslated("This is at step");
+            write!(f, " {at} {step}.")
+        })
+    }
+}
+
 /// A failure to prepare a design change or inspect its inputs.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PlanError {
@@ -116,10 +178,30 @@ pub enum PlanError {
     Stale,
     #[error("{}", texts::untranslated("The request exceeds a design limit."))]
     TooLarge,
+    #[error("{0}")]
+    Limit(Limit),
     #[error("{}", texts::untranslated("The model could not be built."))]
     Failed,
     #[error("{0}")]
     Design(String),
     #[error("{source}")]
     Sample { index: usize, source: Box<Self> },
+}
+
+impl PlanError {
+    /// Whether the request is too large, with or without a [`Limit`] to name.
+    #[must_use]
+    pub fn is_too_large(&self) -> bool {
+        match self {
+            Self::TooLarge | Self::Limit(_) => true,
+            Self::Sample { source, .. } => source.is_too_large(),
+            _ => false,
+        }
+    }
+}
+
+impl From<Limit> for PlanError {
+    fn from(limit: Limit) -> Self {
+        Self::Limit(limit)
+    }
 }

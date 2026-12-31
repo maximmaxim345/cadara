@@ -49,7 +49,7 @@ fn region_source(
     let mut remaining = profiles::MAX_PROFILE_WORK;
     let sketch = profiles::resolved(part, source, outer, &mut remaining)?;
     if too_busy_for_regions(&sketch) {
-        return Err(Error::TooLarge);
+        return Err(crate::health::busy_crossings(id));
     }
     Ok(sketch)
 }

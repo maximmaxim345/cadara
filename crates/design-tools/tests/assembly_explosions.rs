@@ -504,7 +504,7 @@ fn inspect_pages_steps_in_order_without_copying_an_unbounded_desktop_list() {
     let ids: Vec<_> = view.steps.iter().map(|s| json!(s.id)).collect();
     h.record(Tx::AddExplosion(view));
     let before = h.project.to_bytes(&h.reg).unwrap();
-    assert!(matches!(h.plan(add(), SECOND), Err(Error::TooLarge)));
+    assert!(matches!(h.plan(add(), SECOND), Err(e) if e.is_too_large()));
     let mut offset = 0;
     let mut seen = Vec::new();
     loop {
@@ -527,10 +527,9 @@ fn inspect_pages_steps_in_order_without_copying_an_unbounded_desktop_list() {
         .instances
         .extend((0..MAX_STEP_INSTANCES).map(|_| Uuid::new_v4()));
     let step = oversized.steps[0].id;
-    assert_eq!(
-        validate_explosion(&oversized, &h.built().model),
-        Err(Error::TooLarge)
-    );
+    assert!(validate_explosion(&oversized, &h.built().model)
+        .unwrap_err()
+        .is_too_large());
     h.record(Tx::AddExplosion(oversized));
     let last = h.inspect(offset);
     let row = last["items"]
@@ -573,7 +572,7 @@ fn repeated_moves_count_toward_the_view_limit_and_replacing_a_step_frees_space()
     let full = h.assembly();
     assert!(matches!(
         h.plan(add(), Uuid::new_v4()),
-        Err(Error::TooLarge)
+        Err(e) if e.is_too_large()
     ));
     assert_eq!(h.assembly(), full);
     h.edit(replace(first), Uuid::nil());
@@ -601,7 +600,7 @@ fn ambiguous_partial_or_damaged_stored_steps_are_refused_before_rewriting_the_li
     for step in &mut view.steps {
         step.instances = (0..MAX_STEP_INSTANCES).map(|_| Uuid::new_v4()).collect();
     }
-    assert_eq!(check(&view), Err(Error::TooLarge));
+    assert!(check(&view).unwrap_err().is_too_large());
     let mut view = stored_view(1);
     view.steps[0].instances.insert(Uuid::new_v4());
     assert_eq!(check(&view), Err(Error::Stale));

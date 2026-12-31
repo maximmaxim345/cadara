@@ -2,10 +2,11 @@
 //! after the slot expires or is cancelled, even if the kernel finishes later.
 use super::super::design::inspection::GeometryKey;
 use super::{Call, Error, Grant, Tool};
-use desktop_mcp::policy::{Operation, MAX_OPERATIONS};
+use desktop_mcp::policy::{Limit, Operation, MAX_OPERATIONS};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
+use texts::untranslated;
 use uuid::Uuid;
 
 pub(super) struct Job {
@@ -20,6 +21,15 @@ enum State {
     Staging,
     Running,
     Done(Result<Value, Error>),
+}
+
+/// How many operations one staged batch may hold.
+fn check_operations(count: usize) -> Result<(), Error> {
+    if count > MAX_OPERATIONS {
+        let what = untranslated("Operations in one staged batch");
+        return Err(Limit::new(what, MAX_OPERATIONS as u64, count as u64).into());
+    }
+    Ok(())
 }
 
 impl Job {
@@ -111,9 +121,7 @@ impl Grant {
                         return Err(Error::Reused);
                     }
                     if *index == j.chunks.len() {
-                        if j.count() + operations.len() > MAX_OPERATIONS {
-                            return Err(Error::TooLarge);
-                        }
+                        check_operations(j.count() + operations.len())?;
                         j.chunks.push(operations.clone());
                     } else if j.chunks.get(*index) != Some(operations) {
                         return Err(Error::Reused);

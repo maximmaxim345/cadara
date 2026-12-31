@@ -26,7 +26,7 @@ use design_commands::{
     assembly_edit::{
         first_explosion_step, Field, MAX_COPIES, MAX_PATTERN_ITEMS, MAX_STEP_INSTANCES,
     },
-    text,
+    text, Limit,
 };
 use modeling_module::{
     expression::{is_literal, parameter_literal, Parameter, Values},
@@ -157,7 +157,8 @@ pub(super) fn result(
     changed: &BTreeSet<Uuid>,
 ) -> Result<Value, Error> {
     if changed.len() > 256 {
-        return Err(Error::TooLarge);
+        let what = untranslated("Items of an assembly one operation changes");
+        return Err(Limit::new(what, 256, changed.len() as u64).into());
     }
     let mut result = json!({"document":document,"id":id,"changed_ids":changed});
     let explosion = match edit {

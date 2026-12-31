@@ -352,13 +352,13 @@ fn a_budget_counts_all_active_sweeps_on_appending_or_extending_the_path() {
     apply(&mut part, &rods(sections[1]));
     let model = part.build();
     assert_eq!(model.bodies.len(), 2);
-    assert_eq!(
-        plan(&part, &model, &rods(sections[2]), Uuid::new_v4()).unwrap_err(),
-        PlanError::TooLarge
-    );
-    assert_eq!(
-        plan(&part, &model, &round(route, &path[..1]), Uuid::new_v4()).unwrap_err(),
-        PlanError::TooLarge
+    assert!(plan(&part, &model, &rods(sections[2]), Uuid::new_v4())
+        .unwrap_err()
+        .is_too_large());
+    assert!(
+        plan(&part, &model, &round(route, &path[..1]), Uuid::new_v4())
+            .unwrap_err()
+            .is_too_large()
     );
     let mut three = part.clone();
     native_sweep(
@@ -372,7 +372,7 @@ fn a_budget_counts_all_active_sweeps_on_appending_or_extending_the_path() {
             ..Sweep::default()
         },
     );
-    assert_eq!(check_budget(&part, &three), Err(PlanError::TooLarge));
+    assert!(check_budget(&part, &three).unwrap_err().is_too_large());
 
     // Existing desktop designs over the limit may still resize or shrink.
     let wider = three.overridden(&[(radius, Expression::new("4 mm", Units::default()))].into());
@@ -383,7 +383,7 @@ fn a_budget_counts_all_active_sweeps_on_appending_or_extending_the_path() {
         change: ModelingChange::Sweep(SweepChange::SetPath(vec![path[0]])),
     });
     check_budget(&three, &shorter).unwrap();
-    assert_eq!(check_budget(&shorter, &three), Err(PlanError::TooLarge));
+    assert!(check_budget(&shorter, &three).unwrap_err().is_too_large());
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn an_unrelated_parameter_does_not_resolve_a_large_unchanged_desktop_section() {
         },
     );
     close(solid(&part, step).shape.volume(), 30. * 9. * PI);
-    assert_eq!(check_budget(&unswept, &part), Err(PlanError::TooLarge));
+    assert!(check_budget(&unswept, &part).unwrap_err().is_too_large());
     let (mut project, source) = project_with(&part);
     let before = project.view();
     let unrelated = Tx::SetParameter(Parameter::new("unused", "1 mm"));
@@ -835,7 +835,7 @@ fn a_desktop_feature_pattern_pays_for_every_region_of_the_sweep_it_copies() {
     };
     // 28 copies of nine rods fit under 256. A further copy exceeds it.
     check_budget(&part, &row(29)).unwrap();
-    assert_eq!(check_budget(&part, &row(30)), Err(PlanError::TooLarge));
+    assert!(check_budget(&part, &row(30)).unwrap_err().is_too_large());
 }
 
 #[test]
@@ -891,15 +891,15 @@ fn changing_an_override_cannot_multiply_the_regions_of_a_sweep_without_a_pattern
     check_sweep_result(&model, step).unwrap();
     assert_eq!(model.bodies.len(), 9);
     close(model.shape.volume(), 9. * 30. * PI);
-    assert_eq!(
-        check_placed_budget(&project.view(), source, &before, &after),
-        Err(PlanError::TooLarge)
+    assert!(
+        check_placed_budget(&project.view(), source, &before, &after)
+            .unwrap_err()
+            .is_too_large()
     );
     let change = edit(json!({"action":"edit_parameter","parameter":radius,"expression":"2 mm"}));
-    assert_eq!(
-        plan(&after, &model, &change, Uuid::new_v4()).unwrap_err(),
-        PlanError::TooLarge
-    );
+    assert!(plan(&after, &model, &change, Uuid::new_v4())
+        .unwrap_err()
+        .is_too_large());
 }
 
 #[test]
@@ -1319,8 +1319,7 @@ fn a_projected_edge_can_split_an_area_and_exceed_the_region_budget() {
     assert_eq!(areas(&shifted), 16);
     check_sweep_profiles_for(&cache, &before, &shifted, source).unwrap();
     assert_eq!(areas(&after), 17);
-    assert_eq!(
-        check_sweep_profiles_for(&cache, &before, &after, source),
-        Err(PlanError::TooLarge)
-    );
+    assert!(check_sweep_profiles_for(&cache, &before, &after, source)
+        .unwrap_err()
+        .is_too_large());
 }

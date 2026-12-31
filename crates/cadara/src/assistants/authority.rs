@@ -940,7 +940,7 @@ impl Grant {
 fn preflight(value: &Value) -> Result<(), Error> {
     desktop_mcp::transport::fits_reply(&json!({"result":value}))
         .then_some(())
-        .ok_or(Error::TooLarge)
+        .ok_or_else(desktop_mcp::transport::reply_too_large)
 }
 
 /// Who plans `tool` for `grant` on `branch` in the state `read` names: the same for a preview and the edit

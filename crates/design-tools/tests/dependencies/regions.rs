@@ -723,10 +723,10 @@ fn removing_or_suppressing_an_oversized_desktop_pick_is_a_repair() {
     );
     let off = f.view();
     assert!(check(&cache, &before, &off).introduced.is_empty());
-    assert_eq!(
+    assert!(matches!(
         super::report(&cache, &off, &before).unwrap_err(),
-        super::DependencyError::Plan(PlanError::TooLarge)
-    );
+        super::DependencyError::Plan(e) if e.is_too_large()
+    ));
     f.part_change(
         data,
         Tx::Delete(Delete {

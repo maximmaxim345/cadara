@@ -16,7 +16,7 @@ use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
 use design_tools::{commands::Exposure, BranchLibrary};
-use desktop_mcp::policy::Operation;
+use desktop_mcp::policy::{Limit, Operation};
 use drawing_module::DrawingModule;
 use materials::MaterialsModule;
 use model_cache::ModelCache;
@@ -32,6 +32,7 @@ use project::{
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use texts::untranslated;
 
 // Limit both the authored changes and the work needed to compensate them.
 // A single operation may produce several field edits and solver corrections.
@@ -101,15 +102,25 @@ fn same(a: &Change, b: &Change) -> bool {
             .is_some_and(|t| Some(t) == b.transaction::<MaterialsModule>()))
 }
 
+/// How many changes one edit may write.
+fn check_writes(count: usize) -> Result<(), Error> {
+    if count > MAX_WRITES {
+        let what = untranslated("Changes one edit writes");
+        return Err(Limit::new(what, MAX_WRITES as u64, count as u64).into());
+    }
+    Ok(())
+}
+
 fn apply_exact(
     project: &mut Project,
     reg: &ModuleRegistry,
     view: &ProjectView,
     writes: &[Change],
 ) -> Result<(), Error> {
-    if writes.is_empty() || writes.len() > MAX_WRITES {
+    if writes.is_empty() {
         return Err(Error::TooLarge);
     }
+    check_writes(writes.len())?;
     let start = project.log_len();
     let mut cb = ChangeBuilder::from(view);
     for write in writes {
@@ -179,9 +190,7 @@ pub(super) fn apply(
             };
             check_group(&before, op, seed, group)?;
             aliases.check(requested, op, seed, output)?;
-            if writes.len() + group.len() > MAX_WRITES {
-                return Err(Error::TooLarge);
-            }
+            check_writes(writes.len() + group.len())?;
             let now = checked.create_view(&reg).map_err(|_| Error::Failed)?;
             let mut cb = ChangeBuilder::from(&now);
             for write in group {

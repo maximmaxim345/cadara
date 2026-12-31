@@ -1,7 +1,7 @@
 //! Compact checks of committed Part sketches, in design order.
 
 use crate::{sketch_edit::image::check_solver_input, PlanError};
-use design_commands::PAGE_SIZE;
+use design_commands::{Limit, PAGE_SIZE};
 use modeling_module::{
     number::Input,
     operation::{
@@ -11,15 +11,40 @@ use modeling_module::{
         ModelingOperation,
     },
     persistent_data::{BuiltModel, PersistentData, Step},
+    profile::REGION_CROSSING_LIMIT,
 };
 use serde_json::{json, Value};
 use sketch_solver::{ConstraintState, SolveStatus};
 use std::collections::BTreeMap;
+use texts::untranslated;
+use uuid::Uuid;
 
 mod inputs;
 pub(crate) use inputs::cost as sketch_cost;
 
 const PART_BUDGET: usize = 1024;
+
+/// The sketch of `step` holds too much to read in one go.
+pub(crate) fn busy_sketch(step: &Step) -> PlanError {
+    let what = untranslated("Points, curves, constraints and formulas in one sketch");
+    Limit::over(what, inputs::SKETCH_BUDGET as u64)
+        .at(Some(step.id))
+        .into()
+}
+
+/// The sketches an edit reads hold more than `most` together.
+pub(crate) fn busy_sketches(most: usize) -> PlanError {
+    let what = untranslated("Points, curves and constraints in the sketches this edit reads");
+    Limit::over(what, most as u64).into()
+}
+
+/// The curves of the sketch `id` cross too often to find its closed regions.
+pub(crate) fn busy_crossings(id: Uuid) -> PlanError {
+    let what = untranslated("Crossings between the curves of one sketch");
+    Limit::over(what, REGION_CROSSING_LIMIT as u64)
+        .at(Some(id))
+        .into()
+}
 
 #[derive(Default)]
 struct Counts {

@@ -9,7 +9,8 @@ use uuid::Uuid;
 use design_commands::hidden;
 pub use design_commands::{
     assembly_edit, datum, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm,
-    GeometryFilter, GeometryType, Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS,
+    GeometryFilter, GeometryType, Limit, Operation, Selection, SelectionKind, StepTarget,
+    MAX_OPERATIONS,
 };
 
 mod geometry;
@@ -27,11 +28,19 @@ impl From<design_commands::PlanError> for Error {
             PlanError::Input(reason) => Self::Input(reason),
             PlanError::Stale => Self::Stale,
             PlanError::TooLarge => Self::TooLarge,
+            PlanError::Limit(limit) => Self::Limit(limit),
             PlanError::Failed => Self::Failed,
             PlanError::Design(reason) => Self::Design(reason),
         }
     }
 }
+
+impl From<Limit> for Error {
+    fn from(limit: Limit) -> Self {
+        Self::Limit(limit)
+    }
+}
+
 const MAX_OFFSET: usize = 1_000_000;
 const MAX_TEXT: usize = 1024;
 /// The branches a grant for Own branch can have at a time.
@@ -105,6 +114,8 @@ pub enum Error {
         untranslated("The result exceeds the size limit. Request a smaller batch or page.")
     )]
     TooLarge,
+    #[error("{0}")]
+    Limit(Limit),
     #[error("{}", untranslated("The job was cancelled before commit."))]
     Cancelled,
     #[error("{source}")]
@@ -769,6 +780,9 @@ impl Error {
                 texts::untranslated("Inspect the design and its issues before retrying.")
             }
             Self::TooLarge => texts::untranslated("Request fewer items or a smaller batch."),
+            Self::Limit(_) => {
+                texts::untranslated("Stay below the named limit, or split the work into parts.")
+            }
             Self::Cancelled => texts::untranslated("Read the design before starting a new job."),
             Self::Operation { source, .. } => source.next(),
         }
@@ -785,11 +799,22 @@ impl Error {
             Self::Busy | Self::ExportWaiting => "busy",
             Self::Failed => "failed",
             Self::Design(_) => "design",
-            Self::TooLarge => "too_large",
+            Self::TooLarge | Self::Limit(_) => "too_large",
             Self::Cancelled => "cancelled",
             Self::Operation { source, .. } => source.code(),
         }
     }
+
+    /// The limit the request goes over, when it is known.
+    #[must_use]
+    pub fn limit(&self) -> Option<&Limit> {
+        match self {
+            Self::Limit(limit) => Some(limit),
+            Self::Operation { source, .. } => source.limit(),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn at(self, index: usize) -> Self {
         Self::Operation {

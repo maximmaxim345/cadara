@@ -219,7 +219,7 @@ fn the_same_projection_is_charged_every_time_it_is_placed() {
     assert_eq!(exact, 0);
     assert!(matches!(
         place(&mut exact),
-        Err(design_tools::PlanError::TooLarge)
+        Err(e) if e.is_too_large()
     ));
     work.looks = 0;
     assert!(matches!(
@@ -231,7 +231,7 @@ fn the_same_projection_is_charged_every_time_it_is_placed() {
             &mut work,
             &mut left
         ),
-        Err(design_tools::PlanError::TooLarge)
+        Err(e) if e.is_too_large()
     ));
 }
 

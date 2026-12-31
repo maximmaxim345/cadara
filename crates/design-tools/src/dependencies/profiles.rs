@@ -123,7 +123,7 @@ impl Source<'_> {
         }
         for (step, detail) in self.missing(cache, view, other, model, checked)? {
             if issues.len() >= MAX_DIAGNOSTICS {
-                return Err(PlanError::TooLarge);
+                return Err(super::too_many_diagnostics());
             }
             issues.push(self.issue(
                 kind(*step).ok_or(PlanError::Invalid)?,
@@ -133,7 +133,7 @@ impl Source<'_> {
         }
         for (step, curve, pair) in crate::sketch_edit::image::collapsed_splines(model) {
             if issues.len() >= MAX_DIAGNOSTICS {
-                return Err(PlanError::TooLarge);
+                return Err(super::too_many_diagnostics());
             }
             issues.push(self.issue("spline", step, json!([curve, pair])));
         }

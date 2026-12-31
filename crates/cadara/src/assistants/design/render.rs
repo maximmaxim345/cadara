@@ -2,6 +2,7 @@
 //! crops and cuts of placed parts, refer to the document's world frame.
 use super::{inspect, problem, Answer, Error};
 use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, Tile, View};
+use desktop_mcp::policy::Limit;
 use glam::{DMat3, DVec3};
 use modeling_module::{occurrence::Occurrence, persistent_data::BuiltModel};
 use nalgebra::{Isometry3, Point3};
@@ -97,7 +98,9 @@ impl Mesh {
         if self.projected.len() + mesh.vertices().len() > 2_000_000
             || self.indices.len() + mesh.indices().len() > 3 * MAX_TRIANGLES
         {
-            return Err(Error::TooLarge);
+            let triangles = (self.indices.len() + mesh.indices().len()) / 3;
+            let what = untranslated("Triangles of all bodies in one picture");
+            return Err(Limit::new(what, MAX_TRIANGLES as u64, triangles as u64).into());
         }
         let base = self.projected.len();
         self.projected.extend(mesh.vertices().iter().map(|&v| {
@@ -137,7 +140,8 @@ impl Mesh {
                     // Bound this walk separately, even for unmeshed faces.
                     self.mapped_faces += 1;
                     if self.mapped_faces > MAX_TRIANGLES {
-                        return Err(Error::TooLarge);
+                        let what = untranslated("Faces of all bodies in one picture");
+                        return Err(Limit::over(what, MAX_TRIANGLES as u64).into());
                     }
                     let key = Shape::from_face(&face).identity_hash();
                     // A shared face keeps its first owner's hatch and color

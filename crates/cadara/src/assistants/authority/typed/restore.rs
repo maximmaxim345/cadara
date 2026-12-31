@@ -355,10 +355,7 @@ pub(super) fn append(
                 .map(|t| Change::new_transaction::<DrawingModule>(id, t)),
         );
     }
-    if out.len() > super::MAX_WRITES {
-        return Err(Error::TooLarge);
-    }
-    Ok(())
+    super::check_writes(out.len())
 }
 
 // The module appends these objects. Restore only from the first difference,
@@ -691,9 +688,7 @@ fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
             create(step, before, &mut writes);
         }
         before = Some(step.id);
-        if writes.len() > super::MAX_WRITES {
-            return Err(Error::TooLarge);
-        }
+        super::check_writes(writes.len())?;
     }
     if folders {
         writes.extend(old.folders().iter().map(|f| P::Group {

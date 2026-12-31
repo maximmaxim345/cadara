@@ -100,7 +100,7 @@ impl Editor<'_> {
         };
         let balloon = balloon.map(|balloon| {
             let Some(at) = on(balloon.at_mm)? else {
-                return Ok((balloon.number, None));
+                return Ok::<_, Error>((balloon.number, None));
             };
             let (_, view) = self.drawing.view(list.view).ok_or(Error::Stale)?;
             let center = self.center(sheet, list.view, &self.project(view)?)?;

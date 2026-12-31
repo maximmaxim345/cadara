@@ -18,6 +18,7 @@ pub use read::read;
 use super::wire::drawing_edit::{self as input, Edit, Target};
 use crate::input;
 use crate::PlanError as Error;
+use design_commands::Limit;
 use drawing_module::tool::{
     self,
     place::{fine, note_place},
@@ -303,8 +304,10 @@ fn apply_changes(
     target: Uuid,
     changes: Writes,
 ) -> Result<(Drawing, Vec<Tx>, Vec<Uuid>), Error> {
-    if changes.iter().count() > design_commands::MAX_OPERATIONS {
-        return Err(Error::TooLarge);
+    let count = changes.iter().count();
+    if count > design_commands::MAX_OPERATIONS {
+        let what = untranslated("Changes to a drawing by one operation");
+        return Err(Limit::new(what, design_commands::MAX_OPERATIONS as u64, count as u64).into());
     }
     let mut after = drawing.clone();
     let mut writes = Vec::new();
@@ -486,8 +489,10 @@ fn receipt(
         }
         Edit::DeleteView { .. } => {
             let gone = removed(before.sheet(updated.id).ok_or(Error::Failed)?, after);
-            if gone.len() > design_commands::MAX_OPERATIONS {
-                return Err(Error::TooLarge);
+            let most = design_commands::MAX_OPERATIONS;
+            if gone.len() > most {
+                let what = untranslated("Items on a deleted view");
+                return Err(Limit::new(what, most as u64, gone.len() as u64).into());
             }
             result["removed_ids"] = json!(gone);
             return Ok(Some(gone));

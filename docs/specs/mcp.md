@@ -1044,7 +1044,8 @@ the app gave one a formula, change it there.
   outlines, sketch patterns with formulas and profiles over 1,500 crossings.
   Consider repeating a whole body when it is a separate part.
 - Creating, growing or reactivating a pattern allows up to 16 MiB of
-  estimated topology names across instances. Restoring an earlier step
+  estimated topology names: those of the model once, and those of the
+  repeated body or feature once more for each copy. Restoring an earlier step
   can reactivate a pattern. Checking a placement or a restored source
   can require replay of up to 256 steps and 32 patterns. If this exceeds
   the limits or an input is missing, the app declines the edit.
@@ -1237,7 +1238,9 @@ For `change_extrude` the original and proposed
 literal distances must both be within 0.001 to 1,000,000 mm so that Revert
 can restore them.
 A failure can include a zero-based `operation_index` alongside `code`
-and `next`.
+and `next`. For most limits `too_large` also carries `limit` with `what` is
+counted, the `most` allowed, how much the request `needs` and the `step`
+that needs it, where these are known. The text names the same values.
 
 What an earlier call on the same branch built is not built again, and neither is
 what the window had built of the branch you granted when the grant started: a preview,

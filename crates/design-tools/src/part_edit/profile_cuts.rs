@@ -7,6 +7,7 @@ use super::{
     sweep::Inputs as SketchInputs,
     wire, BuiltModel, Error, ModelingOperation, PersistentData, Sketch, Step,
 };
+use crate::health::{busy_crossings, busy_sketch, busy_sketches};
 use assembly_module::assembly::Instance;
 use model_cache::{ModelCache, Trials};
 use modeling_module::{
@@ -98,7 +99,7 @@ pub(super) fn check_budget(
 
 fn bounded_profile(id: Uuid, sketch: &Sketch) -> Result<Profile, Error> {
     if too_busy_for_regions(sketch) {
-        return Err(Error::TooLarge);
+        return Err(busy_crossings(id));
     }
     let profile = build_profile(id, sketch);
     if profile.too_large {
@@ -260,11 +261,11 @@ impl<'a> Checks<'a> {
                         return Err(Error::Invalid);
                     };
                     let cost = crate::health::sketch_cost(source, stored, Some(sketch))
-                        .ok_or(Error::TooLarge)?;
+                        .ok_or_else(|| busy_sketch(source))?;
                     self.remaining = self
                         .remaining
                         .checked_sub(cost.max(1))
-                        .ok_or(Error::TooLarge)?;
+                        .ok_or_else(|| busy_sketches(profiles::MAX_PROFILE_WORK))?;
                     slot.insert(bounded_profile(id, sketch)?)
                 }
             }
@@ -305,7 +306,10 @@ impl<'a> Checks<'a> {
         };
         for (key, group) in unseen(areas, visible) {
             if exact {
-                self.remaining = self.remaining.checked_sub(1).ok_or(Error::TooLarge)?;
+                self.remaining = self
+                    .remaining
+                    .checked_sub(1)
+                    .ok_or_else(|| busy_sketches(profiles::MAX_PROFILE_WORK))?;
             }
             if !changes_stock(part, step, group, &self.inputs, &self.trials) {
                 missed.push(json!(key));

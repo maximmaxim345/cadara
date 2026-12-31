@@ -787,7 +787,7 @@ fn exploded_images_use_the_same_step_and_placement_limits_as_drawings() {
         if allowed {
             assert_eq!(result.unwrap().0["explosion"], json!(explosion));
         } else {
-            assert!(matches!(result, Err(Error::TooLarge)), "{number}");
+            assert!(matches!(&result, Err(e) if e.limit().is_some()), "{number}");
         }
     }
 }

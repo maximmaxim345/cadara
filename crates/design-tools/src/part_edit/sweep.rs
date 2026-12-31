@@ -3,6 +3,8 @@ use super::{
     create_feature, id, input, mode, pattern_changes::active, problem, profile, profiles, whole,
     wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData, Sketch, Step, Target, Tx,
 };
+use crate::health::{busy_crossings, busy_sketch, busy_sketches};
+use design_commands::Limit;
 use modeling_module::{
     expression::{Parameter, Values},
     free_curve::SAME_POINT,
@@ -93,7 +95,7 @@ struct Section {
 impl Section {
     fn of(id: Uuid, sketch: &Sketch) -> Result<Self, Error> {
         if too_busy_for_regions(sketch) {
-            return Err(Error::TooLarge);
+            return Err(busy_crossings(id));
         }
         let outline = build_profile(id, sketch);
         if outline.too_large {
@@ -351,12 +353,12 @@ impl<'a> Inputs<'a> {
                 return Err(Error::Invalid);
             };
             let sketch = walked.get(&id).ok_or(Error::Stale)?;
-            let cost =
-                crate::health::sketch_cost(step, stored, Some(sketch)).ok_or(Error::TooLarge)?;
+            let cost = crate::health::sketch_cost(step, stored, Some(sketch))
+                .ok_or_else(|| busy_sketch(step))?;
             self.remaining = self
                 .remaining
                 .checked_sub(cost.max(1))
-                .ok_or(Error::TooLarge)?;
+                .ok_or_else(|| busy_sketches(profiles::MAX_PROFILE_WORK))?;
             return Section::of(id, sketch);
         }
         Section::of(id, self.sketch(id)?)
@@ -486,7 +488,11 @@ fn check_sides(
             && shape.regions > wire::MAX_SOLID_INPUTS
             && (new || original.is_none_or(|s| s.regions < shape.regions))
         {
-            return Err(Error::TooLarge);
+            let what = untranslated("Closed regions of the profile of one Sweep");
+            let regions = shape.regions as u64;
+            return Err(Limit::new(what, wire::MAX_SOLID_INPUTS as u64, regions)
+                .at(Some(id))
+                .into());
         }
         let fragments = original.map_or(0, |s| s.fragments);
         prior = prior.saturating_add(fragments.saturating_mul(previous));
@@ -503,11 +509,17 @@ fn check_sides(
             }
         }
     }
-    let mut remaining = MAX_SIDES.checked_sub(next).ok_or(Error::TooLarge)?;
+    let what =
+        untranslated("Side faces of all Sweeps of the Part, one for each profile and path curve");
+    let sides = |needs| Error::from(Limit::new(what, MAX_SIDES as u64, needs as u64));
+    if next > MAX_SIDES {
+        return Err(sides(next));
+    }
     for (id, count) in unchanged {
-        remaining = remaining
-            .checked_sub(after.section(id)?.fragments.saturating_mul(count))
-            .ok_or(Error::TooLarge)?;
+        next = next.saturating_add(after.section(id)?.fragments.saturating_mul(count));
+        if next > MAX_SIDES {
+            return Err(sides(next));
+        }
     }
     Ok(())
 }

@@ -75,7 +75,7 @@ pub fn render(view: &Arc<ProjectView>, cache: &ModelCache, request: &RenderSketc
         result["inline_part"] = json!(part);
     }
     if !desktop_mcp::transport::fits_reply(&result) {
-        return Err(Error::TooLarge);
+        return Err(desktop_mcp::transport::reply_too_large());
     }
     Ok(result)
 }

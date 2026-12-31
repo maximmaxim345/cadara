@@ -218,10 +218,10 @@ fn a_new_sheet_and_another_view_share_the_same_limit_in_either_order() {
     for preview in [true, false] {
         for extra in &additions {
             for ops in [json!([add, extra]), json!([extra, add])] {
-                assert_eq!(
-                    run_batch(&mut project, ops, preview),
-                    Err(Error::TooLarge.at(1))
-                );
+                let refused = run_batch(&mut project, ops, preview).unwrap_err();
+                let limit = refused.limit().unwrap().clone();
+                assert_eq!((limit.most, limit.needs), (128, Some(129)));
+                assert_eq!(refused, Error::Limit(limit).at(1));
                 assert_eq!(project.log_len(), log);
             }
         }

@@ -8,6 +8,8 @@ use std::io;
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::policy::{Error, Limit};
+
 mod input;
 pub use input::BoundedInput;
 
@@ -24,6 +26,13 @@ pub use unavailable::{Client, Listener};
 pub const MAX_INPUT: usize = 64 * 1024;
 
 pub const MAX_REPLY: usize = 2 * 1024 * 1024;
+
+/// A result that doesn't fit into one reply.
+#[must_use]
+pub fn reply_too_large() -> Error {
+    let what = texts::untranslated("Bytes in one reply");
+    Limit::over(what, MAX_REPLY as u64).into()
+}
 
 /// Check the entire IPC envelope, including its trailing newline, before commit.
 #[must_use]

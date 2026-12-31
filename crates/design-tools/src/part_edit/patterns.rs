@@ -3,7 +3,7 @@ use super::{
     create_feature, dialog::New, id, problem, profiles, solids, step, whole, wire, BuiltModel,
     Edit, Error, ModelingOperation, PersistentData, Step, Target, Tx,
 };
-use design_commands::valid_distance_mm;
+use design_commands::{valid_distance_mm, Limit};
 use model_cache::Trials;
 use modeling_module::{
     body::BodyId,
@@ -24,6 +24,7 @@ use uuid::Uuid;
 // The count of one pattern alone cannot bound the work of copying earlier
 // patterns, or a feature that drilled many holes at once.
 const MAX_COPIES: u64 = 256;
+const LONGEST_MM: f64 = 1_000_000.;
 const MAX_NAME_BYTES: usize = 16 * 1024 * 1024;
 // Bound the timeline scanned by the walk and the number of prefix builds.
 const MAX_PREFIX_STEPS: usize = 256;
@@ -79,6 +80,31 @@ impl Demand {
     fn excessive(&self) -> bool {
         self.instances > u64::from(wire::MAX_PATTERN_COUNT)
             || self.invalid_extent != InvalidExtent::default()
+    }
+
+    /// What an [`Self::excessive`] pattern `step` has too much of.
+    fn refusal(&self, step: Option<Uuid>) -> Error {
+        let most = u64::from(wire::MAX_PATTERN_COUNT);
+        if self.instances > most {
+            let what = untranslated("Copies in one pattern, the original included");
+            return Limit::new(what, most, self.instances).at(step).into();
+        }
+        let rows = [self.invalid_extent.first, self.invalid_extent.second];
+        let span = |(count, spacing): (u32, f64)| spacing * f64::from(count.saturating_sub(1));
+        let longest = rows.into_iter().flatten().map(span).fold(0., f64::max);
+        if longest > LONGEST_MM {
+            let what = untranslated("Millimeters from the first to the last copy of a pattern");
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a whole number of millimeters above the limit"
+            )]
+            let [most, needs] = [LONGEST_MM, longest.ceil()].map(|mm| mm as u64);
+            return Limit::new(what, most, needs).at(step).into();
+        }
+        problem(untranslated(
+            "Patterns need a spacing of 0.001 mm or more and an angle from 0.001 to 360 degrees.",
+        ))
     }
 }
 
@@ -309,16 +335,74 @@ impl Budget {
     }
 }
 
-// Copies keep their source names as parents. Bound the nested data too,
-// including material repeatedly copied and joined back into one body.
-fn check_names(model: &BuiltModel, instances: u64) -> Result<(), Error> {
-    let count = usize::try_from(instances).map_err(|_| Error::TooLarge)?;
-    let mut left = MAX_NAME_BYTES.checked_div(count).ok_or(Error::Invalid)?;
-    for (name, live) in model.names.named() {
-        let bytes = size_of::<TopoName>().saturating_add(name.heap_size());
-        left = left
-            .checked_sub(bytes.saturating_mul(live.len()))
-            .ok_or(Error::TooLarge)?;
+/// The size of the names on the faces, edges and vertices of `model`, and of those on what one
+/// copy by `pattern` repeats.
+fn name_bytes(part: &PersistentData, model: &BuiltModel, pattern: &Pattern) -> (usize, usize) {
+    let bytes = |name: &TopoName| size_of::<TopoName>().saturating_add(name.heap_size());
+    let all = |used: &dyn Fn(&TopoName, &Shape) -> bool| {
+        model.names.named().fold(0_usize, |sum, (name, live)| {
+            let count = live.iter().filter(|live| used(name, &live.shape)).count();
+            sum.saturating_add(bytes(name).saturating_mul(count))
+        })
+    };
+    let total = all(&|_, _| true);
+    let copied = match pattern.source() {
+        PatternSource::Bodies { bodies, .. } => {
+            let mut held = BTreeSet::new();
+            for id in bodies {
+                // Without the body to count, it could be the whole model.
+                let Some(body) = model.bodies.iter().find(|body| body.id == *id) else {
+                    return (total, total);
+                };
+                let shape = &body.shape;
+                held.extend(shape.faces().map(|f| Shape::from_face(&f).identity_hash()));
+                held.extend(shape.edges().map(|e| Shape::from_edge(&e).identity_hash()));
+                held.extend(
+                    shape
+                        .vertices()
+                        .map(|v| Shape::from_vertex(&v).identity_hash()),
+                );
+            }
+            all(&|_, shape| held.contains(&shape.identity_hash()))
+        }
+        PatternSource::Features(sources) => {
+            // A copy repeats what changed from the first to the last source.
+            let places = part.steps().iter().enumerate();
+            let used = places.clone().filter(|(_, s)| sources.contains(&s.id));
+            let (Some(first), Some(last)) = (used.clone().next(), used.clone().next_back()) else {
+                return (total, total);
+            };
+            let steps: BTreeSet<Uuid> = places
+                .skip(first.0)
+                .take(last.0 - first.0 + 1)
+                .map(|(_, s)| s.id)
+                .collect();
+            // The bottom of a boss lies on the stock and keeps its name.
+            let stock = model.names.named().map(|(name, _)| bytes(name)).max();
+            all(&|name, _| steps.contains(&name.step)).saturating_add(stock.unwrap_or(0))
+        }
+    };
+    (total, copied)
+}
+
+/// Copies keep their source names as parents. Bound the nested data too, including material
+/// repeatedly copied and joined back into one body. The model keeps its own names once, and only
+/// what `pattern` repeats counts once more for each copy.
+fn check_names(
+    part: &PersistentData,
+    model: &BuiltModel,
+    pattern: &Pattern,
+    instances: u64,
+    shown: Option<Uuid>,
+) -> Result<(), Error> {
+    let copies = usize::try_from(instances.saturating_sub(1)).unwrap_or(usize::MAX);
+    let (kept, repeated) = name_bytes(part, model, pattern);
+    let needs = repeated.saturating_mul(copies).saturating_add(kept);
+    if needs > MAX_NAME_BYTES {
+        let what = untranslated("Bytes of face and edge names after a pattern");
+        return Err(Limit::new(what, MAX_NAME_BYTES as u64, needs as u64)
+            .at(shown)
+            .into());
     }
     Ok(())
 }
@@ -339,9 +423,12 @@ fn check_prefixes(
     host: &[Parameter],
     budget: &Budget,
     last: Uuid,
+    known: &dyn Fn(Uuid) -> Option<Uuid>,
 ) -> Result<(), Error> {
-    if part.steps().len() > MAX_PREFIX_STEPS {
-        return Err(Error::TooLarge);
+    let steps = part.steps().len();
+    if steps > MAX_PREFIX_STEPS {
+        let what = untranslated("Steps of a Part whose patterns grow");
+        return Err(Limit::new(what, MAX_PREFIX_STEPS as u64, steps as u64).into());
     }
     let inputs = Host(host);
     let trials = Trials::current();
@@ -349,9 +436,17 @@ fn check_prefixes(
     let mut remaining = MAX_PREFIX_PATTERNS;
     for step in part.steps().iter().filter(|s| !s.suppressed) {
         if let Some(demand) = budget.patterns.get(&step.id) {
-            remaining = remaining.checked_sub(1).ok_or(Error::TooLarge)?;
-            if demand.excessive() || !demand.ready {
-                return Err(Error::TooLarge);
+            remaining = remaining.checked_sub(1).ok_or_else(|| {
+                let what = untranslated("Patterns in one Part up to the one that grows");
+                Limit::over(what, MAX_PREFIX_PATTERNS as u64)
+            })?;
+            if demand.excessive() {
+                return Err(demand.refusal(known(step.id)));
+            }
+            if !demand.ready {
+                return Err(problem(untranslated(
+                    "An earlier pattern misses an input. Repair it before this one grows.",
+                )));
             }
             let session = ShownSession {
                 draft: None,
@@ -361,7 +456,9 @@ fn check_prefixes(
             };
             let prefix = part.build_shown_cached(session, &inputs, &trials.walk());
             whole(&prefix)?;
-            check_names(&prefix, demand.instances)?;
+            if let ModelingOperation::Pattern(pattern) = &step.operation {
+                check_names(part, &prefix, pattern, demand.instances, known(step.id))?;
+            }
             if step.id == last {
                 return Ok(());
             }
@@ -388,11 +485,17 @@ pub(super) fn check_budget(
     // Only the aggregate limit needs a second profile count.
     let over = next.copies > MAX_COPIES;
     let old = Budget::of(before, host, over)?;
+    // A step this edit adds has no ID its caller could look up.
+    let known = |id: Uuid| before.steps().iter().any(|s| s.id == id).then_some(id);
+    let crowded = || {
+        let what = untranslated("Copies by all patterns of the Part, each source weighted");
+        Error::from(Limit::new(what, MAX_COPIES, next.copies))
+    };
     if over && next.copies > old.copies {
-        return Err(Error::TooLarge);
+        return Err(crowded());
     }
     let mut last = None;
-    let mut largest = 0;
+    let mut larger = Vec::new();
     let mut reactivated = false;
     for step in after.steps() {
         let Some(demand) = next.patterns.get(&step.id) else {
@@ -405,7 +508,11 @@ pub(super) fn check_budget(
                 || (demand.invalid_extent != InvalidExtent::default()
                     && prior.is_some_and(|p| demand.invalid_extent != p.invalid_extent)))
         {
-            return Err(Error::TooLarge);
+            return Err(if demand.excessive() {
+                demand.refusal(known(step.id))
+            } else {
+                crowded()
+            });
         }
         // Creation checks the current model in the planner. A placement
         // can have a much larger source, so check its own prefix as well.
@@ -414,19 +521,23 @@ pub(super) fn check_budget(
                 || prior.is_some()
                 || before.steps().iter().any(|s| s.id == step.id))
         {
-            largest = largest.max(demand.instances);
+            if let ModelingOperation::Pattern(pattern) = &step.operation {
+                larger.push((step.id, pattern, demand.instances));
+            }
             last = Some(step.id);
             reactivated |= prior.is_none_or(|p| !p.ready);
         }
     }
     let Some(last) = last else { return Ok(()) };
     if let Some(model) = model {
-        check_names(model, largest)?;
+        for (id, pattern, instances) in larger {
+            check_names(after, model, pattern, instances, known(id))?;
+        }
         if !reactivated && whole(model).is_ok() {
             return Ok(());
         }
     }
-    check_prefixes(after, host, &next, last)
+    check_prefixes(after, host, &next, last, &known)
 }
 
 /// Check the build immediately after appending the pattern, before any
@@ -540,10 +651,6 @@ pub(super) fn create(new: New, edit: &Edit) -> Result<Vec<Tx>, Error> {
         ..
     } = new;
     whole(model)?;
-    check_names(
-        model,
-        u64::from(edit.pattern_count().ok_or(Error::Invalid)?),
-    )?;
     let pick = |choice, target| source(part, model, choice, target);
     let (name, pattern) = match edit {
         Edit::LinearPattern {
@@ -604,5 +711,6 @@ pub(super) fn create(new: New, edit: &Edit) -> Result<Vec<Tx>, Error> {
         }
         _ => return Err(Error::Invalid),
     };
+    check_names(part, model, &pattern, pattern.instances(), None)?;
     create_feature(part, seed, name, ModelingOperation::Pattern(pattern))
 }

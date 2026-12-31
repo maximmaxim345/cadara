@@ -271,7 +271,7 @@ fn the_profile_budget_is_checked_even_for_a_sketch_with_only_two_regions() {
         if total == 256 {
             result.unwrap();
         } else {
-            assert_eq!(result.unwrap_err(), PlanError::TooLarge);
+            assert!(matches!(result.unwrap_err(), PlanError::Limit(l) if l.most == 256));
         }
     }
 }

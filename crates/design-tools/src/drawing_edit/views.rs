@@ -4,6 +4,7 @@ use super::{
 };
 use crate::layout::{extent, lines::frame_of, model_size};
 use assembly_module::AssemblyModule;
+use design_commands::Limit;
 use drawing_module::tool::{
     middle,
     place::{clear_place, fine, over},
@@ -91,8 +92,10 @@ impl Editor<'_> {
     // Each base or side uses one view from the whole drawing's export budget.
     fn check_view_limit(&self) -> Result<(), Error> {
         let sheets = self.drawing.sheets();
-        if sheets.iter().map(|s| s.views().len()).sum::<usize>() >= input::MAX_VIEWS {
-            return Err(Error::TooLarge);
+        let views = sheets.iter().map(|s| s.views().len()).sum::<usize>() + 1;
+        if views > input::MAX_VIEWS {
+            let what = untranslated("Views in one drawing");
+            return Err(Limit::new(what, input::MAX_VIEWS as u64, views as u64).into());
         }
         Ok(())
     }
@@ -114,7 +117,8 @@ impl Editor<'_> {
             _ => return Err(Error::Invalid),
         };
         if sheets >= input::MAX_SHEETS {
-            return Err(Error::TooLarge);
+            let what = untranslated("Sheets in one drawing");
+            return Err(Limit::new(what, input::MAX_SHEETS as u64, sheets as u64 + 1).into());
         }
         let tool = self.tool();
         tool.sheet_name(name).map_err(refused)?;

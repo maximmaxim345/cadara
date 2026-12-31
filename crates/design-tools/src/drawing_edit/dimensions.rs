@@ -3,6 +3,7 @@
 use super::{input, point, refused, Edit, Editor, Error, Sheet, Writes};
 use crate::layout::lines::{frame_of, Subject};
 use assembly_module::{explosion::Extent, AssemblyModule};
+use design_commands::Limit;
 use drawing_module::tool::{place::fine, DimensionEdit, Refusal};
 use drawing_module::{Area, Dimension, DimensionText, ItemRef, Measures, Tolerance, View};
 use model_cache::{LinesError, ModelCache, ProjectionBudget, ViewParts};
@@ -102,7 +103,10 @@ pub(super) fn projected(
     if lines.is_empty() {
         return Err(Error::Stale);
     }
-    let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
+    let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or_else(|| {
+        let what = untranslated("Line pieces in the views of one request");
+        Limit::over(what, super::layout::MAX_SEGMENTS as u64)
+    })?;
     Ok((lines, area))
 }
 

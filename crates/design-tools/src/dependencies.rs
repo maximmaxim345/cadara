@@ -12,6 +12,7 @@ use crate::{
     BranchLibrary, PlanError,
 };
 use assembly_module::{build::BuiltAssembly, AssemblyModule};
+use design_commands::Limit;
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
 use model_io::dimension::{Looking, Trust};
@@ -547,9 +548,14 @@ impl Regression<'_> {
     }
 }
 
+fn too_many_diagnostics() -> PlanError {
+    let what = untranslated("Problems in the documents this edit changes");
+    Limit::over(what, MAX_DIAGNOSTICS as u64).into()
+}
+
 fn append(rows: &mut Vec<Value>, row: Value) -> Result<(), PlanError> {
     if rows.len() >= MAX_DIAGNOSTICS {
-        return Err(PlanError::TooLarge);
+        return Err(too_many_diagnostics());
     }
     rows.push(row);
     Ok(())
@@ -694,7 +700,9 @@ fn compare(
         }
         let views = view_count(after, data);
         if views > design_commands::drawing_edit::MAX_VIEWS && views > view_count(before, data) {
-            return Err(PlanError::TooLarge.into());
+            let what = untranslated("Views in one drawing");
+            let most = design_commands::drawing_edit::MAX_VIEWS as u64;
+            return Err(PlanError::from(Limit::new(what, most, views as u64)).into());
         }
         let (mut baseline, previous) = issues(
             cache,

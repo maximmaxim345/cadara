@@ -13,7 +13,7 @@ use design_commands::{
         explosion_motion, explosion_steps, first_explosion_step, MAX_EXPLOSION_REFERENCES,
         MAX_EXPLOSION_STEPS, MAX_STEP_INSTANCES,
     },
-    valid_distance_mm,
+    valid_distance_mm, Limit,
 };
 use modeling_module::persistent_data::BuiltModel;
 use std::collections::BTreeSet;
@@ -31,8 +31,10 @@ pub fn validate_explosion(explosion: &Explosion, model: &BuiltModel) -> Result<(
 }
 
 fn checked_parts(explosion: &Explosion, model: &BuiltModel) -> Result<BTreeSet<Uuid>, Error> {
-    if explosion.steps.len() > MAX_EXPLOSION_STEPS {
-        return Err(Error::TooLarge);
+    let steps = explosion.steps.len();
+    if steps > MAX_EXPLOSION_STEPS {
+        let what = untranslated("Steps of one exploded view");
+        return Err(Limit::new(what, MAX_EXPLOSION_STEPS as u64, steps as u64).into());
     }
     if explosion.id.is_nil() || explosion.steps.is_empty() {
         return Err(Error::Invalid);
@@ -41,12 +43,15 @@ fn checked_parts(explosion: &Explosion, model: &BuiltModel) -> Result<BTreeSet<U
     let mut parts = BTreeSet::new();
     let mut count = 0;
     for step in &explosion.steps {
-        if step.instances.len() > MAX_STEP_INSTANCES {
-            return Err(Error::TooLarge);
+        let moved = step.instances.len();
+        if moved > MAX_STEP_INSTANCES {
+            let what = untranslated("Placements one step of an exploded view moves");
+            return Err(Limit::new(what, MAX_STEP_INSTANCES as u64, moved as u64).into());
         }
         count += step.instances.len();
         if count > MAX_EXPLOSION_REFERENCES {
-            return Err(Error::TooLarge);
+            let what = untranslated("Placements all steps of an exploded view move");
+            return Err(Limit::over(what, MAX_EXPLOSION_REFERENCES as u64).into());
         }
         if step.id.is_nil()
             || !ids.insert(step.id)

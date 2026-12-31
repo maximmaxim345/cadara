@@ -587,7 +587,7 @@ fn a_new_sheet_refuses_a_view_that_still_clips_at_the_smallest_automatic_scale()
     let add = json!({"action":"add_sheet","source_document":wide,"direction":"front"});
     assert!(matches!(
         book.plan(add, Uuid::new_v4()),
-        Err(Error::TooLarge)
+        Err(e) if e.is_too_large()
     ));
     assert_eq!(book.drawing().sheets().len(), 1);
 }
@@ -656,7 +656,7 @@ fn the_final_view_count_rejects_growth_but_allows_repairs_to_a_large_drawing() {
     let large = book.view();
     assert!(matches!(
         dependents(&book.cache, &full, &large),
-        Err(DependencyError::Plan(Error::TooLarge))
+        Err(DependencyError::Plan(e)) if e.is_too_large()
     ));
     book.apply(json!({"action":"set_title","sheet":sheet,"field":"number","text":"A1"}));
     let annotated = book.view();
@@ -703,13 +703,13 @@ fn duplicate_names_ids_and_full_drawings_never_create_half_a_sheet() {
     ));
     book.project.undo();
     book.write((1..MAX_VIEWS).map(|_| add_view(Uuid::new_v4())));
-    assert!(matches!(book.plan(add.clone(), seed), Err(Error::TooLarge)));
+    assert!(matches!(book.plan(add.clone(), seed), Err(e) if e.is_too_large()));
     book.project.undo();
     book.write((1..MAX_SHEETS).map(|i| {
         let page = Sheet::new(format!("Other {i}"), Paper::A4, Scale::FULL);
         Change::new_transaction::<DrawingModule>(data, Tx::AddSheet(page))
     }));
-    assert!(matches!(book.plan(add.clone(), seed), Err(Error::TooLarge)));
+    assert!(matches!(book.plan(add.clone(), seed), Err(e) if e.is_too_large()));
     book.project.undo();
     assert_eq!(book.drawing(), original);
     add["name"] = json!(" Sheet 1 ");

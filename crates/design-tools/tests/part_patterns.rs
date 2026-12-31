@@ -477,10 +477,7 @@ fn numbers_formulas_and_parameter_changes_cannot_raise_the_count_over_the_limit(
     };
     let model = built(&part, row, 2);
     assert!(plan(&part, &model, &input(MAX_PATTERN_COUNT), Uuid::new_v4()).is_ok());
-    assert_eq!(
-        reject(&part, &model, &input(MAX_PATTERN_COUNT + 1)),
-        PlanError::TooLarge
-    );
+    assert!(reject(&part, &model, &input(MAX_PATTERN_COUNT + 1)).is_too_large());
     let link = |text: &str| {
         json!({"action":"expression","step":row,"field":"count",
         "unit":"count","expression":text})
@@ -489,14 +486,11 @@ fn numbers_formulas_and_parameter_changes_cannot_raise_the_count_over_the_limit(
         &mut part,
         json!({"action":"add_parameter","name":"copies","expression":"3"}),
     );
-    assert_eq!(
-        reject(&part, &part.build(), &edit(link("copies * 12"))),
-        PlanError::TooLarge
-    );
+    assert!(reject(&part, &part.build(), &edit(link("copies * 12"))).is_too_large());
     apply(&mut part, link("copies"));
     let model = built(&part, row, 3);
     let change = edit(json!({"action":"edit_parameter","parameter":parameter,"expression":"33"}));
-    assert_eq!(reject(&part, &model, &change), PlanError::TooLarge);
+    assert!(reject(&part, &model, &change).is_too_large());
 }
 
 #[test]
@@ -513,13 +507,20 @@ fn the_linear_span_limit_survives_count_spacing_and_parameter_changes() {
     let set = |field: &str, unit: &str, value: f64| {
         edit(json!({"action":"number","step":row,"field":field,"unit":unit,"value":value}))
     };
-    for outside in [
-        set("spacing", "mm", 600_000.),
-        set("spacing", "mm", -1.),
-        set("spacing", "mm", 0.0009),
-        set("count", "count", 4.),
+    let four = set("count", "count", 4.);
+    for (outside, span) in [
+        (set("spacing", "mm", 600_000.), 1_200_000),
+        (four, 1_500_000),
     ] {
-        assert_eq!(reject(&part, &model, &outside), PlanError::TooLarge);
+        let PlanError::Limit(limit) = reject(&part, &model, &outside) else {
+            panic!("Expected a limit");
+        };
+        assert_eq!((limit.most, limit.needs), (1_000_000, Some(span)));
+        assert_eq!(limit.step, Some(row));
+    }
+    for tiny in [-1., 0.0009] {
+        let refused = reject(&part, &model, &set("spacing", "mm", tiny));
+        assert!(matches!(refused, PlanError::Design(_)), "{refused}");
     }
 
     let pitch = apply(
@@ -534,10 +535,7 @@ fn the_linear_span_limit_survives_count_spacing_and_parameter_changes() {
     let change =
         |value: &str| edit(json!({"action":"edit_parameter","parameter":pitch,"expression":value}));
     assert!(plan(&part, &model, &change("500000 mm"), Uuid::new_v4()).is_ok());
-    assert_eq!(
-        reject(&part, &model, &change("600000 mm")),
-        PlanError::TooLarge
-    );
+    assert!(reject(&part, &model, &change("600000 mm")).is_too_large());
 }
 
 #[test]
@@ -557,12 +555,16 @@ fn sweep_limits_match_creation_after_numeric_and_formula_edits() {
         assert!(plan(&part, &model, &change(valid), Uuid::new_v4()).is_ok());
     }
     for invalid in [-90., 0.0009] {
-        assert_eq!(reject(&part, &model, &change(invalid)), PlanError::TooLarge);
+        let refused = reject(&part, &model, &change(invalid));
+        assert!(matches!(refused, PlanError::Design(_)), "{refused}");
     }
     let negative = edit(
         json!({"action":"expression","step":ring,"field":"angle","unit":"deg","expression":"-30 deg"}),
     );
-    assert_eq!(reject(&part, &model, &negative), PlanError::TooLarge);
+    assert!(matches!(
+        reject(&part, &model, &negative),
+        PlanError::Design(_)
+    ));
 }
 
 #[test]
@@ -593,7 +595,7 @@ fn every_region_of_a_sketch_cut_counts_towards_the_copy_limit() {
     // Just the planning limit. Neither large array needs a kernel build.
     let (writes, _, _) = plan(&part, &model, &row(29), Uuid::new_v4()).unwrap();
     for count in [30, 32] {
-        assert_eq!(reject(&part, &model, &row(count)), PlanError::TooLarge);
+        assert!(reject(&part, &model, &row(count)).is_too_large());
     }
 
     let mut prior = part.clone();
@@ -625,7 +627,7 @@ fn every_region_of_a_sketch_cut_counts_towards_the_copy_limit() {
         .unwrap();
     let regions = modeling_module::profile::build_profile(sketch, solved);
     assert_eq!(regions.regions.len(), 17);
-    assert_eq!(check_budget(&prior, &wider), Err(PlanError::TooLarge));
+    assert!(check_budget(&prior, &wider).unwrap_err().is_too_large());
 }
 
 #[test]
@@ -658,10 +660,7 @@ fn a_projection_only_blocks_patterns_whose_source_requires_it() {
     );
     let model = part.build();
     assert!(model.errors.is_empty(), "{:?}", model.errors);
-    assert_eq!(
-        reject(&part, &model, &mirror(cut, "feature")),
-        PlanError::TooLarge
-    );
+    assert!(reject(&part, &model, &mirror(cut, "feature")).is_too_large());
     let row = edit(
         json!({"action":"linear_pattern","name":"Rows","source":"body",
         "step":plate,"axis":"y","count":3,"spacing_mm":50}),
@@ -725,12 +724,13 @@ fn the_second_direction_of_a_desktop_pattern_obeys_the_same_span_limit() {
     let boundary = grid(500_000.);
     let outside = grid(500_001.);
     assert!(check_budget(&part, &boundary).is_ok());
-    assert_eq!(check_budget(&boundary, &outside), Err(PlanError::TooLarge));
+    assert!(check_budget(&boundary, &outside)
+        .unwrap_err()
+        .is_too_large());
     assert!(check_budget(&outside, &boundary).is_ok());
-    assert_eq!(
-        check_budget(&outside, &grid(600_000.)),
-        Err(PlanError::TooLarge)
-    );
+    assert!(check_budget(&outside, &grid(600_000.))
+        .unwrap_err()
+        .is_too_large());
 }
 
 #[test]
@@ -754,10 +754,9 @@ fn inline_pattern_limits_use_the_host_scope_and_preserve_existing_desktop_spans(
     };
     assert!(check_budget_with_host(&part, &linked, &host("500000 mm")).is_ok());
     let desktop = host("600000 mm");
-    assert_eq!(
-        check_budget_with_host(&part, &linked, &desktop),
-        Err(PlanError::TooLarge)
-    );
+    assert!(check_budget_with_host(&part, &linked, &desktop)
+        .unwrap_err()
+        .is_too_large());
     assert!(check_budget_with_host(&linked, &linked, &desktop).is_ok());
     assert!(check_budget_with_host(&linked, &part, &desktop).is_ok());
     let mut local = linked.clone();
@@ -789,13 +788,13 @@ fn an_existing_large_pattern_can_stay_or_shrink_but_cannot_grow_or_be_reactivate
         edit(json!({"action":"number","step":row,"field":"count","unit":"count","value":n}))
     };
     assert!(plan(&part, &model, &resize(4), Uuid::new_v4()).is_ok());
-    assert_eq!(reject(&part, &model, &resize(34)), PlanError::TooLarge);
+    assert!(reject(&part, &model, &resize(34)).is_too_large());
     let mut suppressed = part.clone();
     suppressed.apply(Tx::Suppress {
         step_id: row,
         suppressed: true,
     });
-    assert_eq!(check_budget(&suppressed, &part), Err(PlanError::TooLarge));
+    assert!(check_budget(&suppressed, &part).unwrap_err().is_too_large());
 }
 
 #[test]
@@ -820,10 +819,10 @@ fn restoring_a_source_or_its_sketch_cannot_reactivate_an_oversized_row() {
         });
         assert!(check_budget(&part, &idle).is_ok());
         assert!(check_budget(&idle, &idle).is_ok());
-        assert_eq!(check_budget(&idle, &part), Err(PlanError::TooLarge));
+        assert!(check_budget(&idle, &part).unwrap_err().is_too_large());
         let restore = edit(json!({"action":"suppress","step":source.id,"suppressed":false}));
         let model = idle.build();
-        assert_eq!(reject(&idle, &model, &restore), PlanError::TooLarge);
+        assert!(reject(&idle, &model, &restore).is_too_large());
     }
 }
 
@@ -840,7 +839,7 @@ fn all_hole_centers_and_nested_pattern_copies_count_against_the_part_budget() {
         json!({"action":"linear_pattern","name":"Lots","source":"feature",
         "step":holes,"axis":"y","count":32,"spacing_mm":3}),
     );
-    assert_eq!(reject(&part, &part.build(), &many), PlanError::TooLarge);
+    assert!(reject(&part, &part.build(), &many).is_too_large());
 
     let mut first = part.clone();
     let row = desktop_row(&mut first, PatternSource::Features(vec![holes]), 6);
@@ -848,7 +847,7 @@ fn all_hole_centers_and_nested_pattern_copies_count_against_the_part_budget() {
     let mut nested = first.clone();
     desktop_row(&mut nested, PatternSource::Features(vec![row]), 6);
     // 45 direct copies and 225 copies of those.
-    assert_eq!(check_budget(&first, &nested), Err(PlanError::TooLarge));
+    assert!(check_budget(&first, &nested).unwrap_err().is_too_large());
     assert!(check_budget(&nested, &nested).is_ok());
 }
 
@@ -873,7 +872,7 @@ fn resolving_a_previously_failed_formula_charges_the_reactivated_pattern() {
     let incomplete = part.build();
     assert!(incomplete.errors.iter().any(|e| e.step == row));
     let restore = edit(json!({"action":"add_parameter","name":"copies","expression":"33"}));
-    assert_eq!(reject(&part, &incomplete, &restore), PlanError::TooLarge);
+    assert!(reject(&part, &incomplete, &restore).is_too_large());
 }
 
 #[test]
@@ -898,7 +897,7 @@ fn repairing_an_extrude_formula_charges_the_reactivated_body_pattern() {
     let incomplete = part.build();
     assert!(incomplete.errors.iter().any(|e| e.step == source));
     let restore = edit(json!({"action":"add_parameter","name":"thickness","expression":"5 mm"}));
-    assert_eq!(reject(&part, &incomplete, &restore), PlanError::TooLarge);
+    assert!(reject(&part, &incomplete, &restore).is_too_large());
 }
 
 #[test]
@@ -989,7 +988,7 @@ fn copying_and_joining_back_doubles_the_material_charged_at_each_round() {
         },
         2,
     );
-    assert_eq!(check_budget(&part, &more), Err(PlanError::TooLarge));
+    assert!(check_budget(&part, &more).unwrap_err().is_too_large());
 }
 
 // A deeply worked body can carry large names despite having few faces.
@@ -1013,7 +1012,35 @@ fn the_copy_limit_includes_the_source_names_and_their_parents() {
     assert!(plan(&part, &model, &request, Uuid::new_v4()).is_ok());
 
     add_large_name(&mut model);
-    assert_eq!(reject(&part, &model, &request), PlanError::TooLarge);
+    assert!(reject(&part, &model, &request).is_too_large());
+}
+
+#[test]
+fn a_small_boss_repeats_often_on_a_stock_with_large_names() {
+    let mut part = plate();
+    let boss = block(&mut part, [100., 0.], 2., 3., "new_body");
+    let mut model = part.build();
+    add_large_name(&mut model);
+    let request = |step: Uuid| {
+        edit(
+            json!({"action":"linear_pattern","name":"Array","source":"body",
+            "step":step,"axis":"y","count":32,"spacing_mm":5}),
+        )
+    };
+    plan(&part, &model, &request(boss), Uuid::new_v4()).unwrap();
+
+    // Copying the stock itself repeats its large name each time.
+    let stock = reject(&part, &model, &request(part.steps()[1].id));
+    let PlanError::Limit(limit) = &stock else {
+        panic!("Expected a limit, not {stock}");
+    };
+    assert_eq!(limit.most, 16 * 1024 * 1024);
+    assert!(limit.needs.unwrap() > 31 * 1024 * 1024);
+    let text = stock.to_string();
+    assert!(
+        text.contains("16777216") && text.contains("names"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1039,14 +1066,11 @@ fn the_name_limit_also_applies_to_count_edits_and_parameters() {
     };
     let formula = |text: &str| json!({"action":"expression","step":row,"field":"count","unit":"count","expression":text});
     assert!(plan(&part, &model, &count(3), Uuid::new_v4()).is_ok());
-    assert_eq!(reject(&part, &model, &count(32)), PlanError::TooLarge);
-    assert_eq!(
-        reject(&part, &model, &edit(formula("copies * 16"))),
-        PlanError::TooLarge
-    );
+    assert!(reject(&part, &model, &count(32)).is_too_large());
+    assert!(reject(&part, &model, &edit(formula("copies * 16"))).is_too_large());
     apply(&mut part, formula("copies"));
     let change = edit(json!({"action":"edit_parameter","parameter":parameter,"expression":"32"}));
-    assert_eq!(reject(&part, &model, &change), PlanError::TooLarge);
+    assert!(reject(&part, &model, &change).is_too_large());
 }
 
 #[test]
@@ -1074,15 +1098,40 @@ fn a_placement_checks_the_prefix_before_replaying_an_earlier_large_pattern() {
         }]
     };
     assert!(check_budget_with_host(&part, &changed, &host("2")).is_ok());
-    assert_eq!(
-        check_budget_with_host(&part, &changed, &host("3")),
-        Err(PlanError::TooLarge)
+    assert!(check_budget_with_host(&part, &changed, &host("3"))
+        .unwrap_err()
+        .is_too_large());
+}
+
+/// A plate with `count` through holes. The names around a hole repeat those of both caps, which
+/// list all sides of the outline.
+fn drilled(count: u32) -> PersistentData {
+    let mut part = PersistentData::default();
+    let sketch = outline(&mut part);
+    draw(
+        &mut part,
+        Uuid::new_v4(),
+        json!({"action":"regular_polygon","sketch":sketch,"x_mm":0,"y_mm":0,
+            "radius_mm":20,"sides":32,"fit":"inscribed"}),
     );
+    apply(
+        &mut part,
+        json!({"action":"extrude","name":"Plate","sketch":sketch,"mode":"new_body","depth_mm":5}),
+    );
+    let centers: Vec<_> = (0..count)
+        .map(|i| [3 * (i % 8), 3 * (i / 8)].map(|at| f64::from(at) - 10.))
+        .collect();
+    apply(
+        &mut part,
+        json!({"action":"through_hole","name":"Holes","centers_mm":centers,
+            "plane":"xy","diameter_mm":1}),
+    );
+    part
 }
 
 #[test]
 fn the_name_limit_uses_the_effective_override_and_inline_source() {
-    let mut part = plate();
+    let mut part = drilled(64);
     let parameter = apply(
         &mut part,
         json!({"action":"add_parameter","name":"copies","expression":"2"}),
@@ -1093,11 +1142,6 @@ fn the_name_limit_uses_the_effective_override_and_inline_source() {
         bodies: vec![body],
         new_body: true,
     };
-    // Small disjoint rows give the final pattern enough real topology to
-    // reject 32 instances. All these copies together stay well below 256.
-    for stride in [17, 19, 23, 29, 31, 37] {
-        spaced_row(&mut part, source.clone(), 16, 50. * f64::from(stride));
-    }
     let row = desktop_row(&mut part, source, 2);
     for (step_id, field, formula) in [
         (depth, Number::Depth, "thickness"),
@@ -1120,10 +1164,9 @@ fn the_name_limit_uses_the_effective_override_and_inline_source() {
     let small = placed("3");
     let large = placed("32");
     assert_eq!(check_budget_with_host(&part, &small, &host), Ok(()));
-    assert_eq!(
-        check_budget_with_host(&part, &large, &host),
-        Err(PlanError::TooLarge)
-    );
+    assert!(check_budget_with_host(&part, &large, &host)
+        .unwrap_err()
+        .is_too_large());
     // Reading unchanged placements and reducing counts require no replay.
     assert_eq!(check_budget_with_host(&large, &large, &host), Ok(()));
     assert_eq!(check_budget_with_host(&large, &small, &host), Ok(()));
@@ -1131,7 +1174,7 @@ fn the_name_limit_uses_the_effective_override_and_inline_source() {
 
 #[test]
 fn a_new_row_checks_names_in_larger_placements_too() {
-    let mut part = plate();
+    let mut part = drilled(12);
     let parameter = apply(
         &mut part,
         json!({"action":"add_parameter","name":"copies","expression":"2"}),
@@ -1160,14 +1203,13 @@ fn a_new_row_checks_names_in_larger_placements_too() {
     assert_eq!(check_budget_with_host(&before, &part, &[]), Ok(()));
     // The placement has 6 * 15 + 31 copies. Only its name estimate is too large.
     let overrides = [(parameter, Expression::new("16", Units::default()))].into();
-    assert_eq!(
-        check_budget_with_host(
-            &before.overridden(&overrides),
-            &part.overridden(&overrides),
-            &[]
-        ),
-        Err(PlanError::TooLarge)
-    );
+    assert!(check_budget_with_host(
+        &before.overridden(&overrides),
+        &part.overridden(&overrides),
+        &[]
+    )
+    .unwrap_err()
+    .is_too_large());
 }
 
 #[test]
@@ -1195,7 +1237,7 @@ fn a_pattern_counts_each_revolved_region() {
         next
     };
     check_budget(&part, &row(29)).unwrap();
-    assert_eq!(check_budget(&part, &row(30)), Err(PlanError::TooLarge));
+    assert!(check_budget(&part, &row(30)).unwrap_err().is_too_large());
 }
 
 #[test]
@@ -1270,7 +1312,7 @@ fn an_override_cannot_push_an_existing_pick_past_the_crossing_limit() {
     ));
     check_budget(&before, &part).unwrap();
     let large = part.overridden(&[(size.id, Expression::new("14 mm", Units::default()))].into());
-    assert_eq!(check_budget(&part, &large), Err(PlanError::TooLarge));
+    assert!(check_budget(&part, &large).unwrap_err().is_too_large());
     check_budget(&large, &part).unwrap();
     let mut unrelated = large.clone();
     unrelated.apply(Tx::SetParameter(Parameter::new("other", "3 mm")));

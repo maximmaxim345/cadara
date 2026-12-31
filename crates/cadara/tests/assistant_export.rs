@@ -214,9 +214,11 @@ impl Window {
 fn the_encoded_file_limit_includes_exactly_64_mib() {
     let limit = 64 * 1024 * 1024;
     assert_eq!(design::export::check_file_size(limit), Ok(()));
+    let refused = design::export::check_file_size(limit + 1).unwrap_err();
+    let named = refused.limit().unwrap();
     assert_eq!(
-        design::export::check_file_size(limit + 1),
-        Err(Error::TooLarge)
+        (named.most, named.needs),
+        (limit as u64, Some(limit as u64 + 1))
     );
 }
 

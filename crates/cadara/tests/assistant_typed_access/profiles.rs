@@ -7,8 +7,8 @@ mod receipts;
 pub(super) mod regions;
 
 use super::{
-    common::Fixture, revert, Error, ModelingModule, ModelingTransaction as Tx, Rename, Role,
-    UserId, Window,
+    common::Fixture, over_limit, revert, Error, ModelingModule, ModelingTransaction as Tx, Rename,
+    Role, UserId, Window,
 };
 use crate::bare::bare;
 use modeling_module::{
@@ -594,10 +594,10 @@ fn adding_a_profile_cannot_expand_an_existing_whole_sketch_sweep_past_its_limit(
         "action":"regular_polygon","sketch":id(2),"x_mm":64,"y_mm":0,
         "sides":6,"fit":"inscribed","radius_mm":1}}]);
     for preview in [true, false] {
-        assert_eq!(
-            w.batch(doc.uuid(), &ops, preview, Uuid::new_v4()),
-            Err(Error::TooLarge.at(0))
-        );
+        assert!(over_limit(
+            &w.batch(doc.uuid(), &ops, preview, Uuid::new_v4()),
+            Some(0)
+        ));
         assert_eq!(w.project.log_len(), len);
     }
 }

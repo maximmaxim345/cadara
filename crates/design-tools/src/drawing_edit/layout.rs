@@ -1,6 +1,6 @@
 //! Optional advice on the proposed drawing. The dependency check still tests
 //! every association even when the remaining layout work will not fit.
-use super::{dimensions::projected, read, Error};
+use super::{dimensions::projected, read};
 use crate::layout::lines::Subject;
 use crate::layout::place::{over, Over};
 use drawing_module::{Area, Dimension, Drawing, Finite, Seen, Sheet, View};
@@ -227,7 +227,7 @@ impl SheetLayout<'_, '_> {
                 &mut layout.segments,
             ) {
                 Ok((_, area)) => Some(area),
-                Err(Error::TooLarge) => {
+                Err(error) if error.is_too_large() => {
                     layout.views = 0;
                     None
                 }
