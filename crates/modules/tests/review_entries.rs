@@ -28,6 +28,7 @@ const NO_FIELD: &[&str] = &[
     "Delete",
     "Reorder",
     "RenameBody",
+    "ClearBody Name",
     "RenameParameter",
     "DeleteParameter",
     "ReplaceReferences",
@@ -89,6 +90,7 @@ const NO_FIELD: &[&str] = &[
 /// Changes whose value no words fit, such as a picked axis, which a review names by its branch.
 const NO_WORDS: &[&str] = &[
     "SetBodyMaterial",
+    "ClearBody Material",
     "Edit Chamfer SetSides",
     "Edit Coil SetAxis",
     "Edit Combine SetTarget",
@@ -117,6 +119,9 @@ fn variant(value: &Value) -> (&str, &Value) {
 /// `args` by the names of its variants down to the change it makes, such as `Edit Hole SetKind`.
 fn kind(args: &Value) -> String {
     let (name, inner) = variant(args);
+    if let ("ClearBody", Some(entry)) = (name, inner["entry"].as_str()) {
+        return format!("{name} {entry}");
+    }
     let Some(change) = inner.get("change") else {
         return name.to_string();
     };

@@ -38,7 +38,8 @@ pub use folders::Folder;
 pub use plain_parameters::{Fitted, Formulas, InnerFormulas, ParameterReads, TypedNote};
 pub use settled::{Settled, SettledPoint, SettledRadius, SettledStep};
 pub use transaction::{
-    Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, SetBodyMaterial,
+    BodyEntry, ClearBody, Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder,
+    SetBodyMaterial,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -745,6 +746,10 @@ impl DataSection for PersistentData {
                     None => self.body_materials.push((id, material)),
                 }
             }
+            ModelingTransaction::ClearBody(ClearBody { id, entry }) => match entry {
+                BodyEntry::Name => self.body_names.retain(|(named, _)| *named != id),
+                BodyEntry::Material => self.body_materials.retain(|(set, _)| *set != id),
+            },
             ModelingTransaction::Reorder(Reorder { id, before, folder }) => {
                 let Some(from) = self.steps.iter().position(|s| s.id == id) else {
                     return;

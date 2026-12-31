@@ -368,6 +368,7 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
         Tx::Create(_)
         | Tx::RenameBody(_)
         | Tx::SetBodyMaterial(_)
+        | Tx::ClearBody(_)
         | Tx::ReplaceReferences { .. }
         | Tx::MoveFolder { .. } => return None,
     })

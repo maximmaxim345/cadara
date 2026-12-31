@@ -71,6 +71,8 @@ pub enum ModelingTransaction {
         marks: Vec<PieceMark>,
     },
     SetBodyMaterial(SetBodyMaterial),
+    /// Drops what a body was given, as if it never had it.
+    ClearBody(ClearBody),
     /// Puts adjacent steps into a new folder.
     Group {
         id: Uuid,
@@ -105,6 +107,22 @@ pub struct SetBodyMaterial {
     /// A material of the project's library, `None` for no material on purpose, which the body
     /// it came from never overrides.
     pub material: Option<Uuid>,
+}
+
+/// Drops an entry of the body `id`, nothing when it has none.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ClearBody {
+    pub id: BodyId,
+    pub entry: BodyEntry,
+}
+
+/// What a Part keeps for a body it was given to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BodyEntry {
+    /// Without it the body shows its default name.
+    Name,
+    /// Without it the body has the material of the body it came from, unlike with one of `None`.
+    Material,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -176,6 +194,7 @@ impl ModelingTransaction {
             | Self::Suppress { .. }
             | Self::RenameBody(_)
             | Self::SetBodyMaterial(_)
+            | Self::ClearBody(_)
             | Self::SetParameter(_)
             | Self::RenameParameter { .. }
             | Self::DeleteParameter { .. }
@@ -240,8 +259,16 @@ impl ModelingTransaction {
             Self::Create(_) => "Create",
             Self::Delete(_) => "Delete",
             Self::Rename(_) => "Rename",
-            Self::RenameBody(_) => "Rename part",
-            Self::SetBodyMaterial(_) => "Set material",
+            Self::RenameBody(_)
+            | Self::ClearBody(ClearBody {
+                entry: BodyEntry::Name,
+                ..
+            }) => "Rename part",
+            Self::SetBodyMaterial(_)
+            | Self::ClearBody(ClearBody {
+                entry: BodyEntry::Material,
+                ..
+            }) => "Set material",
             Self::Reorder(_) => "Reorder",
             Self::Suppress {
                 suppressed: true, ..

@@ -8,7 +8,8 @@ use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, R
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
-    BodyMaterial, BuiltModel, Delete, ModelingTransaction, PersistentData, SetBodyMaterial,
+    BodyEntry, BodyMaterial, BuiltModel, ClearBody, Delete, ModelingTransaction, PersistentData,
+    RenameBody, SetBodyMaterial,
 };
 use module::DataSection;
 use uuid::Uuid;
@@ -93,6 +94,54 @@ fn materials(pd: &PersistentData, built: &BuiltModel) -> Vec<Option<Uuid>> {
         .iter()
         .map(|b| pd.body_material(built, &b.id).material())
         .collect()
+}
+
+fn clear(pd: &mut PersistentData, id: &BodyId, entry: BodyEntry) {
+    pd.apply(ModelingTransaction::ClearBody(ClearBody {
+        id: id.clone(),
+        entry,
+    }));
+}
+
+#[test]
+fn a_piece_without_its_entry_follows_the_body_it_came_from_again() {
+    let (mut pd, bar) = bar();
+    set(&mut pd, &bar, Some(PLA));
+    cut(&mut pd, 1.0, 10);
+    let built = pd.build();
+    let piece = others(&built, &[&bar]).remove(0);
+    let before = pd.clone();
+    for own in [Some(STEEL), None] {
+        set(&mut pd, &piece, own);
+        assert_eq!(pd.body_material(&built, &piece), BodyMaterial::Own(own));
+        clear(&mut pd, &piece, BodyEntry::Name);
+        assert_eq!(pd.body_material(&built, &piece), BodyMaterial::Own(own));
+        clear(&mut pd, &piece, BodyEntry::Material);
+        assert_eq!(pd, before, "nothing is left of the entry");
+    }
+    let inherited = pd.body_material(&built, &piece);
+    assert_eq!(inherited.material(), Some(PLA));
+    clear(&mut pd, &bar, BodyEntry::Material);
+    assert_eq!(pd.body_material(&built, &piece), BodyMaterial::None);
+}
+
+#[test]
+fn a_body_without_its_name_shows_its_default_one() {
+    let (mut pd, bar) = bar();
+    set(&mut pd, &bar, Some(PLA));
+    let before = pd.clone();
+    pd.apply(ModelingTransaction::RenameBody(RenameBody {
+        id: bar.clone(),
+        new_name: "Rail".into(),
+    }));
+    clear(&mut pd, &bar, BodyEntry::Material);
+    assert_eq!(pd.body_name(&bar), Some("Rail"));
+    set(&mut pd, &bar, Some(PLA));
+    clear(&mut pd, &bar, BodyEntry::Name);
+    assert_eq!(pd, before);
+    // Without an entry there is nothing to drop.
+    clear(&mut pd, &bar, BodyEntry::Name);
+    assert_eq!(pd, before);
 }
 
 #[test]

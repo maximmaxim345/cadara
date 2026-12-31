@@ -9,7 +9,7 @@ use materials::{
     MaterialChange, MaterialDraft, MaterialsModule, Preview, Previewed, Resolved, BUILT_IN,
 };
 use modeling_module::body::{BodyId, PartId};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
+use modeling_module::persistent_data::{BodyEntry, BuiltModel, ClearBody, ModelingTransaction};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::scene_nodes::MaterialPreview;
@@ -804,6 +804,10 @@ impl PartWorkspace {
                 ModelingTransaction::SetBodyMaterial(set) => {
                     Some(Self::part_title(cx, &PartId::Body(set.id.clone())))
                 }
+                ModelingTransaction::ClearBody(ClearBody {
+                    id,
+                    entry: BodyEntry::Material,
+                }) => Some(Self::part_title(cx, &PartId::Body(id.clone()))),
                 _ => None,
             })
             .filter(|name| !name.is_empty())
