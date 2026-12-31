@@ -522,7 +522,25 @@ clearance or detect interference between overlapping solids.
 Start with `geometry` and a query such as `faces`. For a placed Part, use the
 placement IDs from the outermost Assembly down to the Part as `path`.
 Use the returned `snapshot` for the next page of the same query, passing
-`next_offset` as `offset`. Keep that snapshot when picking a second item.
+`next_offset` as `offset`. Any page of the current snapshot can be read, in
+any order. An `offset` above 0 without a snapshot is refused as `invalid`,
+one of an older snapshot as `stale`, and both messages say so. Keep that
+snapshot when picking a second item.
+
+To find one edge or face in one call, pass a `filter` with `bodies`, `faces`,
+`edges` or `vertices`. A row has to match every field given. `step` is the
+step that made it, `body_step` the step of the body that holds it, `type` the
+surface or curve as `geometry.type` of a row names it, and `radius_mm` the
+radius within 0.001 mm, either one for a torus. For the round edges of a bore
+of 5 mm radius:
+
+```json
+{"query":"edges","filter":{"step":"<step UUID>","type":"circle","radius_mm":5}}
+```
+
+Offsets count only the rows the filter keeps. The picks are bound to the
+snapshot like any others, and an element has the same one on every page of
+it, whatever the filter.
 
 - List `bodies`, `faces`, `edges`, `vertices` or `datums`. Use `regions` with
   the `sketch` step ID to find closed profiles. Use `dependencies`, `lost`

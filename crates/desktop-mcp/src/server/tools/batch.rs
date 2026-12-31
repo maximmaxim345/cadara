@@ -42,8 +42,8 @@ fn geometry() -> Tool {
     let fields = json!({"document":id(),"path":path,"snapshot":id(),"sketch":id(),"step":id(),
         "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
         "query":{"enum":["bodies","faces","edges","vertices","datums","regions","lost","dependencies","dependents","diagnostics","measure","properties"]},
-        "first":pick,"second":pick});
-    tool("geometry",untranslated("Inspect a model or a placed Part (path of placement IDs from the root). For regions include sketch. For dependents include step to list the active steps that build on it, also before you remove it. Continue with the same query, snapshot and next_offset as offset. For measure, pass snapshot and first, optionally second, using complete selections. For compact picks merge result.selection_base with each item.selection. For properties pass one body selection as first. Omit path when measuring."),fields,&["document","query"],false)
+        "filter":design_commands::schema::geometry_filter(),"first":pick,"second":pick});
+    tool("geometry",untranslated("Inspect a model or a placed Part (path of placement IDs from the root). For regions include sketch. For dependents include step to list the active steps that build on it, also before you remove it. Narrow bodies, faces, edges or vertices with filter, so one edge takes one call. Pass snapshot and any next_offset as offset for more rows of the same query. For measure, pass snapshot and first, optionally second, using complete selections. For compact picks merge result.selection_base with each item.selection. For properties pass one body selection as first. Omit path when measuring."),fields,&["document","query"],false)
 }
 
 // Keep the envelope and all accepted field names in tools/list. Each guide

@@ -343,10 +343,10 @@ fn batches_accept_only_complete_typed_operations_and_scoped_picks() {
         ),
         Err(Error::Invalid)
     );
-    assert_eq!(
+    assert!(matches!(
         Call::parse("snapshot", json!({"grant":grant,"document":doc,"offset":1})),
-        Err(Error::Invalid)
-    );
+        Err(Error::Input(why)) if why.starts_with("offset needs the snapshot")
+    ));
     assert!(Call::parse(
         "snapshot",
         json!({"grant":grant,"document":doc,"offset":1,"snapshot":Uuid::new_v4()})
@@ -364,7 +364,10 @@ fn drawing_and_step_continuations_require_a_snapshot() {
         assert!(Call::parse(tool, first.clone()).is_ok());
         let mut next = first;
         next["offset"] = json!(32);
-        assert_eq!(Call::parse(tool, next.clone()), Err(Error::Invalid));
+        assert!(matches!(
+            Call::parse(tool, next.clone()),
+            Err(Error::Input(why)) if why.starts_with("offset needs the snapshot")
+        ));
         next["snapshot"] = json!(snapshot);
         assert!(Call::parse(tool, next.clone()).is_ok());
         for (field, invalid) in [
@@ -426,6 +429,52 @@ fn geometry_queries_require_consistent_units_of_selection_and_paging() {
         json!({"query":"vertices","path":[Uuid::nil()]}),
         json!({"query":"faces","snapshot":snapshot,"first":pick}),
     ] {
-        assert_eq!(parse(bad), Err(Error::Invalid));
+        // Each names the field, unless an ID is empty.
+        assert_eq!(parse(bad).unwrap_err().code(), "invalid");
     }
+}
+
+#[test]
+fn a_geometry_filter_takes_what_its_query_lists() {
+    let [grant, document, step] = [(); 3].map(|()| Uuid::new_v4());
+    let parse = |query: &str, filter: Value| {
+        let args = json!({"grant":grant,"document":document,"query":query,"filter":filter});
+        Call::parse("geometry", args)
+    };
+    for (query, filter) in [
+        ("edges", json!({"type":"circle","radius_mm":4})),
+        ("edges", json!({"step":step,"body_step":step,"type":"line"})),
+        ("faces", json!({"type":"cylinder","radius_mm":4.5})),
+        ("vertices", json!({"body_step":step})),
+        ("bodies", json!({"step":step})),
+    ] {
+        assert!(parse(query, filter.clone()).is_ok(), "{query} {filter}");
+    }
+    for (query, filter, named) in [
+        (
+            "lost",
+            json!({"step":step}),
+            "No other query takes a filter",
+        ),
+        (
+            "vertices",
+            json!({"type":"line"}),
+            "step and body_step for vertices",
+        ),
+        (
+            "edges",
+            json!({"type":"cylinder"}),
+            "filter.type of an edge",
+        ),
+        ("faces", json!({"type":"circle"}), "of a face plane"),
+        ("faces", json!({"type":"plane","radius_mm":4}), "radius_mm"),
+    ] {
+        let refused = parse(query, filter.clone());
+        assert!(
+            matches!(&refused, Err(Error::Input(why)) if why.contains(named)),
+            "{query} {filter}: {refused:?}"
+        );
+    }
+    let unknown = parse("faces", json!({"kind":"plane"}));
+    assert_eq!(unknown.unwrap_err().code(), "invalid");
 }

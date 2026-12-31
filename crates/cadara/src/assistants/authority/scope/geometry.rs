@@ -1,5 +1,5 @@
-//! An offset is permission to continue one query. A selection is backed by
-//! exact geometry evidence. Neither a row position nor an ID suffices alone.
+//! Any page of the current snapshot may be read, in any order. A selection is
+//! backed by exact geometry evidence. Neither a row position nor an ID suffices alone.
 use super::super::super::design::inspection::{self, Kind};
 use super::{
     Error, Evidence, GeometryKey, Project, Scope, Selection, SelectionKind, Tool, Uuid, Value,
@@ -8,16 +8,13 @@ use super::{
 use desktop_mcp::policy::GeometryQuery;
 use model_cache::ModelCache;
 use modeling_module::topo::name::SubshapeKind;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 const MAX_KEY: usize = 64 * 1024;
 const MAX_RETAINED: usize = 8 * 1024 * 1024;
-const MAX_PAGES: usize = 4096;
 
 // Only enumeration queries can page. Measurement inputs are checked
 // separately and never turn into cursors.
-#[derive(Clone, Debug, Eq, PartialEq, Hash)]
 struct Page {
     document: Uuid,
     path: Box<[Uuid]>,
@@ -66,17 +63,6 @@ impl Page {
             _ => false,
         }
     }
-
-    fn bytes(&self) -> usize {
-        size_of::<Self>() + size_of_val(&*self.path)
-    }
-}
-
-#[derive(Default)]
-pub(super) struct Pages {
-    // None marks an allowed continuation whose reply has not been issued.
-    issued: HashMap<Page, Option<Box<[Uuid]>>>,
-    retained: usize,
 }
 
 pub(super) fn pick(snapshot: Uuid, key: &GeometryKey) -> Selection {
@@ -98,11 +84,10 @@ pub(super) fn pick(snapshot: Uuid, key: &GeometryKey) -> Selection {
     }
 }
 
-/// Only the requested inputs and previously issued opaque IDs go to a worker.
+/// Only the requested inputs go to a worker.
 pub(in super::super) struct Geometry {
     snapshot: Uuid,
     inputs: Vec<GeometryKey>,
-    prior: Option<Box<[Uuid]>>,
 }
 
 impl Scope {
@@ -120,12 +105,7 @@ impl Scope {
         else {
             return Err(Error::Invalid);
         };
-        let page = Page::new(tool)?;
-        let issued = self.geometry.issued.get(&page);
-        if page.offset != 0 && (requested.is_none() || issued.is_none()) {
-            return Err(Error::Stale);
-        }
-        let prior = issued.cloned().flatten();
+        Page::new(tool)?;
         let inputs = first
             .iter()
             .chain(second)
@@ -140,102 +120,70 @@ impl Scope {
             })
             .collect::<Result<_, _>>()?;
         let snapshot = self.token(requested)?;
-        Ok((
-            snapshot,
-            Geometry {
-                snapshot,
-                inputs,
-                prior,
-            },
-        ))
+        Ok((snapshot, Geometry { snapshot, inputs }))
     }
 
     // Called after the live grant, revision, response size and channel have
-    // all been checked. Check every key and the whole budget before publishing.
+    // all been checked. An element that already has an ID in this snapshot,
+    // from a page with another filter or offset, keeps it in its row and
+    // leaves `picks`. Returns what the new ones make the scope retain.
     pub(super) fn publish_geometry(
-        &mut self,
+        &self,
         tool: &Tool,
-        result: &Value,
-        picks: &[(Selection, Evidence)],
-    ) -> Result<(), Error> {
+        result: &mut Value,
+        picks: &mut Vec<(Selection, Evidence)>,
+    ) -> Result<usize, Error> {
         let page = Page::new(tool)?;
         if matches!(
             page.query,
             GeometryQuery::Measure | GeometryQuery::Properties
         ) {
             return if picks.is_empty() && result["next_offset"].is_null() {
-                Ok(())
+                Ok(self.retained)
             } else {
                 Err(Error::Failed)
             };
         }
-        let items = result["items"].as_array().ok_or(Error::Failed)?;
+        let next = result["next_offset"].clone();
+        let items = result["items"].as_array_mut().ok_or(Error::Failed)?;
         if items.len() > PAGE_SIZE {
             return Err(Error::TooLarge);
         }
-        let next = if result["next_offset"].is_null() {
-            None
-        } else {
+        if !next.is_null() {
             let offset = page
                 .offset
                 .checked_add(items.len())
                 .ok_or(Error::TooLarge)?;
-            if items.is_empty() || result["next_offset"].as_u64() != Some(offset as u64) {
+            if items.is_empty() || next.as_u64() != Some(offset as u64) {
                 return Err(Error::Failed);
             }
-            Some(Page {
-                offset,
-                ..page.clone()
-            })
-        };
-        let pages = &mut self.geometry;
-        let known = pages.issued.get(&page);
-        if let Some(Some(ids)) = known {
-            // A second worker may have finished first. Never overwrite its
-            // handles or bind a reordered row to the old geometry.
-            if ids.len() != picks.len()
-                || !ids
-                    .iter()
-                    .zip(picks)
-                    .all(|(id, pair)| self.picks.get(id) == Some(pair))
-            {
-                return Err(Error::Stale);
-            }
-            if next.as_ref().is_some_and(|p| !pages.issued.contains_key(p)) {
-                return Err(Error::Stale);
-            }
-            return Ok(());
         }
-        let mut bytes = pages.retained;
-        let mut count = pages.issued.len();
-        for cursor in std::iter::once(&page).chain(&next) {
-            if !pages.issued.contains_key(cursor) {
-                bytes = bytes.saturating_add(cursor.bytes());
-                count += 1;
-            }
-        }
-        for (selection, evidence) in picks {
-            let Evidence::Geometry(key) = evidence else {
+        let mut bytes = self.retained;
+        let mut fresh: Vec<(Selection, Evidence)> = Vec::with_capacity(picks.len());
+        for (index, (selection, evidence)) in std::mem::take(picks).into_iter().enumerate() {
+            let Evidence::Geometry(key) = &evidence else {
                 return Err(Error::Failed);
             };
+            let same =
+                |pair: &&(Selection, Evidence)| pair.0.kind == selection.kind && pair.1 == evidence;
+            let known = self.picks.values().find(same);
+            if let Some((known, _)) = known.or_else(|| fresh.iter().find(same)) {
+                items.get_mut(index).ok_or(Error::Failed)?["selection"] = serde_json::json!(known);
+                continue;
+            }
             if self.picks.contains_key(&selection.id) {
                 return Err(Error::Stale);
             }
             bytes = bytes.saturating_add(key.retained_bytes()).saturating_add(
                 size_of_val(&selection.path[..]) + size_of::<Selection>() + size_of::<Uuid>(),
             );
+            fresh.push((selection, evidence));
         }
-        if count > MAX_PAGES || bytes > MAX_RETAINED {
+        if bytes > MAX_RETAINED {
             return Err(Error::TooLarge);
         }
-        pages.retained = bytes;
-        pages
-            .issued
-            .insert(page, Some(picks.iter().map(|(p, _)| p.id).collect()));
-        if let Some(next) = next {
-            pages.issued.entry(next).or_default();
-        }
-        Ok(())
+        *picks = fresh;
+        Ok(bytes)
     }
 }
 
@@ -272,25 +220,15 @@ impl Geometry {
         if items.len() != keys.len() || items.len() > PAGE_SIZE {
             return Err(Error::Failed);
         }
-        if self
-            .prior
-            .as_ref()
-            .is_some_and(|ids| ids.len() != keys.len())
-        {
-            return Err(Error::Stale);
-        }
-        for (index, (row, key)) in items.iter_mut().zip(keys).enumerate() {
+        for (row, key) in items.iter_mut().zip(keys) {
             if !page.accepts(&key) {
                 return Err(Error::Stale);
             }
             if key.retained_bytes() > MAX_KEY {
                 return Err(Error::TooLarge);
             }
-            let mut selection = pick(self.snapshot, &key);
+            let selection = pick(self.snapshot, &key);
             let evidence = Evidence::Geometry(Box::new(key));
-            if let Some(ids) = &self.prior {
-                selection.id = ids[index];
-            }
             let object = row.as_object_mut().ok_or(Error::Failed)?;
             if object
                 .insert("selection".to_owned(), serde_json::json!(selection))

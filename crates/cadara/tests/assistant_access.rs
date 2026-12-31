@@ -1944,8 +1944,9 @@ mod extrude {
                 main,
                 "snapshot",
                 json!({"document":b.document,"offset":32,"snapshot":snapshot["snapshot"]})
-            ),
-            Err(Error::Stale)
+            )
+            .unwrap()["result"]["items"],
+            json!([])
         );
         let operations = json!([
           {"op":"change_extrude","document":a.document,"step":pick,"distance_mm":7,"as":"depth"},

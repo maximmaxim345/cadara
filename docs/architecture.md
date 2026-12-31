@@ -3456,8 +3456,8 @@ For exact measurements, `design_tools::inspection` walks committed placements
 through the model cache. It transforms measurements into the root document's
 frame. The worker keeps kernel objects local. The window retains bounded
 selection evidence in `authority/scope/geometry.rs`, including the placement
-path and the source state. It checks each continuation against the original
-query and each pick against its issued snapshot. A measurement resolves
+path and the source state. Any page of the current snapshot can be read in
+any order, and each pick is checked against its issued snapshot. A measurement resolves
 the exact item again on the worker before calling the shared measuring code.
 
 The integration tests in `desktop-mcp/tests` drive the executable and

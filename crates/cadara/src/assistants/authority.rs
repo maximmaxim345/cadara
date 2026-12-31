@@ -475,27 +475,9 @@ impl Authority {
         }
         let branch = grant.target.branch;
         let (token, geometry) = match call.tool() {
-            Tool::Snapshot {
-                snapshot,
-                document,
-                lookup,
-                offset,
-            } => (
-                Some(
-                    grant
-                        .scope
-                        .snapshot(*snapshot, *document, *lookup, *offset)?,
-                ),
-                None,
-            ),
-            Tool::DrawingItems {
-                document,
-                snapshot,
-                offset,
-            } => (
-                Some(grant.scope.drawing(*snapshot, *document, *offset)?),
-                None,
-            ),
+            Tool::Snapshot { snapshot, .. } | Tool::DrawingItems { snapshot, .. } => {
+                (Some(grant.scope.token(*snapshot)?), None)
+            }
             Tool::Geometry { snapshot, .. } => {
                 let (token, query) = grant.scope.geometry(*snapshot, call.tool())?;
                 (Some(token), Some(query))
@@ -588,7 +570,7 @@ impl Authority {
             if done.token.is_some() {
                 grant
                     .scope
-                    .publish(done.picks, done.call.tool(), &response["result"])?;
+                    .publish(done.picks, done.call.tool(), &mut response["result"])?;
             }
             return Ok(response);
         }

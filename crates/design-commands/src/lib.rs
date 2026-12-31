@@ -14,6 +14,7 @@ mod batch;
 pub mod datum;
 pub mod drawing_edit;
 mod exposure;
+mod geometry;
 mod named;
 mod names;
 pub mod part_edit;
@@ -21,6 +22,7 @@ pub mod sketch_edit;
 
 pub use batch::{Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
 pub use exposure::Exposure;
+pub use geometry::{GeometryFilter, GeometryType};
 pub use names::{quoted, sentence};
 const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
@@ -34,6 +36,20 @@ where
 {
     let name = <String as serde::Deserialize>::deserialize(input)?;
     T::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(name))
+}
+
+// An optional input is left out or has a value. An explicit null is neither.
+fn given<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
+// [`given`] for a field advertised as a string, as [`string_enum`].
+fn given_name<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    string_enum(input).map(Some)
 }
 
 /// A positive model length in millimeters, including the endpoints.

@@ -158,6 +158,11 @@ pub fn assembly() -> Value {
 }
 
 #[must_use]
+pub fn geometry_filter() -> Value {
+    inline::<crate::GeometryFilter>()
+}
+
+#[must_use]
 pub fn sample_motion() -> Value {
     inline::<assembly_edit::Sample>()
 }

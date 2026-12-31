@@ -148,9 +148,9 @@ impl Aliases {
 #[derive(Default)]
 pub(super) struct Scope {
     snapshot: Option<Uuid>,
-    continuations: BTreeSet<(Uuid, Option<Uuid>, usize)>,
     picks: HashMap<Uuid, (Selection, Evidence)>,
-    geometry: geometry::Pages,
+    // The bytes the evidence of geometry picks takes.
+    retained: usize,
     drawings: drawing::Pages,
 }
 
@@ -294,20 +294,9 @@ impl Scope {
         Ok(())
     }
 
-    pub fn snapshot(
-        &mut self,
-        requested: Option<Uuid>,
-        document: Uuid,
-        lookup: Option<Uuid>,
-        offset: usize,
-    ) -> Result<Uuid, Error> {
-        if offset > 0 && !self.continuations.contains(&(document, lookup, offset)) {
-            return Err(Error::Stale);
-        }
-        self.token(requested)
-    }
-
-    fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
+    /// The snapshot a page belongs to. Every page of the current one may be
+    /// read in any order, since the first page of any query is open as well.
+    pub fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
         if requested.is_some() && self.snapshot != requested {
             return Err(Error::Outdated(untranslated("This snapshot is not the current one. It ends when the design changes, also with your own write. Call again without snapshot and offset and use the new selections.").to_owned()));
         }
@@ -316,10 +305,14 @@ impl Scope {
 
     pub fn publish(
         &mut self,
-        picks: Vec<(Selection, Evidence)>,
+        mut picks: Vec<(Selection, Evidence)>,
         tool: &Tool,
-        result: &Value,
+        result: &mut Value,
     ) -> Result<(), Error> {
+        let retained = match tool {
+            Tool::Geometry { .. } => self.publish_geometry(tool, result, &mut picks)?,
+            _ => self.retained,
+        };
         if self.picks.len()
             + picks
                 .iter()
@@ -330,26 +323,13 @@ impl Scope {
             return Err(Error::TooLarge);
         }
         match tool {
-            Tool::Snapshot {
-                document,
-                lookup,
-                offset,
-                ..
-            } => {
-                if !result["next_offset"].is_null() {
-                    let next = (*document, *lookup, offset + PAGE_SIZE);
-                    if self.continuations.len() >= 4096 && !self.continuations.contains(&next) {
-                        return Err(Error::TooLarge);
-                    }
-                    self.continuations.insert(next);
-                }
-            }
+            Tool::Snapshot { .. } | Tool::Geometry { .. } => {}
             Tool::DrawingItems {
                 document, offset, ..
             } => self.publish_drawing(*document, *offset, result, &picks)?,
-            Tool::Geometry { .. } => self.publish_geometry(tool, result, &picks)?,
             _ => return Err(Error::Invalid),
         }
+        self.retained = retained;
         for pair in picks {
             self.picks.entry(pair.0.id).or_insert(pair);
         }

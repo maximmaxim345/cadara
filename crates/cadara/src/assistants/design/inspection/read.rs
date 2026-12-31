@@ -175,6 +175,14 @@ fn dependents(model: &Inspection<'_>, step: uuid::Uuid, offset: usize) -> Result
     Ok(json!({"items":items,"next_offset":next}))
 }
 
+const fn unweighed(reason: &materials::Unweighed) -> &'static str {
+    match reason {
+        materials::Unweighed::NoMaterial(_) => "no_material",
+        materials::Unweighed::NoDensity(_) => "no_density",
+        materials::Unweighed::Unowned => "no_solid",
+    }
+}
+
 /// Answer a geometry query and return the keys for any new picks.
 ///
 /// # Errors
@@ -192,6 +200,7 @@ pub fn read(
         offset,
         sketch,
         step,
+        filter,
         second,
         ..
     } = tool
@@ -242,13 +251,7 @@ pub fn read(
             }
             match p.mass_g {
                 Ok(mass) => value["mass_g"] = json!(mass),
-                Err(reason) => {
-                    value["mass_unavailable"] = json!(match reason {
-                        materials::Unweighed::NoMaterial(_) => "no_material",
-                        materials::Unweighed::NoDensity(_) => "no_density",
-                        materials::Unweighed::Unowned => "no_solid",
-                    });
-                }
+                Err(reason) => value["mass_unavailable"] = json!(unweighed(&reason)),
             }
             return plain(value);
         }
@@ -275,7 +278,10 @@ pub fn read(
         Query::Lost => Kind::Lost,
         Query::Properties | Query::Measure => return Err(Error::Invalid),
     };
-    let (keys, next) = model.page(kind, *offset).map_err(lookup)?;
+    let every = design_tools::commands::GeometryFilter::default();
+    let (keys, next) = model
+        .page_of(kind, filter.as_deref().unwrap_or(&every), *offset)
+        .map_err(lookup)?;
     let items = keys
         .iter()
         .map(|key| describe(view, &model, key))

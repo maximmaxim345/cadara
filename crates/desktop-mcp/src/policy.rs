@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use design_commands::hidden;
 pub use design_commands::{
-    assembly_edit, datum, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm, Operation,
-    Selection, SelectionKind, StepTarget, MAX_OPERATIONS,
+    assembly_edit, datum, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm,
+    GeometryFilter, GeometryType, Operation, Selection, SelectionKind, StepTarget, MAX_OPERATIONS,
 };
 
 mod geometry;
@@ -188,6 +188,7 @@ pub enum Tool {
         offset: usize,
         sketch: Option<Uuid>,
         step: Option<Uuid>,
+        filter: Option<Box<GeometryFilter>>,
         first: Option<Selection>,
         second: Option<Selection>,
     },
@@ -295,11 +296,16 @@ fn document_name(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || " _-.()".contains(c))
 }
 
-fn valid_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> bool {
-    !document.is_nil()
-        && snapshot.is_none_or(|id| !id.is_nil())
-        && offset <= MAX_OFFSET
-        && (offset == 0 || snapshot.is_some())
+fn check_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> Result<(), Error> {
+    schema(!document.is_nil() && snapshot.is_none_or(|id| !id.is_nil()) && offset <= MAX_OFFSET)?;
+    if offset > 0 && snapshot.is_none() {
+        return Err(Error::input(untranslated("offset needs the snapshot of an earlier page. Pass the snapshot and next_offset of that answer, or leave out offset to start at the first page.")));
+    }
+    Ok(())
+}
+
+fn schema(fits: bool) -> Result<(), Error> {
+    fits.then_some(()).ok_or(Error::Invalid)
 }
 
 impl Tool {
@@ -338,13 +344,34 @@ impl Tool {
         }
     }
 
-    fn valid(&self) -> bool {
+    fn check(&self) -> Result<(), Error> {
         match self {
+            Self::Geometry { .. } => geometry::check(self),
+            Self::DrawingItems {
+                document,
+                snapshot,
+                offset,
+            } => check_page(*document, *snapshot, *offset),
+            Self::Snapshot {
+                document,
+                snapshot,
+                offset,
+                lookup,
+            } => {
+                check_page(*document, *snapshot, *offset)?;
+                schema(lookup.is_none_or(|id| !id.is_nil()))
+            }
+            _ => schema(self.fits_schema()),
+        }
+    }
+
+    fn fits_schema(&self) -> bool {
+        match self {
+            Self::Geometry { .. } | Self::DrawingItems { .. } | Self::Snapshot { .. } => false,
             Self::RequestExport {
                 document, revision, ..
             } => !document.is_nil() && !revision.is_nil(),
             Self::ExportFile { handle } => !handle.is_nil(),
-            Self::Geometry { .. } => geometry::valid(self),
             Self::Sketch {
                 document,
                 sketch,
@@ -355,20 +382,9 @@ impl Tool {
                 parameter,
             } => !document.is_nil() && parameter.is_none_or(|id| !id.is_nil()),
             Self::SampleMotion { document, motion } => !document.is_nil() && motion.valid(),
-            Self::DrawingItems {
-                document,
-                snapshot,
-                offset,
-            } => valid_page(*document, *snapshot, *offset),
             Self::Render(request) => request.valid(),
             Self::RenderSheet(request) => request.valid(),
             Self::RenderSketch(request) => request.valid(),
-            Self::Snapshot {
-                document,
-                snapshot,
-                offset,
-                lookup,
-            } => valid_page(*document, *snapshot, *offset) && lookup.is_none_or(|id| !id.is_nil()),
             Self::StageChunk { index, .. } if *index >= MAX_OPERATIONS => false,
             Self::Batch { operations, .. } | Self::StageChunk { operations, .. } => {
                 !operations.is_empty()
@@ -477,9 +493,7 @@ impl Call {
         };
         let request = fields.remove("request_id");
         let tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
-        if !tool.valid() {
-            return Err(Error::Invalid);
-        }
+        tool.check()?;
         let edit = if tool.writes()
             || matches!(
                 tool,

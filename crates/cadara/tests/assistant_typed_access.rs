@@ -508,8 +508,9 @@ fn drawing_projection_must_have_been_issued_and_must_match_the_grant() {
         w.call(
             "drawing_items",
             json!({"document":doc,"snapshot":token,"offset":32})
-        ),
-        Err(Error::Stale)
+        )
+        .unwrap()["result"]["items"],
+        json!([])
     );
     // Knowing a perfectly valid projected ID and snapshot is insufficient.
     // It must have been issued through this grant, after the delivery check.

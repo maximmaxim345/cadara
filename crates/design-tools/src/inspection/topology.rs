@@ -3,6 +3,7 @@
 use super::{
     unique, Ambiguous, GeometryKey, Inspection, LookupError, Stale, TooLarge, Unavailable,
 };
+use design_commands::{GeometryFilter, GeometryType};
 use modeling_module::{
     body::{BodyId, PieceMark},
     operation::{
@@ -18,6 +19,7 @@ use modeling_module::{
 };
 use nalgebra::Point3;
 use occara::shape::Shape;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,6 +160,26 @@ pub fn same_name(earlier: &BuiltModel, picked: &TopoRef) -> Option<TopoRef> {
     Some(neighbors.placed(neighbors.reference(shape)?, shape))
 }
 
+fn keeps(filter: &GeometryFilter, geometry: Geometry) -> bool {
+    let (kind, radii) = match geometry {
+        Geometry::Plane { .. } => (Some(GeometryType::Plane), [None; 2]),
+        Geometry::Cylinder { radius, .. } => (Some(GeometryType::Cylinder), [Some(radius), None]),
+        Geometry::Cone { .. } => (Some(GeometryType::Cone), [None; 2]),
+        Geometry::Sphere { radius } => (Some(GeometryType::Sphere), [Some(radius), None]),
+        Geometry::Torus { major, minor, .. } => {
+            (Some(GeometryType::Torus), [Some(major), Some(minor)])
+        }
+        Geometry::OtherSurface => (Some(GeometryType::OtherSurface), [None; 2]),
+        Geometry::Line { .. } => (Some(GeometryType::Line), [None; 2]),
+        Geometry::Circle { radius, .. } => (Some(GeometryType::Circle), [Some(radius), None]),
+        Geometry::OtherCurve => (Some(GeometryType::OtherCurve), [None; 2]),
+        Geometry::Point | Geometry::Unknown => (None, [None; 2]),
+    };
+    (filter.geometry.is_none() || filter.geometry == kind)
+        && (filter.radius_mm.is_none()
+            || radii.into_iter().flatten().any(|r| filter.takes_radius(r)))
+}
+
 fn profile(id: Uuid, sketch: &Sketch) -> Result<Profile, LookupError> {
     let profile = build_profile(id, sketch);
     if profile.too_large {
@@ -236,22 +258,50 @@ impl Inspection<'_> {
         kind: Kind,
         offset: usize,
     ) -> Result<(Vec<GeometryKey>, Option<usize>), LookupError> {
+        self.page_of(kind, &GeometryFilter::default(), offset)
+    }
+
+    /// Like [`Inspection::page`], for the bodies and subshapes `filter` keeps. The offset
+    /// counts only those.
+    ///
+    /// # Errors
+    /// Like [`Inspection::page`].
+    pub fn page_of(
+        &self,
+        kind: Kind,
+        filter: &GeometryFilter,
+        offset: usize,
+    ) -> Result<(Vec<GeometryKey>, Option<usize>), LookupError> {
         let model = &self.model;
         match kind {
             Kind::Body => {
-                self.collect_page(model.bodies.iter(), offset, |body| self.body(&body.id))
+                let bodies = model
+                    .bodies
+                    .iter()
+                    .filter(|b| filter.step.is_none_or(|step| b.id.step == step));
+                self.collect_page(bodies, offset, |body| self.body(&body.id))
             }
             Kind::Topology(want) => {
                 if !model.occurrences.is_empty() {
                     return Err(Stale);
                 }
+                let inside = filter.body_step.map(|step| self.shapes_of(step, want));
                 let shapes = model
                     .names
                     .named()
                     .filter(|(name, _)| name.kind == want)
+                    .filter(|(name, _)| filter.step.is_none_or(|step| name.step == step))
                     .flat_map(|(name, live)| {
                         live.iter()
                             .filter(move |s| model.names.name_of(&s.shape) == Some(name))
+                    })
+                    .filter(|s| keeps(filter, s.fingerprint.geometry))
+                    .filter(|s| {
+                        inside.as_ref().is_none_or(|shapes| {
+                            shapes
+                                .get(&s.shape.identity_hash())
+                                .is_some_and(|alike| alike.iter().any(|b| b.is_same(&s.shape)))
+                        })
                     });
                 self.collect_page(shapes, offset, |live| self.subshape(&live.shape))
             }
@@ -262,6 +312,26 @@ impl Inspection<'_> {
             }
             Kind::Lost => self.collect_page(model.lost_picks.iter(), offset, |p| self.lost(p)),
         }
+    }
+
+    /// The subshapes of the bodies `step` made, by the hash of their identity.
+    fn shapes_of(&self, step: Uuid, kind: SubshapeKind) -> HashMap<u64, Vec<Shape>> {
+        let mut found: HashMap<_, Vec<_>> = HashMap::new();
+        let bodies = self.model.bodies.iter().filter(|b| b.id.step == step);
+        for body in bodies {
+            let shapes: Vec<_> = match kind {
+                SubshapeKind::Face => body.shape.faces().map(|f| Shape::from_face(&f)).collect(),
+                SubshapeKind::Edge => body.shape.edges().map(|e| Shape::from_edge(&e)).collect(),
+                SubshapeKind::Vertex => {
+                    let vertices = body.shape.vertices();
+                    vertices.map(|v| Shape::from_vertex(&v)).collect()
+                }
+            };
+            for shape in shapes {
+                found.entry(shape.identity_hash()).or_default().push(shape);
+            }
+        }
+        found
     }
 
     fn collect_page<T>(

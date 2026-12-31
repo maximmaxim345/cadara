@@ -338,34 +338,83 @@ fn measurements_accept_two_real_placements_and_reject_swapped_paths_and_kinds() 
 }
 
 #[test]
-fn geometry_continuations_are_bound_to_the_complete_query() {
+fn any_page_of_the_current_snapshot_can_be_read_in_any_order() {
     let mut f = Fixture::new();
     let (root, part) = f.part(0.);
     f.cube(part, 3., 3);
     f.cube(part, 6., 5);
-    let (other, _) = f.part(9.);
     let mut w = Window::for_fixture(&f);
     let channel = w.view("A");
     let read = w
         .read(channel, json!({"query":"edges","document":root}))
         .unwrap();
-    let next = &read["result"]["next_offset"];
-    assert_eq!(next, 32);
-    let continuation =
-        json!({"document":root,"query":"edges","offset":next,"snapshot":read["snapshot"]});
-    for (field, forged) in [
-        ("document", json!(other)),
-        ("query", json!("vertices")),
-        ("offset", json!(1)),
-        ("path", json!([Uuid::new_v4()])),
-    ] {
-        let mut bad = continuation.clone();
-        bad[field] = forged;
-        assert!(matches!(w.begin(channel, bad), Err(Error::Stale)));
-    }
-    let result = w.read(channel, continuation.clone()).unwrap();
-    assert_eq!(result["result"]["items"].as_array().unwrap().len(), 4);
-    assert_eq!(w.read(channel, continuation).unwrap(), result);
+    assert_eq!(read["result"]["next_offset"], 32);
+    let page = |query: &str, offset: usize| json!({"document":root,"query":query,"offset":offset,"snapshot":read["snapshot"]});
+    let count = |answer: &Value| answer["result"]["items"].as_array().unwrap().len();
+    // The last page first, then one that overlaps both.
+    let last = w.read(channel, page("edges", 32)).unwrap();
+    assert_eq!(count(&last), 4);
+    let middle = w.read(channel, page("edges", 1)).unwrap();
+    assert_eq!(count(&middle), 32);
+    assert_eq!(
+        middle["result"]["items"][0]["id"],
+        read["result"]["items"][1]["id"]
+    );
+    assert_eq!(w.read(channel, page("edges", 32)).unwrap(), last);
+    // Another query of the snapshot needs no first page either.
+    assert_eq!(count(&w.read(channel, page("vertices", 20)).unwrap()), 4);
+    assert_eq!(count(&w.read(channel, page("faces", 500)).unwrap()), 0);
+
+    let mut forged = page("edges", 32);
+    forged["snapshot"] = json!(Uuid::new_v4());
+    let refused = w.begin(channel, forged).err();
+    assert!(
+        matches!(&refused, Some(Error::Outdated(why)) if why.starts_with("This snapshot is not the current one.")),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn a_filter_finds_one_edge_in_one_call() {
+    let mut f = Fixture::new();
+    let (root, part) = f.part(0.);
+    f.cube(part, 3., 3);
+    f.cube(part, 6., 5);
+    let mut w = Window::for_fixture(&f);
+    let channel = w.view("A");
+    let mut read = |query: &str, filter: Value| {
+        let args = json!({"document":root,"query":query,"filter":filter});
+        w.read(channel, args).unwrap()["result"]["items"].clone()
+    };
+    let all = read("bodies", json!({}));
+    let body = all[2]["step"].clone();
+    assert_eq!(all.as_array().unwrap().len(), 3, "{all}");
+    let one = read("bodies", json!({"step":body}));
+    assert_eq!(one.as_array().unwrap().len(), 1);
+    assert_eq!(one[0]["name"], all[2]["name"]);
+    let edges = read("edges", json!({"body_step":body}));
+    assert_eq!(edges.as_array().unwrap().len(), 12);
+    // The same edges keep their selections, so filters never use up the limit of picks.
+    assert_eq!(read("edges", json!({"step":body,"type":"line"})), edges);
+    assert_eq!(read("edges", json!({"type":"circle"})), json!([]));
+    assert_eq!(
+        read("faces", json!({"body_step":body,"type":"plane"}))
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    assert_eq!(
+        read("faces", json!({"type":"cylinder","radius_mm":4})),
+        json!([])
+    );
+    assert_eq!(
+        read("vertices", json!({"body_step":body}))
+            .as_array()
+            .unwrap()
+            .len(),
+        8
+    );
 }
 
 #[test]
@@ -400,7 +449,7 @@ fn an_old_completion_cannot_publish_picks_after_stop_or_reopen() {
     let channel = w.view("A");
     let mut old = args.clone();
     old["snapshot"] = read["snapshot"].clone();
-    assert_eq!(w.read(channel, old), Err(Error::Stale));
+    assert_eq!(w.read(channel, old).unwrap_err().code(), "stale");
     assert_ne!(w.read(channel, args).unwrap()["snapshot"], read["snapshot"]);
 }
 
@@ -430,7 +479,8 @@ fn delayed_workers_cannot_replace_the_first_page_or_outlive_an_edit() {
     };
     let delayed = launch(&mut w);
     let winner = w.read(channel, args.clone()).unwrap();
-    assert_eq!(finish(&mut w, delayed), Err(Error::Stale));
+    // The later answer hands out the picks of the first.
+    assert_eq!(finish(&mut w, delayed).unwrap(), winner);
     assert_eq!(w.read(channel, args.clone()).unwrap(), winner);
     let after_edit = launch(&mut w);
     let view = w.project.create_view(&w.reg).unwrap();

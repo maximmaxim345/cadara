@@ -7,23 +7,9 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 #[derive(Default)]
-pub(super) struct Pages(HashMap<(Uuid, usize), Option<Box<[Uuid]>>>);
+pub(super) struct Pages(HashMap<(Uuid, usize), Box<[Uuid]>>);
 
 impl Scope {
-    pub(in super::super) fn drawing(
-        &mut self,
-        requested: Option<Uuid>,
-        document: Uuid,
-        offset: usize,
-    ) -> Result<Uuid, Error> {
-        if offset != 0
-            && (requested.is_none() || !self.drawings.0.contains_key(&(document, offset)))
-        {
-            return Err(Error::Stale);
-        }
-        self.token(requested)
-    }
-
     pub(super) fn publish_drawing(
         &mut self,
         document: Uuid,
@@ -32,40 +18,35 @@ impl Scope {
         picks: &[(Selection, Evidence)],
     ) -> Result<(), Error> {
         let page = (document, offset);
-        let next = if result["next_offset"].is_null() {
-            None
-        } else {
+        if !result["next_offset"].is_null() {
             let at = offset.checked_add(PAGE_SIZE).ok_or(Error::TooLarge)?;
             if picks.len() != PAGE_SIZE || result["next_offset"].as_u64() != Some(at as u64) {
                 return Err(Error::Failed);
             }
-            Some((document, at))
-        };
+        }
         let pages = &mut self.drawings.0;
-        if let Some(Some(ids)) = pages.get(&page) {
+        if let Some(ids) = pages.get(&page) {
             if ids.len() != picks.len()
                 || !ids
                     .iter()
                     .zip(picks)
                     .all(|(id, pair)| self.picks.get(id) == Some(pair))
-                || next.is_some_and(|p| !pages.contains_key(&p))
             {
                 return Err(Error::Stale);
             }
             return Ok(());
         }
-        if picks.iter().any(|(s, _)| self.picks.contains_key(&s.id)) {
+        // Pages can overlap. A row delivered before has to be the same one.
+        if picks
+            .iter()
+            .any(|pair| self.picks.get(&pair.0.id).is_some_and(|p| p != pair))
+        {
             return Err(Error::Stale);
         }
-        if pages.len() + usize::from(!pages.contains_key(&page)) + usize::from(next.is_some())
-            > 4096
-        {
+        if pages.len() >= 4096 {
             return Err(Error::TooLarge);
         }
-        pages.insert(page, Some(picks.iter().map(|(s, _)| s.id).collect()));
-        if let Some(next) = next {
-            pages.entry(next).or_default();
-        }
+        pages.insert(page, picks.iter().map(|(s, _)| s.id).collect());
         Ok(())
     }
 }
