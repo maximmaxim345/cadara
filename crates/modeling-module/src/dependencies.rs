@@ -959,38 +959,33 @@ impl ModelingOperation {
             Self::Coil(coil) => Some(coil.mode),
             Self::Gear(gear) => Some(gear.mode()),
             Self::Thicken(thicken) => Some(thicken.mode),
-            Self::Lid(_) => Some(ExtrudeMode::NewBody),
+            Self::Lid(_) | Self::Import(_) => Some(ExtrudeMode::NewBody),
             Self::ContourFlange(flange) => Some(flange.mode),
             _ => None,
         }
     }
 }
 
+const fn adds_material(step: &Step) -> bool {
+    matches!(
+        step.operation.material_mode(),
+        Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
+    )
+}
+
 /// Whether a step before `step` in `steps` puts material into the own body.
 pub fn body_before(steps: &[Step], step: Uuid) -> bool {
-    steps.iter().take_while(|s| s.id != step).any(|s| {
-        matches!(s.operation, ModelingOperation::Import(_))
-            || matches!(
-                s.operation.material_mode(),
-                Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
-            )
-    })
+    steps.iter().take_while(|s| s.id != step).any(adds_material)
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, a Split, or a pattern of bodies or of steps adding material.
+/// an Import, a New body step, a Split, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
-    let adds = |step: &Step| {
-        matches!(
-            step.operation.material_mode(),
-            Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
-        )
-    };
     if let ModelingOperation::Pattern(pattern) = &steps[index].operation {
         return match pattern.source() {
             PatternSource::Features(sources) => steps
                 .iter()
-                .any(|step| sources.contains(&step.id) && adds(step)),
+                .any(|step| sources.contains(&step.id) && adds_material(step)),
             PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
         };
     }
@@ -999,7 +994,7 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,
-        Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds),
+        Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds_material),
         _ => false,
     }
 }

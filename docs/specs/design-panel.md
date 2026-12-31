@@ -270,7 +270,9 @@ Delete:
   and will show errors."
 - A step that acts on the body without naming it (a Subtract, a Hole, a
   Shell, a Fillet of the whole body) depends on the deletion when every step
-  before it that makes a body goes or depends on it.
+  before it that makes a body goes or depends on it. An Import counts as
+  a body for both deleting and moving steps. A cut must stay below its
+  only Import, even when the cut uses a sketch on a world plane.
 
 Drafts and the panel:
 - While any draft is open, the panel is in the disabled state above: no select,
