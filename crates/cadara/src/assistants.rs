@@ -315,6 +315,7 @@ impl App {
                         ))
                         .size(TEXT_ROW),
                     )
+                    .push(hint(words::assistants_materials()))
                     .push(button(words::assistants_allow(), Action::Confirm(id)));
             } else {
                 body = body
@@ -325,7 +326,8 @@ impl App {
                     .push(hint(words::assistants_levels(&choice.project.main_name)))
                     .push(hint(words::assistants_start_count(
                         &choice.project.branch_name,
-                    )));
+                    )))
+                    .push(hint(words::assistants_materials()));
                 if !choice.project.has_documents {
                     body = body.push(hint(words::assistants_first_document()));
                 }

@@ -74,6 +74,11 @@ With Own branch there is one exception: the assistant learns how many comments
 people added to the branch it started from since then. It gets this number
 only, not the text, the author, the time or the document. The box says so
 before you choose.
+An assistant that can edit may also add, change and delete the materials of
+the project, on its branch only. They belong to no single document, so this
+goes further than editing documents, and the box says so before you choose and
+again in the question for Main. Every grant ends with the app, so none from an
+earlier version carries this over unsaid.
 
 Switching tabs or branches leaves access pinned to the approved branch. Your
 camera, drafts, open tabs and Undo remain yours. On wide windows the **MCP**

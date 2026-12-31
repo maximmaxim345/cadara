@@ -45,6 +45,9 @@ assistants-levels = Own branch starts from this design for review in History. Ma
 # cannot read the branch it started from. It is told a number of comments and nothing else.
 # $branch: name of the open branch, which the own branch starts from, for example Main.
 assistants-start-count = On its own branch, it also learns how many comments people add to “{ $branch }” later, not what they say.
+# Hint under the choice of access and under the question before direct changes. Materials belong to
+# no single document, so this goes further than editing documents.
+assistants-materials = An assistant that can edit may also add, change and delete materials. All documents of the branch share them.
 # Question before allowing direct changes on Main.
 # $label: connection label, for example A107-80C1.
 # $branch: current name of the original main branch, for example Main or Production.
