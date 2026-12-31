@@ -3067,10 +3067,12 @@ them (`import::answer`) and writes what it read to its standard output, as the
 bytes `kept.rs` also keeps between sessions. The app loads those
 (`Shape::read_binary`). The verdict and what was read are memos of the
 `Attachment`, so a rebuild starts no child. An error that says nothing about the
-file (`ImportError::may_pass`: no memory, no child) is dropped from them: the
-walk takes no step over from a walk it failed in, and `ModelCache::read_again`,
-which opening a tab calls, lets go of the models it left incomplete. They stay
-until then, so drawing doesn't start the same read each frame. Weighed against that:
+file (`ImportError::may_pass`: no memory, no child) is dropped from them. For a
+file whose child was cut off, `operation/import.rs` remembers that (`CUT_OFF`), so
+an edit of the part takes the failed step over and starts no child. An import
+(`read_ahead`) and `ModelCache::read_again`, which opening a tab calls, forget it.
+The latter also lets go of the models of that document the error left incomplete. They
+stay until then, so drawing doesn't start the same read each frame. Weighed against that:
 
 - *A child that only says whether it survived, and the app reads the file again.*
   A large file would be read twice, 9 s each time for 49 MB, and the
@@ -3097,8 +3099,9 @@ by the child, so it guards against a damaged answer, not against a child that
 somebody took over: the kernel in the app trusts the shapes in it.
 
 `step_reader/turns.rs` lets reads run at once as far as their files fit a part of
-the memory together, in the order they came. A read that has its turn waits for
-no other one, so all come to an end. `crates/model-io/tests/own_program.rs` starts a
+the memory together, in the order they came. It guesses what a file needs from its
+size until a read of it told how much its child took (`step_reader/peak.rs`). A read
+that has its turn waits for no other one, so all come to an end. `crates/model-io/tests/own_program.rs` starts a
 program and its child as the app does, and `ci/release-smoke.sh` has the app that
 ships read a STEP file on each system.
 
@@ -3136,11 +3139,17 @@ gets the triangles of an STL file once they are checked.
    as `Standard_OutOfMemory`, since ending there would end the app.
 5. A shape from a damaged STEP file that the reader took can still crash a
    later step, an export or the mesher, in the app's process, or keep it busy
-   until Stop. The known cause, points that are no numbers, is refused
-   (`Shape::is_finite`, called by `occara::step`): each of 40 crashing files among
-   3500 had one, and no other shape did. `Shape::is_valid` refuses shapes that work,
-   and takes up to half as long as the read. `crates/model-io/tests/step_fuzz.rs` builds, meshes,
-   fillets, offsets and exports files with random changes to look for other causes.
+   until Stop. The known cause, numbers that are none or too large, is refused while
+   a file is read: each of 40 crashing files among 3500 had one, and no other shape did.
+   `is_usable` in `cpp/step.cpp` has the kernel write each solid as text to a stream that
+   looks at every number and keeps none. So whatever the kernel can save is looked at, and
+   a kind of curve or surface it can't save counts as unusable. The check is
+   part of the reader's version (`STEP_READER`), so a change to it drops kept reads.
+   A solid that fails stays in its place without faces, as names go by position.
+   Shapes skewed by a large number can still keep a build, a fillet or an offset busy.
+   `Shape::is_valid` refuses shapes that work, and takes up to half as long as the read.
+   `crates/model-io/tests/step_fuzz.rs` builds, meshes, fillets, offsets and exports
+   files with random changes, and builds files with odd numbers, to look for other causes.
 
 `Shape`, `Mesh` and the geometry types are `unsafe impl Send + Sync`
 (`src/shape.rs`, `src/geom.rs`). `crates/occara/tests/thread_safety.rs`

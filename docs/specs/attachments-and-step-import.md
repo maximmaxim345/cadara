@@ -320,29 +320,38 @@ thumbnail and an export, and also for a file the app wrote itself.
   Time the computer sleeps doesn't count. `Stop` of an import ends the child at once.
   `Stop` of a build leaves the step out at once, but its child reads on until it
   is done or its time is up, since another part may wait for the same file.
-- A file can give points that are no numbers, such as after a number too large to
-  hold. The kernel reads and draws such a shape, but a fillet, an offset or a STEP
-  export of it crashes. The child looks for such points, and the file counts as
-  damaged. No healthy file has them. The kernel's own check of a shape
-  (`BRepCheck`) refuses no file, since shapes that work well can fail it.
+- A file can give numbers no shape can have, such as after a number too large to
+  hold, or ones above 1e10 (in mm), with which a build can take all memory or
+  crash. The child looks at every number a solid holds: its points, curves and
+  surfaces of every kind, curves on surfaces, triangles and placements. A part of
+  the file with such a number is damaged. It comes in without its shape, and the
+  other parts as usual. The import and the step say which: "Damaged parts of the
+  file come in without a shape: Wheel, Axle. Export the file again from the
+  program it comes from." In an Assembly the damaged part is a Part document whose
+  step says that the file is damaged. A part placed nowhere, since a number of its
+  placement is such a one, is left out and named too. When every part is damaged,
+  the file is. The kernel's own check of a shape (`BRepCheck`) refuses no part,
+  since shapes that work well can fail it.
 - Up to four files are read at once, as long as together they need no more than a
   quarter of the memory of the computer, counting 64 MB and 12 times its size for
-  each file. One that needs more is read alone. The others wait in the order they
-  came.
+  each file, or what its last read took since the app started. One that needs more is
+  read alone. The others wait in the order they came, so small files also wait behind
+  a large one that waits. Without that order small ones could hold it up for good.
 - When the system ends a child, as it does when memory runs out, the message is
   "Reading the imported file was cut off, most likely because memory ran out.
   Close other programs, then import or open it again." This says nothing about the
-  file, so it is not kept: the next import of the file, the next change of the
-  part and opening the part in a tab again read it again.
+  file, so it is not saved, but the app remembers it: a change of the part doesn't
+  read the file again. Importing the file and opening the part in a tab again do.
 - A child that can't be started, or one of another version after an update
   replaced the app's file while it ran, gives "Hinagata could not start reading
   the imported file. Close Hinagata, open it again and retry." It is not kept
   either. The app never reads the file itself instead.
 - On macOS and Linux the app may be moved while it runs, as from Downloads to
   Applications, and still reads files. On Windows it has to be opened again.
-- A child ends when the app does. What it answers may take 64 MB and 8 times the
-  size of its file, far more than any healthy file gives, and one that answers
-  more or nonsense is ended.
+- A child ends when the app does. What it answers may take 1 GB, or a quarter of the
+  memory of the computer where that is more, and a child that answers more or nonsense
+  is ended. The limit only stops a child that went wrong: a small file that
+  places a mirrored part many times gives a large answer, since each placement is a copy.
 - In the browser the worker of the project reads the file. When that crashes, the
   import says "The browser could not read it. It may be damaged, or too large for
   the memory a page gets." A step that ends the worker twice is left out
@@ -353,7 +362,10 @@ thumbnail and an export, and also for a file the app wrote itself.
   during a build"). A crash in an export has no such net. Of 4600 altered files
   about 1000 ended or hung their reader. Fillets, offsets and a STEP export of the
   others crashed for 40, all with points that are no numbers, which the reader
-  refuses now. So none is known that still crashes, but other ones may exist.
+  refuses now. With one odd number in a file, no model of a part the reader took
+  crashed or took all memory. But a build, a later fillet or an offset can still take
+  minutes or never end on a shape that a large number skewed, such as a spline with one
+  point 10 km away. Other files that crash may exist.
 - Only STEP files go through the kernel's reader. STL files, images, DXF files
   and fonts are read by Rust code, which reports a damaged file.
 
