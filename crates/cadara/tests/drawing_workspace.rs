@@ -2967,3 +2967,69 @@ fn a_view_at_full_size_leaves_its_center_lines_out() {
     assert!(cuts(&before) > 0);
     assert_eq!(cuts(&before), cuts(&after), "a cutter would follow them");
 }
+
+#[test]
+fn a_full_size_dxf_keeps_a_hidden_chamfer_under_a_tangent() {
+    use occara::geom::{Point as Corner, Vector};
+    use occara::shape::{AddableToWire, Edge, Shape, Wire};
+    use occara::step::{write, Content, Product};
+
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1400., 900.);
+    shell.msg("newproject:Personal");
+    let corners = [(0., 0.), (40., 0.), (40., 30.), (0., 30.)];
+    let corner = |i: usize| Corner::new(corners[i % 4].0, corners[i % 4].1, 0.);
+    let edges: Vec<_> = (0..4)
+        .map(|i| Edge::line(&corner(i), &corner(i + 1)).unwrap())
+        .collect();
+    let edges: Vec<&dyn AddableToWire> = edges.iter().map(|e| e as _).collect();
+    let block = Wire::new(&edges)
+        .unwrap()
+        .face()
+        .unwrap()
+        .extrude(&Vector::new(0., 0., 20.))
+        .unwrap();
+    let at = |shape: &Shape, height: f64| {
+        shape
+            .edges()
+            .find(|edge| {
+                let center = edge.centroid().unwrap();
+                center.x().abs() < 1e-6 && (center.z() - height).abs() < 1e-6
+            })
+            .unwrap()
+    };
+    let mut fillet = block.fillet().unwrap();
+    fillet.add(5., &at(&block, 20.)).unwrap();
+    let rounded = fillet.build().unwrap();
+    let mut chamfer = rounded.chamfer().unwrap();
+    chamfer.add(5., &at(&rounded, 0.)).unwrap();
+    let product = Product {
+        name: "Block".into(),
+        content: Content::Part(chamfer.build().unwrap(), None),
+    };
+    let step = shell.projects_dir().join("Block.step");
+    std::fs::write(&step, write(&product).unwrap()).unwrap();
+    shell.import_step(&step);
+    shell.settle();
+    shell.msg("newdrawing");
+    shell.settle();
+    let [without, with] = ["off", "on"].map(|setting| {
+        shell.workspace_msg("editview:0");
+        shell.workspace_msg("viewfrom:top");
+        shell.workspace_msg("hidden:on");
+        shell.workspace_msg(&format!("tangent:{setting}"));
+        shell.workspace_msg("accept");
+        shell.settle();
+        shell.workspace_msg("export");
+        shell.workspace_msg("exportformat:dxf");
+        shell.workspace_msg("exportcontents:0");
+        shell.settle();
+        let file = Written::new("dxf");
+        file.export(&mut shell);
+        file.read()
+    });
+    let (_, entities) = without.split_once("\nENTITIES\n").unwrap();
+    assert_eq!(entities.matches("\nHIDDEN\n").count(), 1);
+    assert_eq!(with, without);
+}

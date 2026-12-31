@@ -630,6 +630,7 @@ they are made of, with a number for each that stands at the part in the view too
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
   the trails of an exploded view. Tangent edges, center marks, center lines, hatching, the lines of
   sections and dimensions are left out, since a cutter would follow them.
+  A hidden edge under a tangent on the sheet remains a hidden edge in the file.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
   size when they differ) and
