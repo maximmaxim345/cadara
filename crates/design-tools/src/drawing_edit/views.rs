@@ -10,11 +10,10 @@ use drawing_module::tool::{
     ViewEdit, SIDE_GAP,
 };
 use drawing_module::{Area, Direction, Finite, Shows, Side, View};
-use model_cache::ProjectionBudget;
-use model_io::dimension::Writing;
+use model_cache::{ProjectionBudget, ViewParts};
 use modeling_module::{persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -124,6 +123,7 @@ impl Editor<'_> {
                 direction,
                 at: middle(&sheet),
                 explosion: None,
+                left_out: BTreeSet::new(),
             })
         };
         let writes = tool.add_sheet(sheet, view).map_err(refused)?;
@@ -149,12 +149,17 @@ impl Editor<'_> {
             source,
             explosion,
             at,
+            ref left_out,
             ..
         } = base.shows
         else {
             return Err(Error::Invalid);
         };
         let model = crate::inspection::complete(self.cache, self.view, source)?;
+        let placed = &model.occurrences;
+        if !placed.is_empty() && placed.iter().all(|part| left_out.contains(&part.id)) {
+            return Err(refused(drawing_module::tool::Refusal::NothingLeft));
+        }
         if let Some(id) = explosion {
             let saved = self
                 .view
@@ -215,6 +220,7 @@ impl Editor<'_> {
                         direction,
                         at,
                         explosion: None,
+                        left_out: BTreeSet::new(),
                     })
                 }
             }
@@ -290,7 +296,7 @@ impl Editor<'_> {
         let frame = frame_of(direction.into());
         let lines = self
             .cache
-            .drawing_projection(self.view, source, None, frame, false)
+            .drawing_projection(self.view, source, &ViewParts::All, frame, false)
             .map_err(|_| Error::Failed)?;
         let size = model_io::sheet::seen(&lines)
             .size()
@@ -332,11 +338,7 @@ impl Editor<'_> {
     fn marks(&self, sheet: &Sheet, areas: &[(Uuid, Area)], projections: &Projections) -> Vec<Area> {
         model_io::sheet::marks(self.drawing, sheet, areas, |d| {
             let Projection { model, looking, .. } = projections.get(&d.view)?;
-            let writing = Writing {
-                unit: self.drawing.length(),
-                decimals: d.decimals,
-            };
-            let measured = looking.measure(model, &d.measures, writing);
+            let measured = looking.read(model, d, self.drawing.length());
             Some(measured.mark(d.at.map(Finite::get)))
         })
     }
@@ -360,6 +362,7 @@ impl Editor<'_> {
             source_document,
             direction: from,
             explosion,
+            left_out,
             at_mm,
             side: which,
             gap_mm,
@@ -367,6 +370,7 @@ impl Editor<'_> {
             hidden,
             tangent,
             centers,
+            center_lines,
             ..
         } = edit
         else {
@@ -383,8 +387,32 @@ impl Editor<'_> {
             input::ViewScale::Ratio(s) => scale(s).map(Some),
             input::ViewScale::Inherit(_) => Ok(None),
         });
+        let source = source.transpose()?;
+        if let Some(parts) = left_out.as_ref().filter(|parts| !parts.is_empty()) {
+            let model = match (&source, &old.shows) {
+                (Some((_, model)), _) => Arc::clone(model),
+                (None, Shows::Model { source, .. }) => {
+                    crate::inspection::complete(self.cache, self.view, *source)?
+                }
+                (None, Shows::Side { .. }) => return Err(Error::Invalid),
+            };
+            let known = |id: &Uuid| model.occurrences.iter().any(|part| part.id == *id);
+            if !parts.iter().all(known) {
+                return Err(Error::Stale);
+            }
+        }
+        // The parts of a side view are those of its base view.
+        if left_out.is_some() && old.side_of().is_some() {
+            return Err(Error::Invalid);
+        }
+        let source = source.map(|(source, _)| source);
+        let parts = left_out.as_ref().map(|parts| {
+            let parts = parts.iter().copied().collect();
+            self.tool().leaving_out(old.id, source, &parts)
+        });
         Ok(ViewEdit {
-            source: source.transpose()?.map(|(source, _)| source),
+            source,
+            parts: parts.unwrap_or_default(),
             explosion: explosion.map(input::Explosion::id),
             direction: from.map(direction),
             at: at_mm.map(|at| point(sheet, at)).transpose()?,
@@ -394,6 +422,7 @@ impl Editor<'_> {
             hidden: *hidden,
             smooth: *tangent,
             centers: *centers,
+            axes: *center_lines,
         })
     }
 }

@@ -24,13 +24,14 @@ pub struct ViewDrawing {
 }
 
 impl ViewDrawing {
-    /// `lines` as they come. A drawing shows no [`view_lines::LineKind::Smooth`], which is left out
-    /// by not asking for it.
+    /// `lines` as they come, without center lines, which a machine would cut along. A drawing shows
+    /// no [`view_lines::LineKind::Smooth`] either, which is left out by not asking for it.
     #[must_use]
     pub fn of(lines: &[ViewLine]) -> Self {
         let paths = |hidden, trail| {
             lines
                 .iter()
+                .filter(|line| line.kind != LineKind::Axis)
                 .filter(|line| (line.hidden, line.kind == LineKind::Trail) == (hidden, trail))
                 .map(|line| Path2 {
                     curves: vec![curve(&line.curve)],

@@ -607,7 +607,9 @@ const fn view_field(change: &ViewChange) -> Field {
         ViewChange::SetHidden(_) => Field::HiddenLines,
         ViewChange::SetSmooth(_) => Field::TangentEdges,
         ViewChange::SetCenters(_) => Field::CenterMarks,
+        ViewChange::SetAxes(_) => Field::CenterLines,
         ViewChange::SetExplosion(_) => Field::Explosion,
+        ViewChange::SetPartShown { .. } => Field::HiddenParts,
     }
 }
 
@@ -634,8 +636,14 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
                 SheetChange::SetTitle { field, text } => {
                     edit(Field::Title(*field)).value(Value::Text(text.clone()))
                 }
-                SheetChange::Rename(_) => return None,
+                SheetChange::Rename(name) => edit(Field::Name).value(Value::Text(name.clone())),
             }
+        }
+        Tx::MoveSheet { id, before } => {
+            write(Action::Reorder, Item::Sheet, *id).value(Value::Order {
+                before: *before,
+                folder: None,
+            })
         }
         Tx::AddView { sheet, view } => write(Action::Create, Item::View, view.id)
             .within(Some(*sheet))
@@ -645,25 +653,42 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
             }),
         Tx::EditView { id, change } => {
             let mut write = edit(Item::View, view_field(change), *id).within(view_page(*id));
-            if let ViewChange::SetExplosion(explosion) = change {
-                write.value = Some(Value::Explosion(*explosion));
-            }
+            write.value = match change {
+                ViewChange::SetExplosion(explosion) => Some(Value::Explosion(*explosion)),
+                ViewChange::SetPartShown { part, shown } => Some(Value::PartShown {
+                    part: *part,
+                    shown: *shown,
+                }),
+                _ => None,
+            };
             write
         }
         Tx::RemoveView(id) => write(Action::Remove, Item::View, *id).within(view_page(*id)),
-        Tx::AddDimension(d) => write(Action::Create, Item::Dimension, d.id)
-            .within(view_page(d.view))
-            .value(Value::Beside(d.view)),
-        Tx::EditDimension { id, change } => edit(
-            Item::Dimension,
+        // A tolerance of something else than it measures would not show.
+        Tx::AddDimension(d) if d.applied_tolerance() == d.tolerance.as_ref().map(|t| &t.off) => {
+            write(Action::Create, Item::Dimension, d.id)
+                .within(view_page(d.view))
+                .value(Value::Dimension {
+                    view: d.view,
+                    tolerance: d.applied_tolerance().cloned(),
+                    text: d.text.clone(),
+                })
+        }
+        Tx::EditDimension { id, change } => {
+            let edit =
+                |field| edit(Item::Dimension, field, *id).within(dimension_page(drawing, *id));
             match change {
-                DimensionChange::SetMeasures(_) => Field::Measures,
-                DimensionChange::SetPlace(_) => Field::Place,
-                DimensionChange::SetDecimals(_) => Field::Decimals,
-            },
-            *id,
-        )
-        .within(dimension_page(drawing, *id)),
+                DimensionChange::SetMeasures(_) => edit(Field::Measures),
+                DimensionChange::SetPlace(_) => edit(Field::Place),
+                DimensionChange::SetDecimals(_) => edit(Field::Decimals),
+                DimensionChange::SetTolerance(given) => {
+                    edit(Field::Tolerance).value(Value::Tolerance(given.clone()))
+                }
+                DimensionChange::SetText(text) => {
+                    edit(Field::Text).value(Value::OwnText(text.clone()))
+                }
+            }
+        }
         Tx::RemoveDimension(id) => {
             write(Action::Remove, Item::Dimension, *id).within(dimension_page(drawing, *id))
         }
@@ -681,6 +706,6 @@ fn drawing_write(drawing: &Drawing, tx: &DrawingTransaction) -> Option<Write> {
             write(Action::Remove, Item::Note, *id).within(note_page(drawing, *id))
         }
         // No command deletes a sheet or adds one that is not empty.
-        Tx::AddSheet(_) | Tx::RemoveSheet(_) => return None,
+        Tx::AddSheet(_) | Tx::RemoveSheet(_) | Tx::AddDimension(_) => return None,
     })
 }

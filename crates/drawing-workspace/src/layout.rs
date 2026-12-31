@@ -6,7 +6,7 @@ use crate::place::misfit;
 use crate::sheet_view::{PlacedDimension, PlacedNote, PlacedView, Sheet, Shown, UNKNOWN};
 use crate::DrawingWorkspace;
 use drawing_module::{Drawing, Finite, View};
-use model_io::page::{Page, Text};
+use model_io::page::Page;
 use model_io::sheet::{scale_below, Frame};
 use project::ProjectView;
 use std::sync::Arc;
@@ -22,7 +22,9 @@ pub fn subject(drawing: &Drawing, view: &View) -> Option<Subject> {
         source,
         seen,
         smooth: view.smooth,
+        axes: view.axes,
         explosion: drawing.explosion(view.id),
+        left_out: drawing.left_out(view.id).clone(),
     })
 }
 
@@ -31,6 +33,22 @@ pub fn wanted(drawing: &Drawing, sheet: &drawing_module::Sheet) -> Vec<(Uuid, Su
     (sheet.views().iter())
         .filter_map(|view| Some((view.id, subject(drawing, view)?)))
         .collect()
+}
+
+/// A sheet that isn't on screen as it would show.
+#[derive(Debug)]
+pub struct Laid {
+    pub id: Uuid,
+    pub sheet: Sheet,
+    frame: Framed,
+}
+
+impl Laid {
+    pub fn new(id: Uuid, mut sheet: Sheet, made_of: Frame, before: Option<Self>) -> Self {
+        let mut frame = before.map_or_default(|before| before.frame);
+        frame.put_around(&mut sheet, made_of);
+        Self { id, sheet, frame }
+    }
 }
 
 /// The border and the title block of a sheet, what they were made from and what draws them.
@@ -54,11 +72,6 @@ impl Framed {
         sheet.texts.clone_from(&page.texts);
     }
 
-    /// What is written into the title block.
-    pub fn texts(&self) -> &[Text] {
-        self.0.as_ref().map_or(&[], |(_, page, _)| &page.texts)
-    }
-
     pub fn clear(&mut self) {
         self.0 = None;
     }
@@ -68,13 +81,12 @@ impl Lines {
     /// Width and height on paper of `view` of `drawing`, [`UNKNOWN`] until its model is built.
     pub(crate) fn size_on_paper(&self, drawing: &Drawing, view: &View) -> [f64; 2] {
         (subject(drawing, view).zip(drawing.scale_of(view.id)))
-            .and_then(|(subject, scale)| self.size_of(subject, scale))
+            .and_then(|(subject, scale)| self.size_of(&subject, scale))
             .unwrap_or(UNKNOWN)
     }
 
-    /// `sheet` of `drawing` with the newest lines there are and what its dimensions read by them,
-    /// dropping the pictures it no longer shows. The border and the title block come from
-    /// [`Framed`].
+    /// `sheet` of `drawing` with the newest lines there are and what its dimensions read by them.
+    /// The border and the title block come from [`Framed`].
     pub(crate) fn lay_out(
         &mut self,
         dimensions: &mut Dimensions,
@@ -95,10 +107,10 @@ impl Lines {
                 let parent = views.iter().find(|view| view.id == of)?;
                 drawing.rail(view, size, parent.size)
             });
-            let drawn = self.drawn(view, subject, scale);
+            let drawn = self.drawn(view, &subject, scale);
             let own = (sheet.dimensions().iter()).filter(|dimension| dimension.view == view.id);
             let read = own.filter_map(|dimension| {
-                let read = dimensions.read(self, (subject, scale), drawing.length(), dimension);
+                let read = dimensions.read(self, (&subject, scale), drawing.length(), dimension);
                 Some(PlacedDimension {
                     id: dimension.id,
                     measured: read?,
@@ -127,8 +139,6 @@ impl Lines {
         for (view, misfit) in views.iter_mut().zip(misfits) {
             view.misfit = misfit;
         }
-        self.keep_shown();
-        dimensions.keep(|id| (sheet.dimensions().iter()).any(|dimension| dimension.id == id));
         let notes = sheet.notes().iter().map(|note| PlacedNote {
             id: note.id,
             at: note.at.map(Finite::get),

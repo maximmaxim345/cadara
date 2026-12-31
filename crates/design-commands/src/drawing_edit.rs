@@ -5,6 +5,8 @@ use uuid::Uuid;
 
 pub use super::sketch_edit::Target;
 
+/// Most parts a command leaves out of a view.
+pub const MAX_LEFT_OUT: usize = 256;
 /// Most sheets in a drawing after adding a sheet, as for PDF export.
 pub const MAX_SHEETS: usize = 32;
 /// Most views across those sheets.
@@ -73,6 +75,8 @@ options!(Auto { Auto });
 options!(Extent { Width, Height });
 options!(Inherit { Inherit });
 options!(Assembled { Assembled });
+options!(Nothing { None });
+options!(Measured { Measured });
 
 /// An overall dimension requests a measurement of the current view. It
 /// cannot supply any geometry, model references or previous selections.
@@ -137,6 +141,94 @@ impl Paper {
 pub enum Precision {
     Digits(#[cfg_attr(feature = "schema", schemars(range(max = 4)))] u8),
     Auto(Auto),
+}
+
+/// How far a size may be off, in degrees for an angle. The lower limit is negative below the
+/// number. A fit is an ISO 286 code such as H7 or H7/g6, for a length or a diameter.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Tolerance {
+    Symmetric {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.0001, max = 1000)))]
+        symmetric_mm: f64,
+    },
+    SymmetricAngle {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.0001, max = 1000)))]
+        symmetric_deg: f64,
+    },
+    Limits {
+        #[cfg_attr(feature = "schema", schemars(range(min = -1000, max = 1000)))]
+        upper_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1000, max = 1000)))]
+        lower_mm: f64,
+    },
+    LimitsAngle {
+        #[cfg_attr(feature = "schema", schemars(range(min = -1000, max = 1000)))]
+        upper_deg: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1000, max = 1000)))]
+        lower_deg: f64,
+    },
+    Fit {
+        #[cfg_attr(feature = "schema", schemars(length(min = 2, max = 9)))]
+        fit: String,
+    },
+    None(#[serde(deserialize_with = "crate::string_enum")] Nothing),
+}
+
+impl Tolerance {
+    fn valid(&self) -> bool {
+        let limits = |upper: f64, lower: f64| {
+            [upper, lower].iter().all(|limit| limit.abs() <= 1000.0) && upper > lower
+        };
+        match self {
+            Self::Symmetric { symmetric_mm: off } | Self::SymmetricAngle { symmetric_deg: off } => {
+                (0.0001..=1000.0).contains(off)
+            }
+            Self::Limits { upper_mm, lower_mm } => limits(*upper_mm, *lower_mm),
+            Self::LimitsAngle {
+                upper_deg,
+                lower_deg,
+            } => limits(*upper_deg, *lower_deg),
+            Self::Fit { fit } => (2..=9).contains(&fit.len()),
+            Self::None(_) => true,
+        }
+    }
+}
+
+/// Own text right before and after the measured number, with the spaces it is to have there, or in
+/// place of the number, which then no longer follows the model.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum DimensionText {
+    Instead {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 100)))]
+        instead: String,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::not_empty))]
+    Around {
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = 100)))]
+        before: String,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = 100)))]
+        after: String,
+    },
+    Measured(#[serde(deserialize_with = "crate::string_enum")] Measured),
+}
+
+impl DimensionText {
+    fn valid(&self) -> bool {
+        let line = |text: &str| text.chars().count() <= 100 && !text.chars().any(super::hidden);
+        match self {
+            Self::Instead { instead } => !instead.trim().is_empty() && line(instead),
+            Self::Around { before, after } => {
+                !(before.is_empty() && after.is_empty()) && line(before) && line(after)
+            }
+            Self::Measured(_) => true,
+        }
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -244,6 +336,12 @@ pub enum Edit {
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "Kind", default))]
         kind: Option<Kind>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Tolerance", default))]
+        tolerance: Option<Tolerance>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "DimensionText", default))]
+        text: Option<DimensionText>,
     },
     #[cfg_attr(feature = "schema", schemars(transform = crate::schema::dimension))]
     RepickDimension {
@@ -271,6 +369,12 @@ pub enum Edit {
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "Kind", default))]
         kind: Option<Kind>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Tolerance", default))]
+        tolerance: Option<Tolerance>,
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "DimensionText", default))]
+        text: Option<DimensionText>,
     },
     ConfirmDimension {
         sheet: Target,
@@ -292,6 +396,17 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(with = "String", default))]
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 100)))]
         name: Option<String>,
+    },
+    RenameSheet {
+        sheet: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 100)))]
+        name: String,
+    },
+    /// The first sheet has the position 1.
+    MoveSheet {
+        sheet: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 32)))]
+        position: usize,
     },
     AddBase {
         sheet: Target,
@@ -327,6 +442,12 @@ pub enum Edit {
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "Explosion", default))]
         explosion: Option<Explosion>,
+        /// The direct instances of its Assembly this base view shows nothing of, in place of those
+        /// left out before. An empty list shows all.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Uuid>", default))]
+        #[cfg_attr(feature = "schema", schemars(length(max = 256)))]
+        left_out: Option<Vec<Uuid>>,
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "[f64; 2]", default))]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::page_point))]
@@ -350,6 +471,10 @@ pub enum Edit {
         #[serde(default, deserialize_with = "present")]
         #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
         centers: Option<bool>,
+        /// Chain lines along the axes of holes and round bodies seen from the side.
+        #[serde(default, deserialize_with = "present")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        center_lines: Option<bool>,
     },
     DeleteView {
         sheet: Target,
@@ -379,7 +504,9 @@ impl Action {
             | Self::AddSide
             | Self::SetExplosion
             | Self::EditView
-            | Self::DeleteView => Exposure::Open,
+            | Self::DeleteView
+            | Self::RenameSheet
+            | Self::MoveSheet => Exposure::Open,
         }
     }
 }
@@ -393,6 +520,18 @@ fn note_text(text: &str) -> bool {
         && text.len() <= 8192
         && text.split('\n').count() <= 8
         && !text.chars().any(|c| super::hidden(c) && c != '\n')
+}
+
+fn sheet_name(name: &str) -> bool {
+    super::sketch_edit::text(name) && name.chars().count() <= 100
+}
+
+/// A text in place of the number leaves no number a tolerance could belong to.
+fn written(tolerance: Option<&Tolerance>, text: Option<&DimensionText>) -> bool {
+    let off = tolerance.is_some_and(|tolerance| !matches!(tolerance, Tolerance::None(_)));
+    tolerance.is_none_or(Tolerance::valid)
+        && text.is_none_or(DimensionText::valid)
+        && !(off && matches!(text, Some(DimensionText::Instead { .. })))
 }
 
 fn ratio(scale: [u32; 2]) -> bool {
@@ -454,6 +593,8 @@ impl Edit {
         match self {
             Self::SetSheet { sheet, .. }
             | Self::SetTitle { sheet, .. }
+            | Self::RenameSheet { sheet, .. }
+            | Self::MoveSheet { sheet, .. }
             | Self::AddNote { sheet, .. }
             | Self::EditNote { sheet, .. }
             | Self::DeleteNote { sheet, .. }
@@ -476,6 +617,8 @@ impl Edit {
             Self::StartSheet { .. } | Self::AddSheet { .. } => true,
             Self::SetSheet { sheet, .. }
             | Self::SetTitle { sheet, .. }
+            | Self::RenameSheet { sheet, .. }
+            | Self::MoveSheet { sheet, .. }
             | Self::AddNote { sheet, .. }
             | Self::AddBase { sheet, .. } => sheet.resolve(&mut resolve),
             Self::EditNote {
@@ -555,36 +698,9 @@ impl Edit {
                     && at_mm.is_none_or(paper_point)
             }
             Self::DeleteNote { note, .. } => note.valid(),
-            Self::AddDimension {
-                view,
-                decimals,
-                at_mm,
-                kind,
-                ..
-            } => {
-                view.valid()
-                    && self.valid_picks(*kind)
-                    && !matches!(decimals, Some(Precision::Digits(5..)))
-                    && at_mm.is_none_or(paper_point)
-            }
-            Self::RepickDimension {
-                dimension,
-                kind,
-                at_mm,
-                ..
-            } => dimension.valid() && self.valid_picks(*kind) && at_mm.is_none_or(paper_point),
-            Self::EditDimension {
-                dimension,
-                decimals,
-                kind,
-                at_mm,
-                ..
-            } => {
-                dimension.valid()
-                    && (decimals.is_some() || kind.is_some() || at_mm.is_some())
-                    && !matches!(decimals, Some(Precision::Digits(5..)))
-                    && at_mm.is_none_or(paper_point)
-            }
+            Self::AddDimension { .. }
+            | Self::RepickDimension { .. }
+            | Self::EditDimension { .. } => self.valid_dimension(),
             Self::DeleteDimension { dimension, .. } | Self::ConfirmDimension { dimension, .. } => {
                 dimension.valid()
             }
@@ -595,12 +711,9 @@ impl Edit {
                 source_document,
                 name,
                 ..
-            } => {
-                !source_document.is_nil()
-                    && name
-                        .as_deref()
-                        .is_none_or(|s| super::sketch_edit::text(s) && s.chars().count() <= 100)
-            }
+            } => !source_document.is_nil() && name.as_deref().is_none_or(sheet_name),
+            Self::RenameSheet { name, .. } => sheet_name(name),
+            Self::MoveSheet { position, .. } => (1..=MAX_SHEETS).contains(position),
             Self::AddBase {
                 source_document,
                 at_mm,
@@ -617,6 +730,52 @@ impl Edit {
             }
             Self::SetExplosion { .. } | Self::EditView { .. } => self.valid_view(),
             Self::DeleteView { view, .. } => view.valid(),
+        }
+    }
+
+    fn valid_dimension(&self) -> bool {
+        match self {
+            Self::AddDimension {
+                view,
+                decimals,
+                at_mm,
+                kind,
+                tolerance,
+                text,
+                ..
+            } => {
+                view.valid()
+                    && written(tolerance.as_ref(), text.as_ref())
+                    && self.valid_picks(*kind)
+                    && !matches!(decimals, Some(Precision::Digits(5..)))
+                    && at_mm.is_none_or(paper_point)
+            }
+            Self::RepickDimension {
+                dimension,
+                kind,
+                at_mm,
+                ..
+            } => dimension.valid() && self.valid_picks(*kind) && at_mm.is_none_or(paper_point),
+            Self::EditDimension {
+                dimension,
+                decimals,
+                kind,
+                at_mm,
+                tolerance,
+                text,
+                ..
+            } => {
+                dimension.valid()
+                    && (decimals.is_some()
+                        || kind.is_some()
+                        || at_mm.is_some()
+                        || tolerance.is_some()
+                        || text.is_some())
+                    && written(tolerance.as_ref(), text.as_ref())
+                    && !matches!(decimals, Some(Precision::Digits(5..)))
+                    && at_mm.is_none_or(paper_point)
+            }
+            _ => false,
         }
     }
 
@@ -637,6 +796,7 @@ impl Edit {
             source_document,
             direction,
             explosion,
+            left_out,
             at_mm,
             side,
             gap_mm,
@@ -644,6 +804,7 @@ impl Edit {
             hidden,
             tangent,
             centers,
+            center_lines,
             ..
         } = self
         else {
@@ -652,6 +813,7 @@ impl Edit {
         let model = source_document.is_some()
             || direction.is_some()
             || explosion.is_some()
+            || left_out.is_some()
             || at_mm.is_some();
         let child = side.is_some() || gap_mm.is_some();
         view.valid()
@@ -661,9 +823,13 @@ impl Edit {
                 || scale.is_some()
                 || hidden.is_some()
                 || tangent.is_some()
-                || centers.is_some())
+                || centers.is_some()
+                || center_lines.is_some())
             && !source_document.is_some_and(|id| id.is_nil())
             && !matches!(explosion,Some(Explosion::Id(id)) if id.is_nil())
+            && left_out
+                .as_ref()
+                .is_none_or(|parts| parts.len() <= MAX_LEFT_OUT && !parts.iter().any(Uuid::is_nil))
             && at_mm.is_none_or(paper_point)
             && gap_mm.is_none_or(|v| (0.0..=5000.0).contains(&v))
             && !matches!(scale,Some(ViewScale::Ratio(s)) if !ratio(*s))

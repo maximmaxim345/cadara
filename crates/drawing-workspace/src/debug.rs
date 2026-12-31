@@ -3,15 +3,17 @@
 use crate::boundary::DialogMessage;
 use crate::dialog::List;
 use crate::dimension_dialog::{DimensionMessage, DECIMALS, KINDS};
+use crate::dimension_text::{Off, Part, WrittenMessage};
 use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
 use crate::panels::{misfit_text, view_name};
 use crate::sheet_dialog::{SheetMessage, PAPERS};
+use crate::sheet_view::{PlacedNote, SheetState};
 use crate::title_dialog::FIELDS;
 use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
 use drawing_module::{LengthUnit, ProjectionAngle, Scale, TitleField};
-use model_io::page::{Pen, TextAs};
+use model_io::page::{Pen, Text, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
 
@@ -21,8 +23,25 @@ fn format_named(extension: &str) -> Option<Format> {
         .find(|format| format.extension() == extension)
 }
 
+/// A line per note of the sheet on screen.
+fn note_lines(state: &SheetState) -> Vec<String> {
+    let line = |(note, lines): (&PlacedNote, Vec<Text>)| {
+        let at = state.on_screen(lines.first().map_or(note.at, |line| line.at));
+        let chosen = state.selected == Some(note.id);
+        format!(
+            "note {:?} screen=({:.1}, {:.1}){}",
+            lines.iter().map(Text::words).collect::<Vec<_>>(),
+            at.x,
+            at.y,
+            if chosen { " selected" } else { "" },
+        )
+    };
+    state.notes().map(line).collect()
+}
+
 impl DrawingWorkspace {
-    /// Maps a debug command name to a message of the drawing. Views count from 0 over all sheets.
+    /// Maps a debug command name to a message of the drawing. Sheets count from 0, and so do views
+    /// over all sheets.
     pub(crate) fn debug_drawing_message(
         &self,
         cx: &ViewCx<'_>,
@@ -35,7 +54,6 @@ impl DrawingWorkspace {
             Some(all.nth(arg.parse().ok()?)?.id)
         };
         let view = |message| Message::Dialog(DialogMessage::View(message));
-        let sheet = |message| Message::Dialog(DialogMessage::Sheet(message));
         let on = || match arg {
             "on" => Some(true),
             "off" => Some(false),
@@ -45,11 +63,10 @@ impl DrawingWorkspace {
         Some(match name {
             "baseview" => Message::AddView,
             "sideview" => Message::AddSide,
-            "editsheet" => Message::EditSheet(self.sheet(cx)?.id),
-            "edittitle" => Message::EditTitle,
             "viewlist" => Message::Dialog(DialogMessage::List(match arg {
                 "sources" => List::Sources,
                 "exploded" => List::Explosions,
+                "parts" => List::Parts,
                 "views" => List::Views,
                 "scales" => List::Scales,
                 "papers" => List::Papers,
@@ -61,6 +78,8 @@ impl DrawingWorkspace {
                 view(ViewMessage::Show(listed.data))
             }
             "viewexploded" => view(ViewMessage::Explode(self.debug_explosion(cx, arg)?)),
+            "viewpart" if arg == "all" => view(ViewMessage::AllParts),
+            "viewpart" => view(ViewMessage::Part(self.debug_part(cx, arg)?)),
             "viewfrom" => {
                 let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;
                 view(ViewMessage::From(*direction))
@@ -73,6 +92,7 @@ impl DrawingWorkspace {
             "hidden" => view(ViewMessage::Hidden(on()?)),
             "tangent" => view(ViewMessage::Smooth(on()?)),
             "centers" => view(ViewMessage::Centers(on()?)),
+            "axes" => view(ViewMessage::Axes(on()?)),
             "scale" if arg.is_empty() => Message::Dialog(DialogMessage::Scale(None)),
             "scale" => {
                 let (paper, model) = arg.split_once(':')?;
@@ -81,31 +101,16 @@ impl DrawingWorkspace {
             }
             "typescale" => Message::Dialog(DialogMessage::TypeScale(arg.into())),
             "submitscale" => Message::Dialog(DialogMessage::SubmitScale),
-            "angle" => sheet(SheetMessage::Angle(match arg {
-                "first" => ProjectionAngle::First,
-                "third" => ProjectionAngle::Third,
-                _ => return None,
-            })),
-            "lengths" => sheet(SheetMessage::Length(match arg {
-                "mm" => LengthUnit::Millimeters,
-                "inch" => LengthUnit::Inches,
-                _ => return None,
-            })),
-            "paper" if named("custom") => sheet(SheetMessage::Custom),
-            "paper" => {
-                let paper = PAPERS
-                    .into_iter()
-                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
-                sheet(SheetMessage::Paper(paper))
-            }
-            "landscape" => sheet(SheetMessage::Landscape(on()?)),
-            "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
-            "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
             "export" => Message::Export(match arg.split_once(':') {
                 None => ExportMessage::Open,
                 Some((format, path)) => ExportMessage::SaveTo(format_named(format)?, path.into()),
             }),
             "exportformat" => Message::Export(ExportMessage::Format(format_named(arg)?)),
+            "exportsheets" => Message::Export(ExportMessage::All(match arg {
+                "all" => true,
+                "shown" => false,
+                _ => return None,
+            })),
             "exportcontents" if arg == "sheet" => Message::Export(ExportMessage::View(None)),
             "exportcontents" => Message::Export(ExportMessage::View(Some(nth()?))),
             "exportto" => Message::Export(ExportMessage::To(arg.into())),
@@ -123,6 +128,51 @@ impl DrawingWorkspace {
             "deleteview" => Message::Delete(nth()?),
             "opensource" => Message::OpenSource(nth()?),
             "fit" => Message::Fit,
+            _ => return self.debug_sheet_message(cx, name, arg),
+        })
+    }
+
+    /// The messages of the sheets and their dialog.
+    fn debug_sheet_message(&self, cx: &ViewCx<'_>, name: &str, arg: &str) -> Option<Message> {
+        let nth_sheet = || -> Option<Uuid> {
+            let sheets = Self::drawing(cx.view, self.data).sheets();
+            Some(sheets.get(arg.parse::<usize>().ok()?)?.id)
+        };
+        let sheet = |message| Message::Dialog(DialogMessage::Sheet(message));
+        let named = |name: &str| name.eq_ignore_ascii_case(arg);
+        Some(match name {
+            "newsheet" => Message::AddSheet,
+            "showsheet" => Message::ShowSheet(nth_sheet()?),
+            "editsheet" if arg.is_empty() => Message::EditSheet(self.sheet(cx)?.id),
+            "editsheet" => Message::EditSheet(nth_sheet()?),
+            "typesheetname" => sheet(SheetMessage::Name(arg.into())),
+            "movesheet" => Message::MoveSheet(self.sheet(cx)?.id, arg.parse().ok()?),
+            "deletesheet" => Message::Delete(nth_sheet()?),
+            "edittitle" => Message::EditTitle,
+            "angle" => sheet(SheetMessage::Angle(match arg {
+                "first" => ProjectionAngle::First,
+                "third" => ProjectionAngle::Third,
+                _ => return None,
+            })),
+            "lengths" => sheet(SheetMessage::Length(match arg {
+                "mm" => LengthUnit::Millimeters,
+                "inch" => LengthUnit::Inches,
+                _ => return None,
+            })),
+            "paper" if named("custom") => sheet(SheetMessage::Custom),
+            "paper" => {
+                let paper = PAPERS
+                    .into_iter()
+                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
+                sheet(SheetMessage::Paper(paper))
+            }
+            "landscape" => sheet(SheetMessage::Landscape(match arg {
+                "on" => true,
+                "off" => false,
+                _ => return None,
+            })),
+            "typewidth" => sheet(SheetMessage::TypeSide(0, arg.into())),
+            "typeheight" => sheet(SheetMessage::TypeSide(1, arg.into())),
             _ => return self.debug_written_message(cx, name, arg),
         })
     }
@@ -158,6 +208,34 @@ impl DrawingWorkspace {
                 let (_, decimals) = DECIMALS.iter().find(|(name, _)| named(name))?;
                 measure(DimensionMessage::Decimals(*decimals))
             }
+            "dimensionmore" => measure(DimensionMessage::Written(WrittenMessage::Fold)),
+            "tolerance" => measure(DimensionMessage::Written(WrittenMessage::Off(match arg {
+                "none" => Off::None,
+                "symmetric" => Off::Symmetric,
+                "limits" => Off::Limits,
+                "fit" => Off::Fit,
+                _ => return None,
+            }))),
+            "dimnumber" => measure(DimensionMessage::Written(WrittenMessage::Own(match arg {
+                "measured" => false,
+                "own" => true,
+                _ => return None,
+            }))),
+            "typedimension" => {
+                let (part, typed) = arg.split_once('=')?;
+                let part = match part {
+                    "symmetric" => Part::Symmetric,
+                    "upper" => Part::Upper,
+                    "lower" => Part::Lower,
+                    "fit" => Part::Fit,
+                    "before" => Part::Before,
+                    "after" => Part::After,
+                    "text" => Part::Instead,
+                    _ => return None,
+                };
+                let typed = WrittenMessage::Type(part, typed.into());
+                measure(DimensionMessage::Written(typed))
+            }
             "looksright" if arg.is_empty() => measure(DimensionMessage::LooksRight),
             "looksright" => Message::LooksRight(dimension()?),
             "pickagain" if arg.is_empty() => measure(DimensionMessage::PickAgain),
@@ -189,6 +267,13 @@ impl DrawingWorkspace {
         Some(Some(shown.id))
     }
 
+    /// The part of the assembly in the view of the open dialog that `arg` counts to from 0.
+    fn debug_part(&self, cx: &ViewCx<'_>, arg: &str) -> Option<Uuid> {
+        let (source, _) = self.preview(cx).seen(self.dialog.as_ref()?.item()?)?;
+        let parts = self.parts_of(cx, source);
+        Some(parts.get(arg.parse::<usize>().ok()?)?.0)
+    }
+
     pub(crate) fn debug_lines(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let Some(state) = Self::state(cx) else {
             return Vec::new();
@@ -204,7 +289,7 @@ impl DrawingWorkspace {
             self.lines.pictures(),
         )];
         if state.sheet.id.is_some() {
-            let texts = state.sheet.texts.iter().map(model_io::page::Text::words);
+            let texts = state.sheet.texts.iter().map(Text::words);
             out.push(format!("texts={:?}", texts.collect::<Vec<_>>()));
         }
         if let Some(refused) = (self.export.as_ref()).and_then(|e| self.export_notes(cx, e).refused)
@@ -225,7 +310,7 @@ impl DrawingWorkspace {
                 explosion_of(cx.view, source, id).map_or("gone", |shown| &shown.name)
             });
             out.push(format!(
-                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}",
+                "view {} scale={} at=({:.2}, {:.2}) size=({:.2}, {:.2}) strokes={} screen=({:.1}, {:.1}){}{}{}{}{}{}{}",
                 (saved.view(view.id)).map_or("draft", |(_, view)| view_name(saved, view)),
                 drawing.scale_of(view.id).map_or_else(|| "sheet".into(), scale_name),
                 view.at[0],
@@ -239,6 +324,10 @@ impl DrawingWorkspace {
                     .map_or_else(String::new, |label| format!(" label={}", label.words())),
                 of.map_or_else(String::new, |of| format!(" side of {of}")),
                 apart.map_or_else(String::new, |name| format!(" exploded={name:?} trails={trails}")),
+                match drawing.left_out(view.id).len() {
+                    0 => String::new(),
+                    count => format!(" left out={count}"),
+                },
                 if state.selected == Some(view.id) { " selected" } else { "" },
                 misfit_text(&drawing, view)
                     .map_or_else(String::new, |text| format!(" misfit={text:?}")),
@@ -270,23 +359,7 @@ impl DrawingWorkspace {
                 },
             ));
         }
-        for (note, lines) in state.notes() {
-            let at = state.on_screen(lines.first().map_or(note.at, |line| line.at));
-            out.push(format!(
-                "note {:?} screen=({:.1}, {:.1}){}",
-                lines
-                    .iter()
-                    .map(model_io::page::Text::words)
-                    .collect::<Vec<_>>(),
-                at.x,
-                at.y,
-                if state.selected == Some(note.id) {
-                    " selected"
-                } else {
-                    ""
-                },
-            ));
-        }
+        out.extend(note_lines(&state));
         out
     }
 }

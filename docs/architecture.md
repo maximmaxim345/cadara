@@ -3316,11 +3316,12 @@ lines, arcs, ellipses and polylines in millimeters, each visible or hidden,
 an edge, a smooth edge or an outline, and with the one edge or face it
 shows. `Work::with_trails` adds lines through points in space, the trails of an
 exploded view, which the solids hide and which hide nothing. The DXF export of a
-view and the views of a drawing use it.
+view and the views of a drawing use it. `Options::axes` adds the axes of what is round and
+seen from the side (`src/axes.rs`), which nothing hides.
 
 `ModelCache::view_lines` (`crates/model-cache/src/lines.rs`) works out the
 lines of bodies, of placed instances, of all of a built model or of an
-assembly apart as one of its exploded views shows it (`ViewParts`) where the
+assembly as a view on a sheet shows it, apart or without some parts (`ViewParts`), where the
 cache builds, reading a part that stands in several places once. It gives an `AskedLines`
 that holds them once they are there. Dropping it stops the work. One async
 loop (`LinesTask::run`) serves all three places, asking its caller every few
@@ -3499,7 +3500,9 @@ These descriptions never read a project or identify a connection. Only
    look up formulas and the picks of joints. Two things stay the planner's
    word: the plane and size of `through_hole`, and the places, numbers and
    measures in a drawing outside new sheets and edited views. For those the
-   window only proves which items and fields are written.
+   window only proves which items and fields are written. The tolerance and
+   the own text of a dimension are not among them: the command states both,
+   and one it does not state can only go.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. It checks a sketch pattern by its own fields and by what the

@@ -7,6 +7,7 @@ use desktop_mcp::policy::{Section, Tool};
 use model_cache::ModelCache;
 use project::Project;
 use serde_json::Value;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 fn execute(project: &mut Project, tool: &Tool) -> Result<Value, desktop_mcp::policy::Error> {
@@ -132,6 +133,7 @@ fn drawing_on_the_border(
             direction: Direction::Front,
             at: [267., 195.].map(fine),
             explosion: None,
+            left_out: BTreeSet::new(),
         });
         views.push(view.id);
         changes.push(Change::new_transaction::<DrawingModule>(

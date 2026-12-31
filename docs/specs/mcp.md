@@ -889,9 +889,13 @@ from saved data. Other views in the same Assembly stay editable.
 
 Use `start_sheet` on an empty Drawing. For another sheet, use `add_sheet`
 with a Part or Assembly `source_document`, a direction and optionally a
-name. Omit `sheet`. The model must fit a landscape A4 sheet at an automatic
-scale. The alias identifies the sheet. The receipt also gives its base view.
-The tool accepts up to 32 sheets and 128 views per Drawing.
+name. Omit `sheet`. The new sheet has the paper and the title block of the last
+one, and the model must fit it at an automatic scale. The alias identifies the
+sheet. The receipt also gives its base view.
+The tool accepts up to 32 sheets and 128 views per Drawing. `rename_sheet` takes a
+`name` no other sheet has. `move_sheet` takes the `position` the sheet gets, from 1,
+and the receipt lists the `sheets` in their new order. Only the user can delete a
+sheet.
 
 In a later batch, use `set_explosion` on a base view of the same Assembly.
 Pass the sheet, view, source document and explosion UUID. To clear it,
@@ -899,6 +903,14 @@ use `"explosion":"assembled"`. Side views inherit the change. Inspect
 `drawing` for `effective_explosion` and `collision`, then render the
 sheet. A dimension between parts that move apart can lose its measurement.
 Repair or remove it in the same batch.
+
+To leave parts out of a view, use `edit_view` on a base view of an Assembly
+with `left_out`, a list of placement IDs from `inspect` section `assembly`. The
+list replaces the one before, and `[]` shows every part again. A sub-assembly
+goes as a whole, at least one placement has to stay, and an unknown ID is refused as
+`stale`. Side views leave out the same, and another `source_document` shows all of
+its parts. Rows of views give `left_out` when there is one. A dimension on a part left
+out has the trust `lost` with the reason `left_out` until the part is back.
 
 #### Picks and examples
 
@@ -930,6 +942,19 @@ before the batch.
   orthographic view with visible straight edges spanning the requested
   extent. Exploded views are excluded. The dimension stays attached to
   the chosen edges. Repick it if a different feature becomes the extreme.
+- `edit_view` takes `center_lines` beside `hidden`, `tangent` and `centers`. `true` draws the
+  axes of holes and round parts the view sees from the side.
+- `add_dimension` and `edit_dimension` take a `tolerance` and a `text`. The
+  tolerance is `{"symmetric_mm":0.1}`, `{"upper_mm":0.2,"lower_mm":-0.1}` or
+  `{"fit":"H7"}`, in `_deg` for an angle, and `"none"` takes it away. The text is
+  `{"before":"4x "}` with or without `after`, or `{"instead":"see note"}` in place of
+  the number, which then has no tolerance, and `"measured"` takes it away. A tolerance
+  takes up to 4 decimals, 6 of an inch in a drawing in inches, and goes when `kind` or
+  new picks make the dimension measure another of a length or diameter, a radius, or an
+  angle. A row of
+  `inspect` gives the `label` as the sheet shows it, and where that says more or
+  something else than the number, the number as `measured_label`. `value_mm` and
+  `value_deg` are always measured.
 
 For example, these operations create a round profile and a 4 mm high body
 in an existing Part. Replace each placeholder with the same document ID.

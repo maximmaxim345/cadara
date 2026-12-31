@@ -8,8 +8,8 @@ use crate::layout::subject;
 use crate::lines::{Subject, Trouble};
 use crate::panels::{misfit_text, name_of, note, view_name};
 use crate::place::{clear_place, fine, over, Over};
-use crate::sheet_view::UNKNOWN;
-use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use crate::sheet_view::{PlacedView, UNKNOWN};
+use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
 use assembly_module::AssemblyModule;
 use design_tools::layout::extent;
 use drawing_module::tool::{middle, DrawingTool, Moved, Refusal, Writes, SIDE_GAP};
@@ -21,6 +21,7 @@ use iced::Element;
 use model_cache::Soon;
 use model_io::sheet::{scale_below, scale_name};
 use project::DataId;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 use workspace::Read;
 
@@ -52,6 +53,10 @@ const HELP: &[icara::OptionHelp] = &[
         "Center marks",
         "Small crosses in the middle of the circles, to measure from.",
     ),
+    icara::OptionHelp::new(
+        "Center lines",
+        "Chain lines through the middle of holes and round parts seen from the side. Those inside a part show without its hidden lines too.",
+    ),
 ];
 
 #[must_use]
@@ -73,7 +78,7 @@ pub struct Drawable {
 }
 
 /// What the view of the dialog shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Showing {
     Model {
         source: Option<DataId>,
@@ -82,6 +87,8 @@ pub enum Showing {
         at: Option<[Finite; 2]>,
         /// The exploded view it shows its assembly as.
         explosion: Option<Uuid>,
+        /// The instances of its assembly it leaves out.
+        left_out: BTreeSet<Uuid>,
     },
     Side {
         of: Uuid,
@@ -91,7 +98,11 @@ pub enum Showing {
 }
 
 /// The inputs of the dialog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each says whether some of the lines are drawn"
+)]
 pub struct Choice {
     pub showing: Showing,
     /// What moves for a new side view.
@@ -100,9 +111,10 @@ pub struct Choice {
     pub hidden: bool,
     pub smooth: bool,
     pub centers: bool,
-    /// Whether the last three were set in the dialog, so a new side view keeps them when it goes to
+    pub axes: bool,
+    /// Whether the last four were set in the dialog, so a new side view keeps them when it goes to
     /// another view.
-    pub lines_set: [bool; 3],
+    pub lines_set: [bool; 4],
 }
 
 impl Choice {
@@ -115,23 +127,26 @@ impl Choice {
             hidden: false,
             smooth: false,
             centers: true,
-            lines_set: [false; 3],
+            axes: false,
+            lines_set: [false; 4],
         }
     }
 
     /// What `view` is on the sheet.
-    const fn of(view: &View) -> Self {
+    fn of(view: &View) -> Self {
         let showing = match view.shows {
             Shows::Model {
                 source,
                 direction,
                 at,
                 explosion,
+                ref left_out,
             } => Showing::Model {
                 source: Some(source),
                 direction,
                 at: Some(at),
                 explosion,
+                left_out: left_out.clone(),
             },
             Shows::Side { of, side, gap } => Showing::Side { of, side, gap },
         };
@@ -142,7 +157,8 @@ impl Choice {
             hidden: view.hidden,
             smooth: view.smooth,
             centers: view.centers,
-            lines_set: [false; 3],
+            axes: view.axes,
+            lines_set: [false; 4],
         }
     }
 
@@ -155,11 +171,13 @@ impl Choice {
                 direction,
                 at,
                 explosion,
+                ref left_out,
             } => Shows::Model {
                 source: source?,
                 direction,
                 at: at.unwrap_or_else(free),
                 explosion,
+                left_out: left_out.clone(),
             },
             Showing::Side { of, side, gap } => Shows::Side { of, side, gap },
         };
@@ -170,12 +188,13 @@ impl Choice {
             hidden: self.hidden,
             smooth: self.smooth,
             centers: self.centers,
+            axes: self.axes,
         })
     }
 
-    /// With the hidden and smooth lines and center marks of `parent` where the dialog set none.
+    /// With the hidden and smooth lines, center marks and center lines of `parent` where the dialog set none.
     const fn taking_after(mut self, parent: &View) -> Self {
-        let [hidden, smooth, centers] = self.lines_set;
+        let [hidden, smooth, centers, axes] = self.lines_set;
         self.hidden = if hidden { self.hidden } else { parent.hidden };
         self.smooth = if smooth { self.smooth } else { parent.smooth };
         self.centers = if centers {
@@ -183,6 +202,7 @@ impl Choice {
         } else {
             parent.centers
         };
+        self.axes = if axes { self.axes } else { parent.axes };
         self
     }
 }
@@ -193,19 +213,26 @@ pub enum ViewMessage {
     Show(DataId),
     /// The exploded view to show, `None` for the parts together.
     Explode(Option<Uuid>),
+    /// Leaves the instance out, or shows it again.
+    Part(Uuid),
+    /// Shows every part again.
+    AllParts,
     From(Direction),
     Of(Uuid),
     Side(Side),
     Hidden(bool),
     Smooth(bool),
     Centers(bool),
+    Axes(bool),
 }
 
 #[derive(Debug)]
 pub struct ViewDialog {
     pub id: Uuid,
-    /// The sheet a first view brings along.
+    /// The sheet the first view of it brings along.
     sheet: Uuid,
+    /// The view comes with that sheet although the drawing has others.
+    on_new_sheet: bool,
     /// The view is not on the sheet yet.
     pub new: bool,
     pub choices: Steps<Choice>,
@@ -218,6 +245,7 @@ impl ViewDialog {
         Self {
             id,
             sheet: Uuid::new_v4(),
+            on_new_sheet: false,
             new,
             choices: Steps::new(choice),
             dropped: Dropped::default(),
@@ -237,6 +265,11 @@ impl ViewDialog {
         self.title.clone()
     }
 
+    /// The sheet that comes with the view.
+    pub fn new_sheet(&self) -> Option<Uuid> {
+        self.on_new_sheet.then_some(self.sheet)
+    }
+
     pub fn applies_to(&self, drawing: &Drawing) -> bool {
         match self.choices.now.showing {
             _ if !self.new => drawing.view(self.id).is_some(),
@@ -246,18 +279,30 @@ impl ViewDialog {
     }
 
     pub fn update(&mut self, message: ViewMessage) {
-        let mut choice = self.choices.now;
+        let mut choice = self.choices.now.clone();
         match (message, &mut choice.showing) {
             (
                 ViewMessage::Show(new),
                 Showing::Model {
-                    source, explosion, ..
+                    source,
+                    explosion,
+                    left_out,
+                    ..
                 },
             ) => {
-                explosion.take_if(|_| *source != Some(new));
+                if *source != Some(new) {
+                    *explosion = None;
+                    left_out.clear();
+                }
                 *source = Some(new);
             }
             (ViewMessage::Explode(new), Showing::Model { explosion, .. }) => *explosion = new,
+            (ViewMessage::Part(id), Showing::Model { left_out, .. }) => {
+                if !left_out.remove(&id) {
+                    left_out.insert(id);
+                }
+            }
+            (ViewMessage::AllParts, Showing::Model { left_out, .. }) => left_out.clear(),
             (ViewMessage::From(new), Showing::Model { direction, .. }) => *direction = new,
             (ViewMessage::Side(new), Showing::Side { side, .. }) => *side = new,
             (ViewMessage::Hidden(hidden), _) if hidden != choice.hidden => {
@@ -272,6 +317,10 @@ impl ViewDialog {
                 choice.centers = centers;
                 choice.lines_set[2] = true;
             }
+            (ViewMessage::Axes(axes), _) if axes != choice.axes => {
+                choice.axes = axes;
+                choice.lines_set[3] = true;
+            }
             _ => {}
         }
         self.choices.set(choice);
@@ -279,7 +328,7 @@ impl ViewDialog {
 
     /// Takes the place a drag gave a view of a model, or the `gap` it gave a side view.
     pub fn place(&mut self, at: [Finite; 2], gap: Option<Finite>) {
-        let mut choice = self.choices.now;
+        let mut choice = self.choices.now.clone();
         match (&mut choice.showing, gap) {
             (Showing::Model { at: old, .. }, None) => *old = Some(at),
             (Showing::Side { gap: old, .. }, Some(gap)) => *old = gap,
@@ -307,6 +356,15 @@ impl DrawingWorkspace {
 
     /// Opens the dialog for a new view, of what the views on the sheet show.
     pub(crate) fn add_view(&mut self, cx: &mut Cx<'_>) {
+        self.open_new_view(cx, false);
+    }
+
+    /// Opens the dialog for the first view of a new sheet.
+    pub(crate) fn add_sheet(&mut self, cx: &mut Cx<'_>) {
+        self.open_new_view(cx, true);
+    }
+
+    fn open_new_view(&mut self, cx: &mut Cx<'_>, on_new_sheet: bool) {
         if self.busy() {
             return;
         }
@@ -323,8 +381,15 @@ impl DrawingWorkspace {
             direction: Direction::Front,
             at: None,
             explosion: None,
+            left_out: BTreeSet::new(),
         });
-        let mut dialog = ViewDialog::new(Uuid::new_v4(), true, "Base view".into(), choice);
+        let title = if on_new_sheet {
+            says::drawing_new_sheet()
+        } else {
+            "Base view"
+        };
+        let mut dialog = ViewDialog::new(Uuid::new_v4(), true, title.into(), choice);
+        dialog.on_new_sheet = on_new_sheet;
         dialog.dropped.list = source.is_none().then_some(List::Sources);
         self.open_dialog(cx, dialog);
     }
@@ -365,7 +430,7 @@ impl DrawingWorkspace {
         let Some(Dialog::View(dialog)) = &self.dialog else {
             return;
         };
-        let mut choice = dialog.choices.now;
+        let mut choice = dialog.choices.now.clone();
         let Showing::Side { of: old, gap, .. } = choice.showing else {
             return;
         };
@@ -390,8 +455,8 @@ impl DrawingWorkspace {
     /// What decides where the new side view of the open dialog lies until it is dragged.
     pub(crate) const fn side_chosen(&self) -> Option<(Side, Option<Scale>)> {
         match &self.dialog {
-            Some(Dialog::View(dialog)) if dialog.new => match dialog.choices.now {
-                Choice {
+            Some(Dialog::View(dialog)) if dialog.new => match &dialog.choices.now {
+                &Choice {
                     showing: Showing::Side { side, .. },
                     scale,
                     ..
@@ -408,8 +473,10 @@ impl DrawingWorkspace {
         let Some(Dialog::View(dialog)) = &self.dialog else {
             return;
         };
-        let Choice { showing, scale, .. } = dialog.choices.now;
-        let Showing::Side { of, side, gap } = showing else {
+        let Choice {
+            ref showing, scale, ..
+        } = dialog.choices.now;
+        let &Showing::Side { of, side, gap } = showing else {
             return;
         };
         let size_of = |drawing: &Drawing, view: &View| self.estimate(cx, drawing, view);
@@ -445,8 +512,13 @@ impl DrawingWorkspace {
         };
         let known = source.map(|source| cx.view.module_of(source).is_some());
         let extent = || self.extent(cx, source?, direction);
-        let blocker = self.tool(cx).source_blocker(known, extent);
-        blocker.map(Refusal::text)
+        let first = dialog.on_new_sheet || self.sheet(cx).is_none();
+        let blocker = DrawingTool::source_blocker(known, first, extent);
+        let left = || {
+            self.leaves_nothing(cx, dialog)
+                .then_some(Refusal::NothingLeft)
+        };
+        blocker.or_else(left).map(Refusal::text)
     }
 
     /// Width, height and depth of `source` as a view from that `direction` sees it, `None` until
@@ -468,7 +540,7 @@ impl DrawingWorkspace {
         if !dialog.new {
             return dialog.edits(tool);
         }
-        let choice = dialog.choices.now;
+        let choice = &dialog.choices.now;
         let none = || Ok(Writes::new());
         match choice.showing {
             Showing::Model { source: None, .. } => none(),
@@ -477,7 +549,7 @@ impl DrawingWorkspace {
                 direction,
                 ..
             } => {
-                if let Some(sheet) = self.sheet(cx) {
+                if let Some(sheet) = self.sheet(cx).filter(|_| !dialog.on_new_sheet) {
                     let free = || self.default_place(cx, sheet, source, choice);
                     let view = choice.view(dialog.id, free);
                     return view.map_or_else(none, |view| tool.add_view(sheet.id, view, None));
@@ -499,7 +571,7 @@ impl DrawingWorkspace {
     fn estimate(&self, cx: &ViewCx<'_>, drawing: &Drawing, view: &View) -> [f64; 2] {
         let known = || {
             let (subject, scale) = subject(drawing, view).zip(drawing.scale_of(view.id))?;
-            if let Some(size) = self.lines.size_of(subject, scale) {
+            if let Some(size) = self.lines.size_of(&subject, scale) {
                 return Some(size);
             }
             let Soon::Built(Ok(model)) = self.cache.built_now(cx.view, subject.source) else {
@@ -517,12 +589,13 @@ impl DrawingWorkspace {
         cx: &ViewCx<'_>,
         sheet: &Sheet,
         source: DataId,
-        choice: Choice,
+        choice: &Choice,
     ) -> [Finite; 2] {
         let drawing = Self::drawing(cx.view, self.data);
         let Showing::Model {
             direction,
             explosion,
+            ref left_out,
             ..
         } = choice.showing
         else {
@@ -532,10 +605,12 @@ impl DrawingWorkspace {
             source,
             seen: direction.into(),
             smooth: choice.smooth,
+            axes: choice.axes,
             explosion,
+            left_out: left_out.clone(),
         };
         let scale = choice.scale.unwrap_or(sheet.scale);
-        let size = self.lines.size_of(subject, scale).unwrap_or(UNKNOWN);
+        let size = self.lines.size_of(&subject, scale).unwrap_or(UNKNOWN);
         let size_of = |drawing: &Drawing, view: &View| self.lines.size_on_paper(drawing, view);
         let areas = self.tool(cx).areas(sheet.id, &size_of);
         let taken: Vec<_> = areas.iter().map(|(_, area)| *area).collect();
@@ -602,10 +677,11 @@ impl DrawingWorkspace {
         dialog: &'a ViewDialog,
     ) -> (Element<'a, Message>, Option<Element<'a, Message>>) {
         let drawing = Self::drawing(cx.view, self.data);
-        let choice = dialog.choices.now;
+        let choice = &dialog.choices.now;
         let (what, scale) = match choice.showing {
             Showing::Model { .. } => {
-                let sheet = self.sheet(cx).map(|sheet| scale_name(sheet.scale));
+                let sheet = self.sheet(cx).filter(|_| !dialog.on_new_sheet);
+                let sheet = sheet.map(|sheet| scale_name(sheet.scale));
                 let follows = sheet.map_or_else(|| "Fits the sheet".into(), of_the("Sheet's"));
                 (self.model_rows(cx, dialog), Some(follows))
             }
@@ -646,6 +722,9 @@ impl DrawingWorkspace {
             }),
             icara::checkbox("Center marks", choice.centers, |on| {
                 Message::Dialog(DialogMessage::View(ViewMessage::Centers(on)))
+            }),
+            icara::checkbox("Center lines", choice.axes, |on| {
+                Message::Dialog(DialogMessage::View(ViewMessage::Axes(on)))
             }),
         ]
         .spacing(8);
@@ -724,6 +803,7 @@ impl DrawingWorkspace {
             source,
             direction,
             explosion,
+            ref left_out,
             ..
         } = dialog.choices.now.showing
         else {
@@ -767,6 +847,7 @@ impl DrawingWorkspace {
             .and_then(|of| Self::explosion_field(cx, dialog.dropped.list, of, explosion));
         column![shows]
             .push(explosions)
+            .push(source.and_then(|of| self.parts_field(cx, dialog.dropped.list, of, left_out)))
             .push(icara::short_end(directions))
             .push(has_sides.then(|| note(Refusal::HasSides.text())))
             .spacing(8)
@@ -794,45 +875,16 @@ impl DrawingWorkspace {
     pub(crate) fn misplaced(&self, cx: &ViewCx<'_>, of: Option<Uuid>) -> Option<String> {
         let preview = self.preview(cx);
         let (state, sheet) = Self::state(cx).zip(self.sheet_of(&preview))?;
-        let mut along: Vec<Uuid> = of.into_iter().collect();
-        let mut views = state.sheet.views.clone();
-        views.retain(|view| {
-            // A view comes before its sides.
-            if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
-                along.push(view.id);
-            }
-            of.is_none() || along.contains(&view.id)
-        });
-        if let Some(text) = views.iter().find_map(|view| misfit_text(&preview, view)) {
-            return Some(text);
-        }
-        let (id, over) =
-            (views.iter()).find_map(|view| Some((view.id, over(sheet, &view.area())?)))?;
-        let name = if of == Some(id) {
-            "It"
-        } else {
-            name_of(&preview, id)
-        };
-        let does = match over {
-            Over::Border => "passes the border of the sheet",
-            Over::TitleBlock => "lies on the title block",
-        };
-        Some(format!("{name} {does}."))
-    }
-
-    /// Why each view the sheet on screen has no room for does not fit.
-    pub(crate) fn misfits(&self, cx: &ViewCx<'_>) -> Vec<String> {
-        let preview = self.preview(cx);
-        let state = Self::state(cx);
-        (state.iter().flat_map(|state| &state.sheet.views))
-            .filter_map(|view| misfit_text(&preview, view))
-            .collect()
+        misplaced_on(&preview, sheet, &state.sheet.views, of)
     }
 
     /// What is wrong with the view of `dialog`, and why Accept is off.
     fn view_notes<'a>(&self, cx: &ViewCx<'a>, dialog: &ViewDialog) -> Option<Element<'a, Message>> {
         let trouble = self.status(dialog.id);
         let preview = self.preview(cx);
+        let nothing = self.leaves_nothing(cx, dialog);
+        let left = nothing.then(|| icara::StatusLine::error(Refusal::NothingLeft.text()));
+        let trouble = trouble.filter(|trouble| *trouble != Trouble::LeftOut);
         let status = trouble.map(|trouble| {
             let source = preview.seen(dialog.id).map(|(source, _)| source);
             let name = source.map(|source| workspace_kit::documents::source_name(cx.view, source));
@@ -842,13 +894,13 @@ impl DrawingWorkspace {
             && Self::misses_explosion(cx.view, &preview, dialog.id);
         let gone = gone.then(|| icara::StatusLine::warning(GONE));
         // The status already says that what it showed is gone.
-        let hint = (self.blocker(cx)).filter(|_| trouble != Some(Trouble::Gone));
+        let hint = (self.blocker(cx)).filter(|_| !nothing && trouble != Some(Trouble::Gone));
         let covers = Self::lies_on(cx, &preview, dialog.id).map(icara::StatusLine::warning);
         let misplaced = (self.misplaced(cx, Some(dialog.id))).map(icara::StatusLine::warning);
         // Above the footer, so the inputs stay in place when a line comes or goes.
         let below = lines(hint.map(str::to_owned));
-        let lines = status
-            .into_iter()
+        let lines = (left.into_iter())
+            .chain(status)
             .chain(gone)
             .chain(covers)
             .chain(misplaced);
@@ -856,6 +908,38 @@ impl DrawingWorkspace {
         (!status.is_empty() || below.is_some())
             .then(|| column![icara::status_block(status)].push(below).into())
     }
+}
+
+/// [`DrawingWorkspace::misplaced`] for the views of `sheet` of `drawing`, placed as `views`.
+pub fn misplaced_on(
+    drawing: &Drawing,
+    sheet: &Sheet,
+    views: &[PlacedView],
+    of: Option<Uuid>,
+) -> Option<String> {
+    let mut along: Vec<Uuid> = of.into_iter().collect();
+    let mut views: Vec<_> = views.iter().collect();
+    views.retain(|view| {
+        // A view comes before its sides.
+        if view.rail.is_some_and(|rail| along.contains(&rail.of)) {
+            along.push(view.id);
+        }
+        of.is_none() || along.contains(&view.id)
+    });
+    if let Some(text) = views.iter().find_map(|view| misfit_text(drawing, view)) {
+        return Some(text);
+    }
+    let (id, over) = (views.iter()).find_map(|view| Some((view.id, over(sheet, &view.area())?)))?;
+    let name = if of == Some(id) {
+        "It"
+    } else {
+        name_of(drawing, id)
+    };
+    let does = match over {
+        Over::Border => "passes the border of the sheet",
+        Over::TitleBlock => "lies on the title block",
+    };
+    Some(format!("{name} {does}."))
 }
 
 /// The name of the assembly `source` is modeled inside, `None` for one with its own document.

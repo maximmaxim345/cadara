@@ -14,7 +14,8 @@ fn the_schema_and_parser_accept_the_same_action_names() {
     let actions = schema["properties"]["edit"]["oneOf"].as_array().unwrap();
     let picks = json!([{"document":key,"id":key,"snapshot":key,"kind":"drawing_item","path":[]}]);
     let samples = [
-        json!({"action":"add_dimension","view":key,"picks":picks}),
+        json!({"action":"add_dimension","view":key,"picks":picks,"tolerance":{"fit":"H7"},
+            "text":{"before":"2x "}}),
         json!({"action":"repick_dimension","dimension":key,"picks":picks}),
         json!({"action":"set_sheet","paper":"ansi_a","landscape":true,"length_unit":"inch"}),
         json!({"action":"set_title","field":"title","text":""}),
@@ -26,10 +27,13 @@ fn the_schema_and_parser_accept_the_same_action_names() {
         json!({"action":"delete_dimension","dimension":key}),
         json!({"action":"start_sheet","source_document":key,"direction":"iso"}),
         json!({"action":"add_sheet","source_document":key,"direction":"iso","name":"Detail"}),
+        json!({"action":"rename_sheet","name":"Detail"}),
+        json!({"action":"move_sheet","position":2}),
         json!({"action":"add_base","source_document":key,"direction":"front","at_mm":[150,110]}),
         json!({"action":"add_side","parent":key,"side":"above"}),
         json!({"action":"set_explosion","view":key,"source_document":key,"explosion":key}),
-        json!({"action":"edit_view","view":key,"scale":"inherit","explosion":"assembled"}),
+        json!({"action":"edit_view","view":key,"scale":"inherit","explosion":"assembled",
+            "left_out":[key],"center_lines":true}),
         json!({"action":"delete_view","view":key}),
     ];
     assert_eq!(samples.len(), actions.len());
@@ -56,6 +60,66 @@ fn the_schema_and_parser_accept_the_same_action_names() {
         example["transaction"] = Value::Null;
         assert!(serde_json::from_value::<Edit>(example).is_err());
     }
+}
+
+#[test]
+fn a_tolerance_and_an_own_text_have_one_form_each() {
+    let key = Uuid::new_v4();
+    let valid = |field: &str, value: Value| {
+        let mut edit = json!({"action":"edit_dimension","sheet":key,"dimension":key});
+        edit[field] = value;
+        serde_json::from_value::<Edit>(edit).is_ok_and(|edit| edit.valid())
+    };
+    for good in [
+        json!({"symmetric_mm":0.1}),
+        json!({"symmetric_deg":0.5}),
+        json!({"upper_mm":0.2,"lower_mm":0}),
+        json!({"upper_deg":0,"lower_deg":-1}),
+        json!({"fit":"H7/g6"}),
+        json!("none"),
+    ] {
+        assert!(valid("tolerance", good.clone()), "{good}");
+    }
+    for bad in [
+        json!({}),
+        json!(0.1),
+        json!("H7"),
+        json!(null),
+        json!({"symmetric_mm":0}),
+        json!({"symmetric_mm":-1}),
+        json!({"upper_mm":0.2}),
+        json!({"upper_mm":-0.2,"lower_mm":0.2}),
+        json!({"upper_mm":0.2,"lower_deg":0}),
+        json!({"fit":""}),
+        json!({"fit":"H7","symmetric_mm":0.1}),
+    ] {
+        assert!(!valid("tolerance", bad.clone()), "{bad}");
+    }
+    for good in [
+        json!({"instead":"see note"}),
+        json!({"before":"4x "}),
+        json!({"after":" typ."}),
+        json!({"before":"(","after":")"}),
+        json!("measured"),
+    ] {
+        assert!(valid("text", good.clone()), "{good}");
+    }
+    for bad in [
+        json!({}),
+        json!("see note"),
+        json!(null),
+        json!({"before":""}),
+        json!({"instead":" "}),
+        json!({"instead":"a\nb"}),
+        json!({"instead":"A\u{202e}12"}),
+        json!({"instead":"a","before":"b"}),
+        json!({"after":"a".repeat(101)}),
+    ] {
+        assert!(!valid("text", bad.clone()), "{bad}");
+    }
+    let both = json!({"action":"edit_dimension","sheet":key,"dimension":key,
+        "tolerance":{"fit":"H7"},"text":{"instead":"see note"}});
+    assert!(!serde_json::from_value::<Edit>(both).unwrap().valid());
 }
 
 #[test]

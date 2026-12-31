@@ -1,8 +1,9 @@
 use model_cache::{
-    Background, Lines, LinesError, LinesTask, ModelCache, PartStep, Remote, Replica, Soon,
+    Background, Extras, Lines, LinesError, LinesTask, ModelCache, PartStep, Remote, Replica, Soon,
     ViewParts,
 };
 use project::{DataId, ProjectView};
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,8 +15,18 @@ use assembly_module::explosion::{Exploded, Extent};
 use assembly_module::session::SessionChange;
 use assembly_module::AssemblyModule;
 
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::Hole;
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+
 mod common;
 use common::{walked, Fixture};
+
+const SMOOTH: Extras = Extras {
+    smooth: true,
+    axes: false,
+};
 
 type Work = Box<dyn FnOnce() + Send>;
 
@@ -126,7 +137,7 @@ fn ask_from(
     parts: ViewParts,
     from: Direction,
 ) -> model_cache::AskedLines {
-    match cache.view_lines(view, data, parts, from.frame(), true) {
+    match cache.view_lines(view, data, parts, from.frame(), SMOOTH) {
         Some(Soon::Built(Ok(asked))) => asked,
         other => panic!("the model is built, not {other:?}"),
     }
@@ -271,6 +282,62 @@ fn everything_of_a_model_shows_alike_here_and_from_a_replica() {
     }
 }
 
+/// What a view on a sheet shows apart as the exploded view `id`.
+fn apart(id: uuid::Uuid) -> ViewParts {
+    ViewParts::OnSheet {
+        explosion: Some(id),
+        left_out: BTreeSet::new(),
+    }
+}
+
+#[test]
+fn a_part_left_out_goes_with_its_trail_and_hides_nothing() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let assembly = f.assembly();
+    f.place(assembly, 1, part, 5.0);
+    f.place(assembly, 2, part, 9.0);
+    let id = uuid::Uuid::from_u128(30);
+    f.change(assembly, common::pulled_apart(id, 2, [7.0, 0.0, 0.0]));
+    let view = f.view();
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let model = cache.built_ready(&view, assembly).unwrap();
+    let without = |explosion, ids: &[u128]| ViewParts::OnSheet {
+        explosion,
+        left_out: ids.iter().map(|id| uuid::Uuid::from_u128(*id)).collect(),
+    };
+    let seen = |parts: &ViewParts| ask(&cache, &view, assembly, parts.clone()).get().unwrap();
+    let trails = |lines: &Lines| {
+        let lines = lines.as_ref().unwrap().iter();
+        lines.filter(|line| line.kind == LineKind::Trail).count()
+    };
+    let owners = |parts: &ViewParts| {
+        let owners = parts.owners(&model).into_iter().flatten();
+        owners.map(|id| id.as_u128()).collect::<Vec<_>>()
+    };
+
+    assert_eq!(owners(&without(Some(id), &[])), [1, 2]);
+    let first = without(Some(id), &[2]);
+    assert_eq!(
+        (across(&seen(&first)), trails(&seen(&first))),
+        ([5.0, 6.0], 0)
+    );
+    assert_eq!(owners(&first), [1]);
+    let second = without(Some(id), &[1]);
+    // Its trail starts in the middle of where it stands assembled.
+    assert_eq!(across(&seen(&second)), [9.5, 17.0]);
+    assert!(trails(&seen(&second)) >= 1);
+    // The lines count the bodies that are left.
+    assert_eq!(owners(&second), [2]);
+    assert_eq!(second.body(&model, 0).unwrap().0.unwrap().as_u128(), 2);
+    assert!(second.body(&model, 1).is_none());
+    assert_eq!(across(&seen(&without(None, &[1]))), [9.0, 10.0]);
+
+    let unknown = without(None, &[77]);
+    assert_eq!(seen(&unknown), seen(&ViewParts::All));
+    assert!(seen(&without(None, &[1, 2])).unwrap().is_empty());
+}
+
 #[test]
 fn an_exploded_view_shows_alike_here_and_from_a_replica() {
     let mut f = Fixture::new();
@@ -284,7 +351,7 @@ fn an_exploded_view_shows_alike_here_and_from_a_replica() {
     let here = Arc::new(ModelCache::new(modules::kinds()));
     here.built_ready(&view, assembly).unwrap();
     let seen = |parts| ask(&here, &view, assembly, parts).get().unwrap();
-    let own = seen(ViewParts::Apart(id));
+    let own = seen(apart(id));
     assert_eq!(across(&own), [5.0, 17.0]);
     let trails = |lines: &Lines| {
         let lines = lines.as_ref().unwrap().iter();
@@ -294,12 +361,12 @@ fn an_exploded_view_shows_alike_here_and_from_a_replica() {
     assert!(trails(&own) >= 1);
     let together = seen(ViewParts::All);
     assert_eq!((across(&together), trails(&together)), ([5.0, 10.0], 0));
-    let gone = seen(ViewParts::Apart(uuid::Uuid::from_u128(31)));
+    let gone = seen(apart(uuid::Uuid::from_u128(31)));
     assert_eq!(gone, together, "one that is gone shows the parts together");
 
     let (wire, cache) = remote();
     cache.built_ready(&view, assembly).unwrap();
-    let asked = ask(&cache, &view, assembly, ViewParts::Apart(id));
+    let asked = ask(&cache, &view, assembly, apart(id));
     let (request_id, request) = take(&wire.drawn);
     let task = Replica::new(modules::kinds())
         .lines(&request, f.registry())
@@ -431,7 +498,7 @@ fn drawing_projection_uses_committed_geometry_while_a_draft_is_open() {
     let (_, high) = draft.model().bodies[0].shape.bounding_box().unwrap();
     assert!((high[2] - 7.0).abs() < 1e-5);
     assert_eq!(
-        cache.drawing_projection(&view, part, None, Direction::Front.frame(), true),
+        cache.drawing_projection(&view, part, &ViewParts::All, Direction::Front.frame(), true),
         before
     );
 }
@@ -451,7 +518,7 @@ fn the_projection_budget_counts_overlapping_placements_before_dropping_duplicate
     let cache = ModelCache::new(modules::kinds());
     let from = Direction::Front.frame();
     let draw = |data, budget: &mut ProjectionBudget| {
-        cache.drawing_projection_bounded(&view, data, None, from, true, budget)
+        cache.drawing_projection_bounded(&view, data, &ViewParts::All, from, true, budget)
     };
     let initial = ProjectionBudget {
         inputs: 1_000_000,
@@ -495,7 +562,48 @@ fn the_projection_budget_counts_overlapping_placements_before_dropping_duplicate
         "no input read for another view"
     );
     assert_eq!(
-        cache.drawing_projection(&view, part, None, from, true),
+        cache.drawing_projection(&view, part, &ViewParts::All, from, true),
         Ok(single)
     );
+}
+
+#[test]
+fn the_axes_of_holes_come_only_when_asked_for_and_alike_from_a_replica() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let hole = Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(0.5, 0.5)],
+        extent: ExtrudeExtent::ThroughAll,
+        drill: None,
+        ..Hole::new(0.4)
+    };
+    f.step(part, 5, ModelingOperation::Hole(hole));
+    let view = f.view();
+    let here = Arc::new(ModelCache::new(modules::kinds()));
+    let (wire, cache) = remote();
+    here.built_ready(&view, part).unwrap();
+    cache.built_ready(&view, part).unwrap();
+    let ask = |cache: &Arc<ModelCache>, axes| {
+        let extras = Extras { axes, ..SMOOTH };
+        let frame = Direction::Front.frame();
+        match cache.view_lines(&view, part, ViewParts::All, frame, extras) {
+            Some(Soon::Built(Ok(asked))) => asked,
+            other => panic!("the model is built, not {other:?}"),
+        }
+    };
+    let own = ask(&here, true).get().unwrap();
+    let asked = ask(&cache, true);
+    let (id, request) = take(&wire.drawn);
+    let mut replica = Replica::new(modules::kinds());
+    let task = replica.lines(&request, f.registry()).unwrap();
+    let lines = run(task, || true).unwrap();
+    cache.land_lines(id, &LinesTask::reply(Some(&lines)));
+    assert_eq!(asked.get().as_ref(), Some(&own));
+
+    let mut rest = own.unwrap().to_vec();
+    let all = rest.len();
+    rest.retain(|line| line.kind != LineKind::Axis);
+    assert_eq!(all - rest.len(), 1);
+    assert_eq!(ask(&here, false).get(), Some(Ok(Arc::new(rest))));
 }

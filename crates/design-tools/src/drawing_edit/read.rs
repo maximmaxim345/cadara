@@ -12,8 +12,8 @@ use super::{
 use crate::layout::place::{over, Over};
 use assembly_module::AssemblyModule;
 use design_commands::{text, PAGE_SIZE};
-use drawing_module::{Area, Dimension, Note, Scale, Seen, Shows, View};
-use model_io::dimension::{self, Kind, Measured, Trust, Unmeasured, Writing};
+use drawing_module::{Area, Dimension, DimensionText, Note, Scale, Seen, Shows, Tolerance, View};
+use model_io::dimension::{self, Kind, Measured, Trust, Unmeasured};
 use project::DocumentId;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -129,18 +129,27 @@ pub(super) fn measurement(
     };
     row[field] = json!(measured.value());
     row["label"] = json!(measured.words());
+    if measured.number() != measured.words() {
+        row["measured_label"] = json!(measured.number());
+    }
     let at = [0, 1].map(|i| center[i] + measured.anchor[i] + offset[i].get());
     row["at_mm"] = json!(at);
 }
 
-fn measure(drawing: &Drawing, d: &Dimension, projection: &Projection) -> Measured {
-    let writing = Writing {
-        unit: drawing.length(),
-        decimals: d.decimals,
-    };
-    projection
-        .looking
-        .measure(&projection.model, &d.measures, writing)
+/// As the commands take it.
+fn tolerance_row(tolerance: &Tolerance, kind: Kind) -> Value {
+    let angle = kind == Kind::Angle;
+    match tolerance {
+        Tolerance::Symmetric(off) if angle => json!({"symmetric_deg":off.get()}),
+        Tolerance::Symmetric(off) => json!({"symmetric_mm":off.get()}),
+        Tolerance::Limits { upper, lower } if angle => {
+            json!({"upper_deg":upper.get(),"lower_deg":lower.get()})
+        }
+        Tolerance::Limits { upper, lower } => {
+            json!({"upper_mm":upper.get(),"lower_mm":lower.get()})
+        }
+        Tolerance::Fit(code) => json!({"fit":code}),
+    }
 }
 
 fn dimension_row(
@@ -160,10 +169,22 @@ fn dimension_row(
         "kind":format!("{kind:?}").to_lowercase(),"display_unit":display,
         "decimals":d.decimals.map_or_else(||json!("auto"),|n|json!(n)),
         "offset_mm":d.at.map(Finite::get),"trust":"unavailable","export":"blocked"});
+    if let Some(tolerance) = d.applied_tolerance() {
+        row["tolerance"] = tolerance_row(tolerance, kind);
+    }
+    if let Some(own) = &d.text {
+        row["text"] = match own {
+            DimensionText::Around { before, after } => {
+                json!({"before":design_commands::text(before),"after":design_commands::text(after)})
+            }
+            DimensionText::Instead(own) => json!({"instead":design_commands::text(own)}),
+        };
+    }
     let Some((projection, center)) = placed else {
         return row;
     };
-    let measured = measure(drawing, d, projection);
+    let Projection { looking, model, .. } = projection;
+    let measured = looking.read(model, d, drawing.length());
     let (trust, export) = match measured.trust {
         Trust::Sure => ("sure", "included"),
         Trust::Repaired => ("repaired", "warning"),
@@ -171,6 +192,7 @@ fn dimension_row(
             row["reason"] = json!(match why {
                 Unmeasured::Gone => "gone",
                 Unmeasured::Turned => "turned",
+                Unmeasured::LeftOut => "left_out",
                 Unmeasured::Apart => "apart",
                 Unmeasured::Shortened => "shortened",
             });
@@ -204,7 +226,7 @@ fn view_row(
     let drawing = editor.drawing;
     let scale = drawing.scale_of(view.id);
     let mut row = json!({"type":"view","view":view.id,"hidden":view.hidden,"tangent":view.smooth,
-        "centers":view.centers,"scale":view.scale.map_or_else(||json!("inherit"),|s|json!(ratio(s))),
+        "centers":view.centers,"center_lines":view.axes,"scale":view.scale.map_or_else(||json!("inherit"),|s|json!(ratio(s))),
         "effective_scale":scale.map(ratio),"status":"unavailable"});
     if let Some((source, seen)) = drawing.seen(view.id) {
         row["source_document"] = json!(editor
@@ -215,6 +237,10 @@ fn view_row(
         row["effective_direction"] = effective_direction(seen);
         let explosion = drawing.explosion(view.id);
         row["effective_explosion"] = json!(explosion);
+        let left_out = drawing.left_out(view.id);
+        if !left_out.is_empty() {
+            row["left_out"] = json!(left_out);
+        }
         if let Some(saved) = explosion.and_then(|id| {
             editor
                 .view
@@ -348,7 +374,8 @@ impl PageText {
                 complete = false;
                 continue;
             };
-            let measured = measure(editor.drawing, d, projection);
+            let Projection { looking, model, .. } = projection;
+            let measured = looking.read(model, d, editor.drawing.length());
             if !matches!(measured.trust, Trust::Lost(_)) {
                 let label = measured.mark(d.at.map(Finite::get)).text.moved(center);
                 self.text.label(d.view, d.id, &label);

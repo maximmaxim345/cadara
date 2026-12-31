@@ -5,7 +5,7 @@ use crate::boundary::DialogMessage;
 use crate::dimension_dialog::DimensionDialog;
 use crate::note_dialog::NoteDialog;
 use crate::panels::note;
-use crate::sheet_dialog::{self, SheetDialog};
+use crate::sheet_dialog::SheetDialog;
 use crate::title_dialog::TitleDialog;
 use crate::view_dialog::{self, ViewDialog, ViewMessage};
 use crate::{Cx, DrawingWorkspace, Message, ViewCx};
@@ -104,6 +104,8 @@ pub enum List {
     Sources,
     /// The exploded views of the assembly a view shows.
     Explosions,
+    /// The parts of the assembly a view shows, to leave some out.
+    Parts,
     /// The views a side view can belong to.
     Views,
     Scales,
@@ -123,7 +125,7 @@ pub enum Dialog {
     View(ViewDialog),
     Sheet(SheetDialog),
     Title(TitleDialog),
-    Dimension(DimensionDialog),
+    Dimension(Box<DimensionDialog>),
     Note(NoteDialog),
 }
 
@@ -144,12 +146,12 @@ impl Dialog {
         }
         match self {
             Self::View(dialog) => dialog.choices.step(redo),
-            Self::Sheet(dialog) => {
-                dialog.side = None;
+            Self::Sheet(dialog) => dialog.step(redo),
+            Self::Title(dialog) => dialog.step(redo),
+            Self::Dimension(dialog) => {
+                dialog.typed = None;
                 dialog.choices.step(redo)
             }
-            Self::Title(dialog) => dialog.step(redo),
-            Self::Dimension(dialog) => dialog.choices.step(redo),
             Self::Note(dialog) => dialog.step(redo),
         }
     }
@@ -203,6 +205,14 @@ impl Dialog {
         matches!(self, Self::View(dialog) if dialog.new)
     }
 
+    /// The sheet its new view comes with.
+    pub fn new_sheet(&self) -> Option<uuid::Uuid> {
+        match self {
+            Self::View(dialog) => dialog.new_sheet(),
+            _ => None,
+        }
+    }
+
     fn changed(&self) -> bool {
         match self {
             Self::View(dialog) => dialog.choices.changed(),
@@ -246,14 +256,16 @@ impl Dialog {
         let scale = read_scale(&typed);
         match self {
             Self::View(dialog) => {
-                let now = dialog.choices.now;
+                let now = dialog.choices.now.clone();
                 let choice = scale.map(|_| view_dialog::Choice { scale, ..now });
                 dialog.choices.type_in(choice);
             }
             Self::Sheet(dialog) => {
-                let now = dialog.choices.now;
-                let choice = scale.map(|scale| sheet_dialog::Choice { scale, ..now });
-                dialog.choices.type_in(choice);
+                let mut choice = dialog.choices.now.clone();
+                dialog.choices.type_in(scale.map(|scale| {
+                    choice.paper.scale = scale;
+                    choice
+                }));
             }
             Self::Title(_) | Self::Dimension(_) | Self::Note(_) => {}
         }
@@ -276,13 +288,13 @@ impl Dialog {
     fn set_scale(&mut self, scale: Option<Scale>) {
         match self {
             Self::View(dialog) => {
-                let mut choice = dialog.choices.now;
+                let mut choice = dialog.choices.now.clone();
                 choice.scale = scale;
                 dialog.choices.set(choice);
             }
             Self::Sheet(dialog) => {
-                let mut choice = dialog.choices.now;
-                choice.scale = scale.unwrap_or(choice.scale);
+                let mut choice = dialog.choices.now.clone();
+                choice.paper.scale = scale.unwrap_or(choice.paper.scale);
                 dialog.choices.set(choice);
             }
             Self::Title(_) | Self::Dimension(_) | Self::Note(_) => {}
@@ -302,7 +314,7 @@ impl DrawingWorkspace {
             return;
         }
         if let DialogMessage::Dimension(message) = message {
-            self.update_dimension(message);
+            self.update_dimension(&cx.read(), message);
             return;
         }
         let before = self.side_chosen();
@@ -329,7 +341,10 @@ impl DrawingWorkspace {
             }
             DialogMessage::TypeScale(typed) => dialog.type_scale(typed),
             DialogMessage::View(message) => {
-                dialog.close_list();
+                // Several parts are left out one after the other.
+                if !matches!(message, ViewMessage::Part(_) | ViewMessage::AllParts) {
+                    dialog.close_list();
+                }
                 if let Dialog::View(dialog) = dialog {
                     dialog.update(message);
                 }
@@ -413,7 +428,10 @@ impl DrawingWorkspace {
             Some(Dialog::Note(dialog)) if dialog.is_empty() => return false,
             _ => {}
         }
-        self.blocker(cx).is_none() && !self.dialog.as_ref().is_some_and(Dialog::refuses)
+        self.blocker(cx).is_none()
+            && self.name_refused(cx).is_none()
+            && self.written_refused(cx).is_none()
+            && !self.dialog.as_ref().is_some_and(Dialog::refuses)
     }
 
     /// Accept or Enter, which puts the number of a new dimension beside its view.
@@ -440,6 +458,7 @@ impl DrawingWorkspace {
         if !writes.is_empty() {
             self.commit(cx, writes);
         }
+        self.sheet = dialog.new_sheet().or(self.sheet);
         match &dialog {
             // The view a new side view belongs to stays selected, so the next one is its side too.
             Dialog::View(view) => Self::select(cx, view.new_side_of().or(Some(view.id))),
@@ -459,8 +478,11 @@ impl DrawingWorkspace {
                 (dialog.id, body, below)
             }
             Dialog::Sheet(dialog) => {
+                let refused = self.name_refused(cx).map(Refusal::text);
                 let misplaced = self.misplaced(cx, None).map(icara::StatusLine::warning);
-                let below = misplaced.map(|line| icara::status_block([line]));
+                let lines = refused.map(icara::StatusLine::error).into_iter();
+                let lines: Vec<_> = lines.chain(misplaced).collect();
+                let below = (!lines.is_empty()).then(|| icara::status_block(lines));
                 (dialog.id, self.sheet_body(cx, dialog), below)
             }
             Dialog::Dimension(dialog) => {

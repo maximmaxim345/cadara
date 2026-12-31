@@ -9,6 +9,7 @@ use crate::{
 };
 use module::DataSection;
 use project::DataId;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// Millimeters of paper between a view and a new side view of it, which leave room for dimensions.
@@ -23,11 +24,13 @@ const SIDES: [Side; 4] = [Side::Right, Side::Above, Side::Left, Side::Below];
 type SizeOf<'a> = &'a dyn Fn(&Drawing, &View) -> [f64; 2];
 
 /// The fields of a view to set, the others stay. `Some(None)` sets none, as on the view.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ViewEdit {
-    /// Ends the exploded view, unless `explosion` gives another one.
+    /// Ends the exploded view and brings back what was left out, unless the next two say else.
     pub source: Option<DataId>,
     pub explosion: Option<Option<Uuid>>,
+    /// Whether each of these parts shows, which leaves the others as they are.
+    pub parts: BTreeMap<Uuid, bool>,
     pub direction: Option<Direction>,
     pub at: Option<[Finite; 2]>,
     pub side: Option<Side>,
@@ -36,6 +39,7 @@ pub struct ViewEdit {
     pub hidden: Option<bool>,
     pub smooth: Option<bool>,
     pub centers: Option<bool>,
+    pub axes: Option<bool>,
 }
 
 impl ViewEdit {
@@ -50,6 +54,7 @@ impl ViewEdit {
             hidden: new(&opened.hidden, now.hidden),
             smooth: new(&opened.smooth, now.smooth),
             centers: new(&opened.centers, now.centers),
+            axes: new(&opened.axes, now.axes),
             ..Self::default()
         };
         match (&opened.shows, &now.shows) {
@@ -59,20 +64,25 @@ impl ViewEdit {
                     direction: old_direction,
                     at: old_at,
                     explosion: old_explosion,
+                    left_out: old_left_out,
                 },
-                &Shows::Model {
+                Shows::Model {
                     source,
                     direction,
                     at,
                     explosion,
+                    left_out,
                 },
             ) => {
-                edit.source = new(old_source, source);
+                edit.source = new(old_source, *source);
                 // Another source ends the exploded view on its own.
                 let old_explosion = edit.source.map_or(*old_explosion, |_| None);
-                edit.explosion = new(&old_explosion, explosion);
-                edit.direction = new(old_direction, direction);
-                edit.at = new(old_at, at);
+                edit.explosion = new(&old_explosion, *explosion);
+                let none = BTreeSet::new();
+                let old_left_out = edit.source.map_or(old_left_out, |_| &none);
+                edit.parts = parts_between(old_left_out, left_out);
+                edit.direction = new(old_direction, *direction);
+                edit.at = new(old_at, *at);
             }
             (
                 Shows::Side {
@@ -91,9 +101,10 @@ impl ViewEdit {
         edit
     }
 
-    const fn of_model(&self) -> bool {
+    fn of_model(&self) -> bool {
         self.source.is_some()
             || self.explosion.is_some()
+            || !self.parts.is_empty()
             || self.direction.is_some()
             || self.at.is_some()
     }
@@ -103,10 +114,14 @@ impl ViewEdit {
     }
 
     fn changes(self) -> impl Iterator<Item = ViewChange> {
-        // Another source ends the exploded view, so that one comes after it.
-        [
+        // Another source ends the exploded view and what is left out, so those come after it.
+        let parts = self.parts.into_iter();
+        let parts = parts.map(|(part, shown)| ViewChange::SetPartShown { part, shown });
+        let of_model = [
             self.source.map(ViewChange::SetSource),
             self.explosion.map(ViewChange::SetExplosion),
+        ];
+        let others = [
             self.direction.map(ViewChange::SetDirection),
             self.at.map(ViewChange::SetPlace),
             self.side.map(ViewChange::SetSide),
@@ -115,10 +130,18 @@ impl ViewEdit {
             self.hidden.map(ViewChange::SetHidden),
             self.smooth.map(ViewChange::SetSmooth),
             self.centers.map(ViewChange::SetCenters),
-        ]
-        .into_iter()
-        .flatten()
+            self.axes.map(ViewChange::SetAxes),
+        ];
+        (of_model.into_iter().flatten())
+            .chain(parts)
+            .chain(others.into_iter().flatten())
     }
+}
+
+/// Whether each part shows that only one of the two leaves out.
+fn parts_between(old: &BTreeSet<Uuid>, new: &BTreeSet<Uuid>) -> BTreeMap<Uuid, bool> {
+    let differ = old.symmetric_difference(new);
+    differ.map(|part| (*part, old.contains(part))).collect()
 }
 
 /// The place a view moves to, with its sides, so that a new side view finds room.
@@ -188,19 +211,19 @@ impl DrawingTool<'_> {
     }
 
     /// Why a view of a model can't be written yet, `None` when it can. `known` says whether the
-    /// project holds the model, `None` while none is picked, and `extent` how large it is built.
+    /// project holds the model, `None` while none is picked, `brings_sheet` whether it is the first
+    /// of its sheet, and `extent` how large the model is built.
     #[must_use]
     pub fn source_blocker(
-        &self,
         known: Option<bool>,
+        brings_sheet: bool,
         extent: impl FnOnce() -> Option<[f64; 3]>,
     ) -> Option<Refusal> {
         match known {
             None => Some(Refusal::NoSource),
             Some(false) => Some(Refusal::SourceGone),
-            // The scale of the first sheet comes from what its view shows.
-            Some(true) => (self.drawing.sheets().is_empty() && extent().is_none())
-                .then_some(Refusal::NotBuilt),
+            // The scale of a new sheet comes from what its view shows.
+            Some(true) => (brings_sheet && extent().is_none()).then_some(Refusal::NotBuilt),
         }
     }
 
@@ -221,6 +244,7 @@ impl DrawingTool<'_> {
             hidden: parent.hidden,
             smooth: parent.smooth,
             centers: parent.centers,
+            axes: parent.axes,
         })
     }
 
@@ -252,6 +276,26 @@ impl DrawingTool<'_> {
         }
         writes.persistent(DrawingTransaction::AddView { sheet, view });
         Ok(writes)
+    }
+
+    /// What [`ViewEdit::parts`] takes for the view `id` to leave out `parts` and nothing else, once
+    /// it shows `source`.
+    #[must_use]
+    pub fn leaving_out(
+        &self,
+        id: Uuid,
+        source: Option<DataId>,
+        parts: &BTreeSet<Uuid>,
+    ) -> BTreeMap<Uuid, bool> {
+        let none = BTreeSet::new();
+        let shown = self.drawing.seen(id).map(|(shown, _)| shown);
+        let ends = source.is_some_and(|source| shown != Some(source));
+        let old = if ends {
+            &none
+        } else {
+            self.drawing.left_out(id)
+        };
+        parts_between(old, parts)
     }
 
     /// Sets the fields of `edit` of the view `id`.

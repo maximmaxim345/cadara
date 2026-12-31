@@ -5,6 +5,7 @@ use drawing_module::tool::{changes, middle, DrawingTool, Refusal};
 use drawing_module::{Direction, Drawing, DrawingModule, Shows, View};
 use modeling_module::persistent_data::BuiltModel;
 use project::{ChangeBuilder, DataId, DocumentId, ProjectView};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// Plans the drawing `at` of `source`, which built to `model`: a sheet with its front view.
@@ -28,6 +29,7 @@ pub fn start(
         direction,
         at: middle(&sheet),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     let writes = tool.add_sheet(sheet, front)?;
     let mut document = view.create_document::<DrawingModule>(cb, at);

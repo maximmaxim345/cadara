@@ -763,3 +763,89 @@ fn a_part_that_turns_right_after_the_join_keeps_its_turn() {
     ]];
     assert_eq!(joined(vec![turning, line]), whole);
 }
+
+/// The ends of the axes of `solids` seen `from` a side, lower and left ends first.
+fn axes(solids: &[Solid], from: Direction) -> Vec<[[f64; 2]; 2]> {
+    let on = Options {
+        axes: true,
+        ..Options::default()
+    };
+    let mut lines = sliced(solids, from, on);
+    let mut found = Vec::new();
+    lines.retain(|line| {
+        let Curve2::Line([a, b]) = line.curve else {
+            return line.kind != LineKind::Axis;
+        };
+        if line.kind == LineKind::Axis {
+            assert!(!line.hidden, "one is drawn over what lies before it");
+            let round = |end: [f64; 2]| end.map(|at| (at * 1e6).round() / 1e6 + 0.0);
+            let (a, b) = (round(a), round(b));
+            found.push(if a < b { [a, b] } else { [b, a] });
+        }
+        line.kind != LineKind::Axis
+    });
+    let without = sliced(solids, from, Options::default());
+    assert_eq!(lines, without, "the other lines stay as they are");
+    found.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    found
+}
+
+#[test]
+fn holes_from_the_side_have_an_axis_each_and_none_from_elsewhere() {
+    let plate = Solid::read_all(&common::plate()).unwrap();
+    let upright = |x: f64| [[x, 0.0], [x, 4.0]];
+    // Two holes lie behind the two in front.
+    let found = [10.0, 10.0, 110.0, 110.0].map(upright);
+    assert_eq!(axes(&plate, Direction::Front), found);
+    assert_eq!(axes(&plate, Direction::Right).len(), 4);
+    for from in [Direction::Top, Direction::Bottom, Direction::Iso] {
+        assert!(axes(&plate, from).is_empty(), "{from:?}");
+    }
+}
+
+#[test]
+fn faces_around_one_axis_share_it_over_their_whole_height() {
+    let upright = |to: f64| [[[0.0, 0.0], [0.0, to]]];
+    let read = |shape: &Shape| Solid::read_all(shape).unwrap();
+    assert_eq!(
+        axes(&read(&common::tube(2.0)), Direction::Front),
+        upright(40.0)
+    );
+    assert_eq!(
+        axes(&read(&common::bored()), Direction::Left),
+        upright(200.0)
+    );
+    let cone = read(&common::pointed_cone());
+    assert_eq!(axes(&cone, Direction::Front), upright(15.0));
+}
+
+#[test]
+fn rounded_edges_and_balls_have_no_axis() {
+    for shape in [common::rounded_block(5.0), common::ball(20.0)] {
+        let solids = Solid::read_all(&shape).unwrap();
+        for from in Direction::ALL {
+            assert!(axes(&solids, from).is_empty(), "{from:?}");
+        }
+    }
+}
+
+#[test]
+fn a_placed_solid_takes_its_axis_along() {
+    let rod = Solid::read(&common::rod([0.0; 3], 10.0, 30.0)).unwrap();
+    let on = Options {
+        axes: true,
+        ..Options::default()
+    };
+    let mut beside = occara::step::IDENTITY;
+    beside[0][3] = 50.0;
+    let placed = [Placed::from(&rod), Placed::new(&rod, beside).unwrap()];
+    let mut work = Work::new(placed, Direction::Front.frame(), on);
+    let lines = work.advance(|| false).unwrap();
+    let axes = lines.iter().filter(|line| line.kind == LineKind::Axis);
+    let found: Vec<_> = axes
+        .map(|line| (line.from.solid, line.curve.points(0.1)[0][0]))
+        .collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].0 == 0 && near(found[0].1, 0.0), "{found:?}");
+    assert!(found[1].0 == 1 && near(found[1].1, 50.0), "{found:?}");
+}

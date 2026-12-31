@@ -1,7 +1,7 @@
 # Error when creating a drawing from an empty model.
 drawing-no-shape = There is nothing to draw yet. Model something first.
 
-# Hint in the View dialog while Accept is off. Shown for the first view of a drawing while the
+# Hint in the View dialog while Accept is off. Shown for the first view of a sheet while the
 # part or assembly it shows is not built, or holds nothing.
 drawing-not-built = It has no shape to draw yet, or is still being built.
 
@@ -41,3 +41,186 @@ drawing-scale = A scale like 3:4 or 1:2.5, up to 1000 in whole numbers.
 
 # Hint in the Note dialog of a note that lost its text, while Accept is off.
 drawing-note-empty = Type a text, or delete the note.
+
+# Error below the name of a sheet of paper that another sheet of the drawing has already.
+drawing-sheet-name-taken = Another sheet has this name.
+
+# Error below the name of a sheet of paper while it is empty.
+drawing-sheet-no-name = Type a name for the sheet.
+
+# Button at the end of the Sheets panel. It adds another sheet of paper to the drawing. Very short,
+# after a plus sign.
+drawing-add-sheet = + Sheet
+
+# Heading of the dialog that adds a sheet of paper with its first view.
+drawing-new-sheet = New sheet
+
+# Label of the field with the name of a sheet of paper. One short word.
+drawing-sheet-name = Name
+
+# Menu entry for a sheet of paper in the Sheets panel. It puts the sheet before the one above it.
+drawing-move-up = Move up
+
+# Menu entry for a sheet of paper in the Sheets panel. It puts the sheet after the one below it.
+drawing-move-down = Move down
+
+# Menu entry for a sheet of paper or for a view on it in the Sheets panel. It opens the dialog.
+drawing-edit = Edit
+
+# Label in the Export dialog, before the two choices which sheets of paper the PDF file holds.
+drawing-export-sheets = Sheets
+
+# Button in the Export dialog. The PDF file holds every sheet of paper of the drawing. Very short.
+drawing-export-all = All
+
+# Button in the Export dialog. The PDF file holds the sheet of paper on screen. Very short.
+drawing-export-shown = This one
+
+# Sentence in the Export dialog, says what it writes when all sheets of paper have one size.
+# $file: the name of the file, for example "Bracket drawing.pdf".
+# $count (number): how many sheets of paper the file holds, for example 3.
+# $size: the size of each, for example "A4, 297 x 210 mm".
+drawing-export-file-sized = { $count ->
+    [one] { $file }, 1 sheet, { $size }.
+   *[other] { $file }, { $count } sheets, { $size }.
+}
+
+# Sentence in the Export dialog, says what it writes when the sheets of paper differ in size.
+# $file: the name of the file, for example "Bracket drawing.pdf".
+# $count (number): how many sheets of paper the file holds, for example 3.
+drawing-export-file = { $count ->
+    [one] { $file }, 1 sheet.
+   *[other] { $file }, { $count } sheets.
+}
+
+# Hint in the Export dialog about one sheet of paper of several.
+# $sheet: the name of the sheet, for example "Sheet 2".
+# $warning: a whole sentence, for example "Front is too large for the sheet."
+drawing-sheet-warning = { $sheet }: { $warning }
+
+# Error in the Dimension dialog about the field for how far a size may be off, like 0.1 mm.
+drawing-deviation = The tolerance takes a number above 0, up to 1000.
+
+# Error in the Dimension dialog about a number with too many digits for how far a size may be off.
+drawing-deviation-digits = A tolerance takes up to 4 decimals, in inches up to 6.
+
+# Error in the Dimension dialog about the two limits a size may be off by, like +0.2 and -0.1 mm.
+drawing-limits-order = The limits take two numbers up to 1000, the upper one above the lower one.
+
+# Error in the Dimension dialog about the code of a fit. H7 and g6 are codes of the standard
+# ISO 286, which stay as they are.
+drawing-no-fit = Type a fit like H7, g6 or H7/g6.
+
+# Error in the Dimension dialog about the code of a fit, of a radius or an angle.
+drawing-fit-kind = Only a length or a diameter takes a fit.
+
+# Error in the Dimension dialog about the empty text that stands in place of the measured number.
+drawing-no-own-text = Type the text, or go back to the measured number.
+
+# Error in the Dimension dialog about a typed text with letters nobody sees, often from a copied
+# text. Some of them turn the letters after them around.
+drawing-hidden-letters = This text has invisible letters that can change how it reads. Type it again.
+
+# Button in the Dimension dialog that folds its rows for a tolerance and for own text in and out.
+drawing-more-dimension = Tolerance and text
+
+# Label of the choice what tolerance a dimension has. One word.
+drawing-tolerance = Tolerance
+
+# Button for a dimension without a tolerance. One short word.
+drawing-tolerance-none = None
+
+# Button for a tolerance with an upper and a lower limit, like +0.2 and -0.1 mm. One short word.
+drawing-tolerance-limits = Limits
+
+# Button for a tolerance written as the code of a fit, like H7, and the label of the field with
+# that code. One short word.
+drawing-tolerance-fit = Fit
+
+# Label of the field for how far a size may be off either way. Plus and minus sign, or a word as
+# short.
+drawing-tolerance-off = ±
+
+# Label of the field for the most a size may lie above its number, or below it when negative.
+drawing-tolerance-upper = Upper
+
+# Label of the field for the least a size may lie above its number, below it when negative.
+drawing-tolerance-lower = Lower
+
+# Hint in the Dimension dialog after the dimension got another type, like a radius in place of a
+# diameter, so how far its size may be off does not hold any more.
+drawing-tolerance-dropped = The tolerance is gone, since this measures something else now.
+
+# Hint in the Dimension dialog while a person chose so few decimals that the number on the sheet
+# does not go with how far the size may be off.
+# $number: the size of the model with every digit it takes, for example "12.345 mm".
+drawing-number-coarse = Rounded further than its tolerance allows. The model gives { $number }. Choose Auto or more decimals.
+
+# Label of the choice whether a dimension shows the number measured on the model or a typed text.
+drawing-number = Number
+
+# Button for a dimension that shows the number measured on the model. One word.
+drawing-number-measured = Measured
+
+# Button for a dimension that shows a typed text in place of the measured number. Very short.
+drawing-number-own = Own text
+
+# Label of the field with the text before the measured number, like 4x in 4x 8. One word.
+drawing-text-before = Before
+
+# Label of the field with the text after the measured number, like deep in 8 deep. One word.
+drawing-text-after = After
+
+# Label of the field with the text that stands in place of the measured number. One word.
+drawing-text-instead = Text
+
+# Hint in the Dimension dialog while a typed text stands in place of the measured number.
+# $number: the number the dimension would show, with its unit, for example "20 mm".
+drawing-own-text-warning = Not measured. The model gives { $number }, and this text does not follow it.
+
+# Hint in the Dimension dialog instead of the one above, while the dimension lost what it measured, so it has no number.
+drawing-own-text-unmeasured = Not measured. This text does not follow the model.
+
+# Hint in the Export dialog about dimensions that show a text with a number someone typed in place
+# of the measured one, which may be wrong after a change of the model.
+# $count (number): how many dimensions of the sheet show one, at least 1, for example 2.
+drawing-typed-numbers = { $count ->
+    [one] 1 dimension has a typed number, which does not follow the model. Check it before you export.
+   *[other] { $count } dimensions have a typed number, which does not follow the model. Check them before you export.
+}
+
+# State beside a selected dimension, short, that shows a typed text in place of its number.
+drawing-own-text-short = Own text, not measured
+
+# Label of the field that says which parts of an assembly a view shows, and opens their list. One word.
+drawing-parts = Parts
+
+# State in the Parts field of a view that shows every part of its assembly. One word.
+drawing-parts-all = All
+
+# State in the Parts field of a view that leaves out some parts of its assembly. Very short.
+# $count (number): how many parts it leaves out, at least 1, for example 2.
+drawing-parts-left-out = { $count ->
+    [one] 1 left out
+   *[other] { $count } left out
+}
+
+# Hint below the list of the parts of a view, whose parts can be clicked in the list and in the drawing.
+drawing-parts-hint = Click a part here or on the sheet to leave it out.
+    .touch = Tap a part here or on the sheet to leave it out.
+
+# Button below the list of the parts of a view, which shows those left out again. Short.
+drawing-show-all-parts = Show all
+
+# Error in the View dialog that keeps a view without any part from being accepted.
+drawing-nothing-left = Every part is left out. Show at least one.
+
+# State in the middle of a view on the sheet, in place of its lines, that leaves out every part. Short.
+drawing-all-left-out-short = All parts left out
+
+# Error for a view on the sheet that leaves out every part its assembly still has.
+# $name: the name of the assembly, for example Gearbox.
+drawing-all-left-out = Every part of { $name } is left out of this view. Edit the view and show a part again.
+
+# State beside a selected dimension, short, whose number is lost because its part is left out of the view.
+drawing-part-left-out = Its part is left out here.

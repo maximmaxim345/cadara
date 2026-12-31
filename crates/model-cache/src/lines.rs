@@ -12,6 +12,7 @@ use occara::shape::Shape;
 use occara::step::{Location, IDENTITY};
 use project::{DataId, ModuleRegistry, ProjectView};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -40,9 +41,13 @@ pub enum ViewParts {
     /// Instances of an assembly where its session places them, also while an exploded view shows
     /// them apart.
     Instances(Vec<Uuid>),
-    /// Everything in an assembly built to its end, its parts apart as its exploded view of this id
-    /// shows them. They stand together once the assembly has none of that id.
-    Apart(Uuid),
+    /// Everything in a part or an assembly built to its end but the instances `left_out`, its parts
+    /// apart as its exploded view of the id `explosion` shows them. They stand together without one
+    /// and once the assembly has none of that id.
+    OnSheet {
+        explosion: Option<Uuid>,
+        left_out: BTreeSet<Uuid>,
+    },
 }
 
 /// What a view shows.
@@ -58,7 +63,7 @@ impl ViewParts {
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         match self {
-            Self::All | Self::Apart(_) => false,
+            Self::All | Self::OnSheet { .. } => false,
             Self::Bodies(ids) => ids.is_empty(),
             Self::Instances(ids) => ids.is_empty(),
         }
@@ -66,10 +71,23 @@ impl ViewParts {
 
     fn build(&self, cache: &ModelCache, view: &Arc<ProjectView>, data: DataId) -> Option<Build> {
         match self {
-            Self::All | Self::Apart(_) => Some(Build::Built),
+            Self::All | Self::OnSheet { .. } => Some(Build::Built),
             Self::Bodies(_) => Some(crate::rolled_back_build(view, data)),
             Self::Instances(_) => shown_build(&cache.kinds, view, data),
         }
+    }
+
+    /// The instance that places each body [`view_lines::Source`] counts in the lines of them in
+    /// `model`, in that order.
+    #[must_use]
+    pub fn owners(&self, model: &BuiltModel) -> Vec<Option<Uuid>> {
+        let mut owners = Vec::new();
+        for (shape, places) in self.placed(model, &model.occurrences) {
+            for _ in bodies_in(shape) {
+                owners.extend(places.iter().map(|(instance, _)| *instance));
+            }
+        }
+        owners
     }
 
     /// The body [`view_lines::Source`] calls `solid` in the lines of them in `model`, with the
@@ -92,12 +110,20 @@ impl ViewParts {
     fn scene(&self, shown: &Shown, view: &ProjectView, data: DataId) -> Scene {
         let model = shown.model();
         let apart = || {
-            let Self::Apart(id) = self else {
+            let Self::OnSheet {
+                explosion: Some(id),
+                left_out,
+            } = self
+            else {
                 return None;
             };
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?;
             let explosion = assembly.persistent.explosion(*id)?;
-            Some(shown.output::<BuiltAssembly>()?.apart(explosion))
+            let (parts, trails) = shown.output::<BuiltAssembly>()?.apart(explosion);
+            let trails = (trails.into_iter())
+                .filter(|(part, _)| !left_out.contains(part))
+                .map(|(_, way)| way);
+            Some((parts, trails.collect()))
         };
         if let Some((occurrences, trails)) = apart() {
             return Scene {
@@ -120,8 +146,9 @@ impl ViewParts {
     /// of `model` stand.
     fn placed(&self, model: &BuiltModel, occurrences: &[Occurrence]) -> Vec<(Shape, Places)> {
         match self {
-            Self::All | Self::Apart(_) if occurrences.is_empty() => bodies(model, |_| true),
-            Self::All | Self::Apart(_) => instances(occurrences, |_| true),
+            Self::All | Self::OnSheet { .. } if occurrences.is_empty() => bodies(model, |_| true),
+            Self::All => instances(occurrences, |_| true),
+            Self::OnSheet { left_out, .. } => instances(occurrences, |id| !left_out.contains(id)),
             Self::Bodies(ids) => bodies(model, |id| ids.contains(id)),
             Self::Instances(ids) => instances(occurrences, |id| ids.contains(id)),
         }
@@ -265,7 +292,7 @@ struct Question {
     build: Build,
     parts: ViewParts,
     from: Frame,
-    smooth: bool,
+    extras: Extras,
     /// The steps the build leaves out, which a new replica has not heard of.
     halts: Vec<(PartStep, Halt)>,
 }
@@ -281,12 +308,12 @@ impl ModelCache {
         &self,
         view: &Arc<ProjectView>,
         data: DataId,
-        explosion: Option<Uuid>,
+        parts: &ViewParts,
         from: Frame,
         smooth: bool,
     ) -> Lines {
         let mut budget = ProjectionBudget::UNLIMITED;
-        self.drawing_projection_bounded(view, data, explosion, from, smooth, &mut budget)
+        self.drawing_projection_bounded(view, data, parts, from, smooth, &mut budget)
     }
 
     /// Like [`Self::drawing_projection`], charging each placed solid before
@@ -300,7 +327,7 @@ impl ModelCache {
         &self,
         view: &Arc<ProjectView>,
         data: DataId,
-        explosion: Option<Uuid>,
+        parts: &ViewParts,
         from: Frame,
         smooth: bool,
         budget: &mut ProjectionBudget,
@@ -318,18 +345,20 @@ impl ModelCache {
             )
             .value
             .map_err(|_| LinesError::Model)?;
-        let parts = explosion.map_or(ViewParts::All, ViewParts::Apart);
         let task = LinesTask {
             scene: Some(parts.scene(&shown, view, data)),
             from,
-            smooth,
+            extras: Extras {
+                smooth,
+                axes: false,
+            },
         };
         let budget = (*budget != ProjectionBudget::UNLIMITED).then_some(budget);
         now(task.run_with(async || true, budget)).ok_or(LinesError::CutOff)?
     }
 
     /// Works out the visible and hidden lines of `parts` of `data` seen from `from` as `view`
-    /// builds it, with the edges between tangent faces when they are to be `smooth`.
+    /// builds it, with the `extras`.
     ///
     /// `None` when `data` is of no kind of the cache.
     ///
@@ -341,7 +370,7 @@ impl ModelCache {
         data: DataId,
         parts: ViewParts,
         from: Frame,
-        smooth: bool,
+        extras: Extras,
     ) -> Option<Soon<AskedLines>> {
         let build = parts.build(self, view, data)?;
         let shown = match self.soon(view, (data, build), Duration::ZERO) {
@@ -357,7 +386,7 @@ impl ModelCache {
                 build,
                 parts,
                 from,
-                smooth,
+                extras,
                 halts: self.listed_halts(),
             };
             let question = serde_json::to_vec(&question).expect("ids serialize to JSON");
@@ -373,7 +402,7 @@ impl ModelCache {
         let task = LinesTask {
             scene: Some(parts.scene(&shown, view, data)),
             from,
-            smooth,
+            extras,
         };
         match self.background.clone() {
             Some(background) => {
@@ -441,13 +470,22 @@ impl ModelCache {
     }
 }
 
+/// Which lines a view has beside the edges and outlines of what it shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Extras {
+    /// The edges between tangent faces.
+    pub smooth: bool,
+    /// The axes of holes and round bodies seen from the side.
+    pub axes: bool,
+}
+
 /// The lines of a view to be worked out.
 #[derive(Debug)]
 pub struct LinesTask {
     /// `None` when the model did not build.
     scene: Option<Scene>,
     from: Frame,
-    smooth: bool,
+    extras: Extras,
 }
 
 impl LinesTask {
@@ -497,8 +535,9 @@ impl LinesTask {
         });
         // Hidden lines are cheap to have, and showing them then asks for nothing again.
         let options = Options {
-            smooth: self.smooth,
+            smooth: self.extras.smooth,
             hidden: true,
+            axes: self.extras.axes,
         };
         let mut work = Work::new(placed, self.from, options).with_trails(&trails);
         loop {
@@ -556,7 +595,7 @@ impl Replica {
         Ok(LinesTask {
             scene: shown.map(|shown| question.parts.scene(&shown, &view, question.data)),
             from: question.from,
-            smooth: question.smooth,
+            extras: question.extras,
         })
     }
 }

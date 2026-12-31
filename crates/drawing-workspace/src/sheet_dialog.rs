@@ -5,9 +5,8 @@ use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::panels::{note, paper_name};
 use crate::place::fine;
-use crate::{Cx, DrawingWorkspace, Message, ViewCx};
-pub use drawing_module::tool::SheetChoice as Choice;
-use drawing_module::tool::{paper_side, DrawingTool, Refusal, Writes};
+use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
+use drawing_module::tool::{paper_side, DrawingTool, Refusal, SheetChoice, Writes, TITLE_LETTERS};
 use drawing_module::{Finite, LengthUnit, Paper, ProjectionAngle};
 use iced::widget::column;
 use iced::Element;
@@ -27,18 +26,45 @@ pub const PAPERS: [Paper; 10] = [
     Paper::AnsiE,
 ];
 
+/// The inputs of the dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub name: String,
+    pub paper: SheetChoice,
+}
+
 #[derive(Debug)]
 pub struct SheetDialog {
     pub id: Uuid,
     pub choices: Steps<Choice>,
     pub dropped: Dropped,
-    /// The side of the paper being typed, its width or its height.
-    pub side: Option<(usize, String)>,
+    typed: Option<Typed>,
+}
+
+/// The field typed into last, whose typing is one step.
+#[derive(Debug, PartialEq)]
+enum Typed {
+    Name,
+    /// The width or the height of the paper, as typed.
+    Side(usize, String),
+}
+
+impl Typed {
+    /// Whether both are of one field.
+    fn same_field(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Side(axis, _), Self::Side(other, _)) => axis == other,
+            (Self::Name, Self::Name) => true,
+            _ => false,
+        }
+    }
 }
 
 /// Messages of the Sheet dialog.
 #[derive(Debug, Clone)]
 pub enum SheetMessage {
+    /// A key typed into the name.
+    Name(String),
     Paper(Paper),
     /// Paper of its own size.
     Custom,
@@ -57,59 +83,87 @@ fn read_side(typed: &str) -> Option<Finite> {
 
 impl SheetDialog {
     pub fn update(&mut self, message: SheetMessage) {
-        let mut choice = self.choices.now;
+        let mut choice = self.choices.now.clone();
         match message {
-            SheetMessage::Paper(paper) => return self.pick_paper(paper),
-            SheetMessage::Custom => return self.pick_custom(),
+            SheetMessage::Name(name) => return self.type_name(&name),
             SheetMessage::TypeSide(axis, typed) => return self.type_side(axis, typed),
-            SheetMessage::Landscape(landscape) => choice.landscape = landscape,
-            SheetMessage::Angle(angle) => choice.angle = angle,
-            SheetMessage::Length(length) => choice.length = length,
+            SheetMessage::Paper(paper) => {
+                self.typed = None;
+                choice.paper = choice.paper.on(paper);
+            }
+            // Paper of its own size, starting from the size it has.
+            SheetMessage::Custom => {
+                self.typed = None;
+                let [width, height] = paper_size(&choice.paper);
+                choice.paper = choice.paper.on(Paper::Custom { width, height });
+            }
+            SheetMessage::Landscape(landscape) => choice.paper.landscape = landscape,
+            SheetMessage::Angle(angle) => choice.paper.angle = angle,
+            SheetMessage::Length(length) => choice.paper.length = length,
         }
         self.choices.set(choice);
     }
 
-    /// Puts the sheet on `paper`, lying as it did.
-    fn pick_paper(&mut self, paper: Paper) {
-        self.side = None;
-        self.choices.set(self.choices.now.on(paper));
+    /// Notes what is typed into, which starts a step of its own in another field.
+    fn typing(&mut self, typed: Typed) {
+        if (self.typed.as_ref()).is_some_and(|before| !before.same_field(&typed)) {
+            self.choices.end_typing();
+        }
+        self.typed = Some(typed);
     }
 
-    /// Paper of its own size, starting from the size it has.
-    fn pick_custom(&mut self) {
-        let [width, height] = paper_size(&self.choices.now);
-        self.pick_paper(Paper::Custom { width, height });
+    /// Takes the new `name`, cut to its longest.
+    fn type_name(&mut self, name: &str) {
+        self.typing(Typed::Name);
+        let mut choice = self.choices.now.clone();
+        choice.name = name.chars().take(TITLE_LETTERS).collect();
+        self.choices.type_in(Some(choice));
     }
 
     fn type_side(&mut self, axis: usize, typed: String) {
-        if self.side.as_ref().is_some_and(|(other, _)| *other != axis) {
-            self.choices.end_typing();
-        }
-        let mut sides = paper_size(&self.choices.now);
-        let choice = read_side(&typed).map(|side| {
+        let side = read_side(&typed);
+        self.typing(Typed::Side(axis, typed));
+        let mut choice = self.choices.now.clone();
+        self.choices.type_in(side.map(|side| {
+            let mut sides = paper_size(&choice.paper);
             sides[axis] = side;
             let [width, height] = sides;
-            Choice {
-                paper: Paper::Custom { width, height },
-                ..self.choices.now
-            }
-        });
-        self.choices.type_in(choice);
-        self.side = Some((axis, typed));
+            choice.paper.paper = Paper::Custom { width, height };
+            choice
+        }));
+    }
+
+    /// The side of the paper being typed, its width or its height.
+    fn side(&self) -> Option<(usize, &str)> {
+        match &self.typed {
+            Some(Typed::Side(axis, typed)) => Some((*axis, typed)),
+            _ => None,
+        }
     }
 
     pub fn refuses_side(&self) -> bool {
-        (self.side.as_ref()).is_some_and(|(_, typed)| read_side(typed).is_none())
+        (self.side()).is_some_and(|(_, typed)| read_side(typed).is_none())
+    }
+
+    pub fn step(&mut self, redo: bool) -> bool {
+        self.typed = None;
+        self.choices.step(redo)
     }
 
     /// What Accept writes with `tool`.
     pub fn changes(&self, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
-        tool.set_sheet(self.id, &self.choices.opened, &self.choices.now)
+        let Steps { now, opened, .. } = &self.choices;
+        let mut writes = tool.set_sheet(self.id, &opened.paper, &now.paper)?;
+        if now.name != opened.name {
+            // Another name can't be written yet, which leaves the rest of the preview alone.
+            writes.then(tool.rename_sheet(self.id, &now.name).unwrap_or_default());
+        }
+        Ok(writes)
     }
 }
 
 /// Width and height of the paper as it lies.
-fn paper_size(choice: &Choice) -> [Finite; 2] {
+fn paper_size(choice: &SheetChoice) -> [Finite; 2] {
     choice.size().map(fine)
 }
 
@@ -123,15 +177,30 @@ impl DrawingWorkspace {
         let Some(sheet) = drawing.sheet(id) else {
             return;
         };
-        let choice = Choice::of(drawing, sheet);
+        let choice = Choice {
+            name: sheet.name.clone(),
+            paper: SheetChoice::of(drawing, sheet),
+        };
         self.show_sheet(cx, id);
         self.dialog = Some(Dialog::Sheet(SheetDialog {
             id,
             choices: Steps::new(choice),
             dropped: Dropped::default(),
-            side: None,
+            typed: None,
         }));
         cx.request(workspace::Request::ShowView);
+    }
+
+    /// Why the sheet of the open dialog can't have the name typed for it.
+    pub(crate) fn name_refused(&self, cx: &ViewCx<'_>) -> Option<Refusal> {
+        let Some(Dialog::Sheet(dialog)) = &self.dialog else {
+            return None;
+        };
+        let Steps { now, opened, .. } = &dialog.choices;
+        let renamed = now.name != opened.name;
+        renamed
+            .then(|| self.tool(cx).rename_sheet(dialog.id, &now.name).err())
+            .flatten()
     }
 
     pub(crate) fn sheet_body<'a>(
@@ -139,12 +208,12 @@ impl DrawingWorkspace {
         cx: &ViewCx<'a>,
         dialog: &'a SheetDialog,
     ) -> Element<'a, Message> {
-        let Choice {
+        let SheetChoice {
             scale,
             angle,
             length,
             ..
-        } = dialog.choices.now;
+        } = dialog.choices.now.paper;
         let angles = [
             ("First angle", ProjectionAngle::First),
             ("Third angle", ProjectionAngle::Third),
@@ -158,7 +227,18 @@ impl DrawingWorkspace {
             ProjectionAngle::Third => "The view from the right lies on the right.",
         };
         let several = Self::drawing(cx.view, self.data).sheets().len() > 1;
+        // The name of the only sheet shows nowhere but in the panel.
+        let name = several.then(|| {
+            icara::text_field(
+                says::drawing_sheet_name(),
+                &dialog.choices.now.name,
+                "",
+                |name| Message::Dialog(DialogMessage::Sheet(SheetMessage::Name(name))),
+            )
+            .on_submit(Message::Confirm)
+        });
         column![
+            name,
             paper_rows(dialog),
             scale_field(
                 Some(scale),
@@ -182,9 +262,9 @@ impl DrawingWorkspace {
 
 /// The Paper row, and how the paper lies or how large it is.
 fn paper_rows(dialog: &SheetDialog) -> Element<'_, Message> {
-    let Choice {
+    let SheetChoice {
         paper, landscape, ..
-    } = dialog.choices.now;
+    } = dialog.choices.now.paper;
     let named = !matches!(paper, Paper::Custom { .. });
     let row = |name: String, chosen, message| {
         icara::tree_row(icara::RowIcon::Icon(icara::Icon::Drawing), name)
@@ -223,13 +303,13 @@ fn paper_rows(dialog: &SheetDialog) -> Element<'_, Message> {
             }))
             .into();
     }
-    let sides = paper_size(&dialog.choices.now);
+    let sides = paper_size(&dialog.choices.now.paper);
     let side = |axis: usize, name| {
-        let typed = (dialog.side.as_ref()).filter(|(typed, _)| *typed == axis);
+        let typed = (dialog.side()).filter(|(typed, _)| *typed == axis);
         let refused = typed.is_some_and(|(_, typed)| read_side(typed).is_none());
         let shown = typed.map_or_else(
             || format_value(sides[axis].get()),
-            |(_, typed)| typed.clone(),
+            |(_, typed)| typed.to_owned(),
         );
         icara::value_field(name, shown, "mm")
             .on_input(move |typed| {

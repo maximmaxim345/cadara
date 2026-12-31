@@ -6,6 +6,7 @@
 
 mod common;
 
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
     drawing, number, on_screen, serial, showing, source_of, with_exploded_view, LID_OFF,
@@ -73,7 +74,8 @@ impl Edited {
     /// What the command `edit` writes in place of the workspace, for something new with the id
     /// `new`.
     fn commanded(&self, mut edit: Value, new: Uuid) -> Vec<Tx> {
-        if let Some(sheet) = self.drawing.sheets().first() {
+        let sheet = self.drawing.sheets().first();
+        if let Some(sheet) = sheet.filter(|_| edit["action"] != "add_sheet") {
             edit["sheet"] = json!(sheet.id);
         }
         let cache = ModelCache::new(modules::kinds());
@@ -348,6 +350,7 @@ fn edits_of_a_view_are_the_same() {
         "hidden:on",
         "tangent:on",
         "centers:off",
+        "axes:on",
         "scale:2:1",
         "accept",
     ];
@@ -358,6 +361,7 @@ fn edits_of_a_view_are_the_same() {
         "hidden": true,
         "tangent": true,
         "centers": false,
+        "center_lines": true,
         "scale": [2, 1],
     }));
 
@@ -395,6 +399,19 @@ fn another_model_in_a_view_is_the_same() {
             ..
         }]
     ));
+}
+
+#[test]
+fn leaving_parts_out_is_the_same() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    let view = shell.project_view().expect("a tab is on screen");
+    let placed = view.open_data_by_id::<AssemblyModule>(assembly);
+    let second = placed.expect("the Assembly").persistent.instances()[1].id;
+    let made = edited(&mut shell, &["editview:0", "viewpart:1", "accept"]);
+    made.agrees(json!({"action": "edit_view", "view": made.view(0), "left_out": [second]}));
+    let made = edited(&mut shell, &["editview:0", "viewpart:all", "accept"]);
+    made.agrees(json!({"action": "edit_view", "view": made.view(0), "left_out": []}));
 }
 
 /// Drags the middle of the view `name` by pixels.
@@ -592,6 +609,53 @@ fn dimensions_are_the_same() {
         "kind": "vertical",
         "decimals": 1,
     }));
+
+    // The first one is a length.
+    let set = |shell: &mut ShellHarness, messages: &[&str], fields: Value| {
+        let dialog: Vec<_> = (["editdimension:0"].iter())
+            .chain(messages)
+            .chain(["accept"].iter())
+            .copied()
+            .collect();
+        let mut edit = json!({"action": "edit_dimension", "dimension": id});
+        let all = edit.as_object_mut().unwrap();
+        all.extend(fields.as_object().unwrap().clone());
+        edited(shell, &dialog).agrees(edit);
+    };
+    set(
+        &mut shell,
+        &["tolerance:symmetric", "typedimension:symmetric=0.05"],
+        json!({"tolerance": {"symmetric_mm": 0.05}}),
+    );
+    set(
+        &mut shell,
+        &[
+            "tolerance:limits",
+            "typedimension:upper=0,2",
+            "typedimension:lower=-0.1",
+            "typedimension:before= 2x ",
+        ],
+        json!({
+            "tolerance": {"upper_mm": 0.2, "lower_mm": -0.1},
+            "text": {"before": " 2x "},
+        }),
+    );
+    set(
+        &mut shell,
+        &["tolerance:fit", "typedimension:fit=H7 / g6"],
+        json!({"tolerance": {"fit": "H7 / g6"}}),
+    );
+    // The tolerance leaves with the number in both.
+    set(
+        &mut shell,
+        &["dimnumber:own", "typedimension:text=see note"],
+        json!({"text": {"instead": "see note"}}),
+    );
+    set(
+        &mut shell,
+        &["dimnumber:measured"],
+        json!({"text": "measured"}),
+    );
 
     let made = edited(&mut shell, &["deletedimension:0"]);
     made.agrees(json!({"action": "delete_dimension", "dimension": id}));
@@ -805,4 +869,27 @@ fn commands_keep_the_bounds_of_the_tool() {
         valid(json!({"action": "add_note", "sheet": id, "text": text}))
     };
     assert!(note(NOTE_LINES) && !note(NOTE_LINES + 1));
+}
+
+#[test]
+fn sheets_are_added_named_and_moved_alike() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let source = document_of(&shell, "Plate");
+    let dialog = ["newsheet", "viewfrom:top", "accept"];
+    let mut made = edited(&mut shell, &dialog);
+    let [Tx::AddSheet(sheet), Tx::AddView { view, .. }] = &mut made.written[..] else {
+        panic!("a sheet and its view: {:?}", made.written)
+    };
+    view.id = base_view_id(sheet.id);
+    let sheet = sheet.id;
+    let command = json!({"action": "add_sheet", "source_document": source, "direction": "top"});
+    assert_eq!(made.written, made.commanded(command, sheet));
+
+    // The commands of these name the first sheet.
+    let dialog = ["editsheet:0", "typesheetname:Overview", "accept"];
+    let made = edited(&mut shell, &dialog);
+    made.agrees(json!({"action": "rename_sheet", "name": "Overview"}));
+    let made = edited(&mut shell, &["showsheet:0", "movesheet:1"]);
+    made.agrees(json!({"action": "move_sheet", "position": 2}));
 }

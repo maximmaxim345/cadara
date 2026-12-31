@@ -3,6 +3,7 @@
 use super::{Change, DataId, Drawing, DrawingModule, D};
 use drawing_module::{DimensionChange, NoteChange, SheetChange, Shows, ViewChange};
 use module::DataSection;
+use std::iter::once;
 
 pub(super) fn inverse(
     id: DataId,
@@ -55,6 +56,10 @@ pub(super) fn inverse(
                     }
                     DimensionChange::SetPlace(_) => DimensionChange::SetPlace(d.at),
                     DimensionChange::SetDecimals(_) => DimensionChange::SetDecimals(d.decimals),
+                    DimensionChange::SetTolerance(_) => {
+                        DimensionChange::SetTolerance(d.tolerance.clone())
+                    }
+                    DimensionChange::SetText(_) => DimensionChange::SetText(d.text.clone()),
                 };
                 D::EditDimension { id, change }
             }
@@ -72,11 +77,22 @@ pub(super) fn inverse(
                 }
             }
             D::RemoveSheet(id) => D::AddSheet(old.sheet(id)?.clone()),
+            D::MoveSheet { id, .. } => D::MoveSheet {
+                id,
+                before: follower(old, id),
+            },
         };
         trial.apply(write.clone());
         writes.push(write);
     }
     (trial == *old).then_some(writes)
+}
+
+/// The sheet right after the sheet `id`, which keeps its place in the order.
+pub(super) fn follower(drawing: &Drawing, id: uuid::Uuid) -> Option<uuid::Uuid> {
+    let mut sheets = drawing.sheets().iter().map(|sheet| sheet.id);
+    sheets.find(|sheet| *sheet == id)?;
+    sheets.next()
 }
 
 pub(super) fn sheet_field(sheet: &drawing_module::Sheet, change: &SheetChange) -> SheetChange {
@@ -104,6 +120,7 @@ fn view_field(
         (ViewChange::SetHidden(_), _) => ViewChange::SetHidden(view.hidden),
         (ViewChange::SetSmooth(_), _) => ViewChange::SetSmooth(view.smooth),
         (ViewChange::SetCenters(_), _) => ViewChange::SetCenters(view.centers),
+        (ViewChange::SetAxes(_), _) => ViewChange::SetAxes(view.axes),
         (ViewChange::SetSide(_), Shows::Side { side, .. }) => ViewChange::SetSide(*side),
         (ViewChange::SetGap(_), Shows::Side { gap, .. }) => ViewChange::SetGap(*gap),
         (ViewChange::SetPlace(_), Shows::Model { at, .. }) => ViewChange::SetPlace(*at),
@@ -113,19 +130,29 @@ fn view_field(
         (ViewChange::SetExplosion(_), Shows::Model { explosion, .. }) => {
             ViewChange::SetExplosion(*explosion)
         }
+        (&ViewChange::SetPartShown { part, .. }, Shows::Model { left_out, .. }) => {
+            let shown = !left_out.contains(&part);
+            ViewChange::SetPartShown { part, shown }
+        }
         (
             ViewChange::SetSource(_),
             Shows::Model {
-                source, explosion, ..
+                source,
+                explosion,
+                left_out,
+                ..
             },
         ) => {
-            // Changing the source also clears its exploded view.
-            let source = D::EditView {
-                id,
-                change: ViewChange::SetSource(*source),
-            };
-            trial.apply(source.clone());
-            writes.push(source);
+            // Changing the source also clears its exploded view and what is left out.
+            let hidden = left_out.iter().map(|part| ViewChange::SetPartShown {
+                part: *part,
+                shown: false,
+            });
+            for change in once(ViewChange::SetSource(*source)).chain(hidden) {
+                let write = D::EditView { id, change };
+                trial.apply(write.clone());
+                writes.push(write);
+            }
             ViewChange::SetExplosion(*explosion)
         }
         _ => return None,

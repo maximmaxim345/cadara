@@ -67,6 +67,12 @@ yet" lists the rest.
 - Dimensions and notes are 3.5 mm high, after ISO 3098, with thin lines and
   filled arrows of 3 mm. A center mark is a thin cross in the middle of a circle
   with a line past the circle by 2 mm on each side.
+- A center line is a thin chain line along the axis of a hole or a round part seen from
+  the side, drawn like a trail and 2 mm past it at both ends. It runs over what lies
+  before it, so a hole shows its middle also without hidden lines. All round faces of one
+  body on one axis share one line, also across a gap between them, and so do those of
+  parts in line that reach each other. A shaft with a large flat along it can lose its
+  line, since too little of it is round.
 - A long title takes smaller letters, then two lines. Any other text that is too
   long gets smaller down to 1.8 mm and is then cut off with "…".
 - Text is in Fira Sans, 1.8 mm high for the names of the fields, 2.5 mm for their
@@ -102,6 +108,10 @@ yet" lists the rest.
   straight toward the viewer is none, and an exploded view whose trails are off has
   none here either. The row in the Sheets panel names it after the Assembly
   ("Lamp, Exploded 1").
+- A part a view leaves out is not drawn, hides nothing and has no trail. The view
+  and its side views lie around what is left. Once the Assembly has none of
+  the other parts any more the view says "All parts left out", and its row "Every
+  part of Lamp is left out of this view. Edit the view and show a part again."
 - When the exploded view is gone, the view shows the parts together with an
   amber frame and "Front showed an exploded view that is gone, so its parts
   stand together. Edit it and choose another one or Assembled." on the sheet, as
@@ -162,9 +172,11 @@ yet" lists the rest.
   the suggestion bar, clear of the views. While a view is dragged and while a
   dialog is open, which says it itself, the sheet doesn't.
 - The Sheets panel lists the sheets with paper and scale and under each its
-  views with what they show, a side view under the one it belongs to. A double
-  click on a sheet opens its dialog. A right press on a row opens `Edit`,
-  `Open what it shows` and `Delete`. The suggestion bar offers `Edit`,
+  views with what they show, a side view under the one it belongs to. A click on
+  a sheet or on something of it shows that sheet, which the panel then marks when
+  there are several. A double click on a sheet opens its dialog. A right press on
+  a view opens `Edit`, `Open what it shows` and `Delete`, one on a sheet `Edit`
+  and `Delete` ("Several sheets"). The suggestion bar offers `Edit`,
   `Side view`, `Open` and `Delete` for the selected view, `Edit` and `Delete` for a
   dimension or a note, and `Base view` and `Dimension` when nothing is selected.
 - Deleting a Part or Assembly that a drawing shows, directly or in an
@@ -176,6 +188,26 @@ yet" lists the rest.
   of one placement. `Move to own document` keeps its views.
 - At an earlier point of History the sheet shows as it was, with the models of
   that point, and nothing on it moves (`history.md`).
+
+### Several sheets
+
+- `+ Sheet` below the list of the Sheets panel adds one once the drawing has a
+  sheet. It opens the View dialog as `New sheet`, since a sheet comes with its
+  first view, and the sheet shows with it as it will be.
+- The new sheet lies last. It has the paper, its orientation and the texts of the
+  title block of the one that was last, and its scale fits its view by the rule of
+  the first sheet. `Scale` in the dialog says "Fits the sheet". It is called
+  "Sheet" with the next free number. Accept shows it and writes one change, and
+  `Cancel` goes back to the sheet that was on screen.
+- With several sheets a right press on one also offers `Move up` and `Move down`,
+  greyed at the ends. The title blocks count the sheets in their order ("2/3").
+  Each move is one undo entry.
+- An assistant adds up to 32 sheets to a drawing (`mcp.md`). For people there is no limit.
+- With several sheets the Sheet dialog has the `Name` of the sheet, up to 100
+  letters. An empty name and one that another sheet has are refused below the
+  field, and `Accept` waits.
+- Deleting a sheet deletes all that is on it, and one undo brings it back. When it
+  was on screen the next one shows, or the one before the last.
 
 ## The View dialog
 
@@ -190,6 +222,14 @@ yet" lists the rest.
   (`assembly.md` section 12). It offers `Assembled`, which a new view starts
   with, and each of them by name. Side views show the same one. Picking
   something else under `Shows` goes back to `Assembled`.
+- `Parts` is there for an Assembly and says `All` or how many it leaves out ("1 left
+  out"). Opened, it lists the parts and sub-assemblies the Assembly places, each with an
+  eye, and a click on a row or on a line of a part in the view leaves that part out.
+  The part under the pointer is marked there as a whole. The list stays open for the
+  next one, a click on a row left out brings it back, and `Show all` all of them.
+  A sub-assembly goes as a whole. Side views leave out the same, and picking something
+  else under `Shows` shows all parts again. With every part left out the dialog says
+  "Every part is left out. Show at least one." and `Accept` waits.
 - `Scale` offers the scale of the sheet and the ones above, or one typed as
   `3:4`, with whole numbers up to 1000. A decimal is taken as the same scale in
   whole numbers, `1:2.5` as 2:5.
@@ -199,6 +239,9 @@ yet" lists the rest.
   (`ux-core.md` 2.4.1).
 - `Center marks` is a checkbox that starts on. It marks each whole circle the view draws face on,
   of circles around one middle the largest, and no rounded corner.
+- `Center lines` is a checkbox that starts off. It draws the axes of holes, cylinders and
+  cones that go all the way round, where the view looks at them exactly from the side, so none
+  in an Iso view, and none for a rounded edge or the end of a slot.
 - `Hidden lines` and `Tangent edges` are checkboxes and start off.
   Tangent edges are those between faces that run into each other smoothly, drawn
   thin and never behind material.
@@ -238,7 +281,7 @@ yet" lists the rest.
   Iso when none is selected. An Iso view has no sides, so the tool is greyed for
   it, and says to add a base view while there is none.
 - `Side of` names that view and can pick another one until Accept. The new view
-  then takes a free side of that one, and its hidden lines and tangent edges
+  then takes a free side of that one, and its hidden lines, tangent edges and center lines
   unless they were changed in the dialog. The dialog closes when someone deletes
   that view or turns it to Iso.
 - `Seen from` is Right, Above, Left or Below, as the view it belongs to lies on
@@ -302,7 +345,36 @@ yet" lists the rest.
 - `Decimals` is `Auto` or 0 to 4. `Auto` writes up to 2 digits in millimeters, 3
   in inches and 1 for angles. Millimeters and angles leave out zeros at the end,
   and inches keep them, after ASME Y14.5. Rounding is not marked: 12.345 mm reads
-  12.35 and 0.004 mm reads 0.
+  12.35 and 0.004 mm reads 0. With a tolerance `Auto` writes at least as many digits as
+  that has, so 12.345 mm reads `12.345 ±0.001`, since a rounded number would shift
+  what the tolerance allows. Decimals someone chose stay, and when they round further
+  than that the dialog says "Rounded further than its tolerance allows. The model
+  gives 12.345 mm. Choose Auto or more decimals."
+- `Tolerance and text` below that folds out what most dimensions do without. The rows
+  stay while something is set in them, and for the next dimension.
+  - `Tolerance` is `None`, `±` for as much above as below, `Limits` for an upper and a
+    lower one, or `Fit` for a code of ISO 286 such as H7, g6 or H7/g6. The limits are in
+    the unit of the number, degrees for an angle. The sheet writes them behind the
+    number on the same line: `20 ±0.1`, `20 +0.2/-0.1`, `20 H7`, each with as many digits
+    as it was typed with, up to 4 or in inches up to 6, in inches at least as many as
+    the number. More digits are refused. Limits as far above as below read `±` as well.
+    A fit is only its code, without the limits it stands for, and goes with a length or
+    a diameter. A tolerance belongs to what it was given for: a length or a diameter, a
+    radius, or an angle. When the dimension then measures another of the three, the
+    tolerance goes, and the dialog says "The tolerance is gone, since this measures
+    something else now." So ±0.1 on a diameter never becomes ±0.1 on its radius, which
+    would allow twice as much.
+  - `Before` and `After` take text around the number, such as "4x " or " typ.", up to 100
+    letters each, with the spaces they are to have there. Where a letter or digit of
+    them would touch the number, the sheet puts a space between the two, so "4x" before
+    `Ø8 H7` reads `4x Ø8 H7`, and "1" before 20 never reads 120. Letters nobody sees,
+    some of which turn the text after them around, are refused.
+  - `Number` is `Measured`, or `Own text` for a text in place of the number. The dialog
+    then says "Not measured. The model gives 20 mm, and this text does not follow
+    it.", and the bar of the selected dimension says "Own text, not measured". Such a
+    dimension has no tolerance.
+  - What can't be read, such as limits the wrong way round, says so in the dialog and
+    blocks `Accept`.
 - `Accept` or Enter places the number beside the view, wherever the pointer is,
   on the side of what it measures. Where it would lie on the title block it goes
   to the other side of the view, when it lies inside the border there and on no
@@ -360,6 +432,8 @@ follows the part, and moving the part in its assembly changes nothing.
   with a `?` until the view shows them together again, and a new one says "These two
   parts stand apart in the exploded view, so no dimension fits between them." Parts that
   moved by the same way still have one. A trail can't be picked.
+- A dimension on a part its view leaves out is red with its number struck through, and
+  says "Its part is left out here." It is black again once the part is back.
 - What it measures can also turn so that its kind no longer fits, or its view can
   be set to Iso. The dimension is then red with a `?`.
 - While lines are worked out the dimension keeps its last number.
@@ -412,31 +486,39 @@ follows the part, and moving the part in its assembly changes nothing.
 
 ## Export
 
-- `Export` in the toolbar opens the dialog for the sheet on screen. It is greyed
-  with its reason without a view and while another dialog is open. It works at an
+- `Export` in the toolbar opens the dialog. It is greyed
+  with its reason in a drawing without a view and while another dialog is open. It works at an
   earlier point of History too, whose date and time then end the file name.
 - `PDF` is the sheet at its paper size with everything as on screen, except that
   hidden lines are black, since their gray on screen only keeps dashes apart from
-  afar. Lines are curves of the exact pen width, and text can be searched and
+  afar. A drawing with several sheets gives one page for each, in their order and
+  each at its own paper size. `Sheets` picks `All` of them, which it starts with, or
+  `This one`, the sheet on screen. A sheet without a view is a page too. Lines are
+  curves of the exact pen width, and text can be searched and
   copied. The file holds only the letters it uses, and is named after the
   document, also in its title.
-- `DXF` has `Contents`: the sheet in millimeters of paper, or one of its views at
+- `DXF` has `Contents`: the sheet on screen in millimeters of paper, or one of its views at
   full size, whatever its scale, for a laser cutter or another CAD tool.
-- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `TRAIL`,
+- A sheet has the layers `VISIBLE`, `HIDDEN`, `TANGENT`, `CENTER`, `AXIS`, `TRAIL`,
   `DIMENSIONS`, `BORDER`, `TITLE` and `TEXT` with their pen widths, each only when
   something lies on it. Dimensions and notes are lines, filled arrows and text, no DXF
   dimensions. `Text` is written `As text`, which the program
   opening the file draws in a font of its own, or `As lines`, the outlines of its
   letters.
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
-  the trails of an exploded view. Tangent edges, center marks and dimensions are left
+  the trails of an exploded view. Tangent edges, center marks, center lines and dimensions are left
   out, since a cutter would follow them.
-- The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.") and
+- The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
+  several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
+  size when they differ) and
   above that, as warnings, what to know first: a failed step in what a view shows,
   dimensions that lost what they measured ("1 dimension lost what it measured, so
-  the file has no number there.") or may measure something else, every view the sheet
+  the file has no number there.") or may measure something else, own texts with a
+  digit in place of the number ("1 dimension has a typed number, which does not follow
+  the model. Check it before you export."), every view the sheet
   has no room for, which the file cuts off at the edge of the paper, else a view on
-  the border or the title block, and letters the font lacks.
+  the border or the title block, and letters the font lacks. In a file of several
+  sheets each names its sheet ("Sheet 2: Front is too large for the sheet. ...").
 - Enter exports like the `Export` button, and does nothing while that is grey. Esc
   closes the open list of `Contents` first, then the dialog.
 - While lines are worked out `Export` waits. A view that shows no lines, for one
@@ -448,7 +530,7 @@ follows the part, and moving the part in its assembly changes nothing.
 ## The data
 
 - A Drawing is a document whose primary data is of the Drawing module
-  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 3 (`saved-format.md`). It holds sheets,
+  (`65d8d4bf-c362-4518-a7c9-44698e272c99`), at version 4 (`saved-format.md`). It holds sheets,
   the projection angle and the unit its lengths are written in, all shared
   by everyone and undone like any change. It has no user, session or shared
   data.
@@ -470,12 +552,16 @@ follows the part, and moving the part in its assembly changes nothing.
   part modeled inside an assembly, from the front, back, top, bottom, left,
   right or the Iso corner between front, right and top. Z is up and the front
   faces -Y, as on the view cube. It stores the place of its middle on the sheet,
-  and the exploded view it shows as `explosion`, which is left out for none.
-  Setting another source ends it.
+  the exploded view it shows as `explosion`, and the instances of its Assembly it
+  shows nothing of as `left_out`, a sorted list. Both are left out when there are none,
+  and setting another source ends both. Each instance is left out and shown again by a
+  change of its own (`SetPartShown`), so two people who each leave one out keep both,
+  and Undo brings back only one's own. An instance the Assembly no longer has changes
+  nothing.
 - The middle of a view is the middle of the box around its visible lines, as
   they lie on the paper, trails too. Hidden lines don't count, so showing them moves
   nothing, and neither do the edges between smooth faces, which never reach
-  past the others. The gap to a side view lies between two such boxes.
+  past the others, nor center lines. The gap to a side view lies between two such boxes.
 - Or it shows a side of another view of its sheet: left, right, above or
   below. The view on the right shows what someone standing right of the first
   view sees, whatever that view shows. It stores the gap between the two in
@@ -490,9 +576,9 @@ follows the part, and moving the part in its assembly changes nothing.
 - A view without a scale of its own takes that of the view it is a side of,
   then that of its sheet.
 - Each view says whether it draws hidden lines, the edges between faces that run
-  into each other smoothly, and center marks. The first two start off. Version 1
-  had no center marks, so a view saved by it reads without them and looks as it
-  did.
+  into each other smoothly, center marks, and as `axes` center lines, which is written
+  only when on. Only center marks start on. Version 1 had no center marks and no version
+  before 4 center lines, so a view saved by one reads without them and looks as it did.
 
 ### Dimensions and notes
 
@@ -500,6 +586,15 @@ follows the part, and moving the part in its assembly changes nothing.
   many digits it shows, never the number itself. It measures a distance (from
   one item to another or from end to end of one, horizontally, vertically or the
   shortest way), a radius, a diameter or an angle.
+- It may store a `tolerance`: `Symmetric` with one number, `Limits` with an `upper` and a
+  `lower` one, each in millimeters of the part or in degrees and counted from the
+  measured size, or `Fit` with the code. Beside it stands what it was given for (`on`):
+  `Size` for a distance or a diameter, `Radius` or `Angle`. While the dimension measures
+  something else, as when two people edited it at once, or has a text in place of its
+  number, the tolerance is not shown and not read (`Dimension::applied_tolerance`). And
+  a `text`: `Around` the number with `before`
+  and `after`, or `Instead` of it. Both are left out when there are none, as in every
+  drawing before version 4.
 - An item is an edge or a face by its name in its part with its last place and
   size there (`naming.md`), and the instances leading to that part in an Assembly.
   The old number of a dimension that lost its item comes from that size.
@@ -527,13 +622,16 @@ later one counts.
 
 - Removing a view removes its sides and theirs, each with its dimensions.
   Removing a sheet removes everything on it.
+- A new sheet lies last. `MoveSheet` puts one right before another one, or last,
+  and does nothing when either is gone. So the order comes out the same for
+  everyone, whatever else happened to the sheets meanwhile.
 - A dimension is added to the sheet of its view, and does nothing without that
   view.
 - Adding a sheet, view, dimension or note under an id the drawing holds does nothing, nor
   does adding a side of a view its sheet does not hold. So a side added while
   someone else deleted its view goes with it.
 - A change to a missing sheet, view, dimension or note does nothing, nor does a place for a
-  side view, an exploded view for one, a gap for a view of a model or a paper without a size.
+  side view, an exploded view or parts to leave out for one, a gap for a view of a model or a paper without a size.
 - No number is written unless it is finite, which `Finite` makes sure of.
 
 A drawing names the models of its views as its references
@@ -546,9 +644,13 @@ show it.
     {"AddView":{"sheet":"S1","view":{"id":"V2","shows":{"Side":{"of":"V1","side":"Right","gap":20.0}},"scale":null,"hidden":false,"smooth":false,"centers":true}}}
     {"EditView":{"id":"V1","change":{"SetPlace":[90.25,140.0]}}}
     {"EditView":{"id":"V1","change":{"SetExplosion":"X1"}}}
+    {"EditView":{"id":"V1","change":{"SetPartShown":{"part":"I2","shown":false}}}}
     {"AddDimension":{"id":"D1","view":"V1","measures":{"Diameter":{"path":[],"on":{"name":...},"alike":1,"holes":[{"count":2,"axes":[null,[10.0,10.0,0.0],[25.0,10.0,0.0]]}]}},"at":[12.0,8.0],"decimals":null}}
     {"EditDimension":{"id":"D1","change":{"SetDecimals":1}}}
+    {"EditDimension":{"id":"D1","change":{"SetTolerance":{"on":"Size","off":{"Limits":{"upper":0.2,"lower":-0.1}}}}}}
+    {"EditDimension":{"id":"D1","change":{"SetText":{"Around":{"before":"4x ","after":""}}}}}
     {"AddNote":{"sheet":"S1","note":{"id":"N1","at":[25.0,60.0],"text":"Deburr all edges"}}}
+    {"MoveSheet":{"id":"S2","before":"S1"}}
     {"RemoveView":"V1"}
 
 The log of `crates/cadara/tests/every_change.rs` holds every kind of change as
@@ -558,14 +660,11 @@ project with a drawing, and opens every other one.
 
 ## Not built yet
 
-- More than one sheet, and renaming one.
-- Center lines of holes seen from the side.
-- Tolerances, and text of one's own in a dimension.
+- Geometric tolerances, and the limits a fit stands for.
 
 Some of the approved form of the data waits for what uses it, each added
 later without a migration:
 
 - A view from any direction, `Direction::Free`.
-- The parts a view of an Assembly leaves out, `left_out`.
 - The user data, which sheet is open with its pan and zoom, and the session
   data, the draft of an open dialog.

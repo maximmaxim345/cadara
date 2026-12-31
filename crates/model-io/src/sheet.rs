@@ -26,6 +26,10 @@ const SCALE_GAP: f64 = 2.5;
 const LEADING: f64 = 5.5;
 /// Circles whose middles and radii are closer than this, in millimeters, are the same.
 const SAME_CIRCLE: f64 = 1e-3;
+/// Axes in line on paper but for this many millimeters are drawn as one.
+const SAME_AXIS: f64 = 0.01;
+/// Millimeters a center mark and an axis reach past what they are of.
+const PAST: f64 = 2.0;
 /// Millimeters between the lines of a note.
 const NOTE_LEADING: f64 = 6.0;
 /// The smallest text that prints well.
@@ -53,18 +57,19 @@ pub const fn paper_name(paper: Paper) -> Option<&'static str> {
 #[must_use]
 pub const fn pen(line: &ViewLine, hidden: bool) -> Option<Pen> {
     match (line.hidden, line.kind) {
+        // [`axes`] draws an axis past what it is around, and dashed smooth edges and trails would
+        // only clutter the view.
+        (_, LineKind::Axis) | (true, LineKind::Smooth | LineKind::Trail) => None,
         (false, LineKind::Smooth) => Some(Pen::Smooth),
         (false, LineKind::Trail) => Some(Pen::Trail),
         (false, _) => Some(Pen::Visible),
-        // Dashed ones would only clutter the view.
-        (true, LineKind::Smooth | LineKind::Trail) => None,
         (true, _) if hidden => Some(Pen::Hidden),
         (true, _) => None,
     }
 }
 
 /// The box around the visible ones of `lines`, whose middle is that of their view. It leaves out
-/// hidden lines, so showing them moves nothing.
+/// hidden lines and axes, so showing them moves nothing.
 ///
 /// # Panics
 /// If the segment count exceeds the address space.
@@ -84,7 +89,7 @@ pub fn seen_bounded(lines: &[ViewLine], remaining: &mut usize) -> Option<Area> {
     let mut low = [f64::INFINITY; 2];
     let mut high = [f64::NEG_INFINITY; 2];
     for line in lines {
-        if line.hidden || line.kind == LineKind::Smooth {
+        if line.hidden || matches!(line.kind, LineKind::Smooth | LineKind::Axis) {
             let count = match &line.curve {
                 Curve2::Polyline(points) => points.len().saturating_sub(1).max(1),
                 _ => 1,
@@ -215,12 +220,72 @@ pub fn centers(lines: &[ViewLine], factor: f64, at: [f64; 2], hidden: bool) -> V
     marks
 }
 
+/// The axes among `lines` of the holes and round bodies seen from the side.
+///
+/// They are placed like [`view`] does, a little longer than what is around them, also those behind
+/// material. Axes in line that reach each other are one, such as those of a bolt and its hole.
+#[must_use]
+pub fn axes(lines: &[ViewLine], factor: f64, at: [f64; 2]) -> Vec<Line> {
+    /// The way a line runs, how far it passes the origin and its stretches along that way.
+    type Along = ([f64; 2], f64, Vec<[f64; 2]>);
+    let middle = seen(lines).middle();
+    let mut ways: Vec<Along> = Vec::new();
+    for line in lines.iter().filter(|line| line.kind == LineKind::Axis) {
+        let Curve2::Line(ends) = line.curve else {
+            continue;
+        };
+        let [from, to] =
+            ends.map(|end| [0, 1].map(|axis| (end[axis] - middle[axis]).mul_add(factor, at[axis])));
+        let along = [to[0] - from[0], to[1] - from[1]];
+        let length = along[0].hypot(along[1]);
+        if length < SAME_CIRCLE {
+            continue;
+        }
+        // Up, and to the right for a level one, so two in line run the same way.
+        let back = along[1] < -SAME_CIRCLE * length
+            || (along[1] <= SAME_CIRCLE * length && along[0] < 0.0);
+        let way = along.map(|side| if back { -side } else { side } / length);
+        let reach = |end: [f64; 2]| end[0].mul_add(way[0], end[1] * way[1]);
+        let off = from[0].mul_add(way[1], -from[1] * way[0]);
+        let (low, high) = (reach(from).min(reach(to)), reach(from).max(reach(to)));
+        let stretch = [low - PAST, high + PAST];
+        let same = |known: &&mut Along| {
+            (known.0[0] - way[0]).hypot(known.0[1] - way[1]) < SAME_CIRCLE
+                && (known.1 - off).abs() < SAME_AXIS
+        };
+        match ways.iter_mut().find(same) {
+            Some((.., stretches)) => stretches.push(stretch),
+            None => ways.push((way, off, vec![stretch])),
+        }
+    }
+    let mut axes = Vec::new();
+    for (way, off, mut stretches) in ways {
+        stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut joined: Vec<[f64; 2]> = Vec::new();
+        for stretch in stretches {
+            match joined.last_mut().filter(|last| stretch[0] <= last[1]) {
+                Some(last) => last[1] = last[1].max(stretch[1]),
+                None => joined.push(stretch),
+            }
+        }
+        axes.extend(joined.into_iter().map(|ends| Line {
+            pen: Pen::Axis,
+            curve: Curve2::Line(ends.map(|end| {
+                [
+                    end.mul_add(way[0], off * way[1]),
+                    end.mul_add(way[1], -off * way[0]),
+                ]
+            })),
+        }));
+    }
+    axes
+}
+
 /// A cross in the middle of a circle of `radius` with a line past the circle on every side, or one
 /// large cross where there is no room for that.
 fn center_mark(at: [f64; 2], radius: f64) -> impl Iterator<Item = Line> {
     const CROSS: f64 = 1.5;
     const SPACE: f64 = 1.0;
-    const PAST: f64 = 2.0;
     let end = radius + PAST;
     let pieces = if radius > 2.0f64.mul_add(SPACE, CROSS) {
         vec![

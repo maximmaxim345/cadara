@@ -21,7 +21,7 @@ use assembly_module::AssemblyModule;
 use design_commands::{sketch_edit::Target as Named, Operation};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
-use drawing_module::TitleField;
+use drawing_module::{DimensionText, GivenTolerance, TitleField, Tolerance};
 use modeling_module::{
     expression::Units,
     flat_pattern::KFactor,
@@ -216,10 +216,14 @@ pub enum Field {
     HiddenLines,
     TangentEdges,
     CenterMarks,
+    CenterLines,
     Explosion,
+    /// The parts of an Assembly a view leaves out.
+    HiddenParts,
     Text,
     Measures,
     Decimals,
+    Tolerance,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -248,7 +252,7 @@ pub enum Value {
     Font(SketchFont),
     Align(TextAlign),
     Stands(TextPlace),
-    /// Where a step goes in the timeline.
+    /// Where a step goes in the timeline, or a sheet in its Drawing.
     Order {
         before: Option<Uuid>,
         folder: Option<Uuid>,
@@ -259,7 +263,7 @@ pub enum Value {
     },
     /// The model an instance places or a view shows.
     Source(DataId),
-    /// The view a side view or a dimension belongs to.
+    /// The view a side view belongs to.
     Beside(Uuid),
     Explosion(Option<Uuid>),
     Units(Units),
@@ -268,6 +272,21 @@ pub enum Value {
     Length(u64),
     /// `None` for no material on purpose.
     Material(Option<Uuid>),
+    /// Whether a view shows one of the placed parts of its Assembly.
+    PartShown {
+        part: Uuid,
+        shown: bool,
+    },
+    /// The exact tolerance of a dimension with what it is of, `None` for none.
+    Tolerance(Option<GivenTolerance>),
+    /// The text beside or in place of the number of a dimension.
+    OwnText(Option<DimensionText>),
+    /// The view of a new dimension with its tolerance and text. Its picks decide what it measures.
+    Dimension {
+        view: Uuid,
+        tolerance: Option<Tolerance>,
+        text: Option<DimensionText>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

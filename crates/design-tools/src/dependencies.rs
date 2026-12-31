@@ -15,7 +15,7 @@ use assembly_module::{build::BuiltAssembly, AssemblyModule};
 use design_commands::text;
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
-use model_io::dimension::{Looking, Trust, Writing};
+use model_io::dimension::{Looking, Trust};
 use modeling_module::{expression::ExpressionError, persistent_data::BuiltModel, ModelingModule};
 use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
@@ -189,6 +189,7 @@ fn drawing_issues(
                 factor: drawing.scale_of(item.id).unwrap_or(sheet.scale).factor(),
                 middle: [0.; 2],
                 apart: BTreeMap::new(),
+                left_out: drawing.left_out(item.id).clone(),
             };
             let exploded = drawing.explosion(item.id);
             let saved = exploded.and_then(|id| {
@@ -220,11 +221,7 @@ fn drawing_issues(
                 page.project(item, source, exploded, &looking);
             }
             for dimension in sheet.dimensions().iter().filter(|d| d.view == item.id) {
-                let writing = Writing {
-                    unit: drawing.length(),
-                    decimals: dimension.decimals,
-                };
-                let measured = looking.measure(&model, &dimension.measures, writing);
+                let measured = looking.read(&model, dimension, drawing.length());
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(page) = &mut page {
                     page.dimension(dimension, &measured);

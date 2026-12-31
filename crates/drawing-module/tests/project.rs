@@ -4,9 +4,11 @@ mod common;
 
 use common::{data_id, finite, front, sheet, side};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction, Shows, Side, ViewChange,
+    DimensionChange, Direction, Drawing, DrawingModule, DrawingTransaction, GivenTolerance,
+    Measures, Quantity, Ray, Shows, Side, Tolerance, ViewChange,
 };
 use project::{ChangeBuilder, DataId, ModuleRegistry, Project, UserId};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 const FRONT: Uuid = Uuid::from_u128(10);
@@ -129,6 +131,7 @@ fn two_people_editing_one_view_both_keep_their_change() {
             direction: Direction::Top,
             at: place,
             explosion: None,
+            left_out: BTreeSet::new(),
         }
     );
 }
@@ -219,4 +222,74 @@ fn a_part_names_the_drawing_that_shows_it() {
     let (project, part, id) = project();
     let view = project.create_view(&registry()).expect("the log replays");
     assert_eq!(view.users(part).into_iter().collect::<Vec<_>>(), [id]);
+}
+
+/// Leaves `part` out of the front view.
+fn without(part: Uuid) -> Vec<DrawingTransaction> {
+    let shown = false;
+    edit(ViewChange::SetPartShown { part, shown })
+}
+
+#[test]
+fn two_people_leaving_out_a_part_each_leave_out_both() {
+    let (mut a, _, id) = project();
+    let mut b = a.fork_replica(UserId::new());
+    let [one, two] = [70, 71].map(Uuid::from_u128);
+    apply(&mut a, id, without(one));
+    apply(&mut b, id, without(two));
+    let shown = merged(a, b, id);
+    assert_eq!(shown.left_out(FRONT), &[one, two].into());
+}
+
+#[test]
+fn undoing_a_part_left_out_keeps_one_someone_else_left_out_since() {
+    let reg = registry();
+    let (mut a, _, id) = project();
+    let mut b = a.fork_replica(UserId::new());
+    let [one, two] = [70, 71].map(Uuid::from_u128);
+    apply(&mut a, id, without(one));
+    b.merge_remote(&a, &reg).expect("the changes merge");
+    apply(&mut b, id, without(two));
+    a.undo_in(id);
+    let shown = merged(a, b, id);
+    assert_eq!(shown.left_out(FRONT), &[two].into());
+}
+
+#[test]
+fn a_tolerance_never_counts_for_what_someone_else_made_it_measure() {
+    let (mut a, _, id) = project();
+    let on = common::dimension(100, 10);
+    let add = DrawingTransaction::AddDimension(Box::new(on.clone()));
+    apply(&mut a, id, vec![add]);
+    let base = a.fork_replica(UserId::new());
+    let edit = |change| vec![DrawingTransaction::EditDimension { id: on.id, change }];
+    let angle = Measures::Angle {
+        from: common::edge(1),
+        to: common::edge(2),
+        rays: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|way| Ray::Toward(way.map(finite))),
+    };
+    for (measures, off) in [
+        (angle, Tolerance::Symmetric(finite(0.1))),
+        (
+            Measures::Radius(common::edge(1)),
+            Tolerance::Symmetric(finite(0.1)),
+        ),
+        (
+            Measures::Radius(common::edge(1)),
+            Tolerance::Fit("H7".into()),
+        ),
+    ] {
+        let mut a = base.fork_replica(UserId::new());
+        let mut b = base.fork_replica(UserId::new());
+        let measures = DimensionChange::SetMeasures(Box::new(measures));
+        apply(&mut a, id, edit(measures));
+        let given = GivenTolerance {
+            on: Quantity::Size,
+            off,
+        };
+        apply(&mut b, id, edit(DimensionChange::SetTolerance(Some(given))));
+        let shown = merged(a, b, id);
+        let shown = shown.dimension(on.id).expect("both keep it");
+        assert_eq!(shown.applied_tolerance(), None, "{:?}", shown.measures);
+    }
 }

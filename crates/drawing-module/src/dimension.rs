@@ -17,6 +17,51 @@ pub struct Dimension {
     pub at: [Finite; 2],
     /// The most digits after the point, `None` for as many as the unit usually has.
     pub decimals: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Read through [`Self::applied_tolerance`].
+    pub tolerance: Option<GivenTolerance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<DimensionText>,
+}
+
+/// A tolerance with what it was given for.
+///
+/// The same numbers would allow something else of another quantity, which a dimension can come to
+/// measure when two people edit it at once.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GivenTolerance {
+    pub on: Quantity,
+    pub off: Tolerance,
+}
+
+/// What a tolerance is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Quantity {
+    /// A distance or a diameter, from one side to the other.
+    Size,
+    /// Half of a diameter, so half as far off.
+    Radius,
+    Angle,
+}
+
+/// How far a size may be off, in millimeters of the model, for an angle in degrees.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Tolerance {
+    /// As much above the number as below it.
+    Symmetric(Finite),
+    /// Up to `upper` above the number and `lower` above it, which is below it when negative.
+    Limits { upper: Finite, lower: Finite },
+    /// The code of a fit, like `H7`, or of a hole with its shaft, like `H7/g6`.
+    Fit(String),
+}
+
+/// The own text of a dimension.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DimensionText {
+    /// Written right before and after the measured number and its tolerance.
+    Around { before: String, after: String },
+    /// Written in place of the number, so it does not follow the model.
+    Instead(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -107,7 +152,45 @@ pub struct Note {
     pub text: String,
 }
 
+impl Dimension {
+    /// The tolerance of what it measures now. One given for another quantity does not count, nor
+    /// one beside a text in place of the number.
+    #[must_use]
+    pub fn applied_tolerance(&self) -> Option<&Tolerance> {
+        let given = self.tolerance.as_ref()?;
+        let instead = matches!(self.text, Some(DimensionText::Instead(_)));
+        (given.on == self.measures.quantity() && !instead).then_some(&given.off)
+    }
+
+    /// Gives what it measures now this tolerance, or none.
+    pub fn give(&mut self, tolerance: Option<Tolerance>) {
+        let on = self.measures.quantity();
+        self.tolerance = tolerance.map(|off| GivenTolerance { on, off });
+    }
+}
+
 impl Measures {
+    #[must_use]
+    pub const fn quantity(&self) -> Quantity {
+        match self {
+            Self::Distance { .. } | Self::Diameter(_) => Quantity::Size,
+            Self::Radius(_) => Quantity::Radius,
+            Self::Angle { .. } => Quantity::Angle,
+        }
+    }
+
+    /// Whether it is written in degrees.
+    #[must_use]
+    pub const fn is_angle(&self) -> bool {
+        matches!(self, Self::Angle { .. })
+    }
+
+    /// Whether a fit goes with it, which is made for lengths and diameters.
+    #[must_use]
+    pub const fn takes_fit(&self) -> bool {
+        matches!(self.quantity(), Quantity::Size)
+    }
+
     /// What it measures, one or two items.
     pub fn items(&self) -> impl Iterator<Item = &ItemRef> {
         let (first, second) = match self {

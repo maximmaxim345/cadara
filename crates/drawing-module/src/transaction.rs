@@ -2,8 +2,8 @@
 //! view both keep what they set.
 
 use crate::{
-    Dimension, Direction, Finite, LengthUnit, Measures, Note, Paper, ProjectionAngle, Scale, Sheet,
-    Shows, Side, TitleField, View,
+    Dimension, DimensionText, Direction, Finite, GivenTolerance, LengthUnit, Measures, Note, Paper,
+    ProjectionAngle, Scale, Sheet, Shows, Side, TitleField, View,
 };
 use project::DataId;
 use serde::{Deserialize, Serialize};
@@ -23,6 +23,12 @@ pub enum DrawingTransaction {
     },
     /// Removes the sheet and what is on it.
     RemoveSheet(Uuid),
+    /// Puts the sheet right before another one, or last without one. Does nothing when either is
+    /// gone.
+    MoveSheet {
+        id: Uuid,
+        before: Option<Uuid>,
+    },
     /// Does nothing when a view of the drawing has its id, or when it is the side of an Iso view
     /// or of one the sheet does not hold.
     AddView {
@@ -70,8 +76,8 @@ pub enum SheetChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ViewChange {
-    /// Does nothing to a side view, like the next two. Another source ends the exploded view, which
-    /// belongs to the old one.
+    /// Does nothing to a side view, like the next two. Another source ends the exploded view and
+    /// brings back what was left out, which belong to the old one.
     SetSource(DataId),
     /// [`Direction::Iso`] does nothing to a view that has sides either.
     SetDirection(Direction),
@@ -83,8 +89,15 @@ pub enum ViewChange {
     SetHidden(bool),
     SetSmooth(bool),
     SetCenters(bool),
+    SetAxes(bool),
     /// Does nothing to a side view, which shows that of the view it is a side of.
     SetExplosion(Option<Uuid>),
+    /// Leaves an instance out or shows it again, one at a time, so that two people can each leave
+    /// out their own. Does nothing to a side view either.
+    SetPartShown {
+        part: Uuid,
+        shown: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -92,6 +105,8 @@ pub enum DimensionChange {
     SetMeasures(Box<Measures>),
     SetPlace([Finite; 2]),
     SetDecimals(Option<u8>),
+    SetTolerance(Option<GivenTolerance>),
+    SetText(Option<DimensionText>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -125,6 +140,7 @@ impl DrawingTransaction {
                 SheetChange::SetTitle { .. } => "Edit title block",
             },
             Self::RemoveSheet(_) => "Delete sheet",
+            Self::MoveSheet { .. } => "Move sheet",
             Self::AddView { .. } => "Add view",
             Self::EditView { change, .. } => match change {
                 ViewChange::SetPlace(_) | ViewChange::SetGap(_) => "Move view",
@@ -166,15 +182,26 @@ impl ViewChange {
             (
                 Self::SetSource(new),
                 Shows::Model {
-                    source, explosion, ..
+                    source,
+                    explosion,
+                    left_out,
+                    ..
                 },
             ) => {
                 if *source != new {
                     *explosion = None;
+                    left_out.clear();
                 }
                 *source = new;
             }
             (Self::SetExplosion(new), Shows::Model { explosion, .. }) => *explosion = new,
+            (Self::SetPartShown { part, shown }, Shows::Model { left_out, .. }) => {
+                if shown {
+                    left_out.remove(&part);
+                } else {
+                    left_out.insert(part);
+                }
+            }
             (Self::SetDirection(new), Shows::Model { direction, .. }) => *direction = new,
             (Self::SetPlace(new), Shows::Model { at, .. }) => *at = new,
             (Self::SetSide(new), Shows::Side { side, .. }) => *side = new,
@@ -183,11 +210,13 @@ impl ViewChange {
             (Self::SetHidden(hidden), _) => view.hidden = hidden,
             (Self::SetSmooth(smooth), _) => view.smooth = smooth,
             (Self::SetCenters(centers), _) => view.centers = centers,
+            (Self::SetAxes(axes), _) => view.axes = axes,
             (
                 Self::SetSource(_)
                 | Self::SetDirection(_)
                 | Self::SetPlace(_)
-                | Self::SetExplosion(_),
+                | Self::SetExplosion(_)
+                | Self::SetPartShown { .. },
                 Shows::Side { .. },
             )
             | (Self::SetSide(_) | Self::SetGap(_), Shows::Model { .. }) => {}
@@ -201,6 +230,8 @@ impl DimensionChange {
             Self::SetMeasures(measures) => dimension.measures = *measures,
             Self::SetPlace(at) => dimension.at = at,
             Self::SetDecimals(decimals) => dimension.decimals = decimals,
+            Self::SetTolerance(tolerance) => dimension.tolerance = tolerance,
+            Self::SetText(text) => dimension.text = text,
         }
     }
 }

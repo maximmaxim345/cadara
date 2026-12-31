@@ -4,7 +4,9 @@
 use model_io::view::ViewDrawing;
 use occara::geom::{Direction as Axis, Point, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, Wire};
-use view_lines::{view_lines, Curve2, Direction, Item, LineKind, Solid, Source, ViewLine};
+use view_lines::{
+    view_lines, Curve2, Direction, Item, LineKind, Options, Placed, Solid, Source, ViewLine, Work,
+};
 
 /// A rod of 5 mm radius and 20 mm height with a hole of 2 mm radius through it.
 fn tube() -> Vec<Solid> {
@@ -149,4 +151,21 @@ fn trails_lie_on_a_layer_of_their_own_and_hidden_ones_are_left_out() {
     assert_eq!(entities(&file), both);
     let layer = "  2\nTRAIL\n 70\n0\n 62\n7\n  6\nCHAIN\n";
     assert!(file.contains(layer), "{file}");
+}
+
+#[test]
+fn center_lines_stay_out_of_the_file_a_machine_cuts() {
+    let on = Options {
+        axes: true,
+        smooth: false,
+        hidden: true,
+    };
+    let solids = tube();
+    let placed: Vec<_> = solids.iter().map(Placed::from).collect();
+    let mut work = Work::new(placed, Direction::Front.frame(), on);
+    let lines = work.advance(|| false).expect("nothing stops it");
+    let axes = lines.iter().filter(|line| line.kind == LineKind::Axis);
+    assert_eq!(axes.count(), 1);
+    let file = ViewDrawing::of(&lines).dxf(false).unwrap();
+    assert_eq!(entities(&file), kinds("LINE", "VISIBLE", 4));
 }

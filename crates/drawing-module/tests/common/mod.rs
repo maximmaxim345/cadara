@@ -8,6 +8,7 @@ use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use project::DataId;
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub fn data_id(n: u128) -> DataId {
@@ -31,6 +32,7 @@ pub fn front(id: u128, source: DataId) -> View {
         direction: Direction::Front,
         at: [100.0, 150.0].map(finite),
         explosion: None,
+        left_out: BTreeSet::new(),
     });
     view.id = Uuid::from_u128(id);
     view
@@ -85,6 +87,8 @@ pub fn dimension(id: u128, view: u128) -> Dimension {
         },
         at: [0.0, -12.0].map(finite),
         decimals: None,
+        tolerance: None,
+        text: None,
     }
 }
 

@@ -523,7 +523,7 @@ async def drawing_workflow(call, doc, part):
     await call("batch", revision=updated["revision"], operations=[
         change("edit_view", view=top["view"], source_document=part,
                direction="back", at_mm=[101, 305], scale=[1, 2],
-               hidden=True, tangent=True, centers=False),
+               hidden=True, tangent=True, centers=False, center_lines=True),
         change("edit_view", view=side["view"], side="above", gap_mm=25),
     ])
     revised = await read()
@@ -532,6 +532,7 @@ async def drawing_workflow(call, doc, part):
     assert moved["source_document"] == part and moved["direction"] == "back"
     assert moved["effective_scale"] == [1, 2] and moved["at_mm"] == [101, 305]
     assert moved["hidden"] and moved["tangent"] and not moved["centers"]
+    assert moved["center_lines"] and not front["center_lines"]
     shifted, = [r for r in rows if r.get("view") == side["view"]]
     assert shifted["side"] == "above" and shifted["gap_mm"] == 25
     assert shifted["at_mm"][1] > front["at_mm"][1]
@@ -579,6 +580,22 @@ async def drawing_workflow(call, doc, part):
     assert radius["dimension"] == dim["dimension"] and radius["decimals"] == 4
     assert radius["kind"] == "radius" and math.isclose(radius["value_mm"], 4)
     assert all(abs(a - b) < .01 for a, b in zip(radius["at_mm"], [120, 315]))
+    # A tolerance and own text leave the measured value readable.
+    async def written(**fields):
+        revision = (await read())["revision"]
+        await call("batch", revision=revision, operations=[
+            change("edit_dimension", dimension=dim["dimension"], **fields)])
+        row, = [r for r in (await read())["result"]["items"] if r["type"] == "dimension"]
+        return row
+    number = radius["label"]
+    row = await written(tolerance={"symmetric_mm": 0.254}, text={"before": "2x "})
+    assert row["label"] == f"2x {number} ±0.0100" and row["measured_label"] == number
+    assert math.isclose(row["tolerance"]["symmetric_mm"], .254)
+    row = await written(text={"instead": "see note"})
+    assert row["label"] == "see note" and row["measured_label"] == number
+    assert math.isclose(row["value_mm"], 4) and "tolerance" not in row
+    row = await written(text="measured")
+    assert row["label"] == number and "measured_label" not in row
     revision, choices = await rims()
     await call("batch", revision=revision, operations=[
         change("repick_dimension", dimension=dim["dimension"],
@@ -612,6 +629,17 @@ async def drawing_workflow(call, doc, part):
     assert image["result"]["paper_mm"] == [297, 420]
     assert image["result"]["mm_per_px"] >= .5
     await call("render_sheet", document=doc, sheet=str(uuid.uuid4()), expect_error=True)
+    # A second sheet gets a name and goes first, which leaves the first sheet as it is.
+    await call("batch", revision=spans["revision"], operations=[
+        {"op": "drawing_edit", "document": doc, "as": "holes",
+         "edit": {"action": "add_sheet", "source_document": part, "direction": "top"}},
+        change("rename_sheet", sheet={"ref": "holes"}, name="Hole pattern"),
+        change("move_sheet", sheet={"ref": "holes"}, position=1),
+    ])
+    spans = await read()
+    pages = [r for r in spans["result"]["items"] if r["type"] == "sheet"]
+    assert [r["name"] for r in pages] == ["Hole pattern", sheet["name"]]
+    assert pages[0]["paper_mm"] == [297, 420] and pages[1]["sheet"] == sheet["sheet"]
     low, high = auto["bounds_mm"]
     for row in rows:
         if row != auto and "bounds_mm" in row:
@@ -1993,6 +2021,25 @@ async def exploded_workflow(call, assembly, drawing):
     page = await check("Lid off", False, 16)
     cleared = await apply_edits(call, page, show("assembled"))
     assert cleared["operations"][0]["explosion"] is None
+    page = await check("Lid off", False, 16, assembled=True)
+
+    # Leave the lid out of both views, then put it back.
+    def leave(parts):
+        return draw("edit_view", sheet=sheet, view=base, left_out=parts)
+
+    alone = await apply_edits(call, page, leave([lid]))
+    assert alone["operations"][0]["left_out"] == [lid]
+    rows = [r for r in (await read_drawing())["result"]["items"] if r["sheet"] == sheet]
+    assert [r.get("left_out") for r in rows] == [None, [lid], [lid]]
+    page = await read_drawing()
+    unknown = await call("batch", revision=page["revision"], expect_error=True,
+                         operations=[leave([str(uuid.uuid4())])])
+    assert unknown["code"] == "stale"
+    everything = await call("batch", revision=page["revision"], expect_error=True,
+                            operations=[leave([r["instance"] for r in placed
+                                               if "instance" in r and "joint" not in r])])
+    assert everything["code"] == "design"
+    await apply_edits(call, page, leave([]))
     page = await check("Lid off", False, 16, assembled=True)
     removed = await apply_edits(call, page, explode("remove_step", explosion=explosion,
                                                     step=slide["step"]), show(explosion))

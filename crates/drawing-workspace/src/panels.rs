@@ -6,9 +6,9 @@ use crate::place::Misfit;
 use crate::sheet_view::{PlacedView, SheetState};
 use crate::view_dialog::direction_name;
 use crate::words::words;
-use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Drawing, Paper, Seen, Sheet, Shows, Side, View};
-use iced::widget::{column, container, pin, text};
+use crate::{says, DrawingWorkspace, Message, ViewCx};
+use drawing_module::{DimensionText, Drawing, Paper, Seen, Sheet, Shows, Side, View};
+use iced::widget::{column, container, pin, row, text};
 use iced::{Element, Length};
 use model_io::dimension::{Trust, Unmeasured};
 use model_io::sheet::scale_name;
@@ -31,12 +31,13 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
 }
 
 /// Why a number can't be trusted, in the few words the bar has room for.
-const fn short(trust: Trust) -> Option<&'static str> {
+fn short(trust: Trust) -> Option<&'static str> {
     match trust {
         Trust::Sure => None,
         Trust::Repaired => Some("May be of another edge now."),
         Trust::Lost(Unmeasured::Gone) => Some("What it measured is gone."),
         Trust::Lost(Unmeasured::Turned) => Some("What it measures turned."),
+        Trust::Lost(Unmeasured::LeftOut) => Some(says::drawing_part_left_out()),
         Trust::Lost(Unmeasured::Apart) => Some("Its parts stand apart here."),
         Trust::Lost(Unmeasured::Shortened) => Some("Iso views shorten it."),
     }
@@ -235,15 +236,17 @@ impl DrawingWorkspace {
             );
         }
         for sheet in sheets {
+            let id = sheet.id;
             let name = icara::NameCell::Noted(
                 sheet.name.clone(),
                 format!("{} {}", paper_name(sheet.paper), scale_name(sheet.scale)),
             );
             rows = rows.push(
                 icara::tree_row(icara::RowIcon::Icon(icara::Icon::Drawing), name)
-                    .selected(sheets.len() > 1 && shown == Some(sheet.id))
-                    .on_press(Message::ShowSheet(sheet.id))
-                    .on_double_click(Message::EditSheet(sheet.id)),
+                    .selected(sheets.len() > 1 && shown == Some(id))
+                    .on_press(Message::ShowSheet(id))
+                    .on_double_click(Message::EditSheet(id))
+                    .on_right_press(move |at| Message::OpenMenu(id, at)),
             );
             for (view, depth) in tree(sheet) {
                 let row = self.view_row(cx, view, selected);
@@ -251,10 +254,11 @@ impl DrawingWorkspace {
                 rows = rows.push(container(row).padding(iced::Padding::ZERO.left(indent)));
             }
         }
-        rows = rows.push(icara::link_button(
-            "+ Base view",
-            (!self.busy() && cx.read_only.is_none()).then_some(Message::AddView),
-        ));
+        let when = |message| (!self.busy() && cx.read_only.is_none()).then_some(message);
+        let base = icara::link_button("+ Base view", when(Message::AddView));
+        let another = (!sheets.is_empty())
+            .then(|| icara::link_button(says::drawing_add_sheet(), when(Message::AddSheet)));
+        rows = rows.push(row![base].push(another).spacing(4));
         icara::collapsible_panel(
             "Sheets",
             cx.shared.sheets_collapsed,
@@ -316,12 +320,33 @@ impl DrawingWorkspace {
     fn menu_layer<'a>(&'a self, cx: &ViewCx<'a>) -> Option<Element<'a, Message>> {
         let (id, at) = self.menu?;
         let when = |message| (!self.busy()).then_some(message);
-        let items = vec![
-            icara::menu_item("Edit", when(Message::EditView(id))),
-            icara::menu_item("Open what it shows", Some(Message::OpenSource(id))),
+        let sheets = Self::drawing(cx.view, self.data).sheets();
+        let mut items = Vec::new();
+        if let Some(place) = sheets.iter().position(|sheet| sheet.id == id) {
+            let to = |place| when(Message::MoveSheet(id, place));
+            items.push(icara::menu_item(
+                says::drawing_edit(),
+                when(Message::EditSheet(id)),
+            ));
+            if sheets.len() > 1 {
+                let up = place.checked_sub(1).and_then(to);
+                let down = Some(place + 1).filter(|to| *to < sheets.len());
+                items.extend([
+                    icara::menu_separator(),
+                    icara::menu_item(says::drawing_move_up(), up),
+                    icara::menu_item(says::drawing_move_down(), down.and_then(to)),
+                ]);
+            }
+        } else {
+            items.extend([
+                icara::menu_item(says::drawing_edit(), when(Message::EditView(id))),
+                icara::menu_item("Open what it shows", Some(Message::OpenSource(id))),
+            ]);
+        }
+        items.extend([
             icara::menu_separator(),
-            icara::menu_item("Delete", when(Message::Delete(id))),
-        ];
+            icara::menu_item(texts::common::common_delete(), when(Message::Delete(id))),
+        ]);
         let items = cx
             .read()
             .guard_menu(items, |message| self.reads_only(message));
@@ -367,7 +392,7 @@ impl DrawingWorkspace {
                     edit(icara::Icon::Note, Message::EditNote(id), id),
                 ));
             }
-            drawing.dimension(id)?;
+            let written = drawing.dimension(id)?;
             let mut tiles = edit(icara::Icon::Dimension, Message::EditDimension(id), id);
             let trust = self.dimensions.last(id).map(|measured| measured.trust);
             if let Some((trust, says)) = trust.and_then(|trust| Some((trust, short(trust)?))) {
@@ -378,6 +403,8 @@ impl DrawingWorkspace {
                     tiles.insert(0, keep);
                 }
                 detail = Some(says.to_owned());
+            } else if matches!(written.text, Some(DimensionText::Instead(_))) {
+                detail = Some(says::drawing_own_text_short().to_owned());
             }
             let words = self.dimensions.words(id).unwrap_or_default();
             Some((format!("Dimension {words}"), tiles))

@@ -477,6 +477,9 @@ pub struct WrittenAssembly {
     flexible: Vec<(Uuid, Self)>,
 }
 
+/// The way a part took in an exploded view, with its id.
+pub type Trail = (Uuid, Vec<[f64; 3]>);
+
 impl BuiltAssembly {
     /// The assembly the flexible `instance` places, in that assembly's own coordinates.
     #[must_use]
@@ -519,7 +522,7 @@ impl BuiltAssembly {
     /// Every placed part where the whole of `explosion` moves it, and the ways they took there,
     /// each from the middle of its part, without any when `explosion` shows none.
     #[must_use]
-    pub fn apart(&self, explosion: &Explosion) -> (Vec<Occurrence>, Vec<Vec<[f64; 3]>>) {
+    pub fn apart(&self, explosion: &Explosion) -> (Vec<Occurrence>, Vec<Trail>) {
         let mut parts = self.standing_parts();
         let places = places(&parts);
         let middle = |part| self.middle(part);
@@ -532,7 +535,7 @@ impl BuiltAssembly {
                 let from = self.middle(part.id)?;
                 Some(way.iter().map(|by| (from + by).into()).collect())
             });
-            trails.extend(way);
+            trails.extend(way.map(|way| (part.id, way)));
             if let Some(shift) = shifts.get(&part.id) {
                 part.placement.translation.vector += shift;
             }

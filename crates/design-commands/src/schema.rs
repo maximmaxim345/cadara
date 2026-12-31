@@ -238,6 +238,9 @@ pub(super) fn ratio(schema: &mut Schema) {
         json!({"type":"integer","minimum":1,"maximum":1000}),
     );
 }
+pub(super) fn not_empty(schema: &mut Schema) {
+    schema.insert("minProperties".into(), json!(1));
+}
 pub(super) fn note(schema: &mut Schema) {
     schema.insert("pattern".into(), json!(r"^[^\n]*(\n[^\n]*){0,7}$"));
 }

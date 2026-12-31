@@ -1,5 +1,6 @@
 //! The steps from solids to lines, in slices a caller can stop between.
 
+use crate::axes::axes;
 use crate::candidates::{Candidate, Exact};
 use crate::cut::{runs, union, Cover, Occluder, Piece, Seen};
 use crate::doubles::Doubles;
@@ -34,6 +35,7 @@ enum Step {
     Sort,
     Doubles,
     Lines,
+    Axes,
     Done,
 }
 
@@ -50,7 +52,8 @@ impl Step {
             Self::Cut => Self::Sort,
             Self::Sort => Self::Doubles,
             Self::Doubles => Self::Lines,
-            Self::Lines | Self::Done => Self::Done,
+            Self::Lines => Self::Axes,
+            Self::Axes | Self::Done => Self::Done,
         }
     }
 }
@@ -109,6 +112,7 @@ pub struct Work<'a> {
     doubles: Doubles,
     kept: Vec<Piece>,
     lines: Lines,
+    axes: Vec<ViewLine>,
 }
 
 impl<'a> Work<'a> {
@@ -154,6 +158,7 @@ impl<'a> Work<'a> {
             doubles: Doubles::new(none),
             kept: Vec::new(),
             lines: Lines::default(),
+            axes: Vec::new(),
         }
     }
 
@@ -210,6 +215,7 @@ impl<'a> Work<'a> {
                 Step::Sort => self.sort(),
                 Step::Doubles => self.drop_doubles(),
                 Step::Lines => self.write(),
+                Step::Axes => self.axes(),
                 Step::Done => true,
             };
             if over {
@@ -217,7 +223,9 @@ impl<'a> Work<'a> {
                 self.at = At::default();
             }
             if self.step == Step::Done {
-                return Some(std::mem::take(&mut self.lines).finish());
+                let mut lines = std::mem::take(&mut self.lines).finish();
+                lines.append(&mut self.axes);
+                return Some(lines);
             }
             if enough() {
                 return None;
@@ -472,5 +480,17 @@ impl<'a> Work<'a> {
             self.at.part += 1;
         }
         self.at.part == self.kept.len()
+    }
+
+    fn axes(&mut self) -> bool {
+        let Some((solid, sheet)) = self.solids.get(self.at.solid).filter(|_| self.options.axes)
+        else {
+            return true;
+        };
+        let number = self.at.solid as u32;
+        self.axes.extend(axes(solid, number, sheet));
+        self.looks += solid.triangles.len();
+        self.at = self.at.next_solid();
+        false
     }
 }

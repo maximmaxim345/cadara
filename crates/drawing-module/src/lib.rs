@@ -46,7 +46,10 @@ pub mod tool;
 mod transaction;
 mod view;
 
-pub use dimension::{Along, Dimension, HoleSpot, ItemRef, Measures, Note, Ray};
+pub use dimension::{
+    Along, Dimension, DimensionText, GivenTolerance, HoleSpot, ItemRef, Measures, Note, Quantity,
+    Ray, Tolerance,
+};
 pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
 pub use layout::{Area, Rail, Seen, TITLE_BLOCK};
 pub use number::{Finite, NotFinite};
@@ -78,7 +81,7 @@ impl module::Module for DrawingModule {
 
     // Each version only added fields with defaults and variants, so older args read unchanged.
     fn version() -> u32 {
-        3
+        4
     }
 }
 

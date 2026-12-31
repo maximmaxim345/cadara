@@ -1,6 +1,6 @@
 //! Field edits for one Drawing on the current batch replica. The caller owns
 //! the revision, alias bindings, ID allocation and atomic project change.
-mod dimensions;
+pub(crate) mod dimensions;
 mod layout;
 pub(crate) use layout::LayoutWarnings;
 mod overall;
@@ -74,7 +74,7 @@ fn point(sheet: &Sheet, at: [f64; 2]) -> Result<[Finite; 2], Error> {
 
 /// How a command answers what the drawing refuses. The words are for the dialogs, and an assistant
 /// gets the reason as it always did.
-const fn refused(why: Refusal) -> Error {
+fn refused(why: Refusal) -> Error {
     match why {
         Refusal::Gone => Error::Stale,
         Refusal::Taken
@@ -94,7 +94,18 @@ const fn refused(why: Refusal) -> Error {
         | Refusal::PaperSide
         | Refusal::Scale
         | Refusal::LongTitle
-        | Refusal::NoText => Error::Invalid,
+        | Refusal::NoText
+        | Refusal::LongOwnText => Error::Invalid,
+        // What no schema tells.
+        Refusal::Deviation
+        | Refusal::DeviationDigits
+        | Refusal::Limits
+        | Refusal::Fit
+        | Refusal::FitKind
+        | Refusal::ToleranceOfText
+        | Refusal::NoOwnText
+        | Refusal::HiddenLetters
+        | Refusal::NothingLeft => Error::Design(why.text().to_owned()),
     }
 }
 
@@ -200,6 +211,16 @@ impl<'a> Editor<'a> {
                 let writes = tool.set_title(key, title_field(*field), text.clone());
                 Ok((key, writes.map_err(refused)?))
             }
+            Edit::RenameSheet { name, .. } => {
+                Ok((key, tool.rename_sheet(key, name).map_err(refused)?))
+            }
+            Edit::MoveSheet { position, .. } => {
+                let place = position.checked_sub(1).ok_or(Error::Invalid)?;
+                if place >= self.drawing.sheets().len() {
+                    return Err(Error::Invalid);
+                }
+                Ok((key, tool.move_sheet(key, place).map_err(refused)?))
+            }
             Edit::AddNote { text, at_mm, .. } => {
                 let at = at_mm
                     .map(|p| point(sheet, p))
@@ -298,6 +319,15 @@ fn apply_changes(
     Ok((after, writes, changed_ids))
 }
 
+/// The views and dimensions of `old` that `after` lacks.
+fn removed(old: &Sheet, after: &Drawing) -> Vec<Uuid> {
+    let views = old.views().iter().map(|view| view.id);
+    let dimensions = old.dimensions().iter().map(|dimension| dimension.id);
+    (views.filter(|id| after.view(*id).is_none()))
+        .chain(dimensions.filter(|id| after.dimension(*id).is_none()))
+        .collect()
+}
+
 /// Plans one edit without changing the project. The caller supplies an ID
 /// for creations and uses the same ID when validating the writes.
 ///
@@ -358,6 +388,11 @@ pub fn plan(
             result["source_document"] = json!(source_document);
             result["name"] = json!(updated.name);
         }
+        Edit::RenameSheet { .. } => result["name"] = json!(updated.name),
+        Edit::MoveSheet { .. } => {
+            let order = after.sheets().iter().map(|sheet| sheet.id);
+            result["sheets"] = json!(order.collect::<Vec<_>>());
+        }
         Edit::SetExplosion {
             source_document, ..
         } => {
@@ -366,10 +401,17 @@ pub fn plan(
             result["explosion"] = json!(after.explosion(target));
         }
         Edit::EditView {
-            explosion: Some(input::Explosion::Id(_)),
+            explosion,
+            left_out,
             ..
         } => {
-            current.check_base(after.view(target).ok_or(Error::Failed)?.1)?;
+            let apart = matches!(explosion, Some(input::Explosion::Id(_)));
+            if apart || left_out.as_ref().is_some_and(|parts| !parts.is_empty()) {
+                current.check_base(after.view(target).ok_or(Error::Failed)?.1)?;
+            }
+            if left_out.is_some() {
+                result["left_out"] = json!(after.left_out(target));
+            }
         }
         Edit::AddBase { .. } => {
             let (_, view) = after.view(target).ok_or(Error::Failed)?;
@@ -378,19 +420,7 @@ pub fn plan(
             }
         }
         Edit::DeleteView { .. } => {
-            let old = drawing.sheet(sheet).ok_or(Error::Failed)?;
-            let removed = old
-                .views()
-                .iter()
-                .filter(|v| after.view(v.id).is_none())
-                .map(|v| v.id)
-                .chain(
-                    old.dimensions()
-                        .iter()
-                        .filter(|d| after.dimension(d.id).is_none())
-                        .map(|d| d.id),
-                );
-            changed_ids = removed.collect();
+            changed_ids = removed(drawing.sheet(sheet).ok_or(Error::Failed)?, &after);
             if changed_ids.len() > design_commands::MAX_OPERATIONS {
                 return Err(Error::TooLarge);
             }

@@ -1,7 +1,7 @@
 //! What a DXF export writes besides an outline: the checked parts seen from a side.
 
 use super::{landed, ExportError};
-use model_cache::{AskedLines, LinesError, ModelCache, ViewParts};
+use model_cache::{AskedLines, Extras, LinesError, ModelCache, ViewParts};
 use model_io::view::ViewDrawing;
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
@@ -106,10 +106,12 @@ impl DrawingCache {
         }
         let now = wait.is_zero();
         let model = match parts {
-            ViewParts::All | ViewParts::Apart(_) if now => {
+            ViewParts::All | ViewParts::OnSheet { .. } if now => {
                 landed(Some(cache.built_now(view, data)))?
             }
-            ViewParts::All | ViewParts::Apart(_) => landed(Some(cache.built_soon(view, data)))?,
+            ViewParts::All | ViewParts::OnSheet { .. } => {
+                landed(Some(cache.built_soon(view, data)))?
+            }
             ViewParts::Bodies(_) if now => landed(Some(cache.rolled_back_now(view, data)))?,
             ViewParts::Bodies(_) => landed(Some(cache.rolled_back_soon(view, data)))?,
             ViewParts::Instances(_) => {
@@ -133,8 +135,13 @@ impl DrawingCache {
             other => {
                 // The old lines stop before the new ones start.
                 *other = None;
-                let lines =
-                    landed(cache.view_lines(view, data, parts.clone(), from.frame(), false))?;
+                let lines = landed(cache.view_lines(
+                    view,
+                    data,
+                    parts.clone(),
+                    from.frame(),
+                    Extras::default(),
+                ))?;
                 other.insert(Asked {
                     model: Arc::downgrade(&model),
                     parts,

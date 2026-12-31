@@ -4,7 +4,7 @@
 use crate::dialog::{Dialog, List};
 use crate::dimension_dialog::DimensionMessage;
 use crate::export::{ExportDialog, ExportMessage};
-use crate::layout::wanted;
+use crate::layout::{wanted, Laid};
 use crate::lines::Trouble;
 use crate::place::fine;
 use crate::sheet_dialog::SheetMessage;
@@ -17,6 +17,7 @@ use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale, TitleFie
 use iced::keyboard::{key::Named, Key, Modifiers};
 use model_io::sheet::Frame;
 use project::{ChangeBuilder, DataId, ProjectView};
+use std::collections::HashSet;
 use std::sync::Arc;
 use uuid::Uuid;
 use viewport::gesture::Pointer;
@@ -33,11 +34,15 @@ pub enum Message {
     Poll,
     /// Opens the dialog of a new view.
     AddView,
+    /// Opens the dialog of the first view of a new sheet.
+    AddSheet,
     /// Opens the dialog of a new side view.
     AddSide,
     EditView(Uuid),
     /// Opens the dialog of the sheet.
     EditSheet(Uuid),
+    /// Puts the sheet at a place among the others, counted from 0.
+    MoveSheet(Uuid, usize),
     /// Opens the dialog of the title block of the sheet on screen.
     EditTitle,
     /// Opens the dialog for a new dimension, or closes it before its first pick.
@@ -50,7 +55,7 @@ pub enum Message {
     /// Opens the dialog for a new note.
     AddNote,
     EditNote(Uuid),
-    /// Deletes the view, dimension or note.
+    /// Deletes the sheet, view, dimension or note.
     Delete(Uuid),
     /// Opens what the view shows in a tab of its own.
     OpenSource(Uuid),
@@ -119,6 +124,8 @@ impl DrawingWorkspace {
         match message {
             Message::Poll | Message::CloseMenu => {}
             Message::AddView => self.add_view(cx),
+            Message::AddSheet => self.add_sheet(cx),
+            Message::MoveSheet(id, place) => self.move_sheet(cx, id, place),
             Message::AddSide => self.add_side(cx),
             Message::EditSheet(id) => self.edit_sheet(cx, id),
             Message::EditTitle => self.edit_title(cx),
@@ -198,9 +205,30 @@ impl DrawingWorkspace {
         }
     }
 
-    fn delete(&self, cx: &mut Cx<'_>, id: Uuid) {
+    fn move_sheet(&self, cx: &mut Cx<'_>, id: Uuid, place: usize) {
         if self.busy() {
             return;
+        }
+        if let Ok(writes) = self.tool(&cx.read()).move_sheet(id, place) {
+            self.commit(cx, writes);
+        }
+    }
+
+    fn delete(&mut self, cx: &mut Cx<'_>, id: Uuid) {
+        if self.busy() {
+            return;
+        }
+        let sheets = Self::drawing(cx.view, self.data).sheets();
+        let shown = self.sheet(&cx.read()).map(|sheet| sheet.id);
+        if let Some(at) =
+            (sheets.iter().position(|sheet| sheet.id == id)).filter(|_| shown == Some(id))
+        {
+            let beside = sheets
+                .get(at + 1)
+                .or_else(|| sheets.get(at.checked_sub(1)?));
+            if let Some(beside) = beside.map(|sheet| sheet.id) {
+                self.show_sheet(cx, beside);
+            }
         }
         // One that someone else removed is gone already.
         if let Ok(writes) = self.tool(&cx.read()).remove(id) {
@@ -272,11 +300,35 @@ impl DrawingWorkspace {
         }
     }
 
-    /// The sheet of `drawing` on screen.
+    /// The sheet of `drawing` on screen, with the others laid out too while a file is to hold them.
     fn placed(&mut self, project: &ProjectView, drawing: &Drawing) -> Sheet {
+        let shown = self.sheet_of(drawing).map(|sheet| sheet.id);
+        let mut before = std::mem::take(&mut self.others);
+        let printed = (self.export.as_ref()).is_some_and(ExportDialog::holds_all);
+        let others = (drawing.sheets().iter()).filter(|sheet| printed && Some(sheet.id) != shown);
+        for sheet in others {
+            let document = workspace_kit::documents::source_name(project, self.data);
+            let made_of = Frame::of(drawing, sheet, &document);
+            let (placed, _) = (self.lines).lay_out(&mut self.dimensions, project, drawing, sheet);
+            let kept = before.iter().position(|laid| laid.id == sheet.id);
+            let kept = kept.map(|at| before.swap_remove(at));
+            (self.others).push(Laid::new(sheet.id, placed, made_of, kept));
+        }
+        let placed = self.placed_on_screen(project, drawing);
+        self.lines.keep_shown();
+        let kept = |sheet: &drawing_module::Sheet| printed || Some(sheet.id) == shown;
+        let dimensions = drawing.sheets().iter().filter(|sheet| kept(sheet));
+        let dimensions: HashSet<_> = dimensions
+            .flat_map(drawing_module::Sheet::dimensions)
+            .map(|dimension| dimension.id)
+            .collect();
+        self.dimensions.keep(|id| dimensions.contains(&id));
+        placed
+    }
+
+    fn placed_on_screen(&mut self, project: &ProjectView, drawing: &Drawing) -> Sheet {
         let Some(sheet) = self.sheet_of(drawing) else {
             self.troubles.clear();
-            self.dimensions.keep(|_| false);
             self.frame.clear();
             return Sheet::default();
         };
@@ -320,6 +372,8 @@ impl DrawingWorkspace {
                 SheetRequest::Clicked { line, at } => {
                     if let Some(Dialog::Note(dialog)) = &mut self.dialog {
                         dialog.place(at.map(fine));
+                    } else if self.picks_parts() {
+                        self.pick_part(&cx.read(), line);
                     } else {
                         self.pick(cx, line, at);
                     }
@@ -347,7 +401,13 @@ impl DrawingWorkspace {
             dialog.pointer = cursor.or(dialog.pointer);
         }
         let mut drawing = self.preview(&read);
-        let wanted = (self.sheet_of(&drawing)).map_or_default(|sheet| wanted(&drawing, sheet));
+        let wanted: Vec<_> = if (self.export.as_ref()).is_some_and(ExportDialog::holds_all) {
+            (drawing.sheets().iter())
+                .flat_map(|sheet| wanted(&drawing, sheet))
+                .collect()
+        } else {
+            (self.sheet_of(&drawing)).map_or_default(|sheet| wanted(&drawing, sheet))
+        };
         self.lines.catch_up(&self.cache, cx.view, &wanted);
         // A new view is placed by its size, which may have come just now.
         if self.dialog.as_ref().is_some_and(Dialog::is_new_view) {
@@ -358,6 +418,9 @@ impl DrawingWorkspace {
         let (tool, marked) = match &self.dialog {
             Some(Dialog::Dimension(dialog)) => (dialog.tool(), self.marked(&read, dialog)),
             Some(Dialog::Note(_)) => (Some(Tool::Place), None),
+            Some(Dialog::View(_)) if self.picks_parts() => {
+                (Some(Tool::Part), self.marked_part(&read, &sheet))
+            }
             _ => (None, None),
         };
         let still = matches!(self.dialog, Some(Dialog::Sheet(_) | Dialog::Title(_)));
@@ -370,12 +433,16 @@ impl DrawingWorkspace {
                     s.eye = None;
                 }
                 s.sheet = sheet;
+                // The number of a part's line can be another part's in the new lines.
+                if tool == Some(Tool::Part) {
+                    s.hovered_line = None;
+                }
             }
             s.free = free(s.view_size(), &layout, dialog);
             s.fixed = fixed;
             s.only = edited;
             s.tool = tool;
-            if tool != Some(Tool::Pick) {
+            if !tool.is_some_and(Tool::takes_line) {
                 s.hovered_line = None;
             }
             s.marked = marked;
@@ -667,7 +734,10 @@ impl Workspace for DrawingWorkspace {
     }
 
     fn subscription(&self, cx: &ViewCx<'_>) -> iced::Subscription<Message> {
-        if cx.shown && Self::state(cx).is_some_and(|state| state.waiting()) {
+        let waits = || Self::state(cx).is_some_and(|state| state.waiting());
+        // The lines of the sheets that are not on screen.
+        let gathers = || self.export.is_some() && !self.lines.all_settled();
+        if cx.shown && (waits() || gathers()) {
             iced::window::frames().map(|_| Message::Poll)
         } else {
             iced::Subscription::none()
@@ -722,6 +792,8 @@ impl Workspace for DrawingWorkspace {
         !matches!(
             message,
             Message::AddView
+                | Message::AddSheet
+                | Message::MoveSheet(..)
                 | Message::AddSide
                 | Message::EditView(_)
                 | Message::EditSheet(_)

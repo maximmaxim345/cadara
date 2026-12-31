@@ -3,6 +3,7 @@
 //! saved at version 1 opens.
 
 use assembly_module::AssemblyModule;
+use drawing_module::DrawingModule;
 use modeling_module::ModelingModule;
 use module::Module;
 use project::{ChangeBuilder, ModuleRegistry, Project};
@@ -118,14 +119,14 @@ fn a_project_saved_at_version_1_opens_and_saves_at_today_s_versions() {
 #[test]
 fn a_project_without_a_drawing_opens_in_a_build_without_drawings() {
     let modules = modules_of(&saved_project());
-    let drawing = drawing_module::DrawingModule::uuid().to_string();
+    let drawing = DrawingModule::uuid().to_string();
     assert!(modules.get(&drawing).is_none(), "{modules}");
 }
 
 #[test]
 fn a_build_without_drawings_refuses_a_project_with_one() {
     let with_drawing = baseline("drawing");
-    let drawing = drawing_module::DrawingModule::uuid().to_string();
+    let drawing = DrawingModule::uuid().to_string();
     assert_eq!(modules_of(&with_drawing)[&drawing], 1);
 
     let mut reg = ModuleRegistry::new();
@@ -137,4 +138,21 @@ fn a_build_without_drawings_refuses_a_project_with_one() {
         Err(project::VersionError::Unknown(_))
     ));
     assert!(Project::from_bytes(&with_drawing, &reg).is_err());
+}
+
+/// A build that knows only some of what a drawing can hold would drop the rest on its next save.
+#[test]
+fn a_build_before_a_bump_of_the_drawings_refuses_a_project_with_one() {
+    let reg = modules::registry();
+    let opened = Project::from_bytes(&baseline("drawing"), &reg).expect("an older drawing opens");
+    let saved = opened.to_bytes(&reg).expect("it saves");
+    let drawing = DrawingModule::uuid().to_string();
+    assert_eq!(modules_of(&saved)[&drawing], DrawingModule::version());
+
+    let mut older = ModuleRegistry::new();
+    older.register::<ModelingModule>();
+    older.register::<AssemblyModule>();
+    older.register::<AtVersion<DrawingModule, 3>>();
+    let error = Project::from_bytes(&saved, &older).expect_err("the drawing is newer");
+    assert_eq!(error.to_string(), project::format::NEWER_CADARA);
 }

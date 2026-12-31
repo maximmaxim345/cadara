@@ -7,6 +7,7 @@ mod common;
 
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange, InstanceTarget};
 use assembly_module::explosion::ExplosionChange;
+use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
     at, change_drawing, drawing, explode, lifted, line, number, on_screen, open, pair, pick,
@@ -2588,4 +2589,380 @@ fn s_opens_the_search_in_a_drawing_too() {
     shell.key("s");
     assert_eq!(shell.field_count(), fields + 1, "the search has a field");
     assert!(!shell.shows_text("Seen from"), "no Side view dialog opens");
+}
+
+/// The names of the sheets in order.
+fn sheet_names(shell: &ShellHarness) -> Vec<String> {
+    let drawing = drawing(shell);
+    let names = drawing.sheets().iter().map(|sheet| sheet.name.clone());
+    names.collect()
+}
+
+/// Whether the title block on screen says that it is this sheet of so many, like `2/3`.
+fn shows_sheet(shell: &ShellHarness, number: &str) -> bool {
+    texts(shell).contains(&format!("{number:?}"))
+}
+
+/// The saved drawing of the plate with a second sheet, which shows the plate from above.
+fn with_second_sheet() -> ShellHarness {
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("newsheet");
+    shell.settle();
+    shell.workspace_msg("viewfrom:top");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    shell
+}
+
+#[test]
+fn another_sheet_starts_with_its_first_view() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let before = drawing(&shell);
+    shell.workspace_msg("newsheet");
+    shell.settle();
+    assert!(shell.shows_text("New sheet"));
+    assert!(shows_sheet(&shell, "2/2"), "previewed: {}", texts(&shell));
+    shell.workspace_msg("cancel");
+    shell.settle();
+    assert_eq!(drawing(&shell), before);
+    assert!(shows_sheet(&shell, "1/1"), "{}", texts(&shell));
+
+    let shell = &mut with_second_sheet();
+    let made = drawing(shell);
+    let [first, second] = made.sheets() else {
+        panic!("two sheets: {:?}", sheet_names(shell))
+    };
+    assert_eq!(first, &before.sheets()[0]);
+    assert_eq!(second.name, "Sheet 2");
+    assert_eq!((second.paper, &second.title), (first.paper, &first.title));
+    assert_eq!((second.views().len(), second.dimensions().len()), (1, 0));
+    assert!(shows_sheet(shell, "2/2"), "it stays on screen");
+
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!(drawing(shell), before, "one undo takes all of it back");
+    assert!(shows_sheet(shell, "1/1"), "{}", texts(shell));
+}
+
+#[test]
+fn sheets_get_names_and_places() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.workspace_msg("editsheet");
+    assert!(!shell.shows_text("Name"), "the only sheet needs no name");
+    shell.workspace_msg("cancel");
+
+    let mut shell = with_second_sheet();
+    shell.workspace_msg("editsheet:1");
+    assert!(shell.shows_text("Name"));
+    for (typed, refused) in [
+        ("  ", "Type a name for the sheet."),
+        (" Sheet 1 ", "Another sheet has this name."),
+    ] {
+        shell.workspace_msg(&format!("typesheetname:{typed}"));
+        assert!(shell.shows_text(refused), "{typed:?}");
+        shell.workspace_msg("accept");
+        assert_eq!(sheet_names(&shell), ["Sheet 1", "Sheet 2"]);
+    }
+    shell.workspace_msg("typesheetname: Hole pattern ");
+    shell.workspace_msg("accept");
+    assert_eq!(sheet_names(&shell), ["Sheet 1", "Hole pattern"]);
+
+    // It stays on screen and is the first of them now.
+    shell.workspace_msg("movesheet:0");
+    shell.settle();
+    assert_eq!(sheet_names(&shell), ["Hole pattern", "Sheet 1"]);
+    assert!(shows_sheet(&shell, "1/2"), "{}", texts(&shell));
+    shell.workspace_msg("movesheet:1");
+    assert_eq!(sheet_names(&shell), ["Sheet 1", "Hole pattern"]);
+    shell.msg("undo");
+    assert_eq!(sheet_names(&shell), ["Hole pattern", "Sheet 1"]);
+}
+
+#[test]
+fn deleting_the_sheet_on_screen_shows_the_one_beside_it() {
+    let _serial = serial();
+    let mut shell = with_second_sheet();
+    shell.workspace_msg("deletesheet:1");
+    shell.settle();
+    assert_eq!(sheet_names(&shell), ["Sheet 1"]);
+    assert!(shows_sheet(&shell, "1/1"), "{}", texts(&shell));
+    shell.msg("undo");
+    shell.settle();
+    shell.workspace_msg("showsheet:0");
+    shell.settle();
+    shell.workspace_msg("deletesheet:0");
+    shell.settle();
+    assert_eq!(sheet_names(&shell), ["Sheet 2"]);
+    assert!(shows_sheet(&shell, "1/1"), "{}", texts(&shell));
+
+    // The last one leaves a drawing without a sheet, which its first view brings again.
+    shell.workspace_msg("deletesheet:0");
+    shell.settle();
+    assert!(sheet_names(&shell).is_empty());
+    assert!(shell.shows_text("Add a view of a part or an assembly."));
+}
+
+/// How many pages a PDF file has.
+fn pages(pdf: &Written) -> usize {
+    let written = std::fs::read(&pdf.0).expect("the file was written");
+    let written = String::from_utf8_lossy(&written);
+    let kinds = written.matches("/Type /Page").count();
+    kinds - written.matches("/Type /Pages").count()
+}
+
+#[test]
+fn a_pdf_holds_all_sheets_and_a_dxf_the_one_on_screen() {
+    let _serial = serial();
+    let mut shell = with_second_sheet();
+    let pdf = Written::new("pdf");
+    shell.workspace_msg("export");
+    shell.settle();
+    let both = "Plate drawing.pdf, 2 sheets, A4, 297 x 210 mm.";
+    assert!(shell.shows_text(both), "{:#?}", shell.texts());
+    shell.workspace_msg("exportsheets:shown");
+    assert!(shell.shows_text("Plate drawing.pdf, A4, 297 x 210 mm."));
+    shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
+    shell.key("Enter");
+    assert_eq!(pages(&pdf), 1);
+
+    shell.workspace_msg("editsheet:1");
+    shell.workspace_msg("paper:a3");
+    shell.workspace_msg("accept");
+    shell.workspace_msg("export");
+    shell.settle();
+    let both = "Plate drawing.pdf, 2 sheets.";
+    assert!(shell.shows_text(both), "{:#?}", shell.texts());
+    shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
+    shell.key("Enter");
+    assert_eq!(pages(&pdf), 2);
+
+    // Only a PDF file has pages.
+    shell.workspace_msg("export");
+    shell.workspace_msg("exportformat:dxf");
+    assert!(!shell.shows_text("Sheets") || !shell.shows_text("This one"));
+    let dxf = Written::new("dxf");
+    dxf.export(&mut shell);
+    let first = dxf.read();
+    assert!(first.contains("2/2") && !first.contains("1/2"));
+}
+
+#[test]
+fn a_pdf_of_all_sheets_says_which_one_has_a_fault() {
+    let _serial = serial();
+    let mut shell = with_second_sheet();
+    let part = source_of(&shell, "Plate");
+    shell.workspace_msg("showsheet:0");
+    shell.settle();
+    add_failing_hole(&mut shell, part);
+    shell.settle();
+    shell.workspace_msg("export");
+    shell.settle();
+    let warned = shell.texts();
+    for sheet in ["Sheet 1: ", "Sheet 2: "] {
+        let of = |text: &&String| text.starts_with(sheet) && text.contains("may miss something");
+        assert_eq!(warned.iter().filter(of).count(), 1, "{sheet}{warned:#?}");
+    }
+    delete(&mut shell, part);
+    shell.settle();
+    let pdf = Written::new("pdf");
+    pdf.export(&mut shell);
+    assert!(!pdf.0.exists());
+    let refused = "Sheet 1: Front shows no lines. What this view showed was deleted.";
+    let texts = shell.texts();
+    assert!(
+        texts.iter().any(|text| text.contains(refused)),
+        "{texts:#?}"
+    );
+}
+
+/// Clicks `off` millimeters of paper from the middle of the view `name`.
+fn click_in(shell: &mut ShellHarness, name: &str, off: [f64; 2]) {
+    let middle = on_screen(shell, name);
+    let zoom = number(&shell.dump()[0], "zoom=");
+    #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+    let [x, y] = off.map(|off| (off * zoom) as f32);
+    shell.click_view(Point::new(middle.x + x, middle.y - y));
+    shell.settle();
+}
+
+/// How many parts the first view leaves out as saved.
+fn left_out(shell: &ShellHarness) -> usize {
+    let drawing = drawing(shell);
+    drawing.left_out(drawing.sheets()[0].views()[0].id).len()
+}
+
+#[test]
+fn parts_are_left_out_by_a_click_on_the_sheet_and_come_back_from_the_list() {
+    let _serial = serial();
+    let (mut shell, _) = with_exploded_view();
+    add_side(&mut shell, 0, "above");
+    let whole = size(&shell, "Top");
+    assert_eq!(whole[0], 90.0);
+
+    shell.workspace_msg("editview:0");
+    let hint = "Click a part here or on the sheet to leave it out.";
+    assert!(shell.shows_text("Parts") && shell.shows_text("All"));
+    assert!(!shell.shows_text(hint), "the list opens on demand");
+    shell.workspace_msg("viewlist:parts");
+    assert!(shell.shows_text(hint) && shell.shows_text("Show all"));
+    // The second plate, by its lower edge, then nothing beside the view.
+    click_in(&mut shell, "Front", [25.0, -2.0]);
+    click_in(&mut shell, "Front", [0.0, -30.0]);
+    assert!(shell.shows_text("1 left out"), "{:#?}", shell.texts());
+    assert!(
+        shell.shows_text(hint),
+        "the list stays open for the next one"
+    );
+    assert_eq!(size(&shell, "Front"), [40.0, 4.0]);
+    assert_eq!(left_out(&shell), 0, "nothing is written before Accept");
+
+    // Without the last one there is no view.
+    let nothing = "Every part is left out. Show at least one.";
+    shell.workspace_msg("viewpart:0");
+    shell.settle();
+    assert!(shell.shows_text(nothing), "{:#?}", shell.texts());
+    shell.workspace_msg("accept");
+    assert!(shell.shows_text(nothing), "the dialog stays");
+    assert_eq!(left_out(&shell), 0);
+    shell.workspace_msg("viewpart:0");
+    shell.settle();
+    assert!(!shell.shows_text(nothing));
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(left_out(&shell), 1);
+    for name in ["Front", "Top"] {
+        assert_eq!(size(&shell, name)[0], 40.0, "a side leaves out the same");
+        assert!(line(&shell, name).contains(" left out=1"));
+    }
+
+    shell.msg("undo");
+    shell.settle();
+    assert_eq!((left_out(&shell), size(&shell, "Top")), (0, whole));
+    shell.msg("redo");
+    shell.settle();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewlist:parts");
+    shell.click_text("Show all");
+    shell.settle();
+    assert!(shell.shows_text("All"));
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!((left_out(&shell), size(&shell, "Top")), (0, whole));
+}
+
+#[test]
+fn only_an_assembly_has_parts_to_leave_out() {
+    let _serial = serial();
+    let (mut shell, assembly) = with_exploded_view();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewpart:1");
+    shell.settle();
+    assert!(shell.shows_text("1 left out"));
+    // The plate has none, and the assembly again shows all.
+    shell.workspace_msg("viewsource:0");
+    shell.settle();
+    assert!(!shell.shows_text("Parts"), "{:#?}", shell.texts());
+    shell.workspace_msg("viewsource:1");
+    shell.settle();
+    assert!(shell.shows_text("Parts") && shell.shows_text("All"));
+    shell.workspace_msg("viewpart:1");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+
+    // The assembly loses the part that was left, so the view has nothing to draw and says why.
+    let view = shell.project_view().unwrap();
+    let placed = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    let first = placed.persistent.instances()[0].id;
+    shell.change_assembly(assembly, AssemblyTransaction::RemoveInstance(first));
+    shell.settle();
+    assert!(line(&shell, "Front").contains("trouble=LeftOut"));
+    let texts = shell.texts();
+    assert!(
+        texts.iter().any(|text| text.contains("All parts left out")),
+        "{texts:#?}"
+    );
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewpart:0");
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(size(&shell, "Front"), [40.0, 4.0]);
+}
+
+#[test]
+fn center_lines_run_through_the_holes_seen_from_the_side() {
+    let _serial = serial();
+    let mut shell = showing("Plate");
+    shell.msg("newdrawing");
+    shell.settle();
+    let strokes = |shell: &ShellHarness, name: &str| number(&line(shell, name), "strokes=");
+    let layers = |shell: &mut ShellHarness| {
+        let dxf = Written::new("dxf");
+        dxf.export(shell);
+        (dxf.read().matches("\n  8\nAXIS\n").count(), dxf.read())
+    };
+    let (plain, shown) = (strokes(&shell, "Front"), size(&shell, "Front"));
+    let (none, before) = layers(&mut shell);
+    assert_eq!(none, 0);
+
+    shell.workspace_msg("editview:0");
+    assert!(shell.shows_text("Center lines"), "{:#?}", shell.texts());
+    shell.workspace_msg("axes:on");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    // Two of the four holes lie behind the others.
+    assert_eq!(strokes(&shell, "Front"), plain + 2.0);
+    assert_eq!(size(&shell, "Front"), shown, "the view stays where it was");
+    assert_eq!(layers(&mut shell).0, 2);
+
+    add_side(&mut shell, 0, "right");
+    assert!(drawing(&shell).sheets()[0].views()[1].axes, "a side too");
+    assert_eq!(layers(&mut shell).0, 4);
+    shell.msg("undo");
+    shell.settle();
+
+    // From above the holes are circles and have their marks instead.
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewfrom:top");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(layers(&mut shell).0, 0);
+    shell.msg("undo");
+    shell.settle();
+
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("axes:off");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    assert_eq!(layers(&mut shell).1, before);
+}
+
+#[test]
+fn a_view_at_full_size_leaves_its_center_lines_out() {
+    let _serial = serial();
+    let mut shell = at_half();
+    let export = |shell: &mut ShellHarness| {
+        let dxf = Written::new("dxf");
+        shell.workspace_msg("export");
+        shell.workspace_msg("exportformat:dxf");
+        shell.workspace_msg("exportcontents:0");
+        dxf.export(shell);
+        dxf.read()
+    };
+    let before = export(&mut shell);
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("axes:on");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    let after = export(&mut shell);
+    let cuts = |dxf: &str| dxf.matches("\n  8\nVISIBLE\n").count();
+    assert!(cuts(&before) > 0);
+    assert_eq!(cuts(&before), cuts(&after), "a cutter would follow them");
 }

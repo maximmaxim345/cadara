@@ -3,6 +3,235 @@
   "length": "Millimeters",
   "sheets": [
     {
+      "id": "00000000-0000-0000-0000-000000000004",
+      "name": "Sheet 4",
+      "paper": "A4",
+      "landscape": true,
+      "scale": {
+        "paper": 1,
+        "model": 1
+      },
+      "title": {
+        "title": "",
+        "number": "",
+        "author": "",
+        "date": "",
+        "material": ""
+      },
+      "views": [
+        {
+          "id": "00000000-0000-0000-0000-000000000040",
+          "shows": {
+            "Model": {
+              "source": "00000000-0000-0000-0000-000000000007",
+              "direction": "Top",
+              "at": [
+                100.0,
+                120.0
+              ]
+            }
+          },
+          "scale": null,
+          "hidden": false,
+          "smooth": true,
+          "centers": true
+        }
+      ],
+      "dimensions": [
+        {
+          "id": "00000000-0000-0000-0000-000000000107",
+          "view": "00000000-0000-0000-0000-000000000040",
+          "measures": {
+            "Diameter": {
+              "path": [],
+              "on": {
+                "name": {
+                  "step": "00000000-0000-0000-0000-0000000000e2",
+                  "kind": "Face",
+                  "tag": {
+                    "HoleWall": {
+                      "center": 1,
+                      "section": 0
+                    }
+                  },
+                  "parents": []
+                },
+                "selector": "Single",
+                "fingerprint": {
+                  "centroid": [
+                    10.0,
+                    10.0,
+                    5.0
+                  ],
+                  "size": 188.49555921538757,
+                  "geometry": {
+                    "Cylinder": {
+                      "axis": [
+                        0.0,
+                        0.0,
+                        -1.0
+                      ],
+                      "radius": 3.0
+                    }
+                  }
+                },
+                "adjacency": []
+              },
+              "alike": 1,
+              "holes": [
+                {
+                  "count": 2,
+                  "axes": [
+                    [
+                      25.0,
+                      10.0,
+                      0.0
+                    ],
+                    [
+                      10.0,
+                      10.0,
+                      0.0
+                    ],
+                    null
+                  ]
+                }
+              ]
+            }
+          },
+          "at": [
+            10.0,
+            10.0
+          ],
+          "decimals": null,
+          "text": {
+            "Instead": "see note"
+          }
+        }
+      ],
+      "notes": [
+        {
+          "id": "00000000-0000-0000-0000-000000000122",
+          "at": [
+            25.0,
+            60.0
+          ],
+          "text": "Symmetric"
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000002",
+      "name": "Sheet 2",
+      "paper": {
+        "Custom": {
+          "width": 500.0,
+          "height": 320.0
+        }
+      },
+      "landscape": true,
+      "scale": {
+        "paper": 2,
+        "model": 1
+      },
+      "title": {
+        "title": "",
+        "number": "",
+        "author": "",
+        "date": "",
+        "material": ""
+      },
+      "views": [
+        {
+          "id": "00000000-0000-0000-0000-000000000020",
+          "shows": {
+            "Model": {
+              "source": "00000000-0000-0000-0000-000000000009",
+              "direction": "Back",
+              "at": [
+                100.0,
+                100.0
+              ]
+            }
+          },
+          "scale": null,
+          "hidden": false,
+          "smooth": false,
+          "centers": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000021",
+          "shows": {
+            "Side": {
+              "of": "00000000-0000-0000-0000-000000000020",
+              "side": "Left",
+              "gap": 20.0
+            }
+          },
+          "scale": null,
+          "hidden": false,
+          "smooth": false,
+          "centers": false
+        }
+      ],
+      "dimensions": [
+        {
+          "id": "00000000-0000-0000-0000-000000000105",
+          "view": "00000000-0000-0000-0000-000000000020",
+          "measures": {
+            "Diameter": {
+              "path": [
+                "00000000-0000-0000-0001-000000000001"
+              ],
+              "on": {
+                "name": {
+                  "step": "00000000-0000-0000-0000-0000000000e2",
+                  "kind": "Edge",
+                  "tag": {
+                    "FaceExtrudeSide": {
+                      "index": 0
+                    }
+                  },
+                  "parents": []
+                },
+                "selector": "Single",
+                "fingerprint": {
+                  "centroid": [
+                    10.0,
+                    10.0,
+                    5.0
+                  ],
+                  "size": 18.84955592153876,
+                  "geometry": {
+                    "Circle": {
+                      "axis": [
+                        0.0,
+                        0.0,
+                        1.0
+                      ],
+                      "radius": 3.0
+                    }
+                  }
+                },
+                "adjacency": []
+              },
+              "alike": 1
+            }
+          },
+          "at": [
+            12.0,
+            8.0
+          ],
+          "decimals": 0,
+          "tolerance": {
+            "on": "Size",
+            "off": {
+              "Fit": "H7"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "00000000-0000-0000-0000-000000000001",
       "name": "Bracket",
       "paper": "A3",
@@ -29,13 +258,18 @@
                 90.25,
                 140.0
               ],
-              "explosion": "00000000-0000-0000-0002-000000000001"
+              "explosion": "00000000-0000-0000-0002-000000000001",
+              "left_out": [
+                "00000000-0000-0000-0002-000000000002",
+                "00000000-0000-0000-0002-000000000003"
+              ]
             }
           },
           "scale": null,
           "hidden": true,
           "smooth": true,
-          "centers": true
+          "centers": true,
+          "axes": true
         },
         {
           "id": "00000000-0000-0000-0000-000000000012",
@@ -160,7 +394,22 @@
             3.0,
             -20.25
           ],
-          "decimals": 3
+          "decimals": 3,
+          "tolerance": {
+            "on": "Size",
+            "off": {
+              "Limits": {
+                "upper": 0.2,
+                "lower": -0.1
+              }
+            }
+          },
+          "text": {
+            "Around": {
+              "before": "2x ",
+              "after": ""
+            }
+          }
         },
         {
           "id": "00000000-0000-0000-0000-000000000102",
@@ -500,82 +749,13 @@
             6.0
           ],
           "decimals": null
-        }
-      ],
-      "notes": [
-        {
-          "id": "00000000-0000-0000-0000-000000000120",
-          "at": [
-            30.0,
-            75.5
-          ],
-          "text": "Deburr all edges"
-        }
-      ]
-    },
-    {
-      "id": "00000000-0000-0000-0000-000000000002",
-      "name": "Sheet 2",
-      "paper": {
-        "Custom": {
-          "width": 500.0,
-          "height": 320.0
-        }
-      },
-      "landscape": true,
-      "scale": {
-        "paper": 2,
-        "model": 1
-      },
-      "title": {
-        "title": "",
-        "number": "",
-        "author": "",
-        "date": "",
-        "material": ""
-      },
-      "views": [
-        {
-          "id": "00000000-0000-0000-0000-000000000020",
-          "shows": {
-            "Model": {
-              "source": "00000000-0000-0000-0000-000000000009",
-              "direction": "Back",
-              "at": [
-                100.0,
-                100.0
-              ]
-            }
-          },
-          "scale": null,
-          "hidden": false,
-          "smooth": false,
-          "centers": false
         },
         {
-          "id": "00000000-0000-0000-0000-000000000021",
-          "shows": {
-            "Side": {
-              "of": "00000000-0000-0000-0000-000000000020",
-              "side": "Left",
-              "gap": 20.0
-            }
-          },
-          "scale": null,
-          "hidden": false,
-          "smooth": false,
-          "centers": false
-        }
-      ],
-      "dimensions": [
-        {
-          "id": "00000000-0000-0000-0000-000000000105",
-          "view": "00000000-0000-0000-0000-000000000020",
+          "id": "00000000-0000-0000-0000-000000000108",
+          "view": "00000000-0000-0000-0000-000000000010",
           "measures": {
-            "Diameter": {
-              "path": [
-                "00000000-0000-0000-0001-000000000001"
-              ],
+            "Radius": {
+              "path": [],
               "on": {
                 "name": {
                   "step": "00000000-0000-0000-0000-0000000000e2",
@@ -615,121 +795,23 @@
             12.0,
             8.0
           ],
-          "decimals": 0
-        }
-      ]
-    },
-    {
-      "id": "00000000-0000-0000-0000-000000000004",
-      "name": "Sheet 4",
-      "paper": "A4",
-      "landscape": true,
-      "scale": {
-        "paper": 1,
-        "model": 1
-      },
-      "title": {
-        "title": "",
-        "number": "",
-        "author": "",
-        "date": "",
-        "material": ""
-      },
-      "views": [
-        {
-          "id": "00000000-0000-0000-0000-000000000040",
-          "shows": {
-            "Model": {
-              "source": "00000000-0000-0000-0000-000000000007",
-              "direction": "Top",
-              "at": [
-                100.0,
-                120.0
-              ]
+          "decimals": null,
+          "tolerance": {
+            "on": "Radius",
+            "off": {
+              "Symmetric": 0.1
             }
-          },
-          "scale": null,
-          "hidden": false,
-          "smooth": true,
-          "centers": true
-        }
-      ],
-      "dimensions": [
-        {
-          "id": "00000000-0000-0000-0000-000000000107",
-          "view": "00000000-0000-0000-0000-000000000040",
-          "measures": {
-            "Diameter": {
-              "path": [],
-              "on": {
-                "name": {
-                  "step": "00000000-0000-0000-0000-0000000000e2",
-                  "kind": "Face",
-                  "tag": {
-                    "HoleWall": {
-                      "center": 1,
-                      "section": 0
-                    }
-                  },
-                  "parents": []
-                },
-                "selector": "Single",
-                "fingerprint": {
-                  "centroid": [
-                    10.0,
-                    10.0,
-                    5.0
-                  ],
-                  "size": 188.49555921538757,
-                  "geometry": {
-                    "Cylinder": {
-                      "axis": [
-                        0.0,
-                        0.0,
-                        -1.0
-                      ],
-                      "radius": 3.0
-                    }
-                  }
-                },
-                "adjacency": []
-              },
-              "alike": 1,
-              "holes": [
-                {
-                  "count": 2,
-                  "axes": [
-                    [
-                      25.0,
-                      10.0,
-                      0.0
-                    ],
-                    [
-                      10.0,
-                      10.0,
-                      0.0
-                    ],
-                    null
-                  ]
-                }
-              ]
-            }
-          },
-          "at": [
-            10.0,
-            10.0
-          ],
-          "decimals": null
+          }
         }
       ],
       "notes": [
         {
-          "id": "00000000-0000-0000-0000-000000000122",
+          "id": "00000000-0000-0000-0000-000000000120",
           "at": [
-            25.0,
-            60.0
+            30.0,
+            75.5
           ],
-          "text": "Symmetric"
+          "text": "Deburr all edges"
         }
       ]
     }

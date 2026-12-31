@@ -225,10 +225,11 @@ impl SheetLayout<'_, '_> {
         let key = ProjectionSource {
             source,
             explosion,
+            left_out: looking.left_out.clone(),
             seen: looking.seen,
             smooth: item.smooth,
         };
-        let area = layout.known.entry(key).or_insert_with(|| {
+        let area = layout.known.entry(key.clone()).or_insert_with(|| {
             match key.project(
                 layout.cache,
                 layout.view,

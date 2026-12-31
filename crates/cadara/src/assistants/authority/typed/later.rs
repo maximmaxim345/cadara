@@ -808,6 +808,9 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
         D::SetLength(_) => old.length() == written.length(),
         D::AddSheet(sheet) => old.sheet(sheet.id) == written.sheet(sheet.id),
         D::RemoveSheet(id) => old.sheet(*id) == written.sheet(*id),
+        D::MoveSheet { id, .. } => {
+            super::drawing::follower(old, *id) == super::drawing::follower(written, *id)
+        }
         D::EditSheet { id, change } => {
             let (Some(a), Some(b)) = (old.sheet(*id), written.sheet(*id)) else {
                 return same_sheet_presence(*id);
@@ -839,8 +842,11 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
                 ViewChange::SetHidden(_) => a.hidden == b.hidden,
                 ViewChange::SetSmooth(_) => a.smooth == b.smooth,
                 ViewChange::SetCenters(_) => a.centers == b.centers,
-                // Switching a source clears its explosion too.
-                ViewChange::SetExplosion(_) | ViewChange::SetSource(_) => a.shows == b.shows,
+                ViewChange::SetAxes(_) => a.axes == b.axes,
+                // Switching a source clears its explosion and what is left out too.
+                ViewChange::SetExplosion(_)
+                | ViewChange::SetPartShown { .. }
+                | ViewChange::SetSource(_) => a.shows == b.shows,
                 _ => same_view(*id),
             }
         }

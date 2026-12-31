@@ -842,6 +842,52 @@ fn drawing_revert_keeps_a_new_note_but_refuses_a_later_write_to_the_edited_note(
 }
 
 #[test]
+fn revert_puts_the_names_and_the_order_of_sheets_back() {
+    use drawing_module::{DrawingTransaction, NoteChange};
+    let reg = modules::registry();
+    let mut w = Window::new(
+        Project::from_bytes(include_bytes!("data/assistant-drawing/box"), &reg).unwrap(),
+    );
+    let initial = w.view();
+    let (doc, data) = initial
+        .documents()
+        .find_map(|doc| {
+            let data = initial.open_data_by_id::<DrawingModule>(doc.primary())?;
+            Some((doc.id.uuid(), data))
+        })
+        .unwrap();
+    let first = data.persistent.sheets()[0].clone();
+    let second = drawing_module::Sheet::new("Second", first.paper, first.scale);
+    w.manual(&data, DrawingTransaction::AddSheet(second));
+    let before = w.view();
+    let data = before.open_data_by_id::<DrawingModule>(data.id).unwrap();
+    let ops = json!([
+        {"op":"drawing_edit","document":doc,"edit":{"action":"rename_sheet","sheet":first.id,"name":"Overview"}},
+        {"op":"drawing_edit","document":doc,"edit":{"action":"move_sheet","sheet":first.id,"position":2}},
+    ]);
+    w.batch(doc, &ops, false, Uuid::new_v4()).unwrap();
+    let names = |w: &Window| {
+        let view = w.view();
+        let drawing = view.open_data_by_id::<DrawingModule>(data.id).unwrap();
+        let names = drawing.persistent.sheets().iter().map(|s| s.name.clone());
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(names(&w), ["Second", "Overview"]);
+    let key = w.project.log().last().unwrap().key();
+    w.reopen();
+    // A later note of the designer stays.
+    let change = DrawingTransaction::EditNote {
+        id: first.notes()[0].id,
+        change: NoteChange::SetText("Keep this note".into()),
+    };
+    let mut expected = data.persistent.clone();
+    expected.apply(change.clone());
+    w.manual(&data, change);
+    w.undo_batch(key).unwrap();
+    w.check_manual_undo(&data, &expected);
+}
+
+#[test]
 fn assembly_revert_preserves_a_later_move_of_another_instance() {
     use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
     let mut f = common::Fixture::new();

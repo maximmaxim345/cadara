@@ -6,6 +6,7 @@ use crate::{
 use module::DataSection;
 use project::DataId;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,7 +45,7 @@ impl Drawing {
         self.length
     }
 
-    /// In the order they were added.
+    /// In their order, a new one last.
     #[must_use]
     pub fn sheets(&self) -> &[Sheet] {
         &self.sheets
@@ -97,6 +98,20 @@ impl Drawing {
             match view.shows {
                 Shows::Model { explosion, .. } => return explosion,
                 Shows::Side { of, .. } => view = self.view(of)?.1,
+            }
+        }
+    }
+
+    /// The instances the view `id` leaves out of its assembly, those of the view it is a side of.
+    #[must_use]
+    pub fn left_out(&self, id: Uuid) -> &BTreeSet<Uuid> {
+        static NONE: BTreeSet<Uuid> = BTreeSet::new();
+        let mut view = self.view(id);
+        loop {
+            match view.map(|(_, view)| &view.shows) {
+                Some(Shows::Model { left_out, .. }) => return left_out,
+                Some(Shows::Side { of, .. }) => view = self.view(*of),
+                None => return &NONE,
             }
         }
     }
@@ -160,6 +175,19 @@ impl Drawing {
         }
         for note in notes {
             self.add_note(id, note);
+        }
+    }
+
+    fn move_sheet(&mut self, id: Uuid, before: Option<Uuid>) {
+        let place = |id| self.sheets.iter().position(|sheet| sheet.id == id);
+        let to = before.map_or(Some(self.sheets.len()), place);
+        let (Some(from), Some(to)) = (place(id), to) else {
+            return;
+        };
+        if from < to {
+            self.sheets[from..to].rotate_left(1);
+        } else {
+            self.sheets[to..=from].rotate_right(1);
         }
     }
 
@@ -237,6 +265,7 @@ impl DataSection for Drawing {
                 }
             }
             DrawingTransaction::RemoveSheet(id) => self.sheets.retain(|s| s.id != id),
+            DrawingTransaction::MoveSheet { id, before } => self.move_sheet(id, before),
             DrawingTransaction::AddView { sheet, view } => self.add_view(sheet, view),
             DrawingTransaction::EditView { id, change } => self.edit_view(id, change),
             DrawingTransaction::RemoveView(id) => self.remove_view(id),

@@ -3,7 +3,7 @@ use super::{drawing_edit, DocumentId, DrawingModule, Error, ModelCache, ProjectV
 use drawing_module::{Drawing, Finite, Sheet};
 use drawing_workspace::{page_of, Written};
 use model_cache::ProjectionBudget;
-use model_io::dimension::{Trust, Writing};
+use model_io::dimension::Trust;
 use model_io::page::Page;
 use project::DataId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -132,14 +132,7 @@ impl<'a> Pages<'a> {
         let mut written = Written::default();
         for d in sheet.dimensions() {
             let p = projections.get(&d.view).ok_or(Error::Stale)?;
-            let measured = p.looking.measure(
-                &p.model,
-                &d.measures,
-                Writing {
-                    unit: drawing.length(),
-                    decimals: d.decimals,
-                },
-            );
+            let measured = p.looking.read(&p.model, d, drawing.length());
             if !matches!(measured.trust, Trust::Sure) {
                 return Err(Error::Design(
                     texts::untranslated(

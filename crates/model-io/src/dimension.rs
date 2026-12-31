@@ -8,11 +8,14 @@ pub use item::{confirmed, reference, Flat};
 use crate::font;
 use crate::page::{Arrow, Pen, Text};
 use drawing_module::tool::place::{fine, number_goes_across};
-use drawing_module::{Along, Area, Finite, ItemRef, LengthUnit, Measures, Ray, Seen, Sheet};
+use drawing_module::{
+    Along, Area, Dimension, DimensionText, Finite, ItemRef, LengthUnit, Measures, Quantity, Ray,
+    Seen, Sheet, Tolerance,
+};
 use item::{circle, find, parallel, By, Place, Round, RoundShows};
 use modeling_module::persistent_data::BuiltModel;
 use nalgebra::{Point3, Vector3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 use uuid::Uuid;
 use view_lines::{Curve2, Frame};
@@ -30,6 +33,10 @@ const PAST: f64 = 2.0;
 const LIFT: f64 = 1.0;
 /// Between the view and a new dimension beside it.
 const BESIDE: f64 = 8.0;
+/// The digits a number has after the point when nobody chose them and no tolerance needs more.
+const MM_DIGITS: u8 = 2;
+const INCH_DIGITS: u8 = 3;
+const ANGLE_DIGITS: u8 = 1;
 /// Positions on paper closer than this are the same.
 const NEAR: f64 = 1e-6;
 /// A distance is offered between edges closer to parallel than this, since imported files round
@@ -51,6 +58,8 @@ pub struct Looking {
     /// How far each instance of an assembly stands from its place while the view shows an exploded
     /// view, those that stay left out.
     pub apart: BTreeMap<Uuid, Vector3<f64>>,
+    /// The instances of an assembly the view leaves out.
+    pub left_out: BTreeSet<Uuid>,
 }
 
 /// The kinds of dimension.
@@ -62,6 +71,18 @@ pub enum Kind {
     Diameter,
     Radius,
     Angle,
+}
+
+impl Kind {
+    /// What a tolerance of such a dimension is of.
+    #[must_use]
+    pub const fn quantity(self) -> Quantity {
+        match self {
+            Self::Aligned | Self::Horizontal | Self::Vertical | Self::Diameter => Quantity::Size,
+            Self::Radius => Quantity::Radius,
+            Self::Angle => Quantity::Angle,
+        }
+    }
 }
 
 /// How numbers are written.
@@ -80,6 +101,8 @@ pub enum Unmeasured {
     /// What it measures turned, or the view looks at it from another side.
     #[error("What it measures lies in a way this kind of dimension can't show.")]
     Turned,
+    #[error("The part it measures is left out of the view.")]
+    LeftOut,
     #[error("The parts it measures between stand apart in an exploded view.")]
     Apart,
     #[error("An Iso view shortens lengths, so only a radius, a diameter or one straight edge can be measured there.")]
@@ -119,6 +142,11 @@ pub struct Measured {
     pub anchor: P,
     shape: Shape,
     value: Option<f64>,
+    /// Its number, without a tolerance or an own text.
+    number: String,
+    /// It with the digits its tolerance needs, where a person chose so few that it reads as another
+    /// size.
+    finer: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -173,6 +201,29 @@ pub struct Mark {
     pub text: Text,
 }
 
+impl Shape {
+    fn words(&self) -> &str {
+        match self {
+            Self::Between { words, .. }
+            | Self::Leader { words, .. }
+            | Self::Across { words, .. }
+            | Self::Corner { words, .. }
+            | Self::Bare(words) => words,
+        }
+    }
+
+    /// Its number to write anew, `None` when it has none.
+    const fn words_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::Between { words, .. }
+            | Self::Leader { words, .. }
+            | Self::Across { words, .. }
+            | Self::Corner { words, .. } => Some(words),
+            Self::Bare(_) => None,
+        }
+    }
+}
+
 impl Looking {
     fn place(&self, point: Point3<f64>) -> P {
         let [x, y, _] = self.frame.project(point.into());
@@ -184,9 +235,16 @@ impl Looking {
         self.frame.project(along.into())
     }
 
-    /// `items` of `model` as the view shows them, `None` when one of them is gone.
+    fn leaves_out(&self, item: &ItemRef) -> bool {
+        (item.path.first()).is_some_and(|instance| self.left_out.contains(instance))
+    }
+
+    /// `items` of `model` as the view shows them, `None` when one of them is gone or left out.
     #[must_use]
     pub fn items(&self, model: &BuiltModel, items: &[ItemRef]) -> Option<Vec<Flat>> {
+        if items.iter().any(|item| self.leaves_out(item)) {
+            return None;
+        }
         let found = items.iter().map(|item| match find(model, self, item)? {
             (_, By::Memory) => None,
             (flat, _) => Some(flat),
@@ -194,7 +252,32 @@ impl Looking {
         found.collect()
     }
 
-    /// What `measures` gives on `model`.
+    /// What `dimension` reads on `model`, with its tolerance and its own text.
+    #[must_use]
+    pub fn read(&self, model: &BuiltModel, dimension: &Dimension, unit: LengthUnit) -> Measured {
+        let angle = dimension.measures.is_angle();
+        let writing = Writing {
+            unit,
+            decimals: dimension.decimals,
+        };
+        let tolerance = dimension.applied_tolerance();
+        let fine = tolerance.map_or(writing, |off| writing.as_fine_as(off, angle));
+        let writing = match dimension.decimals {
+            Some(_) => writing,
+            None => fine,
+        };
+        let mut measured = self.measure(model, &dimension.measures, writing);
+        measured.finer = (measured.value)
+            .map(|value| [writing, fine].map(|writing| writing.value(value, angle)))
+            .filter(|[chosen, fine]| read_back(chosen) != read_back(fine))
+            .map(|[_, fine]| fine);
+        if let Some(words) = measured.shape.words_mut() {
+            *words = writing.words(&measured.number, dimension);
+        }
+        measured
+    }
+
+    /// The number `measures` gives on `model`.
     #[must_use]
     pub fn measure(&self, model: &BuiltModel, measures: &Measures, writing: Writing) -> Measured {
         let found: Vec<_> = (measures.items())
@@ -202,12 +285,13 @@ impl Looking {
             .collect();
         let gone = (found.iter()).any(|found| matches!(found, None | Some((_, By::Memory))));
         let repaired = |found: &Option<(Flat, By)>| matches!(found, Some((_, By::Likeness)));
-        let trust = if gone {
-            Trust::Lost(Unmeasured::Gone)
-        } else if found.iter().any(repaired) {
-            Trust::Repaired
-        } else {
-            Trust::Sure
+        let out = measures.items().any(|item| self.leaves_out(item));
+        let lost =
+            (gone.then_some(Unmeasured::Gone)).or_else(|| out.then_some(Unmeasured::LeftOut));
+        let trust = match lost {
+            Some(why) => Trust::Lost(why),
+            None if found.iter().any(repaired) => Trust::Repaired,
+            None => Trust::Sure,
         };
         let whole = found.iter().all(Option::is_some);
         let items: Vec<Flat> = found.into_iter().flatten().map(|(flat, _)| flat).collect();
@@ -220,16 +304,20 @@ impl Looking {
         };
         match shape {
             Ok((shape, value)) => Measured {
-                value: (!gone && value.is_finite()).then_some(value),
+                value: (lost.is_none() && value.is_finite()).then_some(value),
+                number: shape.words().to_owned(),
                 trust,
                 anchor,
                 shape,
+                finer: None,
             },
             Err(why) => Measured {
-                trust: Trust::Lost(if gone { Unmeasured::Gone } else { why }),
+                trust: Trust::Lost(lost.unwrap_or(why)),
                 anchor,
                 shape: Shape::Bare("?".into()),
                 value: None,
+                number: "?".into(),
+                finer: None,
             },
         }
     }
@@ -251,7 +339,7 @@ impl Looking {
         let slanted = ways(items).is_some_and(|[a, b]| !parallel(a, b, PARALLEL));
         let has = |kind: &Kind| match self.shape(*kind, items, NO_RAYS, writing) {
             Ok((Shape::Between { ends: [a, b], .. }, _)) => (a.at - b.at).abs() > NEAR && !slanted,
-            Ok((Shape::Corner { words, .. }, _)) => !matches!(degrees(&words), Some(0.0 | 180.0)),
+            Ok((Shape::Corner { words, .. }, _)) => !matches!(read_back(&words), Some(0.0 | 180.0)),
             shape => shape.is_ok(),
         };
         let mut kinds: Vec<_> = (order.into_iter()).filter(has).collect();
@@ -707,9 +795,27 @@ pub fn confirmed_measures(model: &BuiltModel, saved: &Measures) -> Option<Measur
     measures(kind_of(saved), &items?, rays_of(saved))
 }
 
-/// The number of an angle as written.
-fn degrees(words: &str) -> Option<f64> {
+/// The number `words` read as, whatever zeros they end with.
+fn read_back(words: &str) -> Option<f64> {
     words.trim_end_matches('°').parse().ok()
+}
+
+/// `left` and `right` in a line. A space keeps letters and digits apart, so that a text beside a
+/// number never makes another number of it.
+fn beside(left: &str, right: &str) -> String {
+    let ends = |letter: char| letter.is_alphanumeric() || matches!(letter, '.' | ',' | '°');
+    let mut first = right.chars();
+    let starts = match first.next() {
+        // The point of a number, not the one that ends a sentence.
+        Some('.' | ',') => first.next().is_some_and(char::is_numeric),
+        letter => letter.is_some_and(char::is_alphanumeric),
+    };
+    let gap = if starts && left.chars().next_back().is_some_and(ends) {
+        " "
+    } else {
+        ""
+    };
+    format!("{left}{gap}{right}")
 }
 
 impl Writing {
@@ -717,14 +823,109 @@ impl Writing {
     #[must_use]
     pub fn length(self, length: f64) -> String {
         match self.unit {
-            LengthUnit::Millimeters => self.number(length, 2, true),
+            LengthUnit::Millimeters => self.number(length, MM_DIGITS, true),
             // Drawings in inches write every digit, after ASME Y14.5.
-            LengthUnit::Inches => self.number(length / 25.4, 3, false),
+            LengthUnit::Inches => self.number(length / 25.4, INCH_DIGITS, false),
+        }
+    }
+
+    /// `number` with the tolerance and the text of `dimension`.
+    fn words(self, number: &str, dimension: &Dimension) -> String {
+        let (before, after) = match &dimension.text {
+            None => ("", ""),
+            Some(DimensionText::Around { before, after }) => (before.as_str(), after.as_str()),
+            Some(DimensionText::Instead(text)) => return text.clone(),
+        };
+        let angle = dimension.measures.is_angle();
+        let off = |limit: Finite| self.deviation(limit.get(), angle);
+        let signed = |limit: Finite| {
+            let sign = if limit.get() > 0.0 { "+" } else { "" };
+            format!("{sign}{}", off(limit))
+        };
+        // On one line, the upper limit first with a stroke between them, after ISO 129-1.
+        let tolerance = match dimension.applied_tolerance() {
+            None => String::new(),
+            Some(Tolerance::Symmetric(limit)) => format!(" ±{}", off(*limit)),
+            Some(Tolerance::Limits { upper, lower })
+                if (upper.get() + lower.get()).abs() < f64::EPSILON =>
+            {
+                format!(" ±{}", off(*upper))
+            }
+            Some(Tolerance::Limits { upper, lower }) => {
+                format!(" {}/{}", signed(*upper), signed(*lower))
+            }
+            Some(Tolerance::Fit(code)) => format!(" {code}"),
+        };
+        beside(&beside(before, &format!("{number}{tolerance}")), after)
+    }
+
+    /// `value` millimeters, or degrees of an `angle`.
+    fn value(self, value: f64, angle: bool) -> String {
+        if angle {
+            self.angle(value)
+        } else {
+            self.length(value)
+        }
+    }
+
+    /// It with the usual digits, or as many as `tolerance` has where that is more. A coarser
+    /// number would shift what the tolerance allows.
+    fn as_fine_as(self, tolerance: &Tolerance, angle: bool) -> Self {
+        let digits = |limit: Finite| self.digits(limit.get(), angle);
+        let needed = match tolerance {
+            Tolerance::Symmetric(off) => digits(*off),
+            Tolerance::Limits { upper, lower } => digits(*upper).max(digits(*lower)),
+            Tolerance::Fit(_) => 0,
+        };
+        let usual = match self.unit {
+            _ if angle => ANGLE_DIGITS,
+            LengthUnit::Millimeters => MM_DIGITS,
+            LengthUnit::Inches => INCH_DIGITS,
+        };
+        Self {
+            decimals: Some(needed.max(usual)),
+            ..self
+        }
+    }
+
+    /// The digits after the point `limit` needs, up to 4 of a millimeter or a degree and 6 of an
+    /// inch.
+    fn digits(self, limit: f64, angle: bool) -> u8 {
+        let inches = self.unit == LengthUnit::Inches && !angle;
+        let (number, most) = if inches {
+            (limit / 25.4, 6)
+        } else {
+            (limit, 4)
+        };
+        let text = format!("{number:.most$}");
+        let zeros = text.len() - text.trim_end_matches('0').len();
+        u8::try_from(most.saturating_sub(zeros)).unwrap_or(6)
+    }
+
+    /// How far a size may be off, `limit` millimeters or degrees. It has the digits it needs, so
+    /// that no rounding widens it, and in inches at least those of the number, after ASME Y14.5.
+    #[must_use]
+    pub fn deviation(self, limit: f64, angle: bool) -> String {
+        let inches = self.unit == LengthUnit::Inches && !angle;
+        let (number, least) = if inches {
+            (limit / 25.4, self.decimals.unwrap_or(INCH_DIGITS))
+        } else {
+            (limit, 0)
+        };
+        if number == 0.0 {
+            return "0".into();
+        }
+        let digits = usize::from(self.digits(limit, angle).max(least));
+        let text = format!("{number:.digits$}");
+        if angle {
+            text + "°"
+        } else {
+            text
         }
     }
 
     fn angle(self, degrees: f64) -> String {
-        format!("{}°", self.number(degrees, 1, true))
+        format!("{}°", self.number(degrees, ANGLE_DIGITS, true))
     }
 
     fn number(self, number: f64, usual: u8, short: bool) -> String {
@@ -860,16 +1061,23 @@ impl Measured {
         at.map(fine)
     }
 
-    /// Its number as written.
+    /// All that is written on the sheet: its number with its tolerance and own text.
     #[must_use]
     pub fn words(&self) -> &str {
-        match &self.shape {
-            Shape::Between { words, .. }
-            | Shape::Leader { words, .. }
-            | Shape::Across { words, .. }
-            | Shape::Corner { words, .. }
-            | Shape::Bare(words) => words,
-        }
+        self.shape.words()
+    }
+
+    /// The number the model gives, also when a text stands in its place.
+    #[must_use]
+    pub fn number(&self) -> &str {
+        &self.number
+    }
+
+    /// The number with the digits its tolerance needs, where those a person chose make it read as
+    /// another size.
+    #[must_use]
+    pub fn finer(&self) -> Option<&str> {
+        self.finer.as_deref()
     }
 }
 

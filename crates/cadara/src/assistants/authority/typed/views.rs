@@ -13,13 +13,15 @@ pub(super) fn permitted(tx: &Tx) -> bool {
         Tx::AddSheet(sheet) => {
             sheet.views().is_empty() && sheet.notes().is_empty() && sheet.dimensions().is_empty()
         }
-        Tx::AddView { view, .. } => !matches!(
-            view.shows,
+        // A new view comes whole and assembled.
+        Tx::AddView { view, .. } => match &view.shows {
             Shows::Model {
-                explosion: Some(_),
+                explosion,
+                left_out,
                 ..
-            }
-        ),
+            } => explosion.is_none() && left_out.is_empty(),
+            Shows::Side { .. } => true,
+        },
         Tx::EditView {
             change: ViewChange::SetExplosion(Some(id)),
             ..
@@ -28,6 +30,7 @@ pub(super) fn permitted(tx: &Tx) -> bool {
         Tx::SetAngle(_)
         | Tx::SetLength(_)
         | Tx::EditSheet { .. }
+        | Tx::MoveSheet { .. }
         | Tx::EditView { .. }
         | Tx::RemoveView(_)
         | Tx::AddNote { .. }

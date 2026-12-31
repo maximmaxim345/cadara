@@ -3,17 +3,18 @@
 
 use crate::explosion::explosion_of;
 use crate::failure::{Failure, Search};
+use crate::says;
 use crate::sizes::Sizes;
 use assembly_module::explosion::{Explosion, Extent};
 use drawing_module::{Scale, Seen, View};
-use model_cache::{AskedLines, Awaited, ModelCache, Soon, ViewParts};
+use model_cache::{AskedLines, Awaited, Extras, ModelCache, Soon, ViewParts};
 use model_io::dimension::Looking;
 use model_io::page::{Line, Pen};
-use model_io::sheet::{centers, seen, view};
+use model_io::sheet::{axes, centers, seen, view};
 use modeling_module::persistent_data::BuiltModel;
 use project::{DataId, ProjectView};
 use std::borrow::Borrow;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use view_lines::{LineKind, Source, ViewLine};
@@ -24,14 +25,28 @@ pub use design_tools::layout::lines::frame_of;
 const CHORD: f64 = 0.005;
 
 /// What a view shows, and how.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Subject {
     pub source: DataId,
     pub seen: Seen,
     /// With the edges between faces that run into each other smoothly.
     pub smooth: bool,
+    /// With the axes of what is round and seen from the side.
+    pub axes: bool,
     /// The exploded view it shows its assembly as.
     pub explosion: Option<Uuid>,
+    /// The instances of its assembly it leaves out.
+    pub left_out: BTreeSet<Uuid>,
+}
+
+impl Subject {
+    /// What its lines are worked out of.
+    pub(crate) fn parts(&self) -> ViewParts {
+        ViewParts::OnSheet {
+            explosion: self.explosion,
+            left_out: self.left_out.clone(),
+        }
+    }
 }
 
 /// The lines of a view in millimeters of paper around its middle, or those of the border and the
@@ -63,6 +78,8 @@ pub enum Trouble {
     Gone,
     /// What it shows has no shape yet.
     Empty,
+    /// The view leaves out every part of its assembly.
+    LeftOut,
     /// What it shows does not build.
     Build,
     /// The lines could not be worked out.
@@ -74,10 +91,11 @@ pub enum Trouble {
 impl Trouble {
     /// What the sheet says in place of the lines.
     #[must_use]
-    pub const fn short(self) -> &'static str {
+    pub fn short(self) -> &'static str {
         match self {
             Self::Gone => "What it shows was deleted",
             Self::Empty => "No shape yet",
+            Self::LeftOut => says::drawing_all_left_out_short(),
             Self::Build => "Could not be built",
             Self::Lines => "No lines",
             Self::Part(_) => "A step failed",
@@ -90,6 +108,7 @@ impl Trouble {
         match self {
             Self::Gone => "What this view showed was deleted. Edit the view to show something else, or delete it.".into(),
             Self::Empty => format!("{name} has no shape yet. Open it and model it."),
+            Self::LeftOut => says::drawing_all_left_out(name),
             Self::Build => format!("{name} could not be built. Open it to see why."),
             Self::Lines => format!("The lines of {name} could not be worked out. Close the drawing and open it again to retry."),
             Self::Part(failure) => failure.text(view),
@@ -191,8 +210,8 @@ impl Lines {
             view,
             awaited: self.awaited.as_mut(),
         };
-        for &(_, subject) in wanted {
-            let held = self.held.entry(subject).or_default();
+        for (_, subject) in wanted {
+            let held = self.held.entry(subject.clone()).or_default();
             if held.follow(&mut models, &self.sizes, subject) {
                 self.asks += 1;
             }
@@ -206,9 +225,9 @@ impl Lines {
     }
 
     /// `view` of `subject` as drawn at `scale`.
-    pub fn drawn(&mut self, view: &View, subject: Subject, scale: Scale) -> Drawn {
+    pub fn drawn(&mut self, view: &View, subject: &Subject, scale: Scale) -> Drawn {
         let id = view.id;
-        let Some(held) = self.held.get_mut(&subject) else {
+        let Some(held) = self.held.get_mut(subject) else {
             return Drawn::default();
         };
         if held.trouble.is_some() {
@@ -225,8 +244,8 @@ impl Lines {
 
     /// Width and height on paper of `subject` at `scale`, `None` until its model is built.
     #[must_use]
-    pub fn size_of(&self, subject: Subject, scale: Scale) -> Option<[f64; 2]> {
-        let size = self.held.get(&subject)?.size?;
+    pub fn size_of(&self, subject: &Subject, scale: Scale) -> Option<[f64; 2]> {
+        let size = self.held.get(subject)?.size?;
         Some(size.map(|side| side * scale.factor()))
     }
 
@@ -235,8 +254,8 @@ impl Lines {
     ///
     /// # Errors
     /// Returns why it shows none.
-    pub(crate) fn settled(&self, subject: Subject) -> Result<Settled, Trouble> {
-        let Some(held) = self.held.get(&subject) else {
+    pub(crate) fn settled(&self, subject: &Subject) -> Result<Settled, Trouble> {
+        let Some(held) = self.held.get(subject) else {
             return Ok((None, None));
         };
         if let Some(trouble) = held.trouble.and_then(|_| held.trouble()) {
@@ -249,10 +268,10 @@ impl Lines {
     /// The model the settled lines of `subject` show, and how they show it at `scale`.
     pub(crate) fn looking(
         &self,
-        subject: Subject,
+        subject: &Subject,
         scale: Scale,
     ) -> Option<(Arc<BuiltModel>, Looking)> {
-        let held = self.held.get(&subject)?;
+        let held = self.held.get(subject)?;
         let model = held.model.upgrade()?;
         let apart = held.explosion.as_ref().map(|explosion| {
             let parts = model.occurrences.iter();
@@ -266,6 +285,7 @@ impl Lines {
             factor: scale.factor(),
             middle: held.middle,
             apart: apart.unwrap_or_default(),
+            left_out: subject.left_out.clone(),
         };
         Some((model, looking))
     }
@@ -289,6 +309,12 @@ impl Lines {
     }
 }
 
+/// Whether a view of `model` without `left_out` shows none of its parts.
+pub(crate) fn leaves_nothing(model: &BuiltModel, left_out: &BTreeSet<Uuid>) -> bool {
+    let placed = &model.occurrences;
+    !placed.is_empty() && placed.iter().all(|part| left_out.contains(&part.id))
+}
+
 impl Held {
     /// What is wrong, a failed step rather than the shape it left missing.
     const fn trouble(&self) -> Option<Trouble> {
@@ -300,12 +326,14 @@ impl Held {
 
     /// Takes the lines that landed and asks for new ones once `source` is another model, `true`
     /// when it asked.
-    fn follow(&mut self, models: &mut Models<'_>, sizes: &Sizes, subject: Subject) -> bool {
-        let Subject {
+    fn follow(&mut self, models: &mut Models<'_>, sizes: &Sizes, subject: &Subject) -> bool {
+        let &Subject {
             source,
             seen: from,
             smooth,
+            axes,
             explosion,
+            ref left_out,
         } = subject;
         let Models { cache, view, .. } = *models;
         if view.module_of(source).is_none() {
@@ -332,8 +360,13 @@ impl Held {
         {
             // The lines of the old model stop before the new ones start.
             self.asked = None;
-            let parts = explosion.map_or(ViewParts::All, |shown| ViewParts::Apart(shown.id));
-            match cache.view_lines(view, source, parts, frame_of(from), smooth) {
+            match cache.view_lines(
+                view,
+                source,
+                subject.parts(),
+                frame_of(from),
+                Extras { smooth, axes },
+            ) {
                 Some(Soon::Built(Ok(lines))) => {
                     if models.awaited.is_some() {
                         self.kept = Some(Arc::clone(&model));
@@ -364,6 +397,9 @@ impl Held {
         if let Some(lines) = self.asked.as_ref().and_then(AskedLines::get) {
             self.asked = None;
             match lines {
+                Ok(lines) if lines.is_empty() && leaves_nothing(&model, left_out) => {
+                    self.fail(Trouble::LeftOut);
+                }
                 Ok(lines) if lines.is_empty() => self.fail(Trouble::Empty),
                 Ok(lines) => {
                     let area = seen(&lines);
@@ -418,7 +454,8 @@ impl Held {
 impl Picture {
     /// `lines` with `factor` millimeters of paper for one of the model.
     ///
-    /// It has hidden lines when they are to be `hidden`, and center marks when `marked`. Its middle
+    /// It has hidden lines when they are to be `hidden`, and center marks when `marked`,
+    /// and the axes that `lines` have. Its middle
     /// is that of the visible lines, whatever else is drawn, so a view and its side
     /// views stay in line.
     ///
@@ -427,7 +464,9 @@ impl Picture {
     #[must_use]
     pub fn of(lines: &[ViewLine], factor: f64, hidden: bool, marked: bool) -> Self {
         let marks = marked.then(|| centers(lines, factor, [0.0; 2], hidden));
-        let marks = marks.into_iter().flatten().map(|mark| (None, mark));
+        let marks = marks.into_iter().flatten();
+        let marks = marks.chain(axes(lines, factor, [0.0; 2]));
+        let marks = marks.map(|mark| (None, mark));
         let shown = view(lines, factor, [0.0; 2], hidden);
         let shown = shown.map(|(line, drawn)| {
             // Nothing can be measured of a trail.
