@@ -143,10 +143,13 @@ impl App {
     /// Asks about a file just read, unless another dialog is on screen.
     pub(crate) fn ask_step_import(&mut self, import: StepImport) {
         let id = import.id;
-        let over_dialog = import.target.place.data().is_some()
-            && self
-                .shown_workspace()
-                .is_some_and(|(workspace, show)| workspace.panels(show).dialog.is_some());
+        let over_dialog = self.copy_dialog.is_some()
+            || match import.target.place {
+                Place::Folder(_) => self.delete_answer().is_some(),
+                Place::Document(_) | Place::Replace(_) => self
+                    .shown_workspace()
+                    .is_some_and(|(workspace, show)| workspace.panels(show).dialog.is_some()),
+            };
         self.step_imports.push(import);
         if self.shown_step_import().is_none() && !over_dialog {
             self.ask_about(id);

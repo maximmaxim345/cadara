@@ -1074,6 +1074,12 @@ impl App {
     fn home_key(&mut self, key: Key) -> iced::Task<Message> {
         use crate::explorer::ExplorerMessage as E;
 
+        if self.active_tab == ActiveTab::Projects && self.shown_step_import().is_some() {
+            if matches!(key, Key::Enter) {
+                self.update_step_import(crate::step_dialog::StepImportMessage::Accept);
+            }
+            return iced::Task::none();
+        }
         // Also over a document. Were Enter taken there, it would then open the copy this page
         // selects.
         if self.copy_dialog.is_some() {
@@ -1109,12 +1115,6 @@ impl App {
             }
         }
         if self.home.draft.is_some() || self.home.menu.is_some() {
-            return iced::Task::none();
-        }
-        if self.shown_step_import().is_some() {
-            if matches!(key, Key::Enter) {
-                self.update_step_import(crate::step_dialog::StepImportMessage::Accept);
-            }
             return iced::Task::none();
         }
         let Some(item) = self.home.selected.clone() else {

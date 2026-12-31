@@ -296,3 +296,31 @@ fn a_file_with_several_parts_waits_in_a_notice_while_the_user_works_elsewhere() 
     shell.settle();
     assert_eq!(documents(&shell), 7);
 }
+
+#[test]
+fn a_file_read_during_a_delete_question_waits_for_its_answer() {
+    let mut shell = shell_with_project();
+    shell.msg("newdoc");
+    shell.msg("tab:0");
+    let pipe = Pipe::new(&shell, "frame.step");
+    import(&pipe, &mut shell);
+    shell.msg("deldoc:0");
+    pipe.feed(FRAME);
+    shell.settle();
+
+    assert!(shell.shows_text("Delete Untitled 1?"));
+    assert!(shell.shows_text("frame.step is ready to import."));
+    assert!(!shell.shows_text("Import frame.step"));
+    shell.window_key("Escape", None);
+    assert_eq!(shell.delete_question(), None);
+    shell.click_text("Import…");
+    assert!(shell.shows_text("Import frame.step"));
+    shell.window_key("Enter", None);
+    shell.settle();
+    assert_eq!(documents(&shell), 7);
+    assert!(shell
+        .project_view()
+        .unwrap()
+        .documents()
+        .any(|doc| doc.name() == "Untitled 1"));
+}
