@@ -192,6 +192,7 @@ impl PickField {
             StepInput::Split(SplitInput::Splitter) => Self::Splitter,
             StepInput::Rib => Self::Curve,
             StepInput::Gear => Self::Center,
+            StepInput::Lid => Self::Rim,
         }
     }
 
@@ -795,7 +796,6 @@ impl PickField {
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
-            Self::Rim => "Pick the flat rim around an opening.",
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
             _ => "",
         }
@@ -847,7 +847,6 @@ impl PickField {
             | ModelingOperation::OffsetFace(_)
             | ModelingOperation::Thicken(_) => vec![Self::Faces],
             ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
-            ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
@@ -1064,7 +1063,6 @@ impl PickField {
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Faces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
             (Self::Faces, ModelingOperation::Thicken(t)) => t.faces.clear(),
-            (Self::Rim, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),

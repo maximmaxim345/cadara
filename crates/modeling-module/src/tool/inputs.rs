@@ -52,6 +52,7 @@ pub enum StepInput {
     Coil(CoilInput),
     Gear,
     Thread,
+    Lid,
     Datum(DatumInput),
 }
 
@@ -85,6 +86,7 @@ impl StepInput {
             ModelingOperation::Rib(_) => vec![Self::Rib],
             ModelingOperation::Gear(_) => vec![Self::Gear],
             ModelingOperation::Thread(_) => vec![Self::Thread],
+            ModelingOperation::Lid(_) => vec![Self::Lid],
             _ => vec![],
         }
     }
@@ -112,6 +114,7 @@ impl StepInput {
             (Self::Rib, _) => words::inputs_rib_curve(),
             (Self::Gear, _) => words::inputs_gear_center(),
             (Self::Thread, _) => words::inputs_thread_faces(),
+            (Self::Lid, _) => words::inputs_lid_rim(),
             (Self::Fillet(_) | Self::Loft(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -170,6 +173,7 @@ impl StepInput {
             (Self::Rib, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Gear, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
             (Self::Thread, ModelingOperation::Thread(t)) => t.faces.clear(),
+            (Self::Lid, ModelingOperation::Lid(l)) => l.rim = None,
             _ => {}
         }
     }
@@ -304,6 +308,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),
         ModelingOperation::Rib(r) => r.curve.is_empty().then_some(StepInput::Rib),
         ModelingOperation::Thread(t) => t.faces.is_empty().then_some(StepInput::Thread),
+        ModelingOperation::Lid(l) => l.rim.is_none().then_some(StepInput::Lid),
         _ => None,
     }
 }

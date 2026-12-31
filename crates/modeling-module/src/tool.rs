@@ -47,6 +47,7 @@ pub mod gear;
 pub mod hole;
 pub mod inputs;
 pub mod last_sizes;
+pub mod lid;
 pub mod loft;
 pub mod move_body;
 pub mod pattern;

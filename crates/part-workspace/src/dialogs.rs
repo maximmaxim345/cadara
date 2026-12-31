@@ -1903,7 +1903,6 @@ impl PartWorkspace {
             return Some(PickField::of(input));
         }
         match operation {
-            ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
             ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
             ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
             ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),

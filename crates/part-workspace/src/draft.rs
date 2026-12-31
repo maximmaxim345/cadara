@@ -376,11 +376,7 @@ impl PartWorkspace {
             ModelingOperation::Shell(shell) => {
                 modeling_module::tool::shell::start(shell, &sizes);
             }
-            ModelingOperation::Lid(lid) => {
-                if let Some(last) = &last.lid {
-                    lid.clone_from(last);
-                }
-            }
+            ModelingOperation::Lid(lid) => modeling_module::tool::lid::start(lid, &sizes),
             ModelingOperation::Thicken(thicken) => {
                 thicken.thickness = last
                     .thicken
