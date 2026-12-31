@@ -58,6 +58,8 @@ info_plist() {
 <dict>
     <key>CFBundleExecutable</key>
     <string>hinagata</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.hinagata.Hinagata</string>
     <key>CFBundleName</key>
     <string>Hinagata</string>
     <key>CFBundlePackageType</key>

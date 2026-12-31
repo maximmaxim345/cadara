@@ -93,6 +93,9 @@ joining.workspace = true
 signaling.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_UI_Shell"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true
 objc2-app-kit.workspace = true

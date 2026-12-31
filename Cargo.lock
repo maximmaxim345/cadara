@@ -808,6 +808,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-libc",
  "web-sys",
+ "windows-sys 0.61.2",
  "workspace",
  "workspace-kit",
  "zip",
