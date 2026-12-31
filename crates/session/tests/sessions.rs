@@ -9,9 +9,10 @@ use joining::{Code, Refusal};
 use project::{
     Access, AdmitError, AttachmentId, BranchId, Change, ChangeBuilder, Project, ProjectSource,
 };
+use serde_json::json;
 use session::{
-    GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Relay, Stage,
-    Waited,
+    GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Person, Relay,
+    Stage, Waited,
 };
 use std::time::{Duration, Instant};
 
@@ -1717,4 +1718,45 @@ fn a_file_of_another_project_stays_with_its_device() {
     open(&mut table);
     table.admit(Access::Edit, true).unwrap();
     stays(&mut table);
+}
+
+/// A guest whose file says another name than the one they were let in under, or none, hears the
+/// right one as they come back.
+#[test]
+fn a_host_says_under_which_name_a_guest_writes() {
+    let mut table = Table::joined("said-name", Access::Edit);
+    let host_file = storage::layout::host_state_path(&table.robin.folder);
+    let guest_file = storage::layout::join_state_path(&table.alex.folder);
+    let edit = |path: &std::path::Path, change: &dyn Fn(&mut serde_json::Value)| {
+        let mut file = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        change(&mut file);
+        std::fs::write(path, serde_json::to_vec(&file).unwrap()).unwrap();
+    };
+    let admitted = table.alex.me.name.clone();
+    for (says, older_host) in [(Some("Sam"), false), (None, true)] {
+        table.guest.disconnect();
+        edit(&guest_file, &|file| file["name"] = json!(says));
+        if older_host {
+            table.close_host();
+            edit(&host_file, &|file| {
+                let known = file["session"]["known"][0].as_object_mut().unwrap();
+                assert!(known.remove("name").is_some());
+            });
+            table.robin.restart();
+            table.host = table.robin.host_again();
+        }
+        table.alex.restart();
+        let me = person("Somebody else");
+        let me = Person {
+            user: table.alex.me.user,
+            ..me
+        };
+        let back = GuestSession::resume(&table.alex.folder, me, &table.alex.reg);
+        table.guest = back.unwrap().unwrap();
+        assert_ne!(table.guest.name(), Some(&admitted));
+        table.until("the way back", |table| {
+            matches!(table.guest.stage(), Stage::In)
+        });
+        assert_eq!(table.guest.name(), Some(&admitted));
+    }
 }

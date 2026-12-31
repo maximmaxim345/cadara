@@ -354,7 +354,7 @@ impl GuestSession {
 
     /// The name the host let this guest in under. It takes no work under another one, so the caller
     /// has the project write under it, whatever the user calls themselves since. `None` when a copy
-    /// of an older build does not say.
+    /// of an older build does not say it and the host did not yet.
     #[must_use]
     pub const fn name(&self) -> Option<&Name> {
         self.name.as_ref()
@@ -628,12 +628,15 @@ impl GuestSession {
                 self.title = Some(project);
                 self.enter();
             }
-            GuestEvent::Welcome { host, id } => {
+            GuestEvent::Welcome { host, id, name } => {
                 // Only the host has the secret of the pass, so it may say so later than at first.
                 let id = id.or_else(|| self.host_id.clone());
-                let is_new = self.host.as_ref() != Some(&host) || self.host_id != id;
+                let name = name.or_else(|| self.name.clone());
+                let is_new =
+                    self.host.as_ref() != Some(&host) || self.host_id != id || self.name != name;
                 self.host = Some(host);
                 self.host_id = id;
+                self.name = name;
                 self.enter();
                 if is_new {
                     self.store();

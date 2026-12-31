@@ -95,8 +95,13 @@ pub enum GuestStep {
         project: Name,
         id: Option<HostId>,
     },
-    /// The host knows the guest, who goes on receiving the project.
-    Welcome { host: Name, id: Option<HostId> },
+    /// The host knows the guest, who goes on receiving the project. `name` is what they were let in
+    /// as, missing from a host of an earlier build.
+    Welcome {
+        host: Name,
+        id: Option<HostId>,
+        name: Option<Name>,
+    },
     /// Final answer to a receipt inquiry, with no direct connection.
     Receipts(Vec<Receipt>),
     /// It is over. The caller closes the connections.
@@ -395,11 +400,16 @@ impl Guest {
             ) if matches!(self.way, Way::Code(_)) => self.enter(identity, &binding, |id| {
                 GuestStep::Admitted { pass, project, id }
             }),
-            (Stage::Connected(binding), Some(ToGuest::Welcome { host, identity }))
-                if matches!(self.way, Way::Pass(_)) =>
-            {
-                self.enter(identity, &binding, |id| GuestStep::Welcome { host, id })
-            }
+            (
+                Stage::Connected(binding),
+                Some(ToGuest::Welcome {
+                    host,
+                    identity,
+                    name,
+                }),
+            ) if matches!(self.way, Way::Pass(_)) => self.enter(identity, &binding, |id| {
+                GuestStep::Welcome { host, id, name }
+            }),
             (_, Some(ToGuest::Removed)) => self.refuse(Refusal::Removed),
             (_, Some(ToGuest::Ended)) => self.refuse(Refusal::Ended),
             (_, Some(ToGuest::Elsewhere)) => self.refuse(Refusal::Elsewhere),

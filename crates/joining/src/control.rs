@@ -154,6 +154,10 @@ pub enum ToGuest {
         host: Name,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         identity: Option<HostIdentity>,
+        /// What the guest called themselves when they were let in, under which they write. As new
+        /// as `identity`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<Name>,
     },
     Removed,
     Ended,

@@ -408,9 +408,10 @@ host's device (`Admission::to_bytes`, `saved-format.md` section 14.16).
 - A guest can't check the roles of others. It takes what the host passes on.
 - The time an entry records is its writer's word.
 - A guest who calls themselves something else after they were let in goes on
-  under the name from then in this project, which their app does by itself.
-  An app from before that starts its next session under the new name. The host
-  refuses it, and the work moves into the guest's offline copy.
+  under the name from then in this project, which their app does by itself. The host
+  says that name whenever they come back. An app from before that starts its
+  next session under the new name. The host refuses it, and the work moves into
+  the guest's offline copy (`sessions.md` section 6).
 - A guest sees the unsaved values of all others over its one connection to
   the host, so many guests with many values share its bound there.
 - A host whose files were restored from an older backup refuses what guests

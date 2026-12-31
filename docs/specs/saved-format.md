@@ -2409,6 +2409,8 @@ nothing of them reaches the log:
   projects like any other, but never sends them. It is missing while there are
   none. It stays in the inactive record, and who hosts the project later goes
   on with the list of either file.
+  Each pass also keeps the `name` its guest was let in under, which the host
+  tells them when they come back. Where missing the project admission says it.
 - `generation` is the value of `.library/hosting/<project>.end.bin` when
   hosting starts, absent or null before the first end. End replaces this
   value with a fresh random UUID (16 bytes), even during a project save.

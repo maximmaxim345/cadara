@@ -48,6 +48,9 @@ pub struct Caller(u64);
 struct Known {
     participant: Uuid,
     user: Uuid,
+    /// What they called themselves then. Missing in older states ([`Host::was_called`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<Name>,
     pass: Pass,
     /// Older states kept this only in the project's admission record.
     #[serde(default)]
@@ -529,6 +532,14 @@ impl Host {
         known.find(|known| known.participant == participant)
     }
 
+    /// Says that `participant` was let in as `name`, for the state of an older build.
+    pub fn was_called(&mut self, participant: Uuid, name: Name) {
+        let mut known = self.state.known.iter_mut();
+        if let Some(known) = known.find(|known| known.participant == participant) {
+            known.name.get_or_insert(name);
+        }
+    }
+
     /// Lets the guest in as `participant`, who can come back as such from now on, and tells it the
     /// name of the `project`.
     ///
@@ -554,6 +565,7 @@ impl Host {
         self.state.known.push(Known {
             participant,
             user: person.user,
+            name: Some(person.name.clone()),
             pass: Pass::random(),
             removed: Some(false),
             retired_until: None,
@@ -1141,6 +1153,7 @@ impl Host {
             ToGuest::Welcome {
                 host: self.name.clone(),
                 identity,
+                name: self.known(participant).and_then(|known| known.name.clone()),
             }
         };
         let mut out = self.leave(participant, &ToGuest::Elsewhere);

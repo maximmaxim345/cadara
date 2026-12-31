@@ -602,6 +602,19 @@ fn a_guest_goes_on_under_the_name_they_joined_with() {
     both.shell.msg("newdoc");
     both.until("one more part", |_, robin, _| robin.parts().len() == 4);
 
+    // One that got it wrong hears it from the host.
+    both.shell.quit();
+    file["name"] = "Alexandra".into();
+    std::fs::write(&way, serde_json::to_vec(&file).unwrap()).unwrap();
+    both.shell.restart();
+    use_service(&mut both.shell, &both.service);
+    both.shell.msg("openproject:0");
+    both.until("the way back", |shell, _, _| {
+        dumped(shell, "stage=In") == 1 && dumped(shell, "arrived=true") == 1
+    });
+    both.shell.msg("newdoc");
+    both.until("the last part", |_, robin, _| robin.parts().len() == 5);
+
     // Once the session is over, they write as who they are now.
     end_session(&mut both);
     both.shell.quit();
@@ -906,7 +919,11 @@ fn neither_the_code_nor_a_secret_reaches_the_log_of_the_app() {
         match value {
             serde_json::Value::String(text) if text.len() > 3 => secrets.push(text.clone()),
             serde_json::Value::Array(items) => values.extend(items),
-            serde_json::Value::Object(fields) => values.extend(fields.values()),
+            serde_json::Value::Object(fields) => {
+                // The name of a guest is no secret.
+                let fields = fields.iter().filter(|(field, _)| *field != "name");
+                values.extend(fields.map(|(_, value)| value));
+            }
             _ => {}
         }
     }

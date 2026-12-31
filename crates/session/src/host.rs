@@ -543,9 +543,12 @@ impl HostSession {
             Admission::from_bytes(&kept.admission, &project, &project::ModuleRegistry::new())
         {
             for (id, who) in admission.participants() {
+                // Nothing is listening yet. The next normal write keeps the change.
                 if who.is_removed() {
-                    // Nothing is listening yet. The next normal write keeps the change.
                     host.remove(id.uuid());
+                }
+                if let Ok(name) = Name::try_from(who.name.clone()) {
+                    host.was_called(id.uuid(), name);
                 }
             }
         }

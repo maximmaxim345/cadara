@@ -113,7 +113,10 @@ fn an_admitted_guest_comes_back_without_asking() {
         }
         let i = world.visit_as(way.clone(), alex.clone());
         let (host, id) = (name("Robin"), Some(id.clone()));
-        assert_eq!(world.guests[i].steps, [GuestStep::Welcome { host, id }]);
+        // The name they were let in under, not the one of today.
+        let name = Some(name("Alex"));
+        let welcome = GuestStep::Welcome { host, id, name };
+        assert_eq!(world.guests[i].steps, [welcome]);
         let Some(HostStep::Returned {
             participant, name, ..
         }) = world.steps.last()

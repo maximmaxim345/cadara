@@ -825,8 +825,14 @@ impl App {
             return;
         };
         let user = project.user();
-        // A copy of an older build does not say it, but mostly wrote under it last.
-        if let Some(name) = name.or_else(|| project.user_names().remove(&user)) {
+        let last = project.user_names().remove(&user);
+        // A copy of an older build does not say it until the host does, but mostly wrote under it
+        // last.
+        if let Some(name) = name.or_else(|| last.clone()) {
+            if last.is_some_and(|last| last != name) {
+                // The host takes nothing more of a session that began under the other one.
+                project.reset_session();
+            }
             project.set_user(user, Some(name));
         }
     }
@@ -1000,6 +1006,7 @@ impl App {
         let access = |app: &Self| app.project_of(path).map(|(project, _)| project.access());
         let before = access(self);
         let was_elsewhere = matches!(guest.stage(), Stage::Elsewhere);
+        let called = guest.name().cloned();
         let news = self.lend(path, |local| guest.pump(&device, Some(local)));
         self.sessions.device = Some(device);
         let over = match guest.stage() {
@@ -1008,7 +1015,11 @@ impl App {
         };
         let is_taken = !was_elsewhere && matches!(guest.stage(), Stage::Elsewhere);
         let host = guest.host().map_or("The host", Name::as_str).to_owned();
+        let is_renamed = guest.name() != called.as_ref();
         self.sessions.guests.insert(path.to_path_buf(), guest);
+        if is_renamed {
+            self.write_as_admitted(path);
+        }
         for news in news.into_iter().flatten() {
             self.take_guest_news(path, &news);
         }

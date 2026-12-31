@@ -63,8 +63,13 @@ pub enum GuestEvent {
         project: Name,
         id: Option<HostId>,
     },
-    /// The guest is back in the session.
-    Welcome { host: Name, id: Option<HostId> },
+    /// The guest is back in the session, which they were let into as `name`. A host of an earlier
+    /// build does not say it.
+    Welcome {
+        host: Name,
+        id: Option<HostId>,
+        name: Option<Name>,
+    },
     /// The answer to an inquiry after removal. Nothing comes after this.
     Receipts(Vec<Receipt>),
     /// It is over. Nothing comes after this.
@@ -452,9 +457,9 @@ impl Call {
                 self.stage = Stage::In;
                 GuestEvent::Admitted { pass, project, id }
             }
-            GuestStep::Welcome { host, id } => {
+            GuestStep::Welcome { host, id, name } => {
                 self.stage = Stage::In;
-                GuestEvent::Welcome { host, id }
+                GuestEvent::Welcome { host, id, name }
             }
             GuestStep::Receipts(receipts) => {
                 self.socket = None;
