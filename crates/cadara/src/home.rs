@@ -565,6 +565,7 @@ impl App {
                 return;
             }
         }
+        self.home.confirm_delete = None;
         self.home_view = view;
         self.forget_rows_in_view();
         self.refresh_missing_thumbnails();
@@ -583,7 +584,7 @@ impl App {
     }
 
     fn step_history(&mut self, forward: bool) {
-        if self.active_tab != ActiveTab::Projects {
+        if self.active_tab != ActiveTab::Projects || self.page_asks() {
             return;
         }
         let target = if forward {

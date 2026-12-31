@@ -207,3 +207,35 @@ fn a_new_collection_on_a_phone_says_how_to_make_it_without_keys() {
         "{texts:?}"
     );
 }
+
+#[test]
+fn a_folder_delete_question_stays_on_its_project() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/no-example");
+    let mut shell = ShellHarness::with_projects(&folder);
+    shell.resize(1440.0, 900.0);
+    for name in ["Arm", "Leg"] {
+        shell.msg("newproject:Personal");
+        shell.msg("newdoc:Parts");
+        shell.msg(&format!("docname:{name}"));
+        shell.msg("doccommit");
+        shell.msg("tab:0");
+        shell.msg("nav:0");
+    }
+    shell.msg("openproject:0");
+    shell.msg("delfolder:Parts");
+    let question = shell.delete_question();
+    assert_eq!(
+        question.as_deref(),
+        Some("Delete Parts and the document inside it?")
+    );
+    shell.window_key("ArrowLeft", Some("alt"));
+    assert_eq!(shell.delete_question(), question);
+
+    // Even a direct page change cannot carry the deletion to the other Parts folder.
+    shell.msg("nav:0");
+    shell.msg("openproject:1");
+    assert_eq!(shell.delete_question(), None);
+    shell.key("Enter");
+    assert_eq!(shell.folders(), [("/Parts".to_owned(), false)]);
+    assert_eq!(shell.document_names().len(), 1);
+}
