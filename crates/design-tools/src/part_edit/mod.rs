@@ -24,7 +24,7 @@ pub(crate) use combine_changes::missing_cutters;
 pub use outcome::{complaint, named, without_effect};
 pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
-pub(crate) use pattern_changes::missing_copies;
+pub(crate) use pattern_changes::{missing_copies, Inputs};
 pub use patterns::check_result;
 pub use placements::{
     check_budget, check_budget_with_host, check_placed_budget, check_sweep_profiles_for,

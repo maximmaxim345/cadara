@@ -1,11 +1,12 @@
 //! Projecting takes picks of the model, bound to the grant like those of the other Part commands.
-use super::{common::Fixture, DataView, Error, ModelingModule, UserId, Uuid, Window};
+use super::{common::Fixture, imported, DataView, Error, ModelingModule, UserId, Uuid, Window};
 use modeling_module::operation::{
     sketch::{Sketch, SketchEntity},
     ModelingOperation,
 };
-use project::DocumentId;
+use project::{Attachment, DocumentId};
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 /// A Part with a cube and an empty sketch above it, and another one with a cube.
 struct Parts {
@@ -26,10 +27,15 @@ impl Parts {
     fn new() -> Self {
         let mut f = Fixture::new();
         let (doc, _) = f.part(0.);
+        Self::sketched(f, doc, 5)
+    }
+
+    /// The Part `doc` of `f` with a sketch at `height`.
+    fn sketched(mut f: Fixture, doc: DocumentId, height: u8) -> Self {
         let (other, _) = f.part(0.);
         let mut w = Window::new(f.project().fork_replica(UserId::new()));
         let create = json!([{"op":"sketch_edit","document":doc,"as":"above","edit":{
-            "action":"create","name":"Above","plane":"xy","offset_mm":5}}]);
+            "action":"create","name":"Above","plane":"xy","offset_mm":height}}]);
         w.batch(doc.uuid(), &create, false, Uuid::new_v4()).unwrap();
         let mut parts = Self {
             w,
@@ -208,4 +214,25 @@ fn a_sketch_command_without_picks_binds_and_plans_as_before() {
     let mut picked = a.clone();
     picked["edit"]["picks"] = json!([]);
     assert_eq!(p.run(&[&picked], true), Err(Error::Invalid));
+}
+
+#[test]
+fn an_edge_of_an_imported_body_projects_into_a_sketch() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.document::<ModelingModule>();
+    let file = include_bytes!("../../../occara/tests/data/plate.step");
+    let file = f.attach(Arc::new(Attachment::new(file.to_vec())));
+    f.step(data, 1, imported(file));
+    let mut p = Parts::sketched(f, doc, 50);
+    let before = p.above();
+    let edge = p.edge();
+    let project = p.project(&[edge]);
+    p.run(&[&project], false).unwrap();
+    let key = p.w.project.log().last().unwrap().key();
+    assert!(matches!(
+        p.above().entities[..],
+        [(_, SketchEntity::Projected { .. })]
+    ));
+    p.w.undo_batch(key).unwrap();
+    assert_eq!(p.above(), before);
 }

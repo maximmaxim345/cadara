@@ -3,6 +3,7 @@ use super::wire::sketch_edit::{self as wire, Edit, Target};
 use crate::PlanError as Error;
 use modeling_module::{
     expression::{Expression, Units},
+    inputs::{NoProject, ProjectInputs},
     number::{Input, Unit},
     operation::{
         sketch::{
@@ -120,6 +121,8 @@ struct Editor<'a> {
     stored: &'a Sketch,
     shown: &'a Sketch,
     seed: Uuid,
+    /// What the part of the sketch reads of its project.
+    inputs: &'a dyn ProjectInputs,
 }
 
 fn formula(part: &PersistentData, text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
@@ -736,6 +739,7 @@ fn editor<'a>(
     target: Uuid,
     seed: Uuid,
     new_profile: bool,
+    inputs: &'a dyn ProjectInputs,
 ) -> Result<Editor<'a>, Error> {
     let step = super::part_edit::step(part, target)?;
     if step.suppressed {
@@ -763,6 +767,7 @@ fn editor<'a>(
         stored,
         shown,
         seed,
+        inputs,
     })
 }
 
@@ -864,7 +869,7 @@ pub fn plan(
         edit,
         Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
     );
-    let editor = editor(part, model, target, seed, new_profile)?;
+    let editor = editor(part, model, target, seed, new_profile, &NoProject)?;
     let planned = editor.writes(part, edit)?;
     editor.finish(part, Some(edit), new_profile, planned)
 }

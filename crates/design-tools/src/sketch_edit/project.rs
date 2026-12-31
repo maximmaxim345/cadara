@@ -7,6 +7,7 @@ use crate::{inspection::GeometryKey, part_edit};
 use design_commands::SelectionKind;
 use model_cache::ModelCache;
 use modeling_module::{
+    inputs::ProjectInputs,
     operation::sketch::{projected_point_ids, projection_points, Sketch},
     persistent_data::BuiltModel,
     tool::sketch_projection,
@@ -99,11 +100,14 @@ pub fn plan_selected(
         placed.push((kind, shape));
     }
     let model = found.inspection.model();
-    plan_projection(found.part, model, id(sketch)?, &placed, seed)
+    let inputs = part_edit::Inputs::of(view, found.data, model);
+    plan_projection(found.part, model, id(sketch)?, &placed, seed, &inputs)
 }
 
 /// Plans the edges `picks` name, and those around the faces they name, as projections in `sketch`
-/// that follow the model. Each pick is from `model`, this build of the whole part.
+/// that follow the model.
+///
+/// Each pick is from `model`, this build of the whole part, which read `inputs` of its project.
 ///
 /// # Errors
 /// Refuses an edge that is made after the sketch, lies on it already or has no projection there.
@@ -113,11 +117,12 @@ pub fn plan_projection(
     sketch: Uuid,
     picks: &[(SubshapeKind, TopoRef)],
     seed: Uuid,
+    inputs: &dyn ProjectInputs,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || reserved(seed) || !(1..=wire::MAX_PICKS).contains(&picks.len()) {
         return Err(Error::Invalid);
     }
-    let editor = editor(part, model, sketch, seed, true)?;
+    let editor = editor(part, model, sketch, seed, true, inputs)?;
     let planned = editor.projection(part, picks)?;
     editor.finish(part, None, false, planned)
 }
@@ -138,7 +143,7 @@ impl Editor<'_> {
                 suppressed: true,
             });
         }
-        let built = earlier.build();
+        let built = earlier.build_with(self.inputs);
         for (_, reference) in picks {
             let there = built.names.resolve(&reference.name).iter();
             if !there
