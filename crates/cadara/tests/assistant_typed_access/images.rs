@@ -5,7 +5,7 @@ use modeling_module::{
     expression::{Expression, Parameter, Units},
     number::{Input, Number},
     operation::{
-        reference_image::{ReferenceImage, ReferenceImageChange},
+        reference_image::{MovedImage, ReferenceImage, ReferenceImageChange},
         sketch::{Plane, SketchPlane},
         ModelingChange, ModelingOperation,
     },
@@ -110,12 +110,58 @@ fn an_image_is_placed_like_in_its_dialog_and_reverts() {
             "height_mm":30.,"opacity_percent":80.,"flipped":true})
     );
     // The person moved it since.
-    let moved = ReferenceImageChange::SetWidth(5.);
+    by_hand(&mut part, ReferenceImageChange::SetWidth(5.));
+    assert_eq!(part.window.undo_batch(key), Err(Error::Stale));
+}
+
+fn by_hand(part: &mut Part, change: ReferenceImageChange) {
     part.by_hand(Tx::Edit {
         step_id: PHOTO,
-        change: ModelingChange::ReferenceImage(moved),
+        change: ModelingChange::ReferenceImage(change),
     });
-    assert_eq!(part.window.undo_batch(key), Err(Error::Stale));
+}
+
+#[test]
+fn revert_keeps_whatever_the_person_changed_since() {
+    let moved = |center| {
+        ReferenceImageChange::MoveNumbers(MovedImage {
+            center,
+            rotation_deg: None,
+        })
+    };
+    for change_since in [
+        moved([Some(77.), None]),
+        moved([None, Some(77.)]),
+        ReferenceImageChange::SetOpacity(11.),
+        ReferenceImageChange::SetFlipped(true),
+        ReferenceImageChange::SetPlane(Box::new(SketchPlane::World(Plane::YZ))),
+    ] {
+        let (_, mut part) = traced();
+        let (key, _) = part.run(&[change(&json!({"x_mm":4}))]).unwrap();
+        by_hand(&mut part, change_since);
+        let held = image(&part);
+        assert_eq!(part.window.undo_batch(key), Err(Error::Stale));
+        assert_eq!(image(&part), held);
+    }
+}
+
+#[test]
+fn a_plan_that_does_more_to_an_image_than_asked_is_refused() {
+    let (mut f, part) = traced();
+    let at = part.document;
+    let data = f.view().open_document(at).unwrap().primary();
+    f.step(data, 51, ModelingOperation::ReferenceImage(image(&part)));
+    let mut part = Part::new(&f, (at, data));
+    let before = part.part();
+    for marker in ["opacity", "place", "y", "other"] {
+        let edit = change(&json!({"x_mm":4}));
+        let output = format!("tamper_image_{marker}");
+        let ops = json!([{"op":"part_edit","document":at,"as":output,"edit":edit}]);
+        let done = part.window.batch(at.uuid(), &ops, false, Uuid::new_v4());
+        assert!(done.is_err(), "{marker}");
+        assert_eq!(part.part(), before);
+    }
+    part.run(&[change(&json!({"x_mm":4}))]).unwrap();
 }
 
 #[test]
