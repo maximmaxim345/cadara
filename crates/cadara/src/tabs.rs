@@ -33,6 +33,8 @@ pub struct Tab {
     pub duplicated: bool,
     /// The camera the tab had before a switch of branch, shown once its view exists.
     pub kept_view: Option<modeling_module::persistent_user_data::SavedView>,
+    /// The instance or copy a tab of an assembly was opened for, selected once its view exists.
+    pub selects: Option<uuid::Uuid>,
     pub scene: Scene,
 }
 
@@ -150,6 +152,7 @@ impl Tab {
             history: None,
             duplicated: false,
             kept_view: None,
+            selects: None,
             scene: Scene::OnScreen,
         })
     }

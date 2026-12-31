@@ -3,7 +3,7 @@
 use crate::animation::AnimationMessage;
 use crate::boundary::{PickerMessage, RowMessage};
 use crate::panels::joint_icon;
-use crate::{AssemblyWorkspace, Message, ViewCx};
+use crate::{words, AssemblyWorkspace, Message, ViewCx};
 use assembly_module::joint::Joint;
 use assembly_module::motion_link::MotionLink;
 use assembly_module::pattern::PlacedCopy;
@@ -144,18 +144,22 @@ impl AssemblyWorkspace {
             Icon::Ground,
             Message::Row(RowMessage::ToggleGround(id)),
         );
-        let open = tile("Open", Icon::Part, Message::Row(RowMessage::Open(id)));
+        let open = tile(
+            words::assembly_open(),
+            Icon::Part,
+            Message::Row(RowMessage::Open(id)),
+        );
         let in_place = Self::in_place_blocker(cx, id).map_or_else(
             || {
                 tile(
-                    "Edit in place",
+                    words::assembly_edit_in_place(),
                     Icon::Sketch,
                     Message::Row(RowMessage::EditInPlace(id)),
                 )
             },
             |reason| Suggestion {
                 reason: Some(reason),
-                ..greyed("Edit in place", Icon::Sketch)
+                ..greyed(words::assembly_edit_in_place(), Icon::Sketch)
             },
         );
         let hide = hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(id));
@@ -210,7 +214,11 @@ impl AssemblyWorkspace {
                 Icon::NewPart,
                 Message::Row(RowMessage::TakeOut(copy.id)),
             ),
-            tile("Open", Icon::Part, Message::Row(RowMessage::Open(copy.of))),
+            tile(
+                words::assembly_open(),
+                Icon::Part,
+                Message::Row(RowMessage::Open(copy.of)),
+            ),
             hide_tile(hidden, "Hide", "Show", RowMessage::ToggleHidden(copy.id)),
         ]);
         tiles

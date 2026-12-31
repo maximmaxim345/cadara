@@ -39,6 +39,9 @@ under "Departures".
 - The instance row menu of the Parts panel has `Edit in place` after
   `Open`, and the suggestion bar for one selected part has it before `Open`
   (7.1A, Departures).
+- In the view a double click or double tap on a part edits it in place, as
+  in Fusion and Inventor. A right click or a long press on it opens its menu
+  (section 1.1), which starts with `Edit in place` and `Open`.
 - `New part` starts in place too, so its first sketch is drawn beside the
   parts it has to fit.
 - `Open` and a double click on the row still open the part's own tab.
@@ -51,7 +54,24 @@ under "Departures".
   - where the project shows read only (an earlier state in History,
     `history.md`, or a guest with `View only` access in a live session):
     the reason that greys every writing tool there.
-- On the suggestion bar the greyed tile gives the same reason as its tip.
+- On the suggestion bar the greyed tile gives the same reason as its tip, and
+  a double click says it as a notice. While a dialog, a field, the Measure,
+  Section, Interference or Export panel or a comment on a phone is open, a
+  double click is two clicks, and so it is with Shift or Ctrl held.
+- A double click and the menu take the part a click takes, also at an edge,
+  where the edge of a part in front wins over the face behind it
+  (`picking.md`).
+- A copy a pattern places leads to the part it copies: its menu says "Edits
+  the original, Leg", and a double click on it edits Leg and says so in a
+  notice.
+- A part inside a placed assembly is edited in place in that assembly's own
+  tab. A double click on it opens that tab with the part selected, so the
+  next double click edits it, and its menu has `Open Pedestal` with "To edit
+  Bolt 2 in place" below. Where that tab already edits another part in place,
+  it goes back to its assembly first, keeping the draft (section 5). Where a
+  dialog or a tool that picks is open there, nothing is selected and a notice
+  says what to close first. A part hidden there is selected, and a notice says
+  that it is hidden.
 - A placement hidden in the assembly is offered too. It shows while it
   is edited and is hidden again on Back.
 - A placement whose overrides keep the part from building is offered
@@ -62,6 +82,27 @@ under "Departures".
   where the Parts panel was scrolled are put aside for Back (section 5).
 - The camera stays where it was: the edited part sits on screen where
   its placement sat.
+
+### 1.1 The menu of a part in the view
+
+- It opens at the press, headed by the part's name: `Edit in place` and
+  `Open`, then `Hide`, in place of the eye of its row, and the other entries
+  of the part's row in the Parts panel (`assembly.md` section 5), and for a part inside a placed assembly those
+  of its row there (`assembly.md` section 16). `Rename` opens the Parts
+  panel, where the name is typed.
+- Below a line, a part inside a placed assembly has one entry per assembly
+  around it, "Pedestal", with that assembly's row menu as its submenu.
+- `Select other`, the last entry, holds the pick list (`picking.md`): the
+  face in front, the edges near and whatever lies behind.
+- The part the menu is about shows its edges in the hover color.
+- The release of a press held for the menu runs the entry it lands on, as in
+  the pick list. A release beside the entries or within 12 px of the press
+  leaves the menu open.
+- It closes when the part is gone, as when someone else deletes it.
+- The arrow keys and Enter work in it as in every menu (`steps.md`, Menus).
+  Without a mouse the row's menu has the same actions.
+- With a dialog or a tool that picks open the press opens the pick list alone,
+  and so it does where no part lies under the pointer.
 
 ## 2. What the tab shows
 
@@ -319,7 +360,8 @@ takes the draft with it.
   The switcher reads the part's name with its kind's glyph, "Leg", as the
   title box does, so the bottom row says what is edited and where Back
   goes.
-- A long press on a part's row opens its menu with `Edit in place`, and
+- A long press on a part's row or on the part in the view opens its menu
+  with `Edit in place`, a double tap on the part edits it, and
   the suggestion bar's tile has the size of a touch target on touch
   (`ux-core.md` section 6.2).
 - Step dialogs in place become sheets as anywhere (`ux-core.md`
@@ -436,6 +478,10 @@ overrides.
 - `Edit in place` comes before `Open` in the suggestion bar's One part row.
   It was last at first, where most windows hid it behind `More`, and testers
   opened the part alone in its tab instead.
+- A part inside a placed assembly is not edited in place from the assembly
+  around it, through any depth: a tab holds one assembly to go back to, and
+  the surroundings, the builds of each placement and the drafts are worked
+  out for one level.
 - Measure picks only on the edited part, not on the dimmed parts around
   it, and Interference checks only the edited part's own bodies. To
   measure or check between the part and the assembly, do it in the

@@ -36,7 +36,7 @@ const ROW_PADDING: f32 = 10.0;
 const DETAIL_GAP: f32 = 8.0;
 
 /// Space a menu keeps to the edges of its window.
-const EDGE: f32 = 4.0;
+pub const EDGE: f32 = 4.0;
 /// How far a submenu lies over the menu that opens it.
 const SUBMENU_OVERLAP: f32 = 6.0;
 
@@ -303,9 +303,14 @@ fn between<'a, Message: 'a>(item: &MenuItem<Message>) -> Option<Element<'a, Mess
                 .into(),
         );
     }
-    let label = text(item.label.clone()).size(TEXT_SMALL).color(DIMMED_INK);
     item.heading.then(|| {
-        container(label)
+        let side = MENU_PADDING + ROW_PADDING;
+        let room = MENU_WIDTH - side - side;
+        container(crate::ellipsized(item.label.clone(), TEXT_SMALL, room))
+            .style(|_| container::Style {
+                text_color: Some(DIMMED_INK),
+                ..container::Style::default()
+            })
             .align_bottom(HEADING_HEIGHT)
             .padding([2.0, ROW_PADDING])
             .into()
@@ -615,6 +620,9 @@ fn keys<Message: Clone>(
 
 /// A [`context_menu`] that stays inside `window`: it scrolls its rows when they don't fit, and its
 /// submenu opens to the left where the right has no room.
+///
+/// A pointer leaving the submenu is told as one back on the entry it belongs to, so no entry stays
+/// the one it was on last.
 pub fn bounded_context_menu<'a, Message: Clone + 'a>(
     position: Point,
     window: iced::Size,
@@ -646,12 +654,15 @@ pub fn bounded_context_menu<'a, Message: Clone + 'a>(
             let y = (position.y + above).min(lowest).max(EDGE);
             layers = layers.push(
                 iced::widget::pin(focus::area(
-                    resting(list(
-                        &parent.submenu,
-                        None,
-                        &|_| on_hover(Some(index)),
-                        window.height - y - EDGE,
-                    )),
+                    resting(
+                        mouse_area(list(
+                            &parent.submenu,
+                            None,
+                            &|_| on_hover(Some(index)),
+                            window.height - y - EDGE,
+                        ))
+                        .on_exit(on_hover(Some(index))),
+                    ),
                     focus::Area::Menu,
                     menu_key(Some(index)),
                 ))

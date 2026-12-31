@@ -2432,6 +2432,8 @@ instances.
   build places the instance elsewhere it moves the camera by the change
   (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
   closing the tab call `ModelCache::release_hosting`.
+  A tab opened for one part of an assembly (`Request::OpenTab` with
+  `select`) keeps it in `Tab::selects` until its view exists.
 - **Branches.** `src/branch_switch.rs` creates, switches, renames, deletes
   and merges the branches of an open project, and
   `src/branch_dialog.rs` holds the questions History asks before. A switch takes every tab of the project out

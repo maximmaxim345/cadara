@@ -766,7 +766,7 @@ pub fn run(
             continue;
         }
         // Only plain selection opens or fits on a double tap, drawing and pick fields take two taps.
-        if gesture.kind == GestureKind::DoubleTap
+        if matches!(gesture.kind, GestureKind::DoubleTap { .. })
             && (in_sketch_mode || state.inbox.pick_mode != PickMode::Normal)
         {
             gesture.kind = GestureKind::Tap;
@@ -807,7 +807,7 @@ pub fn run(
         // A finger on a value pill drags the value, and lifting it in place opens it like a click.
         if touch && state.tools.dimension_drag.is_some() {
             gesture.kind = match gesture.kind {
-                GestureKind::Tap | GestureKind::DoubleTap | GestureKind::LongPress => {
+                GestureKind::Tap | GestureKind::DoubleTap { .. } | GestureKind::LongPress => {
                     GestureKind::DragEnd
                 }
                 GestureKind::DragStart { .. } => GestureKind::Drag,
@@ -831,7 +831,7 @@ pub fn run(
             && matches!(
                 gesture.kind,
                 GestureKind::Tap
-                    | GestureKind::DoubleTap
+                    | GestureKind::DoubleTap { .. }
                     | GestureKind::DragEnd
                     | GestureKind::Cancel
                     | GestureKind::DragCancel
@@ -851,7 +851,7 @@ pub fn run(
             && matches!(
                 gesture.kind,
                 GestureKind::Tap
-                    | GestureKind::DoubleTap
+                    | GestureKind::DoubleTap { .. }
                     | GestureKind::LongPress
                     | GestureKind::TwoFingerTap
             )
@@ -1017,8 +1017,10 @@ pub fn run(
                 }
             }
             GestureKind::LongPress => {
-                // A press held on a handle drags it once it moves.
-                if pick_list::offered(&state) && clear_at(&state, at, event.bounds) {
+                // A press held on a handle drags it once it moves. A right click has come up
+                // already, and the handles of a selected part must not hide its menu.
+                let clicked = state.inbox.placed_menu && !state.view.recognizer.holding();
+                if pick_list::offered(&state) && (clicked || clear_at(&state, at, event.bounds)) {
                     pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }
@@ -1048,10 +1050,15 @@ pub fn run(
             GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
             GestureKind::Roll { angle } => roll(&mut state, angle, at, mesh, event.bounds),
             // The first tap picked what lies there, the second opens what made it.
-            GestureKind::DoubleTap => {
-                let under = pick_list::candidates(&state, &sketches, mesh, at, event.bounds);
+            GestureKind::DoubleTap { first } => {
+                let under = pick_list::candidates(&state, &sketches, picks, first, event.bounds);
                 if under.is_empty() {
                     state.fit_all();
+                } else if let Some(path) = pick_list::placed_under(&state, &under) {
+                    // Two clicks that add to the selection stay two clicks.
+                    if !gesture.modifiers.shift() && !gesture.modifiers.command() {
+                        state.outbox.replace(ViewRequest::OpenPlaced(path));
+                    }
                 } else if let Some(step) = under.iter().find_map(pick_list::PickCandidate::step) {
                     state.outbox.replace(ViewRequest::OpenStep(step));
                 } else {
@@ -1267,7 +1274,9 @@ fn box_gesture(
             true
         }
         // A mouse press released in place clicks however long it was held, a box needs travel.
-        GestureKind::Tap | GestureKind::DoubleTap => armed && gesture.pointer == PointerKind::Touch,
+        GestureKind::Tap | GestureKind::DoubleTap { .. } => {
+            armed && gesture.pointer == PointerKind::Touch
+        }
         GestureKind::LongPress => armed,
         _ => false,
     }

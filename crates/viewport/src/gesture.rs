@@ -66,7 +66,10 @@ pub enum GestureKind {
     /// A press released in place.
     Tap,
     /// A second tap near the first within [`DOUBLE_TAP`], in place of its `Tap`.
-    DoubleTap,
+    DoubleTap {
+        /// Where the first tap was, which is what the two are on where they open something.
+        first: Point,
+    },
     /// A press held in place for [`LONG_PRESS`], or a right click, at the press.
     LongPress,
     /// The primary pointer travelled past the slop from `from`. The pointer
@@ -380,17 +383,16 @@ impl Recognizer {
         }
         match press.held {
             Held::Primary => {
-                let double = !press.long
-                    && self.last_tap.is_some_and(|(at, from)| {
-                        now.duration_since(at) <= DOUBLE_TAP
+                let first = self
+                    .last_tap
+                    .filter(|(at, from)| {
+                        !press.long
+                            && now.duration_since(*at) <= DOUBLE_TAP
                             && from.distance(position) <= DOUBLE_TAP_PX
-                    });
-                self.last_tap = (!double && !press.long).then_some((now, position));
-                let kind = if double {
-                    GestureKind::DoubleTap
-                } else {
-                    GestureKind::Tap
-                };
+                    })
+                    .map(|(_, first)| first);
+                self.last_tap = (first.is_none() && !press.long).then_some((now, position));
+                let kind = first.map_or(GestureKind::Tap, |first| GestureKind::DoubleTap { first });
                 out.push(self.gesture(kind, position, pointer));
             }
             Held::Secondary => out.push(self.gesture(GestureKind::LongPress, press.from, pointer)),

@@ -150,7 +150,7 @@ fn a_placed_assembly_unfolds_to_rows_whose_parts_select_open_and_say_who_changes
     assert_eq!(
         line(&table, "suggestions"),
         Some(format!(
-            r#"selection=Some("Bolt 2 in Gearbox") detail=Some({blocker:?}) ["Open", "Open Gearbox", "Hide"]"#
+            r#"selection=Some("Bolt 2 in Gearbox") detail=Some({blocker:?}) ["Open Gearbox", "Open", "Hide"]"#
         ))
     );
     table.key("m");
@@ -158,7 +158,7 @@ fn a_placed_assembly_unfolds_to_rows_whose_parts_select_open_and_say_who_changes
     assert!(!table.has_dialog(), "Move takes no inner part");
 
     table.msg("insidemenu:0/1");
-    for entry in ["Hide", "Open", "Open Gearbox", "Move", "Ground", "Delete"] {
+    for entry in ["Open Gearbox", "Open", "Hide", "Move", "Ground", "Delete"] {
         assert!(table.ui_text(entry).is_some(), "the menu has {entry}");
     }
     table.msg("escape");

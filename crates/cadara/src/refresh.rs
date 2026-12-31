@@ -48,6 +48,7 @@ impl App {
         };
         self.poll_history();
         self.show_kept_view();
+        self.select_opened();
         self.frame_import();
         self.sync_retained_images();
         self.start_waiting_thumbnails();

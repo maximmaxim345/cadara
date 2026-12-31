@@ -209,9 +209,16 @@ impl App {
 
     fn handle_request(&mut self, request: Request) {
         match request {
-            Request::OpenTab { document, data } => {
+            Request::OpenTab {
+                document,
+                data,
+                select,
+            } => {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
                     self.open_data(&path, document, data);
+                    if let Some(select) = select {
+                        self.select_once_open(data, select);
+                    }
                 }
             }
             Request::OpenComments(data) => {

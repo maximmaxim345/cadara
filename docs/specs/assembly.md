@@ -490,6 +490,11 @@ selected as a whole, in the view or by its row, and to a selected joint row.
 With a face, several parts or nothing selected, or while a dialog is open,
 they delete no part.
 
+A right click or a long press on a part in the view opens the same entries as
+a menu there, with `Edit in place`, `Open` and `Hide` first and the pick list under
+`Select other`, and a double click on it edits it in place
+(`edit-in-place.md` section 1).
+
 The keys of the rows are in `design-panel.md`, Keyboard.
 
 Deleting a part keeps every part that was joined to it where it shows, in
@@ -750,7 +755,7 @@ turns, the group's other parts drag the group.
   that leaves the part another motion (Ground), cancels it the same way.
 - Touch: one finger dragging on a part that can move moves it, on empty
   space or a held part it pans. A long press without travel still opens
-  the pick list.
+  the part's menu.
 - `dump` logs the part drag (instance, the angle and offset it sets, or
   shift, and for a loop the joint that places the part with its values).
 
@@ -1505,13 +1510,15 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
 
 - A click on the pattern's row selects its copies, a click on a copy's row
   or on a copy in the view that copy. Double-click on the pattern opens the
-  dialog, on a copy the document of its part.
+  dialog, on a copy's row the document of its part, on a copy in the view it
+  edits the part it copies in place (`edit-in-place.md` section 1).
 - The eye of the pattern hides or shows all copies, the one of a copy that
   copy alone. Hidden copies are kept per user like hidden parts, and stay
   hidden when the count changes and in a reopened tab.
 - The menu of the pattern's row has `Rename`, `Edit`, `Hide copies`,
   `Break up` and `Delete`, the menu of a copy's row `Hide`, `Leave out`,
-  `Take out of pattern`, `Edit pattern` and `Open`.
+  `Take out of pattern`, `Edit pattern`, `Open` and `Edit in place`, which edits
+  the part it copies.
 - `Leave out`, in the menu, among the copy's tiles, with Delete on selected
   copies or by a click on a copy while the dialog is open and no field
   picks, in a new pattern too, leaves its place empty. With several copied parts everything at
@@ -1891,16 +1898,19 @@ since every Gearbox placed anywhere shows the same (code:
   Undo leaves it alone.
 - A click in the view selects all of Gearbox, the next one the face or edge
   under the cursor, as for a part. To select a Bolt in it, click its row, or
-  hold the press (or right click) and choose it in the pick list
-  (`picking.md`), which names it "Bolt 2 in Gearbox" and has Gearbox after it.
+  hold the press (or right click) and choose it in the pick list under
+  `Select other` (`picking.md`), which names it "Bolt 2 in Gearbox" and has Gearbox after it.
 - The selected Bolt shows its outline and its row, which the pick list
   unfolds. The next click on it in the view takes its face or edge, a click on
   another part of Gearbox all of Gearbox. A click on empty space, Esc and a
   box drop the selection.
-- The suggestion bar names it, says "Change it in Gearbox" and offers `Open`
-  for the Bolt, `Open Gearbox` and `Hide` or `Show`. A double click on its row
-  opens the Bolt.
-- The menu of its row has `Hide` or `Show`, `Open` and `Open Gearbox`, and
+- The suggestion bar names it, says "Change it in Gearbox" and offers `Open
+  Gearbox`, `Open` for the Bolt and `Hide` or `Show`. A double click on its row
+  opens the Bolt, one on the Bolt in the view Gearbox (`edit-in-place.md`
+  section 1).
+- `Open Gearbox` selects the Bolt there, so it can be edited in place, moved
+  or joined at once.
+- The menu of its row has `Open Gearbox`, `Open` and `Hide` or `Show`, and
   `Move`, `Ground` and `Delete` greyed with "Change it in Gearbox". The Move
   and Ground tools say the same, and so does a notice on M or G.
 - Measure takes it like a part (`section-measure.md`).
