@@ -44,8 +44,9 @@ pub enum Request {
     /// Asks for a file and imports it into `data`: as a step of a Part, or as documents placed in
     /// an Assembly.
     ImportFile { data: DataId },
-    /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
-    EditInPlace { instance: uuid::Uuid },
+    /// Edits the part the instances of `way` lead to from the tab's assembly in place, inside the
+    /// tab.
+    EditInPlace { way: Vec<uuid::Uuid> },
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
     ShowPanels,
 }
@@ -220,7 +221,7 @@ pub struct ViewContext<'a, S> {
     pub shown: bool,
     pub layout: crate::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
-    pub in_place: Option<crate::InPlace>,
+    pub in_place: Option<&'a crate::InPlace>,
     /// Why the tab only reads, see [`Context::read_only`].
     pub read_only: Option<&'a ReadOnly>,
 }
@@ -314,7 +315,7 @@ impl<S> Read<S> for Context<'_, S> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.as_ref(),
             read_only: self.read_only.as_ref(),
         }
     }

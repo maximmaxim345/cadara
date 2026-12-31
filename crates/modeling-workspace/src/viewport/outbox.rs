@@ -86,9 +86,9 @@ pub enum ViewRequest {
     /// The ray of a click that hit nothing of the model, sketches and planes, with no drawing tool
     /// armed.
     Missed(Ray),
-    /// The instance of the assembly around the part edited in place that such a click hit, which
-    /// takes no pick, for the application to say so.
-    AroundClicked(Uuid),
+    /// The part around the one edited in place that such a click hit, as the instances down to it
+    /// from the assembly on screen. It takes no pick, for the application to say so.
+    AroundClicked(Vec<Uuid>),
     /// A click or tap stopped the animation.
     AnimationStopped,
 }

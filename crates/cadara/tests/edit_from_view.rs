@@ -134,15 +134,23 @@ fn paced(shell: &mut ShellHarness, presses: [[Event; 2]; 2], at: Point) {
         let now = start + step * std::time::Duration::from_millis(60);
         shell.view_event_at(event, at, now);
     }
-    shell.settle_page();
 }
 
 fn double_click_view(shell: &mut ShellHarness, at: Point) {
+    double_click_says(shell, at);
+}
+
+/// Double clicks in the view and returns the notice it brings, read before the lamp settles, which
+/// takes a busy machine longer than a notice stays.
+fn double_click_says(shell: &mut ShellHarness, at: Point) -> Option<String> {
     let moved = Event::Mouse(mouse::Event::CursorMoved { position: at });
     shell.view_event(&moved, at);
     let click = [mouse::Event::ButtonPressed, mouse::Event::ButtonReleased]
         .map(|event| Event::Mouse(event(Button::Left)));
     paced(shell, [click.clone(), click], at);
+    let says = shell.notice();
+    shell.settle_page();
+    says
 }
 
 fn double_tap_view(shell: &mut ShellHarness, at: Point) {
@@ -154,6 +162,7 @@ fn double_tap_view(shell: &mut ShellHarness, at: Point) {
         ]
     };
     paced(shell, [tap(at), tap(at + Vector::new(1.0, 2.0))], at);
+    shell.settle_page();
 }
 
 /// Lets the time of a long press pass while something is pressed.
@@ -654,35 +663,118 @@ fn in_pedestal(entries: &str) -> bool {
     entries.ends_with(r#""Pedestal", "Select other"]"#)
 }
 
-/// Reaches a part of the lamp's Pedestal in a window of `size` with `gesture` twice: the first
-/// opens the Pedestal with the part selected, the second edits it in place there.
+/// Edits a part of the lamp's Pedestal in place in a window of `size` with one `gesture`.
 fn reach_a_part_of_the_pedestal(size: (f32, f32), gesture: fn(&mut ShellHarness, Point)) {
     let mut shell = example(size, LAMP);
+    let lamp = shell.tab_data().expect("a tab is on screen");
     let pedestal = lamp_pedestal(&shell);
     let at = find(&mut shell, in_pedestal);
-    gesture(&mut shell, at);
-    assert_eq!(shell.tab_kind(), Some("Assembly"));
-    assert_eq!(shell.tab_data(), Some(pedestal), "the Pedestal's own tab");
-    assert_eq!(edited(&shell), None);
-    let selected = dumped(&shell, "suggestions").expect("a part is selected");
-    assert!(selected.contains("Edit in place"), "{selected}");
-    let parts: Vec<Uuid> = placed(&shell).into_iter().map(|(id, _)| id).collect();
-    let at = find(&mut shell, |_| true);
+    let camera = shell.camera();
     gesture(&mut shell, at);
     assert_eq!(shell.tab_kind(), Some("Part"));
-    assert!(parts.contains(&edited(&shell).expect("a part is edited in place")));
+    let place = shell.in_place().expect("a part is edited in place");
+    assert_eq!((place.around, place.host), (lamp, pedestal));
+    assert_eq!(place.way.len(), 2);
+    assert!(shell.shows_text("‹ Back to Desk lamp") || shell.shows_text("‹ Desk lamp"));
+    shell.msg("backtohost");
+    shell.settle_page();
+    assert_eq!(shell.tab_data(), Some(lamp));
+    assert_eq!(shell.camera(), camera);
 }
 
 #[test]
-fn two_double_clicks_edit_a_part_of_a_sub_assembly_of_the_lamp() {
+fn a_double_click_edits_a_part_of_a_sub_assembly_of_the_lamp() {
     let _serial = serial();
     reach_a_part_of_the_pedestal(WIDE, double_click_view);
 }
 
 #[test]
-fn two_double_taps_edit_a_part_of_a_sub_assembly_of_the_lamp() {
+fn a_double_tap_edits_a_part_of_a_sub_assembly_of_the_lamp() {
     let _serial = serial();
     reach_a_part_of_the_pedestal(PHONE, double_tap_view);
+}
+
+#[test]
+fn the_menu_of_a_part_of_the_lamp_s_pedestal_edits_it_in_place() {
+    let _serial = serial();
+    let mut shell = example(WIDE, LAMP);
+    let at = find(&mut shell, in_pedestal);
+    right_click(&mut shell, at);
+    choose(&mut shell, "Edit in place");
+    let place = shell.in_place().expect("a part is edited in place");
+    assert_eq!(place.way.len(), 2);
+}
+
+#[test]
+fn who_may_only_view_edits_no_part_of_the_lamp_s_pedestal() {
+    let _serial = serial();
+    let mut shell = example(WIDE, LAMP);
+    shell.set_access(project::Access::View);
+    let lamp = shell.tab_data();
+    let at = find(&mut shell, in_pedestal);
+    let says = double_click_says(&mut shell, at);
+    let why = "You have view only access to this project.";
+    assert_eq!(says.as_deref(), Some(why));
+    assert_eq!((shell.tab_data(), edited(&shell)), (lamp, None));
+    right_click(&mut shell, at);
+    let entries = menu(&shell).expect("the menu opens");
+    assert!(
+        entries.contains(r#""Edit in place (greyed)", "Open", "Open Pedestal", "#),
+        "{entries}"
+    );
+}
+
+#[test]
+fn a_part_of_the_lamp_s_pedestal_selected_by_its_row_offers_to_edit_it() {
+    let _serial = serial();
+    let mut shell = example(WIDE, LAMP);
+    let pedestal = placed_in_order(&shell, "Pedestal");
+    shell.workspace_msg(&format!("inside:{pedestal}/0"));
+    shell.settle_page();
+    let selected = dumped(&shell, "suggestions").expect("a part is selected");
+    assert!(
+        selected.contains("in Pedestal") && selected.contains("Edit in place"),
+        "{selected}"
+    );
+    shell.click_text("Edit in place");
+    shell.settle_page();
+    let place = shell.in_place().expect("a part is edited in place");
+    assert_eq!(place.way.len(), 2);
+}
+
+#[test]
+fn a_part_of_a_copy_of_the_pedestal_edits_the_part_of_the_original() {
+    let _serial = serial();
+    let mut shell = example(WIDE, LAMP);
+    let pedestal = placed_in_order(&shell, "Pedestal");
+    let original = placed(&shell)[pedestal].0;
+    for message in [
+        &format!("part:{pedestal}"),
+        "pattern",
+        "ptype:linear",
+        "paxis:y",
+        "value:count=2",
+        "value:spacing=-250",
+        "accept",
+        "fit",
+    ] {
+        shell.workspace_msg(message);
+        shell.settle_page();
+    }
+    let at = find_over(&mut shell, [-50.0, -290.0], |entries| {
+        entries.starts_with(r#"["Plinth in Pedestal #2", "Edit in place", "Open", "#)
+    });
+    right_click(&mut shell, at);
+    assert!(shell.shows_text("Edits the original, Plinth in Pedestal"));
+    shell.ui_key("Escape");
+    let notice = double_click_says(&mut shell, at).expect("it says which part is edited");
+    let place = shell.in_place().expect("the original is edited in place");
+    assert_eq!((place.way.len(), place.way[0]), (2, original));
+    assert!(
+        notice.contains("Plinth in Pedestal #2 is a copy")
+            && notice.contains("the original, Plinth in Pedestal."),
+        "{notice}"
+    );
 }
 
 #[test]
@@ -694,14 +786,14 @@ fn the_menu_of_a_part_of_the_lamp_s_pedestal_offers_the_pedestal_too() {
     right_click(&mut shell, at);
     let entries = menu(&shell).expect("the menu opens");
     assert!(
-        entries.contains(r#""Open Pedestal", "Open", "#),
+        entries.contains(r#""Edit in place", "Open", "Open Pedestal", "Hide", "#),
         "{entries}"
     );
     assert!(
         entries.ends_with(r#""Pedestal", "Select other"]"#),
         "{entries}"
     );
-    let says = "Open Pedestal to edit its parts in place";
+    let says = "Pick a part of Pedestal to edit it in place";
     choose(&mut shell, "Pedestal");
     assert!(shell.shows_text(says));
 
@@ -727,7 +819,7 @@ fn the_menu_of_a_part_of_the_lamp_s_pedestal_offers_the_pedestal_too() {
 }
 
 /// The lamp in one tab and its Pedestal in another, which `before` leaves in some state, given the
-/// place of the Collar in it. Then a double click on the Plinth in the lamp shows that tab.
+/// place of the Collar in it. Then `Open Pedestal` in the menu of the Plinth shows that tab.
 fn show_the_plinth(before: impl FnOnce(&mut ShellHarness, usize)) -> ShellHarness {
     let mut shell = example(WIDE, LAMP);
     let pedestal = lamp_pedestal(&shell);
@@ -741,7 +833,8 @@ fn show_the_plinth(before: impl FnOnce(&mut ShellHarness, usize)) -> ShellHarnes
     shell.settle_page();
     shell.msg(&format!("opendoc:{LAMP}"));
     shell.settle_page();
-    double_click_view(&mut shell, at);
+    right_click(&mut shell, at);
+    choose(&mut shell, "Open Pedestal");
     assert_eq!(shell.tab_data(), Some(pedestal));
     assert_eq!(edited(&shell), None);
     shell
@@ -822,8 +915,14 @@ fn lamp_pedestal(shell: &ShellHarness) -> DataId {
 /// Right clicks on the plate of the lamp's foot, which the Pedestal places, until a menu opens
 /// whose entries `are` right, closes it and returns where that was.
 fn find(shell: &mut ShellHarness, are: impl Fn(&str) -> bool) -> Point {
+    find_over(shell, [-50.0, -40.0], are)
+}
+
+/// The point over `x` and `y` near the ground where the menu of the part there has the entries
+/// `are` accepts.
+fn find_over(shell: &mut ShellHarness, [x, y]: [f64; 2], are: impl Fn(&str) -> bool) -> Point {
     for step in 0..12_u8 {
-        let at = shell.on_screen([-50.0, -40.0, 20.0 + 2.0 * f64::from(step)]);
+        let at = shell.on_screen([x, y, 20.0 + 2.0 * f64::from(step)]);
         right_click(shell, at);
         let found = menu(shell).is_some_and(|entries| are(&entries));
         if lists(shell).is_some() {

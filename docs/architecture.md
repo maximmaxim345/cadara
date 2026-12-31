@@ -1790,11 +1790,19 @@ it, so instances with equal values share one build. Two more serve a part
 edited in its assembly
 (`ModelCache::hosting_tracked`): `Drafted` builds a part with its open
 draft spliced in and every step to the end
-(`PersistentData::build_drafted`), and `Hosting { instance, edited }`
-builds the assembly as its session shows it without `instance`, placing
+(`PersistentData::build_drafted`), and `Hosting { way, edited }` builds
+the assembly as its session shows it without the instance `way` leads to,
+through any number of placed assemblies (`Way`, `src/way.rs`), placing
 `edited` without overrides as `Drafted` and with overrides as
-`DraftedOverridden` (`Inputs::showing`), the draft spliced in under each
-placement's overrides. `InPlace { host, instance, before_draft }` builds
+`DraftedOverridden` (`Inputs::showing`). A placed assembly that reaches
+`edited` builds as `Around { edited, joints }` while the draft is open: to
+its end, without its own session, placing `edited` the same way, and with
+the joint positions its instance sets. Nothing else set on an instance
+reaches through the assembly it places. `Hosting` leaves the edited
+instance out like one hidden inside a placed assembly, so an assembly
+placed twice builds once. No `Built` or `Overridden` build ever places an
+open draft (`Build::drafted`), so those are safe to share. The draft is
+spliced in under each placement's overrides. `InPlace { host, instance, before_draft }` builds
 the edited placement itself with the overrides of `instance`, read from
 `host` (`ModelCache::placed_tracked`, `before_draft_placed_tracked`), up to
 the open draft as `Shown` does or before it as `BeforeDraft` does. A
@@ -1809,7 +1817,7 @@ one that runs for a second when an own request comes
 draft is gone or has changed for a second, and only its newest state is kept. `ModelCache::hosted_placement` reads where the last
 `Hosting` build placed the edited instance, starting no build.
 `ModelCache::hosted_runs` lists the builds of the edited part to its end
-with the draft that the last `Hosting` build placed, one per set of
+with the draft that the last `Hosting` build placed at any depth, one per set of
 overrides (`override_id`), starting no build, and `drafted_ready` the
 part's own values built with the draft, starting that build in the
 background when it is not cached. The `Hosting` build starts the latter
@@ -1820,7 +1828,7 @@ Export, thumbnails and the assembly's own tabs never ask for any of them. A
 `Hosting` build reads the edited part's session, so opening, changing,
 closing or accepting its draft builds the host again, and
 `ModelCache::release_hosting` drops a host's builds, the `InPlace` builds
-of that instance and the drafted builds nothing else places once editing
+of that instance, and the drafted builds nothing else places once editing
 in place ends or its tab closes. An
 overridden build walks without the part's walk cache. Each entry
 keeps its view, its validator, the entries of the sources it placed, and
@@ -2419,7 +2427,11 @@ instances.
   its `WorkspaceState` and its `Viewport`. While the tab edits a part in
   place (`src/in_place.rs`) those are the part's, and `host` keeps the
   Assembly's document, data, workspace and viewport with its camera, the
-  instance's placement and names for Back. `Tab::home` is what the tab
+  part's placement in it and the names of the instances down to the part for
+  Back. There is one host, the Assembly on screen, also for a part inside an
+  Assembly it places: `InPlace` (`crates/workspace/src/embedding.rs`) has the
+  way down to it and the innermost Assembly, whose instance holds the
+  overrides. `Tab::home` is what the tab
   stands for in the tab strip, its name, opening and closing documents:
   the Assembly's. `App::edit_in_place` answers `Request::EditInPlace`: it
   reads the placement and camera from the Assembly's view, builds the
@@ -2427,8 +2439,8 @@ instances.
   `WorkspaceState::embedded_pipeline` (`crates/workspace-kit/src/kinds.rs`),
   and hands the camera over through `ModelingViewportState::adopt_view`.
   `App::sync_in_place` runs in every refresh before `close_vanished_tabs`:
-  it ends editing in place where the instance or the part is gone, with a
-  notice the tab keeps until it is on screen, and when the `Hosting`
+  it ends editing in place where an instance on the way or the part is gone,
+  with a notice the tab keeps until it is on screen, and when the `Hosting`
   build places the instance elsewhere it moves the camera by the change
   (`ModelingViewportState::move_view`) and rebuilds the pipeline. Back and
   closing the tab call `ModelCache::release_hosting`.

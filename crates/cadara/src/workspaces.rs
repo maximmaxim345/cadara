@@ -263,7 +263,7 @@ impl App {
             Request::ImportFile { data } => {
                 self.file_wanted = self.project_path().map(|path| (path.to_path_buf(), data));
             }
-            Request::EditInPlace { instance } => self.edit_in_place(instance),
+            Request::EditInPlace { way } => self.edit_in_place(&way),
         }
     }
 }

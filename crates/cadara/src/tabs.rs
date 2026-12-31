@@ -54,7 +54,7 @@ pub enum Scene {
 /// The assembly a tab's data is edited inside, kept as it was for returning to it.
 pub struct Host {
     pub document: project::DocumentId,
-    /// The assembly and the instance edited in it.
+    /// The assembly and the instance edited inside it.
     pub at: workspace::InPlace,
     pub workspace: WorkspaceState,
     /// The assembly's viewport with its camera and selection, as it was left.
@@ -63,12 +63,14 @@ pub struct Host {
     pub placement: nalgebra::Isometry3<f64>,
     /// The assembly's camera the part's view takes over once it has its state.
     pub camera: Option<HostCamera>,
-    /// The names of the instance and its part, for the notice once either is gone.
-    pub names: (String, String),
+    /// The names of the part and what leads to it, for the notice once one of them is gone.
+    pub names: crate::in_place::Names,
+    /// What each instance leading to the part placed when editing it began, the part last.
+    pub sources: Vec<project::DataId>,
     /// The part had an open draft when last seen, which an undo of its deletion brings back.
     pub drafted: bool,
     /// The parts around it a notice already said are only shown.
-    pub explained: std::collections::BTreeSet<uuid::Uuid>,
+    pub explained: std::collections::BTreeSet<Vec<uuid::Uuid>>,
 }
 
 /// The camera of an assembly, and whether it is orthographic.
@@ -93,7 +95,10 @@ impl Tab {
     /// The document and data the tab belongs to: its assembly's while it edits a part in place,
     /// its own while it reviews a merge in another one.
     pub fn home(&self) -> (project::DocumentId, project::DataId) {
-        let host = self.host.as_ref().map(|host| (host.document, host.at.host));
+        let host = self
+            .host
+            .as_ref()
+            .map(|host| (host.document, host.at.around));
         let history = self.history.as_ref();
         host.or_else(|| history.and_then(|history| history.home()))
             .unwrap_or((self.document, self.data))
@@ -101,7 +106,7 @@ impl Tab {
 
     /// Where the tab's part is edited in place, `None` in its own tab.
     pub fn in_place(&self) -> Option<workspace::InPlace> {
-        self.host.as_ref().map(|host| host.at)
+        self.host.as_ref().map(|host| host.at.clone())
     }
 }
 
@@ -549,7 +554,7 @@ impl App {
         }
         let closed = self.tabs.remove(index);
         if let (Some(host), Some(cache)) = (&closed.host, self.model_cache_of(&closing_path)) {
-            cache.release_hosting(host.at.host, host.at.instance);
+            cache.release_hosting(host.at.around, &host.at.way, host.at.host);
         }
         let home = closed.home();
         drop(closed);
@@ -594,7 +599,7 @@ impl App {
                 (
                     view.and_then(|view| view.owner_of(tab.data)),
                     view.zip(tab.host.as_ref())
-                        .and_then(|(view, host)| view.owner_of(host.at.host)),
+                        .and_then(|(view, host)| view.owner_of(host.at.around)),
                 )
             })
             .collect();

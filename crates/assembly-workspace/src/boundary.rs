@@ -244,8 +244,8 @@ pub enum RowMessage {
     Select(Uuid),
     /// Opens the instance's source in its tab.
     Open(Uuid),
-    /// Edits the instance's source in place, inside this tab.
-    EditInPlace(Uuid),
+    /// Edits the part these instances lead to in place, inside this tab.
+    EditInPlace(Vec<Uuid>),
     Move(Uuid),
     /// Opens the dialog setting the instance's part parameters.
     Parameters(Uuid),
@@ -1831,7 +1831,7 @@ impl Workspace for AssemblyWorkspace {
             modeling_workspace::viewport::ModelingViewportPlugin {
                 data_uuid: self.data,
                 cache: modeling_workspace::viewport::SharedCache(Arc::clone(&self.cache)),
-                embedding: *embedding,
+                embedding: embedding.clone(),
             }
             .into(),
         )

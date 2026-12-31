@@ -270,7 +270,9 @@ impl App {
         let host = self.in_place_names();
         let inline = |tab| inline_in(self.title_view(tab), tab.data);
         let under = match (&host, self.tab().and_then(inline)) {
-            (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
+            (Some((instance, assembly)), _) => {
+                Some(workspace_kit::documents::placed_in(instance, assembly))
+            }
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => kind.map(|kind| kind.label().to_string()),
         };
@@ -310,7 +312,8 @@ impl App {
         .into()
     }
 
-    /// The name of the instance the tab on screen edits in place and of its assembly.
+    /// The name of the instance the tab on screen edits in place, with the placed assemblies it lies
+    /// in, and of the assembly around it.
     pub(crate) fn in_place_names(&self) -> Option<(String, String)> {
         let tab = self.tab()?;
         let host = tab.host.as_ref()?;
@@ -319,7 +322,7 @@ impl App {
             .open_document(host.document)?
             .name()
             .into_owned();
-        Some((host.names.0.clone(), assembly))
+        Some((host.names.instance(), assembly))
     }
 
     /// Where the title box menu opens, below the title box in the column or the drawer.

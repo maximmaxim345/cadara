@@ -882,9 +882,9 @@ impl App {
             format!(
                 " in place in {} {} at instance {} ({})",
                 host.workspace.kind().label(),
-                host.at.host.uuid(),
+                host.at.around.uuid(),
                 host.at.instance,
-                host.names.0
+                host.names.instance()
             )
         });
         log::error!(

@@ -1294,7 +1294,8 @@ impl AssemblyWorkspace {
         let free = Self::draft(cx).is_none();
         let when = |message| free.then_some(Message::Row(message));
         let hidden = Self::session(cx).hidden.contains(&id);
-        let [edit, open] = Self::source_items(cx, copy.of, true);
+        let edit = Self::edit_item(cx, &[id]);
+        let open = Self::open_item(copy.of);
         let (mut items, last) = if in_view {
             (vec![edit, open], Vec::new())
         } else {

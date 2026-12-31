@@ -496,7 +496,7 @@ impl Lend<'_> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.clone(),
             requests: self.requests,
             read_only: self.read_only.clone(),
             export_stamp: self.export_stamp,
@@ -543,7 +543,7 @@ impl<'a> Show<'a> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place.copied(),
+            in_place: self.in_place,
             read_only: self.read_only,
         }
     }
@@ -821,7 +821,7 @@ impl WorkspaceState {
     }
 
     /// A pipeline drawing this workspace's data at `in_place` in its own frame, at `placement`
-    /// inside the data of `host`, which draws dimmed around it without `hosting.instance`.
+    /// inside the data of `host`, which draws dimmed around it without the instance `hosting` leads to.
     ///
     /// # Panics
     /// Panics when a pipeline refuses a workspace's plugins.
