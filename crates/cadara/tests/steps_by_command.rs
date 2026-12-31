@@ -11,6 +11,10 @@ mod fillets;
 mod forms;
 #[path = "steps_by_command/holes.rs"]
 mod holes;
+#[path = "steps_by_command/options.rs"]
+mod options;
+#[path = "steps_by_command/picks.rs"]
+mod picks;
 #[path = "steps_by_command/sheets.rs"]
 mod sheets;
 
@@ -49,6 +53,8 @@ fn both(
     command: impl FnOnce(&PersistentData) -> Value,
 ) -> (Step, Step) {
     let before = data(part);
+    let opened = part.view().clone();
+    let shapes = Shapes::of(part);
     for message in dialog {
         part.msg(message);
     }
@@ -64,8 +70,8 @@ fn both(
     let mut command = command(&before);
     command["name"] = json!(step.name);
     let edit: Edit = serde_json::from_value(command).expect("the command is well formed");
-    let planned = part_edit::plan(&before, &before.build(), &edit, step.id);
-    let (writes, _, _) = planned.expect("the command is accepted");
+    let planned = shapes.plan(&opened, &edit, step.id, &BTreeMap::new());
+    let writes = planned.expect("the command is accepted");
     let [ModelingTransaction::Create(create)] = writes.as_slice() else {
         panic!("a command that adds a step writes one creation, not {writes:?}");
     };
@@ -176,13 +182,8 @@ impl Shapes {
         seed: Uuid,
         keys: &BTreeMap<Uuid, GeometryKey>,
     ) -> Result<Vec<ModelingTransaction>, PlanError> {
-        let planned = if edit.selections().is_empty() {
-            let part = view.open_data_by_id::<ModelingModule>(self.data);
-            let part = part.expect("the part is open").persistent;
-            part_edit::plan(part, &part.build(), edit, seed)
-        } else {
-            part_edit::plan_selected(view, &self.cache, self.document.uuid(), edit, seed, keys)
-        };
+        let document = self.document.uuid();
+        let planned = part_edit::plan_in(view, &self.cache, document, edit, seed, keys);
         planned.map(|(writes, _, _)| writes)
     }
 }

@@ -9,10 +9,12 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod inputs;
+mod options;
 mod planes;
 mod sheets;
 mod solids;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
+pub use options::{ChamferSecond, ExtrudeEnd, FilletSet, MAX_FILLET_SETS};
 pub use planes::{AxisPick, FaceMovement, PlanePick};
 pub use sheets::{FlangePosition, Relief, WidthSide};
 pub use solids::{CoilRise, CoilSection, GearCenter, GearForm, RibSide, ThreadForm, ThreadRun};
@@ -209,13 +211,19 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::regions"))]
         regions: Option<Vec<Selection>>,
         mode: Mode,
-        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
-        depth_mm: f64,
+        /// Give this or an end.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        depth_mm: Option<f64>,
         #[serde(default)]
         symmetric: bool,
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::taper))]
         taper_deg: f64,
+        /// In place of a depth. An Extrude with an end is neither symmetric nor tapered.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ExtrudeEnd", default))]
+        end: Option<ExtrudeEnd>,
     },
     Revolve {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -226,11 +234,21 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::regions"))]
         regions: Option<Vec<Selection>>,
         mode: Mode,
-        axis: Axis,
+        /// Give this or around.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Axis", default))]
+        axis: Option<Axis>,
         #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360), transform = crate::schema::signed_angle))]
         angle_deg: f64,
         #[serde(default)]
         symmetric: bool,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "AxisPick", default))]
+        around: Option<AxisPick>,
+        /// Also turns this far the other way.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        second_angle_deg: Option<f64>,
     },
     LinearPattern {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -337,6 +355,10 @@ pub enum Edit {
         edges: Vec<Selection>,
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         radius_mm: f64,
+        /// More edges with other radii in the same step.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = 8)))]
+        more_sets: Vec<FilletSet>,
     },
     Chamfer {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -345,6 +367,13 @@ pub enum Edit {
         edges: Vec<Selection>,
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         distance_mm: f64,
+        /// Omit for the same distance on both faces.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ChamferSecond", default))]
+        second: Option<ChamferSecond>,
+        /// Swaps the faces of an uneven chamfer.
+        #[serde(default)]
+        flip: bool,
     },
     Shell {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -864,12 +893,23 @@ impl Edit {
     #[must_use]
     pub fn selections(&self) -> Vec<&Selection> {
         match self {
-            Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
-                regions.iter().flatten().collect()
+            Self::Extrude { regions, end, .. } => {
+                let end = end.as_ref().and_then(ExtrudeEnd::selection);
+                regions.iter().flatten().chain(end).collect()
             }
-            Self::Fillet { edges, .. }
-            | Self::Chamfer { edges, .. }
-            | Self::Flange { edges, .. } => edges.iter().collect(),
+            Self::Revolve {
+                regions, around, ..
+            } => {
+                let axis = around.as_ref().and_then(AxisPick::selection);
+                regions.iter().flatten().chain(axis).collect()
+            }
+            Self::Fillet {
+                edges, more_sets, ..
+            } => {
+                let more = more_sets.iter().flat_map(|set| &set.edges);
+                edges.iter().chain(more).collect()
+            }
+            Self::Chamfer { edges, .. } | Self::Flange { edges, .. } => edges.iter().collect(),
             Self::Shell { faces, .. }
             | Self::DeleteFace { faces, .. }
             | Self::OffsetFace { faces, .. }
@@ -901,7 +941,38 @@ impl Edit {
             Self::ConvertToSheet { face, bends, .. } => std::iter::once(face)
                 .chain(bends.iter().flatten())
                 .collect(),
-            _ => Vec::new(),
+            Self::LinearPattern { .. }
+            | Self::CircularPattern { .. }
+            | Self::Mirror { .. }
+            | Self::Loft { .. }
+            | Self::Sweep { .. }
+            | Self::Combine { .. }
+            | Self::Move { .. }
+            | Self::Scale { .. }
+            | Self::ThroughHole { .. }
+            | Self::Number { .. }
+            | Self::Expression { .. }
+            | Self::Rename { .. }
+            | Self::Suppress { .. }
+            | Self::Remove { .. }
+            | Self::Reorder { .. }
+            | Self::Group { .. }
+            | Self::Ungroup { .. }
+            | Self::RenameFolder { .. }
+            | Self::AddParameter { .. }
+            | Self::EditParameter { .. }
+            | Self::RenameParameter { .. }
+            | Self::RemoveParameter { .. }
+            | Self::JoinFolder { .. }
+            | Self::LeaveFolder { .. }
+            | Self::MoveFolder { .. }
+            | Self::SetUnits { .. }
+            | Self::SetFlatPattern { .. }
+            | Self::RenameBody { .. }
+            | Self::SetMaterial { .. }
+            | Self::RemoveMaterial { .. }
+            | Self::Rib { .. }
+            | Self::ContourFlange { .. } => Vec::new(),
         }
     }
 
@@ -1047,40 +1118,91 @@ impl Edit {
         }
     }
 
-    fn check_profile(&mut self, visit: impl FnOnce(&mut Target) -> bool) -> bool {
-        match self {
-            Self::Extrude {
-                name,
-                sketch,
-                regions,
-                depth_mm,
-                symmetric,
-                taper_deg,
-                ..
-            } => {
-                text(name)
-                    && visit(sketch)
-                    && regions
-                        .as_deref()
-                        .is_none_or(|r| picks(r, &[SelectionKind::Region]))
-                    && length(depth_mm.abs())
-                    && (!*symmetric || *depth_mm > 0.)
-                    && taper_deg.abs() < 90.
-                    && (!*symmetric || *taper_deg == 0.)
+    fn check_profile(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        let regions =
+            |held: Option<&[Selection]>| held.is_none_or(|r| picks(r, &[SelectionKind::Region]));
+        inputs::one_snapshot(&self.selections())
+            && match self {
+                Self::Extrude {
+                    name,
+                    sketch,
+                    regions: held,
+                    depth_mm,
+                    symmetric,
+                    taper_deg,
+                    end,
+                    ..
+                } => {
+                    text(name)
+                        && visit(sketch)
+                        && regions(held.as_deref())
+                        && match (depth_mm, end) {
+                            (Some(depth), None) => {
+                                length(depth.abs())
+                                    && (!*symmetric || *depth > 0.)
+                                    && taper_deg.abs() < 90.
+                                    && (!*symmetric || *taper_deg == 0.)
+                            }
+                            // An end with either is refused with its reason later.
+                            (None, Some(end)) => taper_deg.abs() < 90. && end.check(&mut visit),
+                            _ => false,
+                        }
+                }
+                Self::Revolve {
+                    name,
+                    sketch,
+                    regions: held,
+                    axis,
+                    angle_deg,
+                    symmetric,
+                    around,
+                    second_angle_deg,
+                    ..
+                } => {
+                    let turn = |angle: f64| (0.001..=360.).contains(&angle.abs());
+                    text(name)
+                        && visit(sketch)
+                        && regions(held.as_deref())
+                        && turn(*angle_deg)
+                        && second_angle_deg.is_none_or(|angle| !*symmetric && turn(angle))
+                        && match (axis, around) {
+                            (Some(_), None) => true,
+                            (None, Some(around)) => around.check(&mut visit),
+                            _ => false,
+                        }
+                }
+                _ => false,
             }
-            Self::Revolve {
+    }
+
+    fn check_edges(&self) -> bool {
+        match self {
+            Self::Fillet {
                 name,
-                sketch,
-                regions,
-                angle_deg,
-                ..
+                edges,
+                radius_mm,
+                more_sets,
             } => {
                 text(name)
-                    && visit(sketch)
-                    && regions
-                        .as_deref()
-                        .is_none_or(|r| picks(r, &[SelectionKind::Region]))
-                    && (0.001..=360.).contains(&angle_deg.abs())
+                    && length(*radius_mm)
+                    && picks(edges, &[SelectionKind::Edge])
+                    && more_sets.len() <= MAX_FILLET_SETS
+                    && more_sets.iter().all(FilletSet::valid)
+                    && inputs::one_snapshot(&self.selections())
+                    && inputs::different(&self.selections())
+            }
+            Self::Chamfer {
+                name,
+                edges,
+                distance_mm,
+                second,
+                flip,
+            } => {
+                text(name)
+                    && length(*distance_mm)
+                    && picks(edges, &[SelectionKind::Edge])
+                    && second.as_ref().is_none_or(ChamferSecond::valid)
+                    && (second.is_some() || !*flip)
             }
             _ => false,
         }
@@ -1108,16 +1230,7 @@ impl Edit {
                     && centers_mm.iter().flatten().copied().all(coordinate)
                     && length(*diameter_mm)
             }
-            Self::Fillet {
-                name,
-                edges,
-                radius_mm,
-            } => text(name) && length(*radius_mm) && picks(edges, &[SelectionKind::Edge]),
-            Self::Chamfer {
-                name,
-                edges,
-                distance_mm,
-            } => text(name) && length(*distance_mm) && picks(edges, &[SelectionKind::Edge]),
+            Self::Fillet { .. } | Self::Chamfer { .. } => self.check_edges(),
             Self::Shell {
                 name,
                 faces,
@@ -1229,7 +1342,10 @@ impl Edit {
                 None => None,
             },
             Self::Rib { sketch, .. } | Self::ContourFlange { sketch, .. } => Some(sketch),
-            Self::Coil { axis, .. } => axis.drawn_in(),
+            Self::Revolve {
+                around: Some(axis), ..
+            }
+            | Self::Coil { axis, .. } => axis.drawn_in(),
             Self::Gear { center, .. } => center.drawn_in(),
             _ => None,
         }

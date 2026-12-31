@@ -1451,3 +1451,106 @@ fn a_sheet_metal_step_takes_its_edges_and_sizes() {
         }
     }
 }
+
+#[test]
+fn an_extrude_ends_at_a_depth_or_somewhere_and_a_revolve_turns_around_one_axis() {
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let face = selection("face", snapshot, document);
+    let region = selection("region", snapshot, document);
+    let other = selection("region", Uuid::new_v4(), document);
+    let sketch = json!({"ref":"s"});
+    let extrude = json!({"action":"extrude","name":"Post","mode":"add","sketch":sketch});
+    let revolve =
+        json!({"action":"revolve","name":"Collar","mode":"add","sketch":sketch,"angle_deg":90});
+    let line = json!({"kind":"line","sketch":sketch,"line":{"ref":"l"}});
+    let to_face = json!({"kind":"face","face":face});
+    for (edit, fields, valid) in [
+        (&extrude, json!({"depth_mm":5}), true),
+        (&extrude, json!({"end":{"kind":"through"}}), true),
+        (&extrude, json!({"end":{"kind":"next","flip":true}}), true),
+        (
+            &extrude,
+            json!({"end":{"kind":"datum","step":{"ref":"top"}}}),
+            true,
+        ),
+        (&extrude, json!({"end":to_face,"regions":[region]}), true),
+        (&extrude, json!({"end":to_face,"regions":[other]}), false),
+        (&extrude, json!({}), false),
+        (
+            &extrude,
+            json!({"depth_mm":5,"end":{"kind":"through"}}),
+            false,
+        ),
+        // Refused later, with the reason.
+        (
+            &extrude,
+            json!({"end":{"kind":"through"},"symmetric":true}),
+            true,
+        ),
+        (
+            &extrude,
+            json!({"end":{"kind":"through"},"taper_deg":3}),
+            true,
+        ),
+        (
+            &extrude,
+            json!({"depth_mm":null,"end":{"kind":"through"}}),
+            false,
+        ),
+        (&revolve, json!({"axis":"x"}), true),
+        (&revolve, json!({"around":line}), true),
+        (&revolve, json!({"axis":"x","second_angle_deg":30}), true),
+        (
+            &revolve,
+            json!({"axis":"x","second_angle_deg":30,"symmetric":true}),
+            false,
+        ),
+        (&revolve, json!({"axis":"x","around":line}), false),
+        (&revolve, json!({}), false),
+    ] {
+        let mut edit = edit.clone();
+        for (field, value) in fields.as_object().unwrap() {
+            edit[field] = value.clone();
+        }
+        check_operation(
+            &json!({"op":"part_edit","document":document,"edit":edit}),
+            valid,
+        );
+    }
+}
+
+#[test]
+fn a_fillet_takes_more_radii_and_a_chamfer_a_second_size() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = || selection("edge", snapshot, document);
+    let first = pick();
+    let fillet = Sample::new(
+        &part,
+        json!({"action":"fillet","name":"Rim","edges":[first],"radius_mm":2}),
+    );
+    let set = |edges: Value| json!({"edges":edges,"radius_mm":3});
+    for (sets, valid) in [
+        (json!([]), true),
+        (json!([set(json!([pick()]))]), true),
+        (json!([set(json!([]))]), false),
+        (json!([set(json!([first]))]), false),
+        (json!([{"edges":[pick()]}]), false),
+        (Value::from(vec![set(json!([pick()])); 9]), false),
+    ] {
+        fillet.check_field("more_sets", sets, valid);
+    }
+    let chamfer = Sample::new(
+        &part,
+        json!({"action":"chamfer","name":"Rim","edges":[first],"distance_mm":2}),
+    );
+    for (second, valid) in [
+        (json!({"kind":"distance","distance_mm":3}), true),
+        (json!({"kind":"angle","angle_deg":30}), true),
+        (json!({"kind":"angle","distance_mm":3}), false),
+        (Value::Null, false),
+    ] {
+        chamfer.check_field("second", second, valid);
+    }
+    chamfer.check_field("flip", json!(true), false);
+}

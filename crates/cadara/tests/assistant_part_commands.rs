@@ -182,6 +182,8 @@ fn each_distinct_edge_in_one_chamfer_is_cut_once() {
         name: "Corners".into(),
         edges: edges.clone(),
         distance_mm: 0.1,
+        second: None,
+        flip: false,
     };
     let plan = |keys: &_| {
         part_edit::plan_selected(&view, &cache(), doc.uuid(), &edit, Uuid::new_v4(), keys)
@@ -209,6 +211,7 @@ fn evidence_must_match_the_kind_document_and_current_part() {
         name: "Round".into(),
         edges: vec![edge.clone()],
         radius_mm: 0.1,
+        more_sets: Vec::new(),
     };
     let plan = |f: &Fixture, keys: &_| {
         part_edit::plan_selected(&f.view(), &cache(), doc.uuid(), &edit, Uuid::new_v4(), keys)
@@ -240,6 +243,7 @@ fn batch_checks_the_pick_at_its_turn_and_rebuilds_the_result() {
             name: "Round".into(),
             edges: vec![edge.clone()],
             radius_mm,
+            more_sets: Vec::new(),
         },
     };
     let plan = |ops: &[Operation]| {

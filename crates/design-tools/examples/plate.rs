@@ -66,9 +66,10 @@ fn main() -> Result<(), PlanError> {
         sketch: Target::Id(sketch),
         regions: None,
         mode: Mode::NewBody,
-        depth_mm: THICKNESS_MM,
+        depth_mm: Some(THICKNESS_MM),
         symmetric: false,
         taper_deg: 0.0,
+        end: None,
     };
     let (writes, _, _) = part_edit::plan(&part, &model, &plate, Uuid::new_v4())?;
     let model = apply(&mut part, writes);

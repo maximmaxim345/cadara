@@ -32,6 +32,12 @@ pub(super) fn one_snapshot(picks: &[&Selection]) -> bool {
             .all(|p| p.snapshot == picks[0].snapshot && p.document == picks[0].document)
 }
 
+/// Whether no pick of a command is there twice.
+pub(super) fn different(picks: &[&Selection]) -> bool {
+    let mut seen = picks.iter().enumerate();
+    seen.all(|(index, pick)| picks[..index].iter().all(|other| other.id != pick.id))
+}
+
 /// A straight edge and how far a hole stays from it.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Debug, PartialEq, Deserialize)]

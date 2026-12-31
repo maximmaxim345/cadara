@@ -631,6 +631,7 @@ pub fn run() -> Bench {
     faces(b);
     forms(b);
     sheets(b);
+    options(b);
 
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
@@ -853,6 +854,59 @@ fn sheets(b: &mut Bench) {
         b,
         doc,
         json!({"action":"convert_to_sheet","name":"Sheet","face":face}),
+    );
+}
+
+/// What Extrude, Revolve, Fillet and Chamfer take besides one size.
+fn options(b: &mut Bench) {
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [20., 20., 10.]);
+    let slot = profile(b, doc, 0., [20., 20.], 4.);
+    edit(
+        b,
+        doc,
+        json!({"action":"extrude","name":"Slot","sketch":slot,"mode":"subtract","end":{"kind":"through"}}),
+    );
+    let post = profile(b, doc, 0., [40., 20.], 4.);
+    let [top] = b.near(doc, [(SubshapeKind::Face, [20., 20., 10.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"extrude","name":"Post","sketch":post,"mode":"new_body","end":{"kind":"face","face":top}}),
+    );
+
+    let doc = next(b);
+    let [sketch, line] = stroke(b, doc, 0., [[0., 0.], [0., 30.]]);
+    let turned = profile(b, doc, 0., [20., 20.], 4.);
+    edit(
+        b,
+        doc,
+        json!({"action":"revolve","name":"Bend","sketch":turned,"mode":"new_body","angle_deg":90,
+            "second_angle_deg":45,"around":{"kind":"line","sketch":sketch,"line":line}}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [20., 20., 10.]);
+    let [front, back] = b.near(
+        doc,
+        [
+            (SubshapeKind::Edge, [20., 10., 10.]),
+            (SubshapeKind::Edge, [20., 30., 10.]),
+        ],
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"fillet","name":"Rims","edges":[front],"radius_mm":1,
+            "more_sets":[{"edges":[back],"radius_mm":2}]}),
+    );
+    let [side] = b.near(doc, [(SubshapeKind::Edge, [10., 20., 0.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"chamfer","name":"Foot","edges":[side],"distance_mm":1,
+            "second":{"kind":"angle","angle_deg":30},"flip":true}),
     );
 }
 

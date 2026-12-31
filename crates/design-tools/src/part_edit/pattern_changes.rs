@@ -353,6 +353,17 @@ pub(super) struct Inputs<'a> {
     pub(super) model: &'a BuiltModel,
 }
 
+impl<'a> Inputs<'a> {
+    /// What the walk that built `model` for `data` read.
+    pub(super) fn of(view: &'a ProjectView, data: DataId, model: &'a BuiltModel) -> Self {
+        Self {
+            view,
+            outer: model_cache::outer_parameters(view, data),
+            model,
+        }
+    }
+}
+
 impl ProjectInputs for Inputs<'_> {
     fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
         self.view.attachment(id).cloned()

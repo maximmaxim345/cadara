@@ -149,16 +149,17 @@ impl Trial<'_> {
             .open_data_by_id::<ModelingModule>(data)
             .ok_or(Error::Invalid)?
             .persistent;
-        let model = inspect::build(self.cache, view, data)?;
         let planned = match op {
             Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
                 sketch_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
             }
-            Operation::SketchEdit { edit, .. } => sketch_edit::plan(part, &model, edit, seed),
-            Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
-                part_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
+            Operation::SketchEdit { edit, .. } => {
+                let model = inspect::build(self.cache, view, data)?;
+                sketch_edit::plan(part, &model, edit, seed)
             }
-            Operation::PartEdit { edit, .. } => part_edit::plan_in(view, data, &model, edit, seed),
+            Operation::PartEdit { edit, .. } => {
+                part_edit::plan_in(view, self.cache, doc, edit, seed, self.keys)
+            }
             _ => return Err(Error::Invalid),
         };
         let planned = planned?;

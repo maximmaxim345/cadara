@@ -2,14 +2,16 @@
 //! where neither the command nor the model it was made against is known.
 use super::{distinct, named, Create, Feature, Uuid};
 use desktop_mcp::policy::{
-    part_edit::{MAX_HOLES, MAX_PICKS, MAX_SOLID_INPUTS, MAX_STEP_FACES},
+    part_edit::{MAX_FILLET_SETS, MAX_HOLES, MAX_PICKS, MAX_SOLID_INPUTS, MAX_STEP_FACES},
     sketch_edit::coordinate,
 };
 use modeling_module::{
     number::Number,
     operation::{
+        chamfer::ChamferTarget,
         coil::CoilSection,
         extrude::{ExtrudeExtent, RegionSelection},
+        fillet::{Fillet, FilletTarget},
         gear::GearCenter,
         hole::Hole,
         pattern::{Axis, AxisRef},
@@ -24,7 +26,7 @@ fn faces(faces: &[TopoRef]) -> bool {
     (1..=MAX_STEP_FACES).contains(&faces.len())
 }
 
-fn other(c: &Create, step: Uuid) -> bool {
+pub(super) fn other(c: &Create, step: Uuid) -> bool {
     !step.is_nil() && step != c.id
 }
 
@@ -36,12 +38,27 @@ fn plane(c: &Create, plane: Option<&SketchPlane>) -> bool {
     })
 }
 
-fn axis(c: &Create, axis: Option<&Axis>) -> bool {
+pub(super) fn axis(c: &Create, axis: Option<&Axis>) -> bool {
     axis.is_some_and(|axis| match &axis.reference {
         AxisRef::World(_) | AxisRef::Edge(_) | AxisRef::Face(_) => true,
         AxisRef::Datum(step) | AxisRef::DatumAxis(step) => other(c, *step),
         AxisRef::SketchLine { sketch, entity } => other(c, *sketch) && !entity.is_nil(),
     })
+}
+
+fn edges(edges: &[TopoRef]) -> bool {
+    (1..=MAX_PICKS).contains(&edges.len())
+}
+
+fn fillet(c: &Create, step: &Fillet) -> bool {
+    let sets = &step.more_sets;
+    matches!(&step.target, FilletTarget::Edges(picks) if edges(picks))
+        && step.end.is_none()
+        && sets.len() <= MAX_FILLET_SETS
+        && distinct(c.id, sets.iter().map(|set| set.id))
+        && sets
+            .iter()
+            .all(|set| edges(&set.edges) && set.end.is_none())
 }
 
 fn hole(c: &Create, step: &Hole) -> bool {
@@ -85,6 +102,12 @@ pub(super) fn added(c: &Create) -> bool {
         && Number::of(operation).into_iter().all(taken)
         && match operation {
             Feature::Hole(step) => hole(c, step),
+            Feature::Fillet(step) => fillet(c, step),
+            Feature::Chamfer(step) => {
+                let ChamferTarget::Edges(picks) = &step.target;
+                edges(picks)
+            }
+            Feature::Shell(step) => edges(&step.faces),
             Feature::DeleteFace(step) => faces(&step.faces),
             Feature::OffsetFace(step) => faces(&step.faces),
             Feature::Thicken(step) => faces(&step.faces),

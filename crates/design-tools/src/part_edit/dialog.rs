@@ -10,7 +10,7 @@ use super::{
     id, patterns, problem, profile, step, BuiltModel, Error, ModelingOperation, PersistentData, Tx,
 };
 use modeling_module::{
-    inputs::NoProject,
+    inputs::{NoProject, ProjectInputs},
     number::Number,
     operation::{
         hole_size::HoleStandard,
@@ -83,6 +83,8 @@ pub(super) struct New<'a> {
     /// The new step.
     pub(super) id: Uuid,
     pub(super) picks: Picks<'a>,
+    /// What building the part reads of its project.
+    pub(super) inputs: &'a dyn ProjectInputs,
 }
 
 impl<'a> New<'a> {
@@ -177,7 +179,7 @@ impl<'a> New<'a> {
 
     /// What `pick` gives an axis input, `None` when it has no direction, which a click leaves
     /// without effect.
-    fn axis(self, pick: &AxisPick) -> Result<Option<AxisRef>, Error> {
+    pub(super) fn axis(self, pick: &AxisPick) -> Result<Option<AxisRef>, Error> {
         let reference = match pick {
             AxisPick::Origin { axis } => AxisRef::World(patterns::axis(*axis)),
             AxisPick::Edge { edge } => AxisRef::Edge(Box::new(self.picks.shape(edge)?)),

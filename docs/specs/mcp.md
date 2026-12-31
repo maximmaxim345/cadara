@@ -780,6 +780,14 @@ the app gave one a formula, change it there.
   and a tube uses two.
   The command does not create paths across multiple sketches, guides,
   twists, tapers or partial sweeps.
+- An `extrude` has a `depth_mm` or an `end`: `through` everything, the `next`
+  place its whole profile meets the body, a `face` or a `datum`. A `revolve`
+  turns about a world `axis` or `around` any other one, and `second_angle_deg`
+  also turns it the other way. `more_sets` gives a `fillet` edges with radii of
+  their own. `second` gives a `chamfer` another distance or an angle on the
+  other face of each edge, and `flip` swaps the two. An `extrude` with an
+  `end` takes neither `symmetric` nor `taper_deg`. One to the `next` place
+  keeps the side it landed on, also when another wall grows later.
 - For `combine`, give a target, 1 to 16 distinct tools and `keep_tools`.
   Choose `add`, `subtract` or `intersect`. Use `move` to translate a body
   along the Part axes. To scale up to 16 bodies, choose `origin` for
