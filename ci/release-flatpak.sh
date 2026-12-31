@@ -18,7 +18,7 @@
 # runs on a bus and in a home folder of its own, so the desktop's portals, the projects and the
 # settings of an installed Hinagata stay as they are.
 # `sign` signs with the key in FLATPAK_SIGNING_KEY and, once it was changed, also with the one in
-# FLATPAK_NEXT_SIGNING_KEY. One of them must belong to the public key in packaging/flatpak, all from
+# FLATPAK_NEXT_SIGNING_KEY. They must belong to the public keys in packaging/flatpak, all from
 # ci/flatpak-key.sh. It refuses an app that asks for other permissions than the ones below. The tar
 # file holds the folder `flatpak` that https://cad.hinagata.app/ serves, with the last three versions.
 # Needs flatpak, and `pack` also appstreamcli with its compose command.
@@ -31,6 +31,8 @@ branch=stable
 arch=x86_64
 
 public=${FLATPAK_PUBLIC_KEY:-$root/packaging/flatpak/hinagata.asc}
+# From before the change of the key, once there was one.
+before=${public%.asc}-before-change.asc
 url=${FLATPAK_URL:-https://cad.hinagata.app/flatpak}
 
 # The socket of gpg-agent lies in it, and its path must be short.
@@ -99,31 +101,46 @@ pack() {
 # Prints the fingerprints of the keys that can sign, of the ones gpg lists on stdin.
 can_sign() { awk -F: '($1 == "pub" || $1 == "sec") && $2 !~ /[er]/ && $12 ~ /s/ { found = 1; next } found && $1 == "fpr" { print $10; found = 0 }'; }
 
-# Sets `trusted` to the fingerprint of the public key. Checked alone before the builds, so that a
-# release does not fail after them.
+# Sets `trusted` to the fingerprint of the public key and `first` to the one from before its change.
+# Checked alone before the builds, so that a release does not fail after them.
 key() {
     [ -s "$public" ] ||
         fail "There is no public key at packaging/flatpak/hinagata.asc. Commit the one ci/flatpak-key.sh create wrote."
     export GNUPGHOME=$work/gpg
     mkdir -m 700 "$GNUPGHOME"
-    trusted=$(gpg --batch --quiet --with-colons --show-keys "$public" 2> /dev/null | can_sign) || true
-    [ "$(wc -w <<< "$trusted")" -eq 1 ] || fail "packaging/flatpak/hinagata.asc is not one key that can sign. Commit the one ci/flatpak-key.sh wrote."
+    trusted=$(one_key "$public")
+    first=$trusted
+    if [ -e "$before" ]; then first=$(one_key "$before"); fi
 }
 
-# Takes the signing keys into a keyring of their own and sets `signing` to their fingerprints.
+# Prints the fingerprint of the public key in the file $1.
+one_key() {
+    local found
+    found=$(gpg --batch --quiet --with-colons --show-keys "$1" 2> /dev/null | can_sign) || true
+    [ "$(wc -w <<< "$found")" -eq 1 ] || fail "packaging/flatpak/$(basename "$1") is not one key that can sign. Commit the one ci/flatpak-key.sh wrote."
+    echo "$found"
+}
+
+# Takes the signing keys into a keyring of their own and sets `signing` to their fingerprints. The
+# first one must be the one installed apps know, or after a change the new one alone, which the owner
+# stored in its place when the first was lost.
 take_keys() {
     key
     [ -n "${FLATPAK_SIGNING_KEY:-}" ] ||
         fail "There is no signing key for the Flatpak. Run ci/flatpak-key.sh create, it stores FLATPAK_SIGNING_KEY in the environment release."
-    local secret
+    local secret stored=
     for secret in "$FLATPAK_SIGNING_KEY" "${FLATPAK_NEXT_SIGNING_KEY:-}"; do
         [ -n "$secret" ] || continue
         gpg --batch --quiet --import <<< "$secret" 2> /dev/null || fail "A signing key of the environment release is no key that gpg can read."
+        signing=$(gpg --batch --with-colons --list-secret-keys | can_sign)
+        stored=${stored:-$signing}
     done
     unset FLATPAK_SIGNING_KEY FLATPAK_NEXT_SIGNING_KEY
-    signing=$(gpg --batch --with-colons --list-secret-keys | can_sign)
+    local repair="Delete the wrong one on GitHub under Settings, Environments, release, and run ci/flatpak-key.sh again with the stick that has the right one"
     grep -qx "$trusted" <<< "$signing" ||
-        fail "No signing key of the environment release belongs to the public key at packaging/flatpak/hinagata.asc."
+        fail "No signing key of the environment release belongs to the public key at packaging/flatpak/hinagata.asc. $repair."
+    [ "$stored" = "$first" ] || [ "$stored" = "$trusted" ] ||
+        fail "FLATPAK_SIGNING_KEY is not the first key of this repository, so installed apps would find no update. $repair."
 }
 
 # Fails when the app in the unsigned repository $1 may reach more or less than `permissions` says.
@@ -141,7 +158,7 @@ check_permissions() {
 
 sign() {
     local version=$1 unsigned=$2 previous=$3 out=$4
-    local site=$work/site/flatpak name=hinagata-$version-flatpak-repository.tar trusted signing one
+    local site=$work/site/flatpak name=hinagata-$version-flatpak-repository.tar trusted first signing one
     unsigned=$(cd "$unsigned" && pwd)
     check_permissions "$unsigned"
     take_keys

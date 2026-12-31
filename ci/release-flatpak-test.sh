@@ -5,7 +5,7 @@
 #
 # Makes a key, also after stopping at each step, signs versions of a small app, serves them on this
 # computer, installs one and updates it, also through a changed key and after a leaked one. Then the
-# refusals: a wrong signature, other permissions, a missing or foreign key. Everything lies in a
+# refusals: a wrong signature, other permissions, a missing or foreign key, a wrong first key after a change. Everything lies in a
 # scratch folder with a bus of its own, the user's Flatpaks, keys and portals stay as they are. The
 # part with flatpak needs Linux and is left out elsewhere.
 set -euo pipefail
@@ -209,6 +209,10 @@ early() { "$tree/ci/release-flatpak.sh" key; }
 expect "the check before the builds takes the public key" early
 echo nonsense > "$public"
 refuse "it refuses a file that is no key" "not one key that can sign" early
+cp "$scratch/first.asc" "$public"
+echo nonsense > "$before"
+refuse "nor one in the place of the first key" "before-change.asc is not one key" early
+cp "$scratch/first.asc" "$before"
 rm "$public"
 refuse "it refuses to go on without the public key" "no public key" early
 cp "$scratch/first.asc" "$public"
@@ -298,6 +302,10 @@ else
     refuse "refuses a changed public key without its secret" "belongs to the public key" bash -c "cp '$scratch/second.asc' '$public'; '$tree/ci/release-flatpak.sh' sign 1.4.0 '$scratch/unsigned-1.4.0' none '$scratch/dist'"
     FLATPAK_NEXT_SIGNING_KEY=$(cat "$GH_STATE/FLATPAK_NEXT_SIGNING_KEY")
     export FLATPAK_NEXT_SIGNING_KEY
+    right=$FLATPAK_SIGNING_KEY
+    FLATPAK_SIGNING_KEY=$foreign
+    refuse "refuses a wrong first key beside the new one" "not the first key" sign 1.4.0 "$(packed 1.3.0)"
+    FLATPAK_SIGNING_KEY=$right
     expect "signs with both keys after a change" sign 1.4.0 "$(packed 1.3.0)"
     serve "$(packed 1.4.0)"
     expect "an app installed before the change updates" update
