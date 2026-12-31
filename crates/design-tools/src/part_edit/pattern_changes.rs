@@ -5,6 +5,7 @@ use assembly_module::{
     assembly::{Instance, InstanceTarget},
     AssemblyModule,
 };
+use model_cache::ModelCache;
 use modeling_module::{
     body::BodyId,
     expression::Parameter,
@@ -13,7 +14,6 @@ use modeling_module::{
         extrude::RegionSelection,
         pattern::{Pattern, PatternSource, MAX_COUNT},
     },
-    persistent_data::WalkCache,
     profile::{build_profile, Profile, ProfileRegion, RegionLookup, RegionRef},
     session_data::{BeforeDraft, Rollback, ShownSession, Splice},
     step_error::WalkError,
@@ -412,6 +412,7 @@ pub(super) fn shared(
 }
 
 fn missing(
+    cache: &ModelCache,
     view: &ProjectView,
     other: &ProjectView,
     data: DataId,
@@ -452,7 +453,7 @@ fn missing(
     let visible = copies(model);
     let final_step = active(&part).next_back().map(|s| s.id);
     let whole = instance.is_none_or(|i| matches!(i.target, InstanceTarget::Whole));
-    let cache = WalkCache::default();
+    let trials = cache.trials(data);
     let mut features = BTreeMap::new();
     let single = Regions::default();
     let mut lost = Vec::new();
@@ -484,7 +485,7 @@ fn missing(
                             hidden_parts: &BTreeSet::new(),
                         },
                         &inputs,
-                        Some(&cache.walk()),
+                        Some(&trials.walk()),
                     );
                     &before
                 };
@@ -509,7 +510,7 @@ fn missing(
                 hidden_parts: &BTreeSet::new(),
                 handle_drag: false,
             };
-            let boundary = part.build_shown_cached(session, &inputs, &cache.walk());
+            let boundary = part.build_shown_cached(session, &inputs, &trials.walk());
             absent = regions.absent(pattern, step.id, &copies(&boundary));
         }
         lost.extend(absent.into_iter().map(|index| (step.id, index)));
@@ -518,13 +519,14 @@ fn missing(
 }
 
 pub fn missing_copies(
+    cache: &ModelCache,
     view: &ProjectView,
     other: &ProjectView,
     data: DataId,
     built: &BuiltModel,
 ) -> Vec<MissingCopy> {
     let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) else {
-        return missing(view, other, data, built, None, None)
+        return missing(cache, view, other, data, built, None, None)
             .into_iter()
             .map(|(step, index)| MissingCopy {
                 instance: None,
@@ -559,9 +561,17 @@ pub fn missing_copies(
             model_cache::override_id(view, source, &item.overrides),
             prior.and_then(|i| model_cache::override_id(other, source, &i.overrides)),
         );
-        let lost = checked
-            .entry(key)
-            .or_insert_with(|| missing(view, other, source, &placed.source, Some(item), prior));
+        let lost = checked.entry(key).or_insert_with(|| {
+            missing(
+                cache,
+                view,
+                other,
+                source,
+                &placed.source,
+                Some(item),
+                prior,
+            )
+        });
         issues.extend(lost.iter().map(|&(step, index)| MissingCopy {
             instance: Some(item.id),
             source,

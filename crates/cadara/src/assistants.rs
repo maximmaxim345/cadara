@@ -18,6 +18,7 @@ use desktop_mcp::{
 use icara::theme::{DIMMED_INK, TEXT_ROW, TEXT_SMALL};
 use iced::widget::{column, row, text};
 use iced::Element;
+use std::time::Duration;
 use uuid::Uuid;
 
 texts::area!(pub(crate) words, "assistants");
@@ -79,8 +80,11 @@ impl Assistants {
         self.choice = None;
     }
 
-    pub const fn polling(&self) -> bool {
-        self.enabled() || self.revert.is_some()
+    /// How often to look for calls, `None` while there is nothing to look for. Calls come one
+    /// after another, so the next one is taken sooner. An answer wakes the app by itself.
+    pub fn polling(&self) -> Option<Duration> {
+        (self.enabled() || self.revert.is_some())
+            .then(|| Duration::from_millis(if self.auth.called_lately() { 20 } else { 100 }))
     }
 
     pub fn indicator(&self) -> String {

@@ -49,6 +49,8 @@ mod sketch_project;
 mod sketch_receipts;
 #[path = "assistant_typed_access/undeclared.rs"]
 mod undeclared;
+#[path = "assistant_typed_access/work_once.rs"]
+mod work_once;
 
 // Deliberately corrupt a trusted plan after its domain checks. The production
 // authority must still enforce the requested document, module and group count.
@@ -262,35 +264,46 @@ impl Window {
     }
 
     fn with_role(project: Project, role: Role) -> Self {
+        let mut window = Self::without_grant(project);
+        window.admit(role);
+        window
+    }
+
+    fn without_grant(project: Project) -> Self {
+        Self {
+            project,
+            cache: Arc::new(ModelCache::new(modules::kinds())),
+            auth: Authority::default(),
+            channel: Uuid::new_v4(),
+        }
+    }
+
+    /// Admits a new connection as `role` to the branch shown.
+    fn admit(&mut self, role: Role) {
         let reg = modules::registry();
-        let mut project = project;
-        let cache = Arc::new(ModelCache::new(modules::kinds()));
-        let mut auth = Authority::default();
-        let channel = Uuid::new_v4();
-        auth.connect(channel, "Writer".into());
+        self.channel = Uuid::new_v4();
+        self.auth.connect(self.channel, "Writer".into());
         let target = Target::new(
             "/private/scratch".into(),
             "Part".into(),
-            &project,
-            &cache,
-            &project.create_view(&reg).unwrap(),
+            &self.project,
+            &self.cache,
+            &self.view(),
         )
         .unwrap();
         let open = Open {
-            project: &mut project,
-            cache: &cache,
+            project: &mut self.project,
+            cache: &self.cache,
             reg: &reg,
         };
         if role == Role::Main {
-            auth.confirm_main(channel, &target, open, || true).unwrap();
+            self.auth
+                .confirm_main(self.channel, &target, open, || true)
+                .unwrap();
         } else {
-            auth.approve(channel, &target, role, open, || true).unwrap();
-        }
-        Self {
-            project,
-            cache,
-            auth,
-            channel,
+            self.auth
+                .approve(self.channel, &target, role, open, || true)
+                .unwrap();
         }
     }
 

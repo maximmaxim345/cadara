@@ -28,10 +28,11 @@ use branches::{Approval, Other};
 use desktop_mcp::policy::Selection;
 
 use desktop_mcp::policy::{text, Call, Error, Role, Section, Tool};
-use model_cache::{Halt, ModelCache, PartStep};
+use model_cache::{Begun, Halt, ModelCache, PartStep, Shelf};
 use modeling_module::expression::LengthUnit;
 use project::{
-    Access, Branch, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId,
+    Access, Branch, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource,
+    ProjectView, UserId,
 };
 use serde_json::{json, Value};
 use std::cell::OnceCell;
@@ -39,6 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const MAX_WORKERS: usize = 4;
@@ -123,6 +125,40 @@ pub struct Open<'a> {
     pub reg: &'a ModuleRegistry,
 }
 
+/// The models built for one grant, or for one revert, kept until it ends. The
+/// window takes them when it shows the same state, and goes on doing so after.
+/// The other way there is only the [`Begun`] taken when a person approves, or
+/// starts the revert. Nothing an assistant can cause looks at the window again.
+pub struct Models {
+    shelf: Arc<Shelf>,
+    window: Weak<ModelCache>,
+}
+
+impl Models {
+    pub fn new(window: &Arc<ModelCache>, begun: Option<&Begun>) -> Self {
+        Self {
+            shelf: window.shelf(begun),
+            window: Arc::downgrade(window),
+        }
+    }
+
+    /// Those of a branch made from the one of `before`, where it holds `state`.
+    fn after(window: &Arc<ModelCache>, before: &Self, state: &ProjectView) -> Self {
+        Self {
+            shelf: window.shelf_after(&before.shelf, state),
+            window: Arc::downgrade(window),
+        }
+    }
+}
+
+impl Drop for Models {
+    fn drop(&mut self) {
+        if let Some(window) = self.window.upgrade() {
+            window.retire(&self.shelf);
+        }
+    }
+}
+
 /// What one approval allows on one branch. The grants of its other branches
 /// share the ID and nothing issued here, see `branches::Approval`.
 pub struct Grant {
@@ -138,6 +174,7 @@ pub struct Grant {
     version: usize,
     applied: BTreeSet<LogKey>,
     halts: HashMap<PartStep, Halt>,
+    models: Models,
     // The state an edit may build on. A read hands it out, and so does the
     // write that led to it.
     read: Option<Uuid>,
@@ -158,20 +195,21 @@ pub struct Grant {
 }
 
 impl Grant {
+    /// `target` as it is in `host`, with the `models` its calls begin with there.
     fn new(
         id: Uuid,
         target: Target,
         role: Role,
         author: UserId,
-        host: &Project,
-        cache: &ModelCache,
-        reg: &ModuleRegistry,
+        models: impl FnOnce(&Arc<ProjectView>) -> Models,
+        (host, cache, reg): (&Project, &Arc<ModelCache>, &ModuleRegistry),
     ) -> Result<Self, Error> {
         let (applied, files) = scope::branch_files(host, reg, target.branch)?;
         let mut unread = unread::Unread::default();
         let view = host
             .create_view_at(reg, target.branch, u64::MAX)
             .map_err(|_| Error::Failed)?;
+        let view = Arc::new(view);
         unread.refresh(&view, author);
         Ok(Self {
             start: None,
@@ -186,6 +224,7 @@ impl Grant {
             id,
             applied,
             halts: cache.halt_snapshot(),
+            models: models(&view),
             target,
             role,
             author,
@@ -198,11 +237,20 @@ impl Grant {
         })
     }
 
+    /// Refuses an edit of a grant that only looks.
+    fn check_role(&self, tool: &Tool) -> Result<(), Error> {
+        let writes = tool.writes() || matches!(tool, Tool::StageChunk { preview: false, .. });
+        if self.role == Role::View && writes {
+            return Err(Error::ReadOnly);
+        }
+        Ok(())
+    }
+
     /// Whether the branch is still there. Reads expire with what they showed.
     fn refresh(
         &mut self,
         host: &Project,
-        cache: &ModelCache,
+        cache: &Arc<ModelCache>,
         reg: &ModuleRegistry,
         shared: &Shared,
     ) -> Result<bool, Error> {
@@ -211,6 +259,8 @@ impl Grant {
         let halts = cache.halt_snapshot();
         if self.halts != halts {
             self.halts = halts;
+            // The models built so far may leave out other steps.
+            self.models = Models::new(cache, None);
             self.expire(expiry::Cause::Build);
         }
         let available = scope::available(host, &self.files);
@@ -240,6 +290,10 @@ impl Grant {
             self.files = scope::files(host, &view, &applied);
             self.unread.refresh(&view, self.author);
             self.available = scope::available(host, &self.files);
+            // Ideas still begin with the design as it was shared, whatever happened to it since.
+            if self.role != Role::Own {
+                self.models.shelf.retain(&view);
+            }
             self.applied = applied;
             self.target.branch_name.clone_from(&listed.name);
         }
@@ -304,9 +358,21 @@ pub struct Authority {
     // One strong reference per dispatched job. Only this window issues
     // them. Jobs retain their place across Stop and disable until they exit.
     slots: Arc<()>,
+    // When a channel last sent a call or was sent its answer.
+    called: Option<Instant>,
 }
 
 impl Authority {
+    /// Whether another call is likely to come soon.
+    pub fn called_lately(&self) -> bool {
+        self.called
+            .is_some_and(|called| called.elapsed() < Duration::from_secs(2))
+    }
+
+    pub fn note_call(&mut self) {
+        self.called = Some(Instant::now());
+    }
+
     pub fn connections(&self) -> impl Iterator<Item = &Connection> {
         self.connections.iter()
     }
@@ -384,6 +450,7 @@ impl Authority {
         reply: Value,
     ) {
         let generation = self.generation(channel);
+        self.note_call();
         if let Some(connection) = self.connection_mut(channel) {
             connection.reply = generation;
             listener.respond(channel, reply);
@@ -489,10 +556,21 @@ impl Authority {
             return Err(Error::Denied);
         }
         let author = UserId::new();
-        let shared = (target.branch, host.heads());
+        let from = target.branch;
+        let shared = (from, host.heads());
         let id = Uuid::new_v4();
+        // The one look at what the window built, on the branch the person approves.
+        let mut taken = None;
+        let models = |view: &Arc<ProjectView>| {
+            let begun = if role == Role::View {
+                cache.begun_of(view, from)
+            } else {
+                cache.begun_for_edits(Arc::clone(view), from)
+            };
+            Models::new(cache, Some(taken.insert(begun)))
+        };
         let grant = if role == Role::Own {
-            let start = start::Start::new(target.branch, BranchId::new());
+            let start = start::Start::new(from, BranchId::new());
             let mut replica = replica(host, author, &connection.label, target.branch);
             target.branch = start.own();
             let base = author_name(&connection.label);
@@ -510,14 +588,14 @@ impl Authority {
             // Everything that can fail does so before the project gets the branch.
             let entries = &replica.log()[host.log_len()..];
             changes::receive_checked(host, entries, reg, live, |trial| {
-                let mut grant = Grant::new(id, target, role, author, trial, cache, reg)?;
+                let mut grant = Grant::new(id, target, role, author, models, (trial, cache, reg))?;
                 grant.start = Some(start);
                 Ok(grant)
             })?
         } else {
-            Grant::new(id, target, role, author, host, cache, reg)?
+            Grant::new(id, target, role, author, models, (host, cache, reg))?
         };
-        connection.grant = Some(Approval::new(grant, shared));
+        connection.grant = Some(Approval::new(grant, shared, taken));
         Ok(())
     }
 
@@ -624,12 +702,7 @@ impl Authority {
         }
         let grant = approval.on(branch)?;
         if let Some((revision, request)) = call.edit() {
-            if grant.role == Role::View
-                && (call.tool().writes()
-                    || matches!(call.tool(), Tool::StageChunk { preview: false, .. }))
-            {
-                return Err(Error::ReadOnly);
-            }
+            grant.check_role(call.tool())?;
             if let Some(last) = grant
                 .last
                 .as_ref()
@@ -681,6 +754,7 @@ impl Authority {
             project.allow_material_library();
         }
         Ok(Dispatch::Run(Box::new(Work {
+            planner: planner((grant.id, branch), grant.read, &tool),
             _slot: Arc::clone(&self.slots),
             _of_one: Arc::clone(&connection.running),
             export: grant.start_export(&tool)?,
@@ -696,6 +770,7 @@ impl Authority {
             version: grant.version,
             halts: grant.halts.clone(),
             signature: (grant.author, author_name(&connection.label)),
+            shelf: Arc::clone(&grant.models.shelf),
             project,
         })))
     }
@@ -868,6 +943,17 @@ fn preflight(value: &Value) -> Result<(), Error> {
         .ok_or(Error::TooLarge)
 }
 
+/// Who plans `tool` for `grant` on `branch` in the state `read` names: the same for a preview and the edit
+/// after it, and never the same for two writes, since a write ends its revision. Items an edit
+/// makes are named after them, so nothing a grant may not read goes into their names.
+fn planner((grant, branch): (Uuid, BranchId), read: Option<Uuid>, tool: &Tool) -> UserId {
+    let (Some(read), Tool::Batch { operations, .. }) = (read, tool) else {
+        return UserId::new();
+    };
+    let plan = format!("{} {read} {operations:?}", branch.uuid());
+    UserId::from_uuid(Uuid::new_v5(&grant, plan.as_bytes()))
+}
+
 fn author_name(label: &str) -> String {
     format!("{} {label}", texts::untranslated("Assistant"))
 }
@@ -906,6 +992,8 @@ pub struct Work {
     halts: HashMap<PartStep, Halt>,
     /// Who the assistant writes comments as. A batch has an author of its own.
     signature: (UserId, String),
+    planner: UserId,
+    shelf: Arc<Shelf>,
     project: Project,
 }
 
@@ -1023,9 +1111,9 @@ impl Work {
             + 'static,
         sync: impl FnOnce(&cap_std::fs::File) -> std::io::Result<()> + Send + 'static,
     ) -> Result<Worker, Error> {
-        Arc::get_mut(&mut cache)
-            .ok_or(Error::Failed)?
-            .inherit_halts(&self.halts);
+        let own = Arc::get_mut(&mut cache).ok_or(Error::Failed)?;
+        own.inherit_halts(&self.halts);
+        own.build_on(&self.shelf);
         let (send, done) = channel();
         let worker = Worker {
             done,
@@ -1038,6 +1126,7 @@ impl Work {
                 sync,
                 |project, tool| execute(project, tool, &cache, new_document_length),
             ));
+            workspace_kit::background::wake();
         });
         Ok(worker)
     }
@@ -1051,12 +1140,17 @@ impl Work {
     ) -> Completion {
         let tool = &self.tool;
         let project = &mut self.project;
+        // Overridden builds an earlier call left count for as many different values as it tried.
+        if let Ok(committed) = project.create_view(&modules::registry()) {
+            cache.retain(&committed);
+        }
         let start = project.log_len();
         let author = project.user();
         let branch = project.current_branch();
         let typed = typed::operations(tool);
         let before = (typed.is_none() && (tool.writes() || matches!(tool, Tool::Batch { .. })))
             .then(|| project.create_view(&modules::registry()));
+        let (planner, keys) = (self.planner, &self.keys);
         let mut picks = Vec::new();
         let mut file = None;
         let answered = if tool.replies().is_empty() {
@@ -1073,7 +1167,7 @@ impl Work {
             file = Some(stage.run(project, cache, sync));
             Ok(Value::Null)
         } else if let Some((operations, preview)) = typed {
-            typed::apply(project, cache, operations, preview, &self.keys)
+            typed::apply(project, cache, operations, preview, planner, keys)
         } else if let (Tool::History { offset }, Some(keys)) = (tool, self.batches) {
             super::design::history(project, &modules::registry(), *offset, &keys)
         } else if let (Tool::Branches { offset }, Some(listed)) = (tool, self.listed) {

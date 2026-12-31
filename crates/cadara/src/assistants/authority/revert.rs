@@ -1,6 +1,6 @@
 //! One compensating session. History identity survives a save, unlike a grant or an undo stack.
 use super::super::design::{batch, extrusion};
-use super::{changes, Error, Target};
+use super::{changes, Error, Models, Target};
 use design_tools::BranchLibrary;
 use desktop_mcp::policy::{Operation, StepTarget};
 use model_cache::{Halt, ModelCache, PartStep};
@@ -267,22 +267,26 @@ pub struct Revert {
     halts: HashMap<PartStep, Halt>,
     files: BTreeSet<project::AttachmentId>,
     receiver: Receiver<Result<Vec<LogEntry>, Error>>,
+    _models: Models,
 }
 
 impl Revert {
     pub fn start(
         target: Target,
         host: &Project,
-        source: &ModelCache,
+        source: &Arc<ModelCache>,
         mut cache: Arc<ModelCache>,
         key: LogKey,
     ) -> Result<Self, Error> {
         let halts = source.halt_snapshot();
-        Arc::get_mut(&mut cache)
-            .ok_or(Error::Failed)?
-            .inherit_halts(&halts);
-        let files = host.missing_attachments();
         let project = host.fork_replica(UserId::new());
+        let shown = project.create_view(&modules::registry()).ok();
+        let begun = shown.map(|shown| source.begun_of(&shown, project.current_branch()));
+        let models = Models::new(source, begun.as_ref());
+        let own = Arc::get_mut(&mut cache).ok_or(Error::Failed)?;
+        own.inherit_halts(&halts);
+        own.build_on(&models.shelf);
+        let files = host.missing_attachments();
         let (send, receiver) = channel();
         workspace_kit::background::spawn_kernel_work(move || {
             let _ = send.send(proposal(project, key, &cache));
@@ -293,6 +297,7 @@ impl Revert {
             halts,
             files,
             receiver,
+            _models: models,
         })
     }
 

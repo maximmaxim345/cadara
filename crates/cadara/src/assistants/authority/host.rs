@@ -229,6 +229,7 @@ impl App {
             }
         }
         for request in requests {
+            auth.note_call();
             let channel = request.channel.id;
             if listener.is_live(channel) {
                 match self.start_assistant_call(auth, listener, channel, request.value) {
@@ -310,7 +311,7 @@ impl App {
                 // exclusions and build notes, never the host's drafts.
                 let (job, branch) = (work.job(), work.branch());
                 let worker = work.spawn(
-                    self.builds.model_cache(),
+                    self.builds.assistant_cache(),
                     self.new_document_length,
                     design::execute,
                 )?;

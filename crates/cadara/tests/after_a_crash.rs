@@ -16,6 +16,7 @@ use project::{ChangeBuilder, DataId, Project};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use storage::files::{deserialize_project, unarchive_project};
 use uuid::Uuid;
@@ -225,6 +226,34 @@ fn placed_in_an_assembly(project: &mut Project, part: DataId) -> DataId {
     data.apply_persistent(AssemblyTransaction::AddInstance(instance), &mut changes);
     project.apply_changes(changes, &reg).unwrap();
     stand
+}
+
+#[test]
+fn closing_the_window_leaves_out_no_step_only_an_assistant_builds() {
+    let (project, knob, _, (step, _)) = knob_in_an_assembly();
+    let view = Arc::new(project.create_view(&modules::registry()).unwrap());
+    let shells = [true, false].map(|assistant| {
+        let shell = ShellHarness::new();
+        let (cache, view) = (shell.new_cache(assistant), Arc::clone(&view));
+        std::thread::spawn(move || cache.built(&view, knob));
+        shell
+    });
+    let step = step.to_string();
+    for shell in &shells {
+        let root = shell.projects_dir();
+        eventually("the build notes the step", || {
+            notes(root).iter().any(|note| note.contains(&step))
+        });
+    }
+    // From 2 s on the notice of a build offers Stop.
+    std::thread::sleep(Duration::from_millis(2100));
+    let left = shells.map(|mut shell| {
+        assert!(shell.close_window());
+        left_over(shell.projects_dir()).len()
+    });
+    assert_eq!(left, [0, 1]);
+    // SAFETY: the test wrote nothing that needs a teardown.
+    unsafe { libc::_exit(0) }
 }
 
 /// Runs in a process of its own: opens the part and crashes while the kernel builds [`PATTERN`].

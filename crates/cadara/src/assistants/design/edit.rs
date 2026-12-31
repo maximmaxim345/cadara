@@ -89,7 +89,10 @@ impl Adjustment<'_> {
         let before = inspect::parameter(old, &values);
         let original = inspect::build(cache, view, data)?;
         let mut changes = ChangeBuilder::from(view.as_ref());
-        for tx in parameter_edits(view, self.document, self.parameter, self.value, unit)?.1 {
+        let (_, edits) = cache.trying(data, || {
+            parameter_edits(view, self.document, self.parameter, self.value, unit)
+        })?;
+        for tx in edits {
             changes.push(Change::new_transaction::<ModelingModule>(data, tx));
         }
         project

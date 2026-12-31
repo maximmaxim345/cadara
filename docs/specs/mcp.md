@@ -1239,6 +1239,25 @@ can restore them.
 A failure can include a zero-based `operation_index` alongside `code`
 and `next`.
 
+What an earlier call on the same branch built is not built again, and neither is
+what the window had built of the branch you granted when the grant started: a preview,
+its write and a render share the model of the same state, the window takes it
+too, and an edit at the end of a long Part builds only its own step. What the
+user changes later is built once more for the assistant, whose calls never look
+at the window's models. A further branch from the shared design starts with the
+same models as the first one, kept as they were at the approval until access
+ends. One from another branch of the assistant starts with what the assistant
+built there.
+
+The time of a call doesn't tell the assistant what other branches and open
+dialogs hold. The walk of a Part that its edits go on from is never taken from
+the window. So a connection that may edit walks each Part it looks at once by
+itself, from nothing and in the background, in the design you granted. An edit
+sent before that is done waits for the steps it needs. On a Part with 60
+detailed steps this takes up to 17 seconds, once per approval, and later edits
+take one or two. One Part is walked at a time, the walks of the four Parts used
+last are kept, and all of it ends with access.
+
 For a request too large for one 64 KiB input, stage up to 256 operations
 in total. Keep one job per branch. Repeat a chunk only with identical
 contents. Finalizing starts a background check and commits on success

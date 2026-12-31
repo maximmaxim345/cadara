@@ -8,10 +8,10 @@ use super::{
     wire, BuiltModel, Error, ModelingOperation, PersistentData, Sketch, Step,
 };
 use assembly_module::assembly::Instance;
+use model_cache::{ModelCache, Trials};
 use modeling_module::{
     expression::Parameter,
     operation::extrude::{ExtrudeMode, RegionSelection, ADDS_NOTHING, REMOVES_NOTHING},
-    persistent_data::WalkCache,
     profile::{build_profile, too_busy_for_regions, Profile, ProfileRegion, RegionRef},
     session_data::{BeforeDraft, Rollback, ShownDraft, ShownSession, Splice},
     step_error::{ProfileError, WalkError},
@@ -163,7 +163,7 @@ fn changes_stock(
     step: &Step,
     picks: Vec<RegionRef>,
     inputs: &Inputs<'_>,
-    cache: &WalkCache,
+    trials: &Trials,
 ) -> bool {
     let mut single = step.clone();
     let regions = match &mut single.operation {
@@ -185,7 +185,7 @@ fn changes_stock(
             handle_drag: false,
         },
         inputs,
-        &cache.walk(),
+        &trials.walk(),
     );
     // The preview can contain the cutter even when it misses every
     // body. The walk tests actual overlap before applying the cut.
@@ -198,17 +198,17 @@ fn changes_stock(
 
 struct Checks<'a> {
     inputs: Inputs<'a>,
-    cache: WalkCache,
+    trials: Trials,
     faces: Option<Faces>,
     profiles: BTreeMap<Uuid, Profile>,
     remaining: usize,
 }
 
 impl<'a> Checks<'a> {
-    fn new(view: &'a ProjectView, data: DataId, model: &'a BuiltModel) -> Self {
+    fn new(trials: Trials, view: &'a ProjectView, data: DataId, model: &'a BuiltModel) -> Self {
         Self {
             inputs: Inputs::of(view, data, model),
-            cache: WalkCache::default(),
+            trials,
             faces: None,
             profiles: BTreeMap::new(),
             remaining: profiles::MAX_PROFILE_WORK,
@@ -225,7 +225,7 @@ impl<'a> Checks<'a> {
                 hidden_parts: &BTreeSet::new(),
             },
             &self.inputs,
-            Some(&self.cache.walk()),
+            Some(&self.trials.walk()),
         );
         let after = &self.inputs.model.shape;
         after.is_closed_solid()
@@ -307,7 +307,7 @@ impl<'a> Checks<'a> {
             if exact {
                 self.remaining = self.remaining.checked_sub(1).ok_or(Error::TooLarge)?;
             }
-            if !changes_stock(part, step, group, &self.inputs, &self.cache) {
+            if !changes_stock(part, step, group, &self.inputs, &self.trials) {
                 missed.push(json!(key));
             }
         }
@@ -316,12 +316,12 @@ impl<'a> Checks<'a> {
 }
 
 pub fn missing_regions(
+    cache: &ModelCache,
     view: &ProjectView,
     other: &ProjectView,
     data: DataId,
     model: &BuiltModel,
-    instance: Option<&Instance>,
-    counterpart: Option<&Instance>,
+    (instance, counterpart): (Option<&Instance>, Option<&Instance>),
     baseline: bool,
 ) -> Result<Vec<(Uuid, Value)>, Error> {
     let Some(source) = view.open_data_by_id::<ModelingModule>(data) else {
@@ -330,7 +330,7 @@ pub fn missing_regions(
     if !active(source.persistent).any(|s| Section::of(&s.operation).is_some()) {
         return Ok(Vec::new());
     }
-    let mut checks = Checks::new(view, data, model);
+    let mut checks = Checks::new(cache.trials(data), view, data, model);
     let part = effective(source.persistent, instance);
     let other_source = other.open_data_by_id::<ModelingModule>(data);
     // A deleted or suppressed feature can no longer introduce a missed cut.
@@ -407,7 +407,7 @@ pub fn check_profile_result(
     if model.bodies.is_empty() || model.shape.is_null() || !model.shape.is_valid() {
         return Err(Error::Failed);
     }
-    let mut checks = Checks::new(view, data, model);
+    let mut checks = Checks::new(Trials::current(), view, data, model);
     if model.warnings.iter().any(|w| w.step == id)
         || !checks.misses(part, step, &section)?.is_empty()
     {

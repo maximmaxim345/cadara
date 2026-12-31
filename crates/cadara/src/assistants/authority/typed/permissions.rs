@@ -369,13 +369,16 @@ pub(super) fn check_group(
         return Err(Error::Denied);
     }
     let declared = effects::declared(view, library, op, seed, group).ok_or(Error::Denied)?;
-    if !proven(before, (document, data), op, seed, &declared) {
+    let proven = || proven(before, (document, data), op, seed, &declared);
+    if !before.cache.trying(data, proven) {
         return Err(Error::Denied);
     }
     // A material changes nothing a model is built from.
     let material = matches!(op, Operation::PartEdit { edit, .. } if edit.writes_library());
     if !material && view.open_data_by_id::<ModelingModule>(data).is_some() {
-        modeling::check_budget(view, data, group)?;
+        before
+            .cache
+            .trying(data, || modeling::check_budget(view, data, group))?;
     }
     Ok(())
 }

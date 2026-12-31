@@ -76,10 +76,10 @@ pub fn landings() -> impl Stream<Item = ()> {
     woken
 }
 
-/// Runs `work` on a thread of its own that [`exit`] counts like a build thread.
+/// Runs `work` the user waits for on a thread of its own that [`exit`] counts like a build thread.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn spawn_kernel_work(work: impl FnOnce() + Send + 'static) {
-    native::spawn_counted(Box::new(work));
+    native::spawn(Box::new(work));
 }
 
 /// Ends the process, without the teardown of the kernel's statics while a
@@ -136,7 +136,7 @@ mod native {
         }
     }
 
-    fn spawn(work: Box<dyn FnOnce() + Send>) {
+    pub fn spawn(work: Box<dyn FnOnce() + Send>) {
         spawn_counted(Box::new(move || {
             user_initiated();
             work();
@@ -169,6 +169,23 @@ mod native {
         });
     }
 
+    /// Lets the threads of [`spawn`] go before the calling thread. On macOS a new thread is behind them already.
+    #[cfg_attr(target_os = "macos", allow(clippy::missing_const_for_fn))]
+    fn behind() {
+        #[cfg(target_os = "linux")]
+        // SAFETY: Linux changes only the calling thread, and may refuse.
+        unsafe {
+            libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+        }
+        #[cfg(windows)]
+        // SAFETY: the call only changes the priority of the calling thread.
+        unsafe {
+            use windows_sys::Win32::System::Threading as threads;
+            let priority = threads::THREAD_PRIORITY_BELOW_NORMAL;
+            threads::SetThreadPriority(threads::GetCurrentThread(), priority);
+        }
+    }
+
     /// Gives the calling thread the priority of work the user waits for, which new threads lack on macOS.
     #[cfg_attr(not(target_os = "macos"), allow(clippy::missing_const_for_fn))]
     fn user_initiated() {
@@ -182,6 +199,13 @@ mod native {
     impl model_cache::Background for Threads {
         fn spawn(&self, build: Box<dyn FnOnce() + Send>) {
             spawn(build);
+        }
+
+        fn spawn_behind(&self, walk: Box<dyn FnOnce() + Send>) {
+            spawn_counted(Box::new(move || {
+                behind();
+                walk();
+            }));
         }
 
         fn landed(&self) {

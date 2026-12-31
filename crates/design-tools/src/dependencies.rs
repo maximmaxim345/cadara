@@ -285,7 +285,7 @@ fn issues(
             message: edited.then(|| error.to_string()),
         });
     }
-    profiles::collect(view, other, data, baseline, &built, &mut issues)?;
+    profiles::collect(cache, view, other, data, baseline, &built, &mut issues)?;
     if edited {
         notes(view, other, data, &built, &mut issues)?;
         let mut names = None;
@@ -298,7 +298,7 @@ fn issues(
             issue.message = None;
         }
     }
-    for copy in crate::part_edit::missing_copies(view, other, data, &built) {
+    for copy in crate::part_edit::missing_copies(cache, view, other, data, &built) {
         let evidence = json!([copy.source, copy.step, copy.index]);
         issues.push(match copy.instance {
             Some(id) => Issue::item("pattern_copy", id, evidence),
@@ -309,7 +309,7 @@ fn issues(
             },
         });
     }
-    for cut in crate::part_edit::missing_cutters(view, other, data, &built) {
+    for cut in crate::part_edit::missing_cutters(cache, view, other, data, &built) {
         let evidence = json!([cut.source, cut.step, cut.tool]);
         issues.push(match cut.instance {
             Some(id) => Issue::item("combine_cutter", id, evidence),

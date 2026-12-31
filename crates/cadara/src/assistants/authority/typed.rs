@@ -27,7 +27,7 @@ use modeling_module::{
 };
 use project::{
     ApplyError, Change, ChangeBuilder, DataId, DocumentId, LogEntry, LogPayload, ModuleRegistry,
-    Project, ProjectSource, ProjectView, WriteRefusal,
+    Project, ProjectSource, ProjectView, UserId, WriteRefusal,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -139,6 +139,7 @@ pub(super) fn apply(
     cache: &ModelCache,
     operations: &[Operation],
     preview: bool,
+    planner: UserId,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Value, Error> {
     // Schema and discovery leave these out. A caller can still name one.
@@ -153,11 +154,14 @@ pub(super) fn apply(
     // may move other placements, but only those exact corrections may travel.
     let mut writes = Vec::new();
     let mut ends = Vec::new();
+    // New items are named after the planner, so a write names those of its
+    // preview alike and takes the models built for that.
+    let replica = project.fork_replica(planner);
     let mut aliases = aliases::Aliases::default();
     // The groups that passed, for the plans the check makes itself.
     let mut checked = project.fork_replica(project.user());
     let (result, groups) = batch::plan_checked(
-        project,
+        &replica,
         &reg,
         cache,
         operations,
@@ -166,7 +170,7 @@ pub(super) fn apply(
         |view, op, output, group| {
             let index = ends.len();
             let requested = operations.get(index).ok_or(Error::Denied)?;
-            let seed = batch::seed(project, index)?;
+            let seed = batch::seed(&replica, index)?;
             let before = Before {
                 project: &checked,
                 view,
@@ -205,7 +209,7 @@ pub(super) fn apply(
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;
     permissions::check_final(&after, cache, &writes, &BTreeSet::new())?;
     // Prove the inverse actually replays before promising a reversible edit.
-    let mut trial = project.fork_replica(project::UserId::new());
+    let mut trial = project.fork_replica(UserId::new());
     reverse(
         &mut trial,
         &reg,
@@ -363,7 +367,7 @@ pub(super) fn compensate(
     }
     let current = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
     preserve.protect_history(project, reg, key, &ids, (&before, &after), &current)?;
-    let mut trial = project.fork_replica(project::UserId::new());
+    let mut trial = project.fork_replica(UserId::new());
     let start = trial.log_len();
     let undo = reverse(&mut trial, reg, &before, &after, edits, &preserve)?;
     if undo.is_empty() {

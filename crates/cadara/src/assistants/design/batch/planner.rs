@@ -277,6 +277,8 @@ impl Trial<'_> {
                 .map_err(|_| Error::Failed)?,
         );
         let seed = seed(&self.project, index)?;
+        // An earlier edit made this state, and nobody sees it.
+        let between = (index > 0 && edits_part(&op)).then(|| self.cache.between());
         let next = match &op {
             Operation::PartEdit { edit, .. } if edit.writes_library() => {
                 self.plan_library(&current, place, edit, seed)?
@@ -288,7 +290,8 @@ impl Trial<'_> {
                     self.check_picks(data, host.map(|(host, _)| host))?;
                 }
                 self.edited.insert(data);
-                let (writes, id, mut result) = self.plan_part(&current, data, &op, seed)?;
+                let plan = || self.plan_part(&current, data, &op, seed);
+                let (writes, id, mut result) = self.cache.trying(data, plan)?;
                 if let Some((_, assembly)) = host {
                     // Every one of them shows the part as it is now, with its own overrides.
                     let placed = assembly.instances().iter();
@@ -356,6 +359,7 @@ impl Trial<'_> {
         }
         // Check the concrete targets while the same intermediate view is live.
         check(&current, &op, next.id, &next.writes)?;
+        drop(between);
         self.apply(&current, &next.writes)?;
         self.check_feature(&op, next.id)?;
         self.record(index, &next);
@@ -386,6 +390,13 @@ fn unchanged() -> Error {
     ))
 }
 
+const fn edits_part(op: &Operation) -> bool {
+    matches!(
+        op,
+        Operation::PartEdit { .. } | Operation::SketchEdit { .. }
+    )
+}
+
 pub fn plan_checked(
     project: &Project,
     registry: &ModuleRegistry,
@@ -412,9 +423,12 @@ pub fn plan_checked(
     let mut groups = Vec::new();
     let mut combined = ChangeBuilder::from(original.as_ref());
     for (index, op) in operations.iter().enumerate() {
+        // Nobody sees the Part between two edits of it, so it needs no triangles.
+        let between = (index + 1 < operations.len() && edits_part(op)).then(|| cache.between());
         let next = trial
             .step(op.clone(), index, &mut check)
             .map_err(|e| e.at(index))?;
+        drop(between);
         for write in &next.writes {
             combined.push(write.clone());
         }

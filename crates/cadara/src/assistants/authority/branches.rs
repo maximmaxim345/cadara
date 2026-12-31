@@ -2,11 +2,13 @@
 //! everything issued on it, so nothing of one branch is known on another.
 use super::{
     author_name, changes, json, preflight, replica, text, Authority, BranchId, Call, Error, Grant,
-    Listed, LogKey, ModuleRegistry, Open, Project, Role, Tool, Uuid, Value,
+    Listed, LogKey, Models, ModuleRegistry, Open, Project, Role, Tool, Uuid, Value,
 };
 use design_tools::commands::quoted;
 use desktop_mcp::policy::{IDEA, MAX_BRANCHES};
-use project::CreateBranchError;
+use model_cache::Begun;
+use project::{CreateBranchError, ProjectView};
+use std::sync::Arc;
 use texts::untranslated;
 
 texts::area!(words, "assistants");
@@ -18,13 +20,18 @@ pub struct Approval {
     current: BranchId,
     /// The branch the owner shared and its history then.
     shared: (BranchId, Vec<LogKey>),
+    /// What the window had built of the shared branch then, for the ideas made from it. The window
+    /// is never asked again, so none of them tells what the owner did meanwhile. `None` where no
+    /// idea can be made.
+    begun: Option<Begun>,
     /// Replies name their branch from the second one on, also once it is alone again.
     several: bool,
 }
 
 impl Approval {
-    pub(super) fn new(grant: Grant, shared: (BranchId, Vec<LogKey>)) -> Self {
+    pub(super) fn new(grant: Grant, shared: (BranchId, Vec<LogKey>), begun: Option<Begun>) -> Self {
         Self {
+            begun: begun.filter(|_| grant.role == Role::Own),
             current: grant.target.branch,
             branches: vec![grant],
             shared,
@@ -273,7 +280,8 @@ impl Authority {
                     .into(),
             ));
         }
-        let (from, taken) = match from.map(BranchId::from_uuid) {
+        let before = from.map(BranchId::from_uuid);
+        let (from, taken) = match before {
             Some(from) => (approval.on(from)?.target.branch, host.heads()),
             None => approval.shared.clone(),
         };
@@ -298,7 +306,14 @@ impl Authority {
         // Everything that can fail does so before the project gets the branch.
         let entries = &replica.log()[host.log_len()..];
         let grant = changes::receive_checked(host, entries, reg, live, |trial| {
-            let mut grant = Grant::new(id, target, Role::Own, author, trial, cache, reg)?;
+            let mut branches = approval.branches.iter();
+            let before = before.and_then(|id| branches.find(|g| g.target.branch == id));
+            let models = |view: &Arc<ProjectView>| match before {
+                Some(before) => Models::after(cache, &before.models, view),
+                None => Models::new(cache, approval.begun.as_ref()),
+            };
+            let open = (trial, cache, reg);
+            let mut grant = Grant::new(id, target, Role::Own, author, models, open)?;
             let front = approval.front();
             grant.start = front.start.as_ref().map(|s| s.of(branch, trial, reg));
             grant.unread.read_like(&front.unread);

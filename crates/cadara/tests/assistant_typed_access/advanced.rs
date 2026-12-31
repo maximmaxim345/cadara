@@ -52,7 +52,8 @@ fn round_sketch_and_solid_edits_reject_redirected_writes_then_revert_after_reope
     assert_eq!(w.project.log_len(), len);
     let request = Uuid::new_v4();
     let saved = w.batch(doc, &ops, false, request).unwrap();
-    assert_ne!(
+    // What a write adds has the IDs of its preview, so it takes the models built for that.
+    assert_eq!(
         saved["result"]["aliases"]["cone"],
         preview["result"]["aliases"]["cone"]
     );

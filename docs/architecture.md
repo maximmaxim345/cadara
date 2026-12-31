@@ -2987,6 +2987,39 @@ place of the page's start function. It is a crate of its own since
   `ProjectView` it was built on, and views share every data alike in them
   (section 2), so an old view that lives as long as the entries built on it
   costs the data changed since.
+- **Shelves of assistants** (`Shelf`, `crates/model-cache/src/shelf.rs`), one
+  per branch of an approval (and one for a Revert). The window takes from all
+  in use and from the three retired last (`RETIRED`). Every call of a grant
+  works on a disposable cache, whose builds and walks stay on the shelf for
+  the next call, bounded like the window's cache. The window takes any build
+  it lacks from its shelves. The other way there is one look per approval
+  (`ModelCache::begun_of`), when the person approves: the plain builds the
+  window showed of the shared design on its branch. No draft, no override by
+  itself, no build of another branch, not even one that would hold, and no
+  walk. The approval keeps this `Begun` until its last grant ends. The
+  first branch and every idea from the shared design begin with it
+  (`ModelCache::shelf`), and an idea from another branch of the assistant
+  begins with the shelf of that one (`ModelCache::shelf_after`), which holds
+  only what the assistant built itself. Nothing an assistant can cause looks
+  at the window again: not a new idea, not a deleted branch, not steps left
+  out or built again. So neither a result nor the time a call takes tells
+  whether another branch holds what the assistant tries. What the user changes
+  while a grant stands is built again for the grant, and a step the user
+  stopped is left out in the window only (`ModelCache::shared_halts`).
+  `ModelCache::work` counts builds, walked steps and meshes of the window and
+  its shelves together, and `work_once.rs` compares them for right and wrong
+  guesses.
+- **Walks ahead** (`Ahead`, `crates/model-cache/src/ahead.rs`), one per
+  approval that may edit, held by its `Begun` and its shelves. The first look
+  at a part has it walked in the shared design, from nothing and whatever the
+  window holds, since a walk lent by the window would tell what it built last.
+  One part at a time, behind the other build threads (`Background::spawn_behind`).
+  An edit borrows that walk like one kept on a shelf and waits only for the
+  steps they share (`WalkCache`). A part that still waits its turn is walked
+  at once when an edit needs it. The walks of the four parts used last are
+  kept, about 20 MB for one of 62 steps, and a look has each part walked only
+  once. They end with the approval, and with their part on a branch the
+  assistant works on itself.
 - **Builds of visited points** (`Copies`,
   `crates/model-cache/src/copies.rs`), one bound for all open projects: the
   builds only History's copies used, at most 96 and at most 384 MB, 128 MB
@@ -3322,8 +3355,13 @@ These descriptions never read a project or identify a connection. Only
 3. `policy` decodes the limited operation again in the window. A counted
    kernel worker runs `design` on a disposable `Project::fork_with_files`
    with an assistant author. Only referenced attachments added by
-   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes and
-   respects halted steps. A model image comes from a fresh mesh and the
+   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes,
+   respects halted steps and keeps its builds on the shelf of the grant
+   (`Shelf`, section 3.13). A preview and its write plan as the same user
+   (`planner` in `authority.rs`, made of the grant, its branch, the revision and the operations), so the steps they add have the same IDs and
+   share their models. The checks of sizes go on from the same walks
+   (`Trials`, `crates/model-cache/src/trials.rs`), and the steps between the
+   operations of a batch are built without a mesh (`ModelCache::between`). A model image comes from a fresh mesh and the
    thumbnail renderer. For `render`, `design/render.rs` projects the shown
    leaves into a temporary orthographic frame, preserving placement paths
    and body membership for focus. For a saved exploded view, the inspector

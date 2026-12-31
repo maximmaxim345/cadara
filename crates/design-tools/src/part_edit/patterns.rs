@@ -4,13 +4,13 @@ use super::{
     Edit, Error, ModelingOperation, PersistentData, Step, Target, Tx,
 };
 use design_commands::valid_distance_mm;
+use model_cache::Trials;
 use modeling_module::{
     body::BodyId,
     expression::{Parameter, Values},
     inputs::ProjectInputs,
     number::Input,
     operation::pattern::{Pattern, PatternSource, WorldAxis},
-    persistent_data::WalkCache,
     profile::{build_profile, too_busy_for_regions},
     session_data::{Rollback, ShownSession},
     tool::pattern,
@@ -333,7 +333,7 @@ impl ProjectInputs for Host<'_> {
 
 // Without the matching build of a placement, stop before each pattern up to
 // the last growing one. Check each source before the walk may multiply it.
-// A shared cache reuses the already checked leading steps.
+// The trials reuse the leading steps already built or checked.
 fn check_prefixes(
     part: &PersistentData,
     host: &[Parameter],
@@ -344,7 +344,7 @@ fn check_prefixes(
         return Err(Error::TooLarge);
     }
     let inputs = Host(host);
-    let cache = WalkCache::default();
+    let trials = Trials::current();
     let mut previous = Rollback::Start;
     let mut remaining = MAX_PREFIX_PATTERNS;
     for step in part.steps().iter().filter(|s| !s.suppressed) {
@@ -359,7 +359,7 @@ fn check_prefixes(
                 hidden_parts: &BTreeSet::new(),
                 handle_drag: false,
             };
-            let prefix = part.build_shown_cached(session, &inputs, &cache.walk());
+            let prefix = part.build_shown_cached(session, &inputs, &trials.walk());
             whole(&prefix)?;
             check_names(&prefix, demand.instances)?;
             if step.id == last {

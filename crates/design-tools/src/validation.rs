@@ -96,7 +96,9 @@ impl Trial<'_> {
         let next = after
             .open_data_by_id::<ModelingModule>(self.data)
             .ok_or(PlanError::Failed)?;
-        part_edit::check_placed_budget(self.view, self.data, self.part, next.persistent)?;
+        self.cache.trying(self.data, || {
+            part_edit::check_placed_budget(self.view, self.data, self.part, next.persistent)
+        })?;
         let built =
             inspection::build(self.cache, &after, self.data).map_err(|_| PlanError::Failed)?;
         let shape = geometry(&built);
