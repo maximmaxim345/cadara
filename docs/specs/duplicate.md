@@ -251,7 +251,10 @@ change, takes the copy back with Undo.
   saved in the copy later, also offline by someone else, lands in that
   one render setup and never makes a second.
 - The project's material library is project wide and not copied: the
-  copy's bodies name the same materials (`materials.md`).
+  copy's bodies name the same materials (`materials.md`). Those only a
+  merge brought are added to the library again before the copy is made, so
+  the copy keeps them when that merge is undone (`branches.md`
+  section 8). Someone who can only edit their own branch adds none.
 - The view seeded for the person duplicating (10.3A) is their user
   state, written beside the copy and not part of it
   (`history-semantics.md` section 9).

@@ -1088,6 +1088,27 @@ id.
   an `EnsureData` whose id is not the one derived for it, or whose module
   or owner does not fit its purpose. Otherwise it creates the
   data empty and joins it to its owner once.
+- The Undo of a merge takes back the creation the merge brought, and
+  replay skips a change of data that is missing. So a writer who adds a
+  material, a thread or a view writes `EnsureData` again unless the branch
+  keeps one (`Project::keeps_data`): one written on it, or one the branch
+  it was made from kept at the fork. A material always comes with it, in
+  its own entry. A thread and a view need it once per merge that made the
+  data, an entry of about 400 bytes of JSON. A body that takes a material
+  only a merge brought adds that material again too, with the values it
+  has, and so does the copy of a document for the materials its bodies
+  name. Someone who may not write the library adds none
+  (`a_guest_with_a_branch_of_their_own_keeps_all_of_it_when_main_undoes_the_merge`).
+  Whatever the order of writes, merges, Undo and Redo on two devices, what
+  was added on a branch shows there
+  (`what_was_added_on_a_branch_stays_there_in_random_histories`).
+  Replay did not change, so older builds read these entries, and a log an
+  older build wrote shows what it showed before. What an older
+  build writes after such a merge still goes with its Undo
+  (`undoing_a_merge_keeps_what_was_written_after_it`,
+  `undoing_a_merge_keeps_what_another_device_wrote_at_the_same_time`,
+  `undoing_a_merge_keeps_what_a_branch_made_from_it_brings_later`,
+  `comments_and_views_create_their_data_again_once_after_a_merge`).
 - A document's render setup holds its saved views. Saving a view on a
   document whose render setup the branch lacks creates it first, in the
   setup's scope, and the view, like a choice for it, is an entry in the
