@@ -143,6 +143,19 @@ pub(super) fn added(c: &Create) -> bool {
             Feature::ContourFlange(step) => other(c, step.curve.sketch),
             Feature::Flange(step) => (1..=MAX_PICKS).contains(&step.edges.len()),
             Feature::ConvertToSheet(step) => step.bends.len() <= MAX_STEP_FACES,
-            _ => false,
+            // `modeling::solid` and `permitted` check these themselves.
+            Feature::Sketch(_)
+            | Feature::Extrude(_)
+            | Feature::Revolve(_)
+            | Feature::Pattern(_)
+            | Feature::Sweep(_)
+            | Feature::Loft(_)
+            | Feature::Combine(_)
+            | Feature::Move(_)
+            | Feature::Scale(_)
+            | Feature::Datum(_)
+            // No command adds these.
+            | Feature::ReferenceImage(_)
+            | Feature::Import(_) => false,
         }
 }
