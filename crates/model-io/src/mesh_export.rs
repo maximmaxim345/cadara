@@ -137,26 +137,33 @@ fn source_volume(mesh: &MappedMesh) -> f64 {
 }
 
 impl Triangles {
-    /// Relative change from the volume returned by [`Self::of_with_volume`], after placement.
-    /// Returns `None` for invalid indices or a missing, nonpositive or non-finite volume.
+    /// The signed volume inside, in cubic millimeters. `None` without vertices, for invalid indices
+    /// and where it is not finite.
     #[must_use]
-    pub fn volume_error(&self, source: f64) -> Option<f64> {
+    pub fn volume(&self) -> Option<f64> {
         use glam::DVec3;
 
-        // Measure each mesh about a nearby vertex, also after a large translation.
+        // Measured about a nearby vertex, also after a large translation.
         let origin = DVec3::from(self.vertices.first()?.map(f64::from));
         let point = |index: u32| {
             let vertex = self.vertices.get(index as usize)?;
             Some(DVec3::from(vertex.map(f64::from)) - origin)
         };
-        let mut file = 0.;
+        let mut volume = 0.;
         for triangle in &self.triangles {
             let [a, b, c] = triangle.map(point);
-            file += a?.dot(b?.cross(c?));
+            volume += a?.dot(b?.cross(c?));
         }
-        file /= 6.;
-        (source > 0. && source.is_finite() && file > 0. && file.is_finite())
-            .then(|| (file - source).abs() / source)
+        volume /= 6.;
+        volume.is_finite().then_some(volume)
+    }
+
+    /// Relative change from the volume returned by [`Self::of_with_volume`], after placement.
+    /// Returns `None` for invalid indices or a missing, nonpositive or non-finite volume.
+    #[must_use]
+    pub fn volume_error(&self, source: f64) -> Option<f64> {
+        let file = self.volume()?;
+        (source > 0. && source.is_finite() && file > 0.).then(|| (file - source).abs() / source)
     }
 }
 

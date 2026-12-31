@@ -295,10 +295,13 @@ belong, and nothing in the slicer brings that back.
 
 ## Mesh accuracy
 
-STL, 3MF, OBJ and 3D print check each body at the chosen quality, after moving it
-into place. An open mesh, a flat triangle or a volume change above 0.1% from
-rounding stops the export before it replaces a file. A thin part far from the
-origin can lose its thickness this way.
+The numbers in STL, 3MF and OBJ files get coarser the farther a body lies from
+the origin, so a thin part far out can lose its thickness. STL, 3MF, OBJ and 3D
+print compare the volume of each body before and after that rounding. A change
+above 5% stops the export before it replaces a file, and the message names the
+body when there are several. A body that touches itself along an edge, a flat
+triangle or a small gap does not stop it, since slicers take those. Assistants
+are held to more: a closed mesh without flat triangles, off by at most 0.1%.
 
 ## OBJ
 

@@ -22,7 +22,7 @@ pub(super) fn of(
     refinement: Refinement,
     progress: &Progress,
     mut extra_name_bytes: usize,
-    mut check: impl FnMut(f64, &Triangles) -> Result<(), ExportError>,
+    mut check: impl FnMut(&str, f64, &Triangles) -> Result<(), ExportError>,
 ) -> Result<Vec<Object>, ExportError> {
     let mut objects = Vec::new();
     add(
@@ -38,7 +38,7 @@ pub(super) fn of(
         .map(|object| {
             let mut bodies = Vec::with_capacity(object.bodies.len());
             for (volume, body) in object.bodies {
-                check(volume, &body.triangles)?;
+                check(&body.name, volume, &body.triangles)?;
                 bodies.push(body);
             }
             Ok(Object {
