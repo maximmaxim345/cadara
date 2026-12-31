@@ -81,6 +81,9 @@ Undo:
   which then undo with it from the assembly tab.
 - Typing an expression into an assembly dialog is a dialog edit like typing
   a value, accepted with the dialog.
+- A rename or delete also reaches the expression a sketch keeps of a deleted
+  dimension, so undoing that deletion brings the dimension back with the new
+  name or the value.
 - Known limit: undoing a rename or delete in the assembly tab takes back
   its rewrite of the inline parts, but not the edits made in their own
   tabs since. An inline part edit that typed the new name then reads a

@@ -330,7 +330,8 @@ impl<'a> ParameterTool<'a> {
     }
 
     /// Writes `to` in place of the parameter `from` into the overrides reading it and into the
-    /// inline parts that do, with their open drafts.
+    /// inline parts that do, with their open drafts. Also into the formula a sketch keeps of a
+    /// deleted dimension, as undoing the deletion brings back a dimension reading it.
     fn rewrite_uses(&self, writes: &mut HostWrites, from: &str, to: &str) {
         for instance in self.assembly.instances() {
             if !self.override_reads(instance, from) {
@@ -345,14 +346,20 @@ impl<'a> ParameterTool<'a> {
                 change: InstanceChange::SetOverrides(overrides),
             });
         }
-        for data in self.reading_parts(from) {
+        let reading = self.reading_parts(from);
+        for data in self.assembly.parts().iter().map(|part| part.data) {
             let Some(part) = self.view.open_data_by_id::<ModelingModule>(data) else {
                 continue;
             };
+            let reads = reading.contains(&data);
+            // Only a kept formula is left to read it, which must not find another parameter.
+            if !reads && part.persistent.parameters().iter().any(|p| p.name == to) {
+                continue;
+            }
             for change in part.persistent.outer_replaced(from, to) {
                 writes.part(data, change);
             }
-            if part.session_data.draft.is_some() {
+            if reads && part.session_data.draft.is_some() {
                 let change = PartSessionChange::ReplaceParameter {
                     from: from.to_owned(),
                     to: to.to_owned(),
