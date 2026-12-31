@@ -1316,7 +1316,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   of buttons that scrolls sideways (`icara::side_scroll`) does the same, also
   at its end.
 - A submenu opens when the mouse moves over its entry, and with a tap on it. A
-  finger that scrolls the menu opens none.
+  pointer that leaves it is on none of its entries, so letting go of a held
+  press there runs nothing. A finger that scrolls the menu opens none.
 - A list with nothing more to show the way the finger moves leaves it to the
   list around it, so a short list in a sheet scrolls the sheet.
 - A tap on the error or warning badge of a row (Design, Parts of an Assembly,
