@@ -343,7 +343,8 @@ thumbnail and an export, and also for a file the app wrote itself.
   assembly, as a number in their placement is broken or beyond 100,000 km:
   Wheel. …". A step for that part alone never uses the placement. Placements
   that only together lead beyond the limit leave the part without a shape in a
-  step for the whole file.
+  step for the whole file. The import dialog doesn't offer One Part when that
+  leaves no body at all, and an open Part refuses the file.
 - A part the file scales is checked again once it is scaled. So one far away can
   come in at its own size and be left out of the step that makes it larger.
 - A pick on a body that was left out is lost, and the step holding it says so. It
@@ -703,8 +704,8 @@ the new file like Part 2, compares every part and shows:
   its own `Replace file…` would, also one whose file was replaced alone. A
   renamed part is one gone and one new.
 - Parts damaged in the old file or in the new one don't keep the others from
-  taking it. The dialog names both kinds. A file all of whose parts are damaged
-  is refused.
+  taking it. The dialog names both kinds. A file that leaves every part without
+  a shape is refused.
 - A part the user gave a file that names it differently keeps that file. The
   dialog lists it, "Plate keeps plate_v2.step", with a box to take the new file
   instead, off by default. When that part can't be compared, the box can be

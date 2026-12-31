@@ -43,15 +43,22 @@ pub enum Asks {
 impl StepImport {
     pub fn new(target: StepTarget, file: StepFile) -> Self {
         let counts = step_import::counts(&file.outline);
-        Self {
+        let mut import = Self {
             id: Uuid::new_v4(),
             target,
             file,
-            asks: Asks::How {
-                counts,
-                as_assembly: counts.parts <= MANY_PARTS,
-            },
-        }
+            asks: Asks::Unit,
+        };
+        import.asks = Asks::How {
+            counts,
+            as_assembly: counts.parts <= MANY_PARTS || !import.fits_one_part(),
+        };
+        import
+    }
+
+    /// Whether anything has a shape where the file places it, which one Part shows it at.
+    const fn fits_one_part(&self) -> bool {
+        self.file.outline.bodies > 0
     }
 
     /// Asks for the unit of `file`, which names none.
@@ -93,8 +100,11 @@ impl App {
             StepImportMessage::Open(id) => self.open_step_import(id),
             StepImportMessage::Cancel(id) => self.step_imports.retain(|import| import.id != id),
             StepImportMessage::AsAssembly(as_assembly) => {
+                let one_part = self
+                    .shown_step_import()
+                    .is_some_and(StepImport::fits_one_part);
                 if let Some(Asks::How { as_assembly: a, .. }) = self.shown_asks_mut() {
-                    *a = as_assembly;
+                    *a = as_assembly || !one_part;
                 }
             }
             StepImportMessage::Unit(unit) => {
@@ -255,10 +265,11 @@ impl App {
         use iced::widget::{column, row, text};
 
         let choice = |label, becomes| {
+            let offered = becomes || import.fits_one_part();
             icara::segment_button(
                 label,
                 as_assembly == becomes,
-                Some(Message::StepImport(StepImportMessage::AsAssembly(becomes))),
+                offered.then_some(Message::StepImport(StepImportMessage::AsAssembly(becomes))),
             )
         };
         let line = |line: String| {

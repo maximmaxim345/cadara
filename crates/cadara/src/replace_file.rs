@@ -9,6 +9,7 @@ use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
 use model_io::step_import::replace::{files_before, Gone, GoneItem, Picks, Plan, PlanError, Use};
 use modeling_module::operation::import::{not_compared, Outline, Replacement, Revision};
+use modeling_module::step_error::ImportError;
 use project::{AttachmentId, DataId, DocumentId, ProjectView};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -140,7 +141,16 @@ impl FileReplace {
     }
 
     pub fn ready(&self) -> bool {
-        self.revisions().is_some()
+        self.revisions().is_some() && !self.leaves_nothing()
+    }
+
+    /// Whether every part of the Assembly would lose its shape.
+    fn leaves_nothing(&self) -> bool {
+        let new_parts = self.plan().map_or(0, |plan| plan.new_parts);
+        let revisions = self.revisions().unwrap_or_default();
+        new_parts == 0
+            && !revisions.is_empty()
+            && revisions.iter().all(|revision| revision.faces.after == 0)
     }
 
     /// Notes whether `item` is removed.
@@ -177,9 +187,13 @@ impl FileReplace {
             return Some(e.to_string());
         }
         let replaced = self.plan()?.steps(&self.taken);
-        replaced
+        let failed = replaced
             .filter_map(|replaced| self.compared.get(&replaced.replacement))
-            .find_map(|compared| compared.as_ref().err().cloned())
+            .find_map(|compared| compared.as_ref().err().cloned());
+        failed.or_else(|| {
+            self.leaves_nothing()
+                .then(|| ImportError::Numbers.to_string())
+        })
     }
 
     /// What Accept will do with the new file `outline` describes, such as
