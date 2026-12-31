@@ -246,3 +246,26 @@ fn a_delete_in_another_window_updates_the_rows_once_joined() {
         "once joined",
     );
 }
+
+/// Clicks the Projects tab.
+fn click_projects(shell: &mut ShellHarness) {
+    let tab = shell.text_bounds("Projects").expect("the tab shows");
+    shell.page_click(tab.center());
+}
+
+#[test]
+fn a_new_branch_renders_every_document_once_its_page_shows() {
+    let mut shell = table();
+    // The project page counts documents by name: Table, then Top.
+    for document in [3, 4] {
+        shell.msg(&format!("opendoc:{document}"));
+        shell.settle_page();
+        click_projects(&mut shell);
+    }
+    shell.msg("tab:1");
+    shell.settle_page();
+    shell.msg("branch:new:Tall");
+    shell.settle_page();
+    click_projects(&mut shell);
+    shows(&mut shell, &ALL, "on the new branch");
+}
