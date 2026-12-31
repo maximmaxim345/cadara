@@ -88,7 +88,7 @@ pub(super) fn part_gesture(
     };
     let at = gesture.position;
     match gesture.kind {
-        GestureKind::Tap | GestureKind::DoubleTap => {
+        GestureKind::Tap | GestureKind::DoubleTap { .. } => {
             // The second click of a double click would only take back the first.
             let hit = (picks.open && gesture.kind == GestureKind::Tap)
                 .then(|| part_at(state, mesh, at, bounds))

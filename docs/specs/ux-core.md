@@ -97,8 +97,9 @@ Shift.
   fits the scene, on a sketch region or curve it opens that sketch, on a
   face it opens the step that made the face and on a datum plane its
   Datum step, like a double click on its Design tree row
-  (`ViewRequest::OpenStep`). The second click
-  leaves the selection as the first made it. In sketch mode and while a
+  (`ViewRequest::OpenStep`). It opens
+  what lies where the first of the two was, and leaves the selection as that
+  made it. In sketch mode and while a
   field picks it is two clicks, except that with Select a double click on a
   polygon, a fillet or chamfer, or a pattern's or offset's copies or the
   sources only it copies opens its dialog

@@ -136,7 +136,9 @@ fn a_second_tap_nearby_and_soon_is_a_double_tap() {
     assert_eq!(tap(&mut r, start, 100.0), GestureKind::Tap);
     assert_eq!(
         tap(&mut r, start + Duration::from_millis(200), 104.0),
-        GestureKind::DoubleTap
+        GestureKind::DoubleTap {
+            first: Point::new(100.0, 100.0)
+        }
     );
     assert_eq!(
         tap(&mut r, start + Duration::from_millis(300), 104.0),

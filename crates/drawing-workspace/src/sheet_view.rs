@@ -536,7 +536,10 @@ impl SheetState {
                     .flatten();
                 return;
             }
-            (GestureKind::Tap | GestureKind::LongPress | GestureKind::DoubleTap, Some(tool)) => {
+            (
+                GestureKind::Tap | GestureKind::LongPress | GestureKind::DoubleTap { .. },
+                Some(tool),
+            ) => {
                 let line = (tool == Tool::Pick).then(|| self.line_at(at, pointer));
                 self.requests.push(SheetRequest::Clicked {
                     line: line.flatten(),
@@ -552,7 +555,7 @@ impl SheetState {
         }
         match gesture.kind {
             GestureKind::Tap | GestureKind::LongPress => self.selected = self.hit(at, pointer),
-            GestureKind::DoubleTap => match self.hit(at, pointer) {
+            GestureKind::DoubleTap { .. } => match self.hit(at, pointer) {
                 Some(item) => {
                     self.selected = Some(item);
                     self.requests.push(SheetRequest::Open(item));
