@@ -379,6 +379,7 @@ impl Drop for Peer {
         }
         self.connection.set_onconnectionstatechange(None);
         self.connection.set_onicegatheringstatechange(None);
+        self.connection.set_ondatachannel(None);
         self.connection.close();
     }
 }
@@ -414,6 +415,9 @@ impl Peer {
             weak(line, |line, _| line.drained()),
             weak(line, |line, _| line.look_state()),
             weak(line, |line, _| line.look_gathered()),
+            // Both sides know their channels, so no app of ours opens another. Each would stay in
+            // memory with its name.
+            weak(line, |line, _| line.end()),
         ];
         let messages = [
             weak(line, |line, event| {
@@ -432,6 +436,7 @@ impl Peer {
         }
         connection.set_onconnectionstatechange(Some(calls[3].as_ref().unchecked_ref()));
         connection.set_onicegatheringstatechange(Some(calls[4].as_ref().unchecked_ref()));
+        connection.set_ondatachannel(Some(calls[5].as_ref().unchecked_ref()));
         Ok(Self {
             connection,
             channels,
