@@ -536,6 +536,9 @@ suggestion bar can never disagree with the toolbar.
 - A two-finger undo notice shows above it. The card of a lesson or goal makes
   room for the notices there and for a sketch's prompt on Phone
   (`lessons.md` section 4.1).
+- On Wide and Medium every notice and the file banner center like the bar, in
+  the width right of the left column and a floating dialog. A dialog that
+  leaves them less than 440 px doesn't count.
 - A step accepted although it doesn't work, new or edited, says so in a notice
   there (`crates/part-workspace/src/failed_step.rs`), since otherwise only the
   red mark of its row does: "Fillet 1 doesn't work yet." and its error, with
