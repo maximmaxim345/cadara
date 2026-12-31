@@ -1040,14 +1040,23 @@ promise covers more than the bytes:
   warns to import the file again. A step saved before loses the bodies that lay
   in another file and warns, as only the picked file is kept. New steps set the
   flag (`attachments-and-step-import.md`).
-- Damaged parts of an imported file, an exception to the promise: a part of a STEP
-  file with a number that is none or above 1e10 (in mm) in its shape or its
-  placement comes in without its shape, also in a project saved before,
-  since such a shape can end the app or keep it busy for good.
-  An Import step of that part alone fails, and so do later steps that need the part.
-  A step that imports the whole file warns and keeps the other parts, whose names stay
-  as they were. The project opens, and nothing saved is lost
-  (`attachments-and-step-import.md`, "A damaged file").
+- Damaged parts of an imported file, an exception to the promise: a product of a
+  STEP file comes in without any of its solids when one of them holds a value
+  that is not finite or larger than 1e11 (lengths in mm), and so does each
+  placement that adds up to such a value with those around it. One that holds
+  such a value itself puts its product at the origin of its parent. This also
+  holds for a project saved before, since such a shape can end the app or keep
+  it busy for good. A step that imports the whole file warns and keeps the other
+  products, with the ids of their bodies, faces and edges. Bodies without a name
+  in the file may get another number in `Part N`. The step fails when nothing
+  whole is left, and so does a step that imports only that product. Later steps
+  on it fail. The project opens, and the file and all steps stay saved.
+- The limit of 1e11 (`LARGEST` in `crates/occara/cpp/step.cpp`): above it the
+  kernel hangs, crashes or takes all memory on some shapes, and below it lie the
+  largest map coordinates in mm, 6.1e10 for an east value with the zone number
+  in front. A lower limit takes parts out of saved projects. A higher one gives
+  parts back that a file replaced in the meantime saved no names for, and their
+  step fails (`import::ImportNames`). So either is a change of the format.
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until
