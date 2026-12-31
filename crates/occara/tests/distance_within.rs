@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use occara::geom::{Axis, Direction, PlaneAxis, Point, Transformation, Vector};
 use occara::shape::{AddableToWire, Edge, PlanarFace, Shape, ShapeType, Vertex, Wire};
+use wasm_bindgen_test::*;
 
 const REACH: f64 = 1e-6;
 
@@ -602,8 +603,9 @@ fn a_line_across_a_spline_of_any_degree_and_weight_is_found() {
     );
 }
 
-/// Compares lines of 1 to 10 meters that cross at an angle rounding hardly tells.
-fn compare_long_lines(seed: u64, pairs: usize) -> Compared {
+/// Lines of 1 to 10 meters that cross at an angle rounding hardly tells must be found as far apart as they are laid. How
+/// many `distance` finds depends on how the kernel was compiled: about half with fused multiply-adds, next to none without.
+fn check_long_lines(seed: u64, pairs: usize) -> Compared {
     let mut random = Random(seed);
     let mut compared = Compared::default();
     for pair in 0..pairs {
@@ -621,16 +623,34 @@ fn compare_long_lines(seed: u64, pairs: usize) -> Compared {
         let first = moved(&line(0.0, 0.0, a, b), &turn);
         let second = moved(&line(angle, gap, c, d), &turn);
         let what = format!("seed {seed}, pair {pair}, {long} long at {angle}, {gap} apart");
-        compared.compare(&first, &second, &what);
+        let within = first.distance_within(&second, REACH).unwrap();
+        if gap > REACH {
+            assert_eq!(within.value, f64::INFINITY, "{what}");
+            compared.farther += 1;
+            continue;
+        }
+        assert!((within.value - gap).abs() < 1e-10, "{what}: {within:?}");
+        for (shape, [x, y, z]) in [(&first, within.on_self), (&second, within.on_other)] {
+            let at = Shape::from_vertex(&Vertex::from_point(&Point::new(x, y, z)));
+            let off = shape.distance(&at).unwrap().value;
+            assert!(off < 1e-10, "{what}: {within:?} lies {off} off");
+        }
+        compared.near += 1;
     }
     compared
 }
 
-#[test]
+// On the web too, whose kernel has no fused multiply-adds.
+#[wasm_bindgen_test(unsupported = test)]
 fn long_lines_that_are_nearly_parallel_are_found_where_they_cross() {
     wasm_libc::init();
-    let compared = compare_long_lines(1, 400);
-    assert!(compared.near > 100 && compared.farther > 50, "{compared:?}");
+    for seed in 1..=5 {
+        let compared = check_long_lines(seed, 400);
+        assert!(
+            compared.near > 200 && compared.farther > 100,
+            "{compared:?}"
+        );
+    }
 }
 
 #[test]
