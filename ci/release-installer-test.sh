@@ -70,16 +70,28 @@ status=0
 wait "$window" || status=$?
 [ "$status" = 0 ] || fail "The app ended with status $status when it was asked to close."
 
-# The helper ends with the window, so another program without one stands in for a helper that hangs.
+# The helper ends with the window, so another program without one stands in for a helper that hangs,
+# and for the one of a copy from the zip package.
+mkdir "$dir/portable"
 cp "$(command -v sleep)" "$app/hinagata-mcp.exe"
+cp "$(command -v sleep)" "$dir/portable/hinagata-mcp.exe"
 "$app/hinagata-mcp.exe" 900 &
 helper=$!
+"$dir/portable/hinagata-mcp.exe" 900 &
+portable=$!
 sleep 2
-kill -0 "$helper" 2> /dev/null || fail "The stand-in for the helper did not run."
+kill -0 "$helper" "$portable" 2> /dev/null || fail "The stand-ins for the helper did not run."
+if run_setup busy; then fail "The installer went on while the helper was in use."; fi
+cmp -s "$app/hinagata.exe" "$dir/old/hinagata.exe" || fail "The installer changed the app while the helper was in use."
+kill -0 "$helper" 2> /dev/null || fail "The installer ended the helper that was in use."
+kill "$helper"
+wait "$helper" || true
 install update
 all_are new "after the update"
+kill -0 "$portable" 2> /dev/null || fail "The update ended the helper of another copy."
+kill "$portable"
+wait "$portable" || true
 [ "$(cat "$app/licenses/receipt.txt")" = mine ] || fail "The update removed a file of the user."
-if kill -0 "$helper" 2> /dev/null; then fail "The helper that hung still runs after the update."; fi
 "$ci/release-smoke.sh" start "$app/hinagata.exe" "$dir/updated"
 
 MSYS2_ARG_CONV_EXCL='*' "$app/unins000.exe" "${silent[@]}"

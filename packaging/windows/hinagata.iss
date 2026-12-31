@@ -30,10 +30,8 @@ CloseApplications=no
 OutputDir={#Output}
 OutputBaseFilename={#Name}
 
-[InstallDelete]
-; What an earlier version brought and this one may not.
-Type: filesandordirs; Name: "{app}\licenses"
-
+; A file that an earlier version brought and this one no longer does goes into [InstallDelete] by its own name.
+; A whole folder there would take files of the user with it.
 [Files]
 Source: "{#Source}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
@@ -63,7 +61,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Helper: String;
-  I, Code: Integer;
+  I: Integer;
 begin
   Result := '';
   while Runs(ExpandConstant('{app}\hinagata.exe')) do
@@ -72,16 +70,15 @@ begin
       Result := 'Hinagata is still open, so nothing was changed. Close it and start the installer again.';
       Exit;
     end;
-  // The assistant helper ends with the window. One that hangs is ended, which loses nothing, since it
-  // only passes messages on.
+  // The assistant helper ends with the window, and one that hangs or serves another copy of Hinagata with the
+  // assistant that started it. Nothing here ends it, the assistant may be in the middle of something.
   Helper := ExpandConstant('{app}\hinagata-mcp.exe');
-  for I := 1 to 20 do
-    if Runs(Helper) then
-    begin
-      if I = 10 then
-        Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM hinagata-mcp.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
-      Sleep(500);
-    end;
-  if Runs(Helper) then
-    Result := 'The assistant helper hinagata-mcp.exe is still running, so nothing was changed. Close your AI assistant and start the installer again.';
+  repeat
+    for I := 1 to 10 do
+      if Runs(Helper) then
+        Sleep(500);
+    if not Runs(Helper) then
+      Exit;
+  until SuppressibleMsgBox('Your AI assistant still uses Hinagata.' + #13#10#13#10 + 'Close the assistant, then click Retry.', mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY;
+  Result := 'Your AI assistant still uses Hinagata, so nothing was changed. Close the assistant and start the installer again.';
 end;
