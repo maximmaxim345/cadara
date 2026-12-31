@@ -1144,14 +1144,21 @@ dialog without UI, kept beside its caller's `StepDialog`: opening a new or
 committed step, its part number, edits and typed expressions as undo
 batches, the value a typed text stands for or why the dialog refuses it
 (`StepTool::evaluate`), the status of the draft's step, Accept, Cancel and
-Undo inside the draft. `src/tool/extrude.rs` holds the inputs of Extrude:
-its start, profiles from faces or regions, the End face or datum, the
-Extent choice, Flip and what still blocks Accept. `src/tool/hole.rs`
-says what Accept of a Hole waits for. `src/tool/sizes.rs`
-sizes a new step from its first picks. Every kind goes through the
-generic part. The inputs of the other kinds still live in
-`crates/part-workspace/src/` (section 3.8). Tests:
-`tests/extrude_tool.rs`.
+Undo inside the draft.
+
+**The inputs of a step.** `src/tool/<kind>.rs` holds the inputs of one kind:
+which ones the step has, what Accept still waits for, how a reference enters
+the step, what a new step starts with and what changing one input does to
+the others. `src/tool/inputs.rs` holds what the kinds have in common:
+`StepInput` names an input of any kind, `StepInput::of` and `missing` match
+every kind, so a new one has to say its inputs, and `hint`, `clear`, `take`,
+`take_plane` and `take_axis` hand on to the kind. The hints are in
+`texts/en/inputs.ftl`. The Part dialogs and the assistant commands of
+`design-tools` build their steps with these functions. Reading the view's
+picks into references stays in `crates/part-workspace/src/selection.rs`
+(section 3.8). `src/tool/sizes.rs` and `src/tool/last_sizes.rs` size a new
+step from the part and from the sizes accepted last. Tests:
+`tests/step_tools/`, and `tests/<kind>_tool.rs` for the longer ones.
 
 **The walk.** `PersistentData::build*` (`src/walk.rs`, with
 `src/walk/*.rs`) replays the steps into a `BuiltModel`
@@ -3573,9 +3580,9 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    3.9): the other tests of `crates/cadara/tests/` cover recovery, export
    and the baselines, those of `crates/storage/tests/` storage and
    autosave, and the crate exports only its workspace. `RefCell` caches
-   let `view` write state (`src/lib.rs`). Only Extrude and the Joint have
-   their rules in a tool with its own tests (section 3.2). The other
-   dialogs keep theirs in `part-workspace` and `assembly-workspace`.
+   let `view` write state (`src/lib.rs`). The inputs of the steps and the
+   Joint are in tools with their own tests (section 3.2). The other
+   dialogs of an Assembly keep theirs in `assembly-workspace`.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening and saving cost more the older a project is,
    whatever its size, and so does each import of a branch and each Undo of
@@ -3863,8 +3870,8 @@ keep it on its piece of a cut body, `picks_mut` there and
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
 - `tool.rs` (`StepTool::part_number`: which kinds get a part number,
-  `StepTool::seed_only_region`), and its inputs in a `tool/<kind>.rs` with
-  a `tests/<kind>_tool.rs` like `tool/extrude.rs` (section 3.3).
+  `StepTool::seed_only_region`), and its inputs in a `tool/<kind>.rs` and
+  `tool/inputs.rs` with a test in `tests/step_tools/` (section 3.3).
 
 **Files in `crates/part-workspace/src/`:**
 
@@ -3872,7 +3879,7 @@ keep it on its piece of a cut body, `picks_mut` there and
   (`CREATE_TOOLS`, `search_names`), `tool_fit.rs` (`takes`).
 - `params.rs` (`new_step_operation`, `update_params` and its
   `DraftMessage`s), `draft.rs` (`add_draft_step`, `start_values`),
-  `dialogs.rs` (`param_dialog`, `missing_field`).
+  `dialogs.rs` (`param_dialog`).
 - `selection.rs`: its pick fields and how a selection fills them, and
   `lost_picks.rs` for a field that holds a list of picks
   (section 3.8).
@@ -4287,7 +4294,8 @@ Exercise it over stdio and against the real window with scratch projects
 project storage and the debug driver.
 
 **Extension point.** The tools of section 3.2 for the step dialogs and
-the assembly dialogs, whose inputs are there for Extrude and the Joint.
+the assembly dialogs, whose inputs are there for every kind of step and the
+Joint.
 Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
 `model-mesh`, `scene`, `storage`, `view-lines`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
@@ -4311,9 +4319,9 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   and a draft is edited through `SessionChange`
   (`crates/modeling-module/src/session_data.rs`). `StepTool` and
   `ItemTool` give the changes a dialog writes (`tool::record` records
-  them), with Extrude and the Joint complete and the other kinds' inputs
-  still in the workspace crates (sections 3.3 and 3.4). `DrawingTool` gives
-  every edit of a drawing (section 3.8).
+  them), with the inputs of every kind of step and of the Joint (sections 3.3
+  and 3.4). A front end reads its own picks into references. `DrawingTool`
+  gives every edit of a drawing (section 3.8).
 - Meshing: `model_mesh::rich_mesh` (`rich_mesh`, `RichMesh`) and
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like
   the view does. `occara::shape::Shape::mesh_mapped` is the kernel call
@@ -4332,9 +4340,12 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   mesh's `faces`. The view's own picking is in `modeling-workspace`, a UI
   crate, so a front end casts its own rays.
 
-**Tests.** `crates/modeling-module/tests/extrude_tool.rs` and
+**Tests.** `crates/modeling-module/tests/extrude_tool.rs`,
+`crates/modeling-module/tests/step_tools/` and
 `crates/assembly-module/tests/joint_tool.rs` drive the tools without a UI,
-`crates/drawing-module/tests/tool.rs` every edit of a drawing, and
+`crates/cadara/tests/steps_by_command.rs` compares the steps of the dialogs
+with those of the assistant commands,
+`crates/drawing-module/tests/tool.rs` drives every edit of a drawing, and
 `crates/cadara/tests/drawing_edits_agree.rs` compares what the Drawing
 workspace and the commands of assistants write for the same edit,
 and `crates/modules/tests/front_end.rs` drives Extrude from a face picked

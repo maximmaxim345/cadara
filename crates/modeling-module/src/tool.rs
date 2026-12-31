@@ -7,8 +7,8 @@
 //! with its reason and [`StepTool::refusal`] says what blocks Accept. Builds include the open
 //! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
 //! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
-//! lives in a [`StepDialog`] its caller holds. [`extrude`], [`contour_flange`] and [`datum`] have
-//! the inputs of those steps, [`hole`] what Accept of a Hole waits for.
+//! lives in a [`StepDialog`] its caller holds. Every kind of step has its inputs in a module of its
+//! own, like [`extrude`], and [`inputs`] brings them together.
 //!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
@@ -1012,8 +1012,7 @@ impl<'a> StepTool<'a> {
         refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
     }
 
-    /// What blocks Accept of the draft besides refused typed values, `None` when nothing does
-    /// or the draft's kind leaves it to its dialog.
+    /// What blocks Accept of the draft besides refused typed values, `None` when nothing does.
     #[must_use]
     pub fn refusal(&self, dialog: &StepDialog) -> Option<Cow<'static, str>> {
         let operation = &self.draft()?.item.operation;
