@@ -7,7 +7,7 @@ use crate::operation::coil::Coil;
 use crate::operation::datum_axis::WorldLine;
 use crate::operation::draft::DraftFaces;
 use crate::operation::extrude::RegionSelection;
-use crate::operation::hole::{held_center, Along, Hole, SketchPoints};
+use crate::operation::hole::{Along, Hole, SketchPoints};
 use crate::operation::move_body::AlignPick;
 use crate::operation::on_cylinder::OnCylinder;
 use crate::operation::open_chain::OpenChain;
@@ -1279,7 +1279,7 @@ impl BuiltModel {
             .iter()
             .map(|r| self.hole_edge(&r.edge, frame).ok())
             .collect();
-        held_center(at, &hole.references, &lines?).ok()
+        crate::walk::settled_center(&self.names, &self.shape, hole, frame, at, &lines?).ok()
     }
 
     /// What a pocket of `hole` lines its first flat up with, in the plane it lies in: the longest

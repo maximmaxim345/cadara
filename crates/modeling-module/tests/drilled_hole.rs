@@ -1059,3 +1059,178 @@ fn errors_and_undo_call_the_edges_as_the_dialog_does() {
     let edges = HoleChange::SetReferences(Vec::new());
     assert_eq!(edges.undo_name(), "Set from edges");
 }
+
+/// A plate 6 high between `min` and `max`, with a cutout from `x` to `x + 20` through it when given.
+fn plate_between(min: (f64, f64), max: (f64, f64), cutout: Option<f64>) -> PersistentData {
+    const CUTOUT_SKETCH: u128 = 20;
+    const CUTOUT: u128 = 21;
+    let raised = |sketch: u128, mode| {
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: Uuid::from_u128(sketch),
+            extent: ExtrudeExtent::Blind { depth: 6.0 },
+            picked_mode: Some(mode),
+            ..Extrude::default()
+        })
+    };
+    let xy = || SketchPlane::World(Plane::XY);
+    let mut pd = PersistentData::default();
+    let outline = rect_sketch(xy(), 100, min, max);
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(outline));
+    add(&mut pd, EXTRUDE, raised(SKETCH, ExtrudeMode::Add));
+    if let Some(x) = cutout {
+        let square = rect_sketch(xy(), 300, (x, 10.0), (x + 20.0, 30.0));
+        add(&mut pd, CUTOUT_SKETCH, ModelingOperation::Sketch(square));
+        add(
+            &mut pd,
+            CUTOUT,
+            raised(CUTOUT_SKETCH, ExtrudeMode::Subtract),
+        );
+    }
+    pd
+}
+
+/// A hole of 4 through `pd` clicked at `at`, held by the edges of the top with their middles at
+/// the given points at the distances the click has.
+fn held_hole(pd: &PersistentData, at: [f64; 2], edges: &[([f64; 2], f64)]) -> Hole {
+    let built = pd.build();
+    let top = built.shape.faces().find(|face| {
+        let up = face.centroid().is_some_and(|c| (c.z() - 6.0).abs() < 1e-6);
+        up && face.surface().as_plane().is_some()
+    });
+    let top = Shape::from_face(&top.expect("the plate has a top"));
+    let references = edges
+        .iter()
+        .map(|([x, y], distance)| EdgeDistance {
+            edge: top_edge(pd, [*x, *y, 6.0]),
+            distance: *distance,
+        })
+        .collect();
+    Hole {
+        plane: SketchPlane::Face {
+            reference: Box::new(built.names.reference(&top, &built.shape).unwrap()),
+            frame_hint: PlaneFrame::new([at[0], at[1], 6.0], [1.0, 0.0, 0.0]),
+        },
+        centers: vec![Point2D::new(0.0, 0.0)],
+        references,
+        extent: ExtrudeExtent::ThroughAll,
+        ..Hole::new(4.0)
+    }
+}
+
+/// Where `hole` drills in `pd`, which the dialog has to show too, and whether it removes anything.
+#[track_caller]
+fn drilled_at(mut pd: PersistentData, hole: &Hole) -> ([f64; 2], bool) {
+    let shown = |built: &BuiltModel| {
+        let SketchPlane::Face {
+            reference,
+            frame_hint,
+        } = &hole.plane
+        else {
+            panic!("the hole is on a face")
+        };
+        let frame = built.face_frame(reference, frame_hint).unwrap();
+        let at = frame.lift(built.hole_center(hole, &frame, &[]).unwrap());
+        [at.x(), at.y()]
+    };
+    let before = shown(&pd.build());
+    add(&mut pd, HOLE, ModelingOperation::Hole(hole.clone()));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let after = shown(&built);
+    let same = |a: [f64; 2], b: [f64; 2]| (0..2).all(|i| (a[i] - b[i]).abs() < 1e-6);
+    assert!(same(before, after), "{before:?} before, {after:?} after");
+    let idle = built
+        .warnings
+        .iter()
+        .any(|w| w.message.contains("removes nothing"));
+    if !idle {
+        let wall = wall_center(&pd);
+        assert!(same(wall, after), "drilled {wall:?}, shown {after:?}");
+    }
+    (after, !idle)
+}
+
+#[test]
+fn a_hole_stays_inside_the_edge_it_is_measured_from() {
+    let start = plate_between((0.0, 0.0), (80.0, 40.0), None);
+    let from = [([80.0, 20.0], 15.0), ([40.0, 0.0], 12.0)];
+    let hole = held_hole(&start, [65.0, 12.0], &from);
+    for length in [80.0, 120.0, 66.0, 64.0, 60.0, 50.0] {
+        let plate = plate_between((0.0, 0.0), (length, 40.0), None);
+        let ([x, y], drills) = drilled_at(plate, &hole);
+        assert!(
+            close(x, length - 15.0) && close(y, 12.0),
+            "{length}: {x}, {y}"
+        );
+        assert!(drills, "{length}");
+    }
+    // Both edges pass the spot, and one alone keeps the place along it.
+    let from = [([80.0, 20.0], 15.0), ([40.0, 40.0], 12.0)];
+    let hole = held_hole(&start, [65.0, 28.0], &from);
+    let small = plate_between((0.0, 0.0), (60.0, 26.0), None);
+    assert_eq!(drilled_at(small, &hole), ([45.0, 14.0], true));
+    let hole = held_hole(&start, [65.0, 12.0], &from[..1]);
+    let small = plate_between((0.0, 0.0), (60.0, 40.0), None);
+    assert_eq!(drilled_at(small, &hole), ([45.0, 12.0], true));
+}
+
+#[test]
+fn a_hole_across_a_cutout_never_jumps_to_its_other_side() {
+    let start = plate_between((0.0, 0.0), (80.0, 40.0), Some(20.0));
+    // Measured from the far edge of the cutout, whose own side of the face is the other one.
+    let hole = held_hole(&start, [60.0, 20.0], &[([20.0, 20.0], 40.0)]);
+    assert_eq!(drilled_at(start, &hole), ([60.0, 20.0], true));
+    let short = plate_between((-40.0, 0.0), (55.0, 40.0), Some(20.0));
+    assert_eq!(drilled_at(short, &hole), ([60.0, 20.0], false));
+}
+
+#[test]
+fn a_hole_that_drills_where_it_is_stays_there() {
+    let start = plate_between((0.0, 0.0), (120.0, 40.0), Some(20.0));
+    let hole = held_hole(&start, [60.0, 20.0], &[([20.0, 20.0], 40.0)]);
+    // The edge passed the spot, and the hole has drilled on the other side of it since.
+    let moved = plate_between((0.0, 0.0), (120.0, 40.0), Some(65.0));
+    assert_eq!(drilled_at(moved, &hole), ([25.0, 20.0], true));
+}
+
+#[test]
+fn a_hole_wholly_inside_the_material_stays_there() {
+    // A bar around the XY plane with a cutout from `x` on.
+    let bar = |x: f64| {
+        let through = |sketch: u128, mode| {
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(sketch),
+                extent: ExtrudeExtent::TwoSides {
+                    start: 20.0,
+                    end: 20.0,
+                },
+                picked_mode: Some(mode),
+                ..Extrude::default()
+            })
+        };
+        let xy = || SketchPlane::World(Plane::XY);
+        let mut pd = PersistentData::default();
+        let outline = rect_sketch(xy(), 100, (0.0, 0.0), (106.0, 40.0));
+        add(&mut pd, SKETCH, ModelingOperation::Sketch(outline));
+        add(&mut pd, EXTRUDE, through(SKETCH, ExtrudeMode::Add));
+        let cutout = rect_sketch(xy(), 300, (x, 10.0), (x + 20.0, 30.0));
+        add(&mut pd, 20, ModelingOperation::Sketch(cutout));
+        add(&mut pd, 21, through(20, ExtrudeMode::Subtract));
+        pd
+    };
+    let hole = Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(60.0, 20.0)],
+        references: vec![EdgeDistance {
+            edge: top_edge(&bar(20.0), [20.0, 20.0, 20.0]),
+            distance: 40.0,
+        }],
+        extent: ExtrudeExtent::Blind { depth: 3.0 },
+        ..Hole::new(4.0)
+    };
+    // The edge passed the spot. On its other side the hole would break out of the end of the bar.
+    let mut pd = bar(65.0);
+    add(&mut pd, HOLE, ModelingOperation::Hole(hole));
+    let [x, y] = wall_center(&pd);
+    assert!(close(x, 25.0) && close(y, 20.0), "{x}, {y}");
+}

@@ -703,6 +703,13 @@ impl EdgeLine {
         self.along.perp(&from).abs()
     }
 
+    /// Whether `p` lies left of the line or on it.
+    #[must_use]
+    pub fn is_left(&self, p: Point2D) -> bool {
+        let from = Vector2::new(p.x, p.y) - self.on;
+        self.along.perp(&from) >= 0.0
+    }
+
     /// The point of the line nearest `p`.
     #[must_use]
     pub fn foot(&self, p: Point2D) -> Point2D {
@@ -722,25 +729,41 @@ pub fn held_center(
     references: &[EdgeDistance],
     lines: &[EdgeLine],
 ) -> Result<Point2D, HoleError> {
+    held_beside(at, references, lines, &vec![at; lines.len()])
+}
+
+/// The center the reference edges hold at their distances, on the side of each edge its point of
+/// `beside` lies on. With one edge the center keeps the place of `at` along it.
+///
+/// # Errors
+///
+/// Two parallel edges hold no single center.
+pub fn held_beside(
+    at: Point2D,
+    references: &[EdgeDistance],
+    lines: &[EdgeLine],
+    beside: &[Point2D],
+) -> Result<Point2D, HoleError> {
     let at = Vector2::new(at.x, at.y);
-    // The unit normal of `line` toward `at`, and where the line offset by `distance` crosses it.
-    let offset = |line: &EdgeLine, distance: f64| {
+    // The unit normal of the line toward its side, and where the line offset by the distance crosses it.
+    let offset = |place: usize| {
+        let line = &lines[place];
         let normal = Vector2::new(-line.along.y, line.along.x);
-        let side = if (at - line.on).dot(&normal) < 0.0 {
-            -normal
-        } else {
+        let side = if line.is_left(beside[place]) {
             normal
+        } else {
+            -normal
         };
-        (side, line.on.dot(&side) + distance)
+        (side, line.on.dot(&side) + references[place].distance)
     };
     let center = match (references, lines) {
-        ([first], [line]) => {
-            let (normal, reach) = offset(line, first.distance);
+        ([_], [_]) => {
+            let (normal, reach) = offset(0);
             at + normal * (reach - at.dot(&normal))
         }
-        ([first, second], [a, b]) => {
-            let (na, ra) = offset(a, first.distance);
-            let (nb, rb) = offset(b, second.distance);
+        ([_, _], [_, _]) => {
+            let (na, ra) = offset(0);
+            let (nb, rb) = offset(1);
             let det = na.perp(&nb);
             if det.abs() < 1e-6 {
                 return Err(HoleError::ParallelEdges);

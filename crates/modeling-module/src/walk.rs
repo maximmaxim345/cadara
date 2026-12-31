@@ -56,7 +56,9 @@ mod offset_face;
 mod overlaps;
 pub use convert_to_sheet::HollowSheet;
 pub use cylinder::{place_on_cylinder, CylinderSeat};
-pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turned};
+pub use drill::{
+    drilled_points, edge_line, followed_center, outward, plane_turned, settled_center,
+};
 pub use flange::sheet_thickness;
 mod import;
 mod join;
