@@ -80,6 +80,30 @@ fn each_version_counts() {
     assert_eq!(both, VersionMismatch::BothDiffer);
 }
 
+/// Builds with the first version of the messages read names of faces nested about 54 deep, and lost
+/// the connection over a deeper one.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_build_that_reads_no_deep_names_is_told_to_update() {
+    let reg = modules::registry();
+    let first = Versions {
+        protocol: 1,
+        ..Versions::of(&reg)
+    };
+    let json = serde_json::to_vec(&first).unwrap();
+    let (answer, end) = say(&reg, [&[0, 0], &json[..]].concat());
+    assert_eq!(
+        answer,
+        Some([&[0, 1], &br#"{"reason":"older"}"#[..]].concat())
+    );
+    assert!(
+        matches!(
+            end,
+            Some(LinkError::Versions(VersionMismatch::TheirsIsOlder))
+        ),
+        "{end:?}"
+    );
+}
+
 /// The bytes of the first message and of a refusal. Builds of every version read them, so when
 /// this fails the change is wrong, not the test. Later builds may add fields and reasons.
 #[wasm_bindgen_test(unsupported = test)]

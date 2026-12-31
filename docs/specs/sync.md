@@ -95,7 +95,7 @@ them of each other:
 
 | Message | Bytes |
 |---|---|
-| Versions | `0`, `0`, then `{"protocol":1,"format":2,"modules":{"<module id>":2},"unsaved":1}` |
+| Versions | `0`, `0`, then `{"protocol":2,"format":2,"modules":{"<module id>":2},"unsaved":1}` |
 | Refusal | `0`, `1`, then `{"reason":"older"}` |
 
 The first byte is that of a last frame, the second names the message, and
@@ -355,7 +355,11 @@ text or number that can't be shared."
 
 **Changing a bound.** Peers of one session have equal versions of the format
 and of every module (section 3), so moving a bound raises one: that of the
-module, or of the format for the bounds every entry has.
+module, or of the format for the bounds every entry has. Where the file holds
+the same as before, the version of the messages is enough, which leaves older
+builds the projects they can read. How deep names nest came with version 2 of
+the messages: a build before it reads about 54 levels, and would lose the
+connection instead of being told to update.
 
 - One on receipt may only rise. A peer with a lower one would refuse
   what others hold already.
