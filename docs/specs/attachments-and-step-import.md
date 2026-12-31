@@ -714,7 +714,9 @@ the new file like Part 2, compares every part and shows:
   file was replaced alone gets nothing twice.
 - Placements pair within one Assembly of the file and one part: first those in
   the same place, then those of the same occurrence name in the order of the
-  files. So a screw taken out of the middle of a row leaves the others alone.
+  files. So a screw taken out of the middle of a row leaves the others alone. The
+  place of one before is where the file put it when it came in
+  (`FileOrigin::placement`), also when a broken placement reads as the origin now.
 - An instance the file places elsewhere goes there. One the user moved or joined
   stays (`FileOrigin::placement` against `Instance::placement`).
 - A new part gets a Part in the folder of the Assembly, a new placement a

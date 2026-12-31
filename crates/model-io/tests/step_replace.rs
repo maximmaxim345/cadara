@@ -732,3 +732,70 @@ fn a_renamed_instance_counts_as_changed() {
     let plan = rig.plan(&plate_only(), b"plate").unwrap();
     assert_eq!(plan.gone[0].used, Some(Use::Changed));
 }
+
+/// The first of two screws without names had a number no placement can have, which was read as it
+/// was once and as the origin now, where the other one lies.
+#[test]
+fn a_repaired_placement_is_not_taken_for_the_one_it_was_read_at() {
+    let screws = |x: f64| {
+        file(vec![
+            assembly("Rig", &[(1, "", x), (1, "", 0.0)]),
+            part("Screw"),
+        ])
+    };
+    let mut rig = Imported::new(screws(2e11));
+    for outline in rig.outlines.values_mut() {
+        *outline = screws(0.0);
+    }
+    let before = rig.assembly();
+    let [first, second] = before.instances() else {
+        panic!("the file places two screws");
+    };
+    rig.edit(rig.top, joint_on(second.id));
+
+    let plan = rig.replace(screws(20.0), unused);
+
+    assert_eq!((plan.moved, plan.stay, plan.new_places), (1, 0, 0));
+    let moved = rig.assembly();
+    assert_eq!(x_of(moved.instances()), [20.0, 0.0]);
+    let ids: Vec<_> = moved.instances().iter().map(|i| i.id).collect();
+    assert_eq!(ids, [first.id, second.id]);
+    let noted = moved.instances().iter().map(|i| {
+        let origin = i.origin.as_ref().unwrap();
+        (origin.nth, origin.placement.translation[0])
+    });
+    assert_eq!(noted.collect::<Vec<_>>(), [(0, 20.0), (1, 0.0)]);
+    rig.project.undo_in(rig.top);
+    assert_eq!(x_of(rig.assembly().instances()), [2e11, 0.0]);
+}
+
+/// The new file still has the number the first screw was left at the origin for, where the second
+/// one lies.
+#[test]
+fn a_placement_damaged_in_both_files_keeps_its_instance_apart_from_the_one_at_the_origin() {
+    let screws = |x: f64| {
+        file(vec![
+            assembly("Rig", &[(1, "", x), (1, "", 0.0)]),
+            part("Screw"),
+        ])
+    };
+    let mut rig = Imported::new(screws(2e11));
+    for outline in rig.outlines.values_mut() {
+        *outline = screws(0.0);
+    }
+    let ids = |rig: &Imported| -> Vec<(Uuid, u32)> {
+        let assembly = rig.assembly();
+        let instances = assembly.instances().iter();
+        let nth = |i: &Instance| i.origin.as_ref().unwrap().nth;
+        instances.map(|i| (i.id, nth(i))).collect()
+    };
+    let before = ids(&rig);
+
+    rig.replace(screws(0.0), unused);
+    assert_eq!(ids(&rig), before);
+    assert_eq!(x_of(rig.assembly().instances()), [0.0, 0.0]);
+
+    rig.replace(screws(20.0), unused);
+    assert_eq!(ids(&rig), before);
+    assert_eq!(x_of(rig.assembly().instances()), [20.0, 0.0]);
+}

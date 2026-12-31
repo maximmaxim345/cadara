@@ -274,9 +274,17 @@ impl Plan {
             return;
         };
         let assembly = &assembly.persistent;
-        let pairs = Pairs::of(before, after, stays);
+        let tracked = tracked(assembly, before);
+        // A file saved with a placement read differently since still pairs by where it placed them.
+        let mut saved = before.to_vec();
+        for (_, origin, index) in &tracked {
+            if !same_place(&placement(&saved[*index].at), &origin.placement) {
+                saved[*index].at = isometry(&origin.placement);
+            }
+        }
+        let pairs = Pairs::of(&saved, after, stays);
         let mut instances = Vec::new();
-        for (instance, origin, index) in tracked(assembly, before) {
+        for (instance, origin, index) in tracked {
             let mut change = |change| instances.push((instance.id, change));
             let Some(place) = pairs.after[index].map(|index| &after[index]) else {
                 change(InstanceChange::SetOrigin(None));
@@ -788,9 +796,13 @@ impl Pairs {
             by_part.entry(place.variant).or_default().push(index);
         }
         let lies = |a: &Placed, b: &Placed| same_place(&placement(&a.at), &placement(&b.at));
-        let same: [&Same; 3] = [&|a, b| a.name == b.name && lies(a, b), &lies, &|a, b| {
-            a.name == b.name
-        }];
+        let same: [&Same; 4] = [
+            // Several of one name can lie in one place, at the origin where the file is damaged.
+            &|a, b| a.name == b.name && a.nth == b.nth && lies(a, b),
+            &|a, b| a.name == b.name && lies(a, b),
+            &lies,
+            &|a, b| a.name == b.name,
+        ];
         for same in same {
             for (index, place) in before.iter().enumerate() {
                 let candidates = stays.get(&place.variant).and_then(|v| by_part.get(v));
