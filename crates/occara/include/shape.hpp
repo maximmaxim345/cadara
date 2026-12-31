@@ -76,8 +76,6 @@ struct FilletBuilder {
   TopoDS_Shape body;
   MakeFillet make_fillet;
 
-  FilletBuilder clone() const;
-
   void add_edge(double radius, const Edge &edge);
   void add_changing(double first, double last, const Edge &edge);
   Shape build();
@@ -85,8 +83,6 @@ struct FilletBuilder {
 
 struct ChamferBuilder {
   BRepFilletAPI_MakeChamfer make_chamfer;
-
-  ChamferBuilder clone() const;
 
   void add_edge(double distance, const Edge &edge);
   void add_two_distances(double on_face, double other, const Edge &edge,
@@ -107,7 +103,6 @@ struct ShellBuilder {
   std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
 
   static ShellBuilder create(const Shape &shape);
-  ShellBuilder clone() const;
 
   void add_face_to_remove(const Face &face);
   void set_offset(double offset);
@@ -369,8 +364,6 @@ struct Wire {
 struct WireBuilder {
   BRepBuilderAPI_MakeWire make_wire;
 
-  WireBuilder clone() const;
-
   void add_edge(const occara::shape::Edge &edge);
   void add_wire(const occara::shape::Wire &wire);
 };
@@ -385,7 +378,6 @@ struct Loft {
   NCollection_DataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> matched{};
 
   static Loft create_solid();
-  Loft clone() const;
 
   void add_wire(const Wire &wire);
   void add_vertex(const Vertex &vertex);

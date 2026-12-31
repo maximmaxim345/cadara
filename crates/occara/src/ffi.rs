@@ -327,8 +327,6 @@ pub mod ffi {
 
         // FilletBuilder functions
         #[namespace = "occara::shape"]
-        fn FilletBuilder_clone(fillet_builder: &FilletBuilder) -> UniquePtr<FilletBuilder>;
-        #[namespace = "occara::shape"]
         fn FilletBuilder_add_edge(
             fillet_builder: Pin<&mut FilletBuilder>,
             radius: f64,
@@ -685,8 +683,6 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_chamfer(shape: &Shape) -> Result<UniquePtr<ChamferBuilder>>;
         #[namespace = "occara::shape"]
-        fn ChamferBuilder_clone(chamfer_builder: &ChamferBuilder) -> UniquePtr<ChamferBuilder>;
-        #[namespace = "occara::shape"]
         fn ChamferBuilder_add_edge(
             chamfer_builder: Pin<&mut ChamferBuilder>,
             distance: f64,
@@ -729,8 +725,6 @@ pub mod ffi {
         // ShellBuilder functions
         #[namespace = "occara::shape"]
         fn ShellBuilder_create(shape: &Shape) -> UniquePtr<ShellBuilder>;
-        #[namespace = "occara::shape"]
-        fn ShellBuilder_clone(shell_builder: &ShellBuilder) -> UniquePtr<ShellBuilder>;
         #[namespace = "occara::shape"]
         fn ShellBuilder_add_face_to_remove(shell_builder: Pin<&mut ShellBuilder>, face: &Face);
         #[namespace = "occara::shape"]
@@ -1094,8 +1088,6 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn WireBuilder_new() -> UniquePtr<WireBuilder>;
         #[namespace = "occara::shape"]
-        fn WireBuilder_clone(wire_builder: &WireBuilder) -> UniquePtr<WireBuilder>;
-        #[namespace = "occara::shape"]
         fn WireBuilder_add_edge(wire_builder: Pin<&mut WireBuilder>, edge: &Edge) -> Result<()>;
         #[namespace = "occara::shape"]
         fn WireBuilder_add_wire(wire_builder: Pin<&mut WireBuilder>, wire: &Wire) -> Result<()>;
@@ -1103,8 +1095,6 @@ pub mod ffi {
         // Loft functions
         #[namespace = "occara::shape"]
         fn Loft_create_solid() -> UniquePtr<Loft>;
-        #[namespace = "occara::shape"]
-        fn Loft_clone(loft: &Loft) -> UniquePtr<Loft>;
         #[namespace = "occara::shape"]
         fn Loft_add_wire(loft: Pin<&mut Loft>, wire: &Wire);
         #[namespace = "occara::shape"]
