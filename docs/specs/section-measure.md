@@ -39,6 +39,10 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Axes, faces and edges count as parallel below 0.005°, where an Angle
   in degrees reads 0°, so Plane and Axis distance never disagree with
   it. In radians the Angle reads 0 only below 0.0029°.
+  For two such faces, Plane distance measures between their centers of area
+  along the direction halfway between their normals, both pointing the same way.
+  Two datum planes use their origins the same way. The order of the picks
+  makes no difference.
 - An axis and a point show the point's Axis distance, an axis and a
   straight edge the distance between the axis and the edge as for two
   axes and their Angle, an axis and a flat face or a datum plane

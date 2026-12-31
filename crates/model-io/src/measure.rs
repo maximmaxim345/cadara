@@ -402,6 +402,12 @@ fn axis(target: &Target) -> Option<(Vector3<f64>, Vector3<f64>)> {
     Some((vector(&axis.location()), direction(&axis.direction())))
 }
 
+/// Halfway between nearly parallel normals, turned to the same side.
+fn common_normal(a: Vector3<f64>, b: Vector3<f64>) -> Vector3<f64> {
+    let aligned = if a.dot(&b) < 0.0 { -b } else { b };
+    (a + aligned).normalize()
+}
+
 /// The distance between the plane of the flat face `a` and the parallel point, plane or edge `b`.
 fn plane_distance(a: &Target, b: &Target) -> Option<f64> {
     let Target::Face(a) = a else {
@@ -413,7 +419,7 @@ fn plane_distance(a: &Target, b: &Target) -> Option<f64> {
         Target::Point(at) => Vector3::from(*at),
         Target::Face(face) => {
             let (at, other) = plane(face)?;
-            parallel(other).then_some(at)?
+            return parallel(other).then(|| (at - origin).dot(&common_normal(normal, other)).abs());
         }
         Target::Edge(edge) => {
             if let Some((start, end)) = line_ends(edge) {
@@ -545,14 +551,21 @@ fn planes_distance(a: &ResolvedFrame, b: &ResolvedFrame) -> Measurement {
     if a.normal.cross(&b.normal).norm() > PARALLEL {
         return Measurement::default();
     }
-    let along = a.normal.dot(&(b.origin - a.origin));
-    let on_a = b.origin - a.normal * along;
+    // Intersect the same line with both planes, whichever was picked first.
+    let normal = common_normal(a.normal, b.normal);
+    let middle = Point3::from((a.origin.coords + b.origin.coords) * 0.5);
+    let on = |plane: &ResolvedFrame| {
+        let along = plane.normal.dot(&(middle - plane.origin)) / plane.normal.dot(&normal);
+        middle - normal * along
+    };
+    let (on_a, on_b) = (on(a), on(b));
+    let delta = on_b - on_a;
     Measurement {
         quantities: vec![
-            Quantity::Distance(along.abs()),
-            Quantity::Components((a.normal * along).abs().into()),
+            Quantity::Distance(delta.norm()),
+            Quantity::Components(delta.abs().into()),
         ],
-        line: Some((on_a.into(), b.origin.into())),
+        line: Some((on_a.into(), on_b.into())),
         failed: false,
     }
 }
