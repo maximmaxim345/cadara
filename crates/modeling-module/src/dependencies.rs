@@ -167,7 +167,7 @@ impl ModelingOperation {
                 }
             }
             Self::Extrude(extrude) => {
-                refs.steps.push(extrude.sketch_id);
+                refs.steps = self.consumed_sketches();
                 extent_refs(&extrude.extent, &mut refs);
                 for face in &extrude.faces {
                     topo_refs(face, &mut refs);

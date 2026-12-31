@@ -717,3 +717,44 @@ fn flip_shows_the_way_a_depth_read_from_a_parameter_runs() {
     choose(&mut part, ExtentKind::ThroughAll);
     assert_eq!(pressed(&part), None);
 }
+
+#[test]
+fn a_face_extrude_does_not_depend_on_the_sketch_it_started_with() {
+    use modeling_module::persistent_data::{Delete, PersistentData};
+    use module::DataSection;
+
+    let mut part = Part::new();
+    part.open_extrude();
+    let mut extrude = part.extrude();
+    assert_eq!(extrude.sketch_id, SKETCH);
+    extrude::take_faces(&mut extrude, vec![cube_face()]);
+    let mut pd = PersistentData::default();
+    common::cube(&mut pd, 0.0, 500);
+    common::add(&mut pd, SKETCH.as_u128(), part.steps()[0].operation.clone());
+    common::add(
+        &mut pd,
+        EXTRUDE.as_u128(),
+        ModelingOperation::Extrude(extrude),
+    );
+    assert!(pd.build().errors.is_empty());
+    assert!(pd.dependents(&[SKETCH]).is_empty());
+    assert_eq!(pd.order_blocker(2..3, 4), None);
+    let block = Uuid::from_u128(501);
+    assert_eq!(pd.dependents(&[block]), [EXTRUDE]);
+    assert_eq!(pd.order_blocker(1..2, 4), Some((3, 1)));
+
+    pd.apply(ModelingTransaction::Suppress {
+        step_id: SKETCH,
+        suppressed: true,
+    });
+    pd.apply(ModelingTransaction::Delete(Delete {
+        id: block,
+        name: String::new(),
+    }));
+    let built = pd.build();
+    let [error] = built.errors.as_slice() else {
+        panic!("expected the missing face, got {:?}", built.errors);
+    };
+    assert_eq!(error.step, EXTRUDE);
+    assert!(error.to_string().contains("face"), "{error}");
+}

@@ -257,6 +257,9 @@ Reorder drag:
   notice above the suggestion bar says why ("Extrude 1 uses Sketch 1, so it
   must stay after it.") and goes away after its time like every notice
   (`history::notice_time`). The rows stay where they are.
+- An Extrude of faces uses the steps that made those faces. The sketch
+  offered when the dialog opened can move past it or be deleted freely
+  unless the Extrude also uses it through another pick.
 - Dropping below the cursor is allowed, the step becomes rolled back.
 - Esc during a drag cancels it. One undo entry per successful drop.
 
