@@ -3,8 +3,8 @@
 use crate::button::{self, button};
 use crate::icon::{icon, Icon};
 use crate::theme::{
-    ACTIVE_FILL, DANGER, DIMMED_INK, DISABLED_OUTLINE, HOVER_FILL, INK, PANEL, RADIUS_SM,
-    TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
+    ACTIVE_FILL, DANGER, DIMMED_INK, HOVER_FILL, INK, PANEL, RADIUS_SM, TEXT_LARGE, TEXT_ROW,
+    TEXT_SMALL,
 };
 use iced::keyboard::{key::Named, Key};
 use iced::widget::{column, container, image, row, space, stack, text};
@@ -28,7 +28,7 @@ pub fn thumbnail<'a, Message: 'a>(
     height: f32,
 ) -> Element<'a, Message> {
     let content: Element<'a, Message> = handle.map_or_else(
-        || icon(placeholder, height * 0.8, DISABLED_OUTLINE),
+        || icon(placeholder, height * 0.8, DIMMED_INK),
         |handle| {
             image(handle.clone())
                 .width(width)
@@ -342,7 +342,7 @@ pub fn drag_ghost<'a, Message: 'a>(
     name: String,
     refusal: Option<String>,
 ) -> Element<'a, Message> {
-    let faded = iced::Color { a: 0.55, ..INK };
+    let faded = iced::Color { a: 0.65, ..INK };
     let fill = if refusal.is_some() { 1.0 } else { 0.75 };
     iced::widget::pin(
         container(

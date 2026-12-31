@@ -1512,8 +1512,23 @@ macOS, on Windows and in the browser it finds nothing yet.
   none.
 - White text lies on `ACCENT_FILL`, blue text is `ACCENT_INK`. `ACCENT` itself
   is for outlines and marks.
-- `crates/icara/tests/contrast.rs` measures the pairs and fails on a new color
-  of the palette it does not know.
+- The glyph of an automatic constraint is paler, `AUTOMATIC_INK` at 2.6:1 on a
+  panel. No grey has 3:1 there and stands apart from the ink of a kept one as
+  well as it does, and the tip of the glyph says the same.
+- The frame of a drawing's view is `WARNING_FRAME` or `FAILED_FRAME`, both at
+  least 3:1 on the paper and 2:1 from each other, also to somebody who sees no
+  red or no green.
+- `crates/icara/tests/contrast.rs` measures the pairs of the palette. It fails on
+  a new color of the palette it does not know, and on a color made anywhere else
+  in the code of the interface that is not in its list with a reason.
+- `crates/cadara/tests/drawn_contrast.rs` measures what the main pages draw at a
+  desktop and at a phone size, each text and icon against the panels and buttons
+  under it, at rest and with the mouse on it: the Projects page, a project, the
+  settings, a Part with a step dialog, a sketch, the tool search and History, an
+  Assembly with a joint and a Drawing.
+- Not measured: outlines, like the one of a tab that takes a drop, what a canvas
+  draws, like the marks of the timeline beyond their color, and a panel over a
+  dark model it lets shine through.
 - Curves and marks in the 3D view lie on a model of any color and are not
   measured.
 

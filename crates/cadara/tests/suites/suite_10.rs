@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../drawn_contrast.rs"]
+mod drawn_contrast;
 #[path = "../thumbnail.rs"]
 mod thumbnail;
 #[path = "../thumbnail_colors.rs"]

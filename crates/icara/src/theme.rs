@@ -39,8 +39,16 @@ pub const SEPARATOR: Color = Color::from_rgb(0.78, 0.78, 0.76);
 pub const DANGER: Color = Color::from_rgb(0.74, 0.15, 0.15);
 /// Ink of every warning line and triangle, a darker amber than [`WARNING`].
 pub const WARNING_INK: Color = Color::from_rgb(0.46, 0.28, 0.0);
+/// Frame of a view of a drawing that warns: amber at 3:1 on the paper, told apart from [`FAILED_FRAME`] by its lightness too.
+pub const WARNING_FRAME: Color = Color::from_rgb(0.76, 0.54, 0.0);
+/// Frame of a view of a drawing that failed.
+pub const FAILED_FRAME: Color = Color::from_rgb(0.68, 0.08, 0.12);
+/// Mark of a change after the one History shows: paler than [`DIMMED_INK`], and dark enough beside the line to be found by a finger.
+pub const LATER_MARK: Color = Color::from_rgb(0.52, 0.52, 0.51);
+/// Glyph of an automatic constraint, pale so that it stands apart from a kept one in [`INK`]. No grey has 3:1 on [`PANEL`] and stands apart as well.
+pub(crate) const AUTOMATIC_INK: Color = Color::from_rgb(0.58, 0.58, 0.56);
 /// Success color of the theme palette.
-pub const SUCCESS: Color = Color::from_rgb(0.25, 0.60, 0.30);
+pub const SUCCESS: Color = Color::from_rgb(0.24, 0.57, 0.29);
 /// Warning color of the theme palette.
 pub const WARNING: Color = Color::from_rgb(0.85, 0.60, 0.10);
 /// Hovered fill of a selected row, a step darker than [`ACTIVE_FILL`].
