@@ -324,7 +324,8 @@ fn a_cancelled_or_failed_copy_leaves_no_new_project() {
 
     shell.msg("copyto:0");
     shell.msg("copydialog:new");
-    shell.msg("undo");
+    shell.msg("deldoc:0");
+    shell.msg("confirmdel");
     assert!(shell.document_names().is_empty(), "Arm is gone");
     shell.msg("copydialog:accept");
     assert_eq!(shell.copy_dialog(), None);
@@ -333,4 +334,28 @@ fn a_cancelled_or_failed_copy_leaves_no_new_project() {
         Some("Copying failed. The document no longer exists.")
     );
     assert_eq!(projects_in(&shell, ""), ["Lamps", "Shop"]);
+}
+
+#[test]
+fn a_copy_that_fails_again_says_so_again() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    shell.msg("save");
+    let log = storage::layout::log_path(&shell.projects_dir().join("Shop"));
+    let saved = std::fs::read(&log).expect("the log reads");
+    let mut window = shell.another_window();
+    window.resize(1440.0, 900.0);
+    window.click_text("Lamps");
+    for _ in 0..2 {
+        window.msg("copyto:0");
+        window.msg("copydialog:project=Shop");
+        // Damaged once the dialog listed it.
+        std::fs::write(&log, b"{").expect("the log is writable");
+        window.msg("copydialog:accept");
+        assert_eq!(window.copy_dialog(), None);
+        let error = window.file_error().expect("the copy failed");
+        assert!(error.starts_with("Couldn't open the project."), "{error}");
+        window.dismiss_file_banner();
+        assert_eq!(window.file_error(), None);
+        std::fs::write(&log, &saved).expect("the log is writable");
+    }
 }

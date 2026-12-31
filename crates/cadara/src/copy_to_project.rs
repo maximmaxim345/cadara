@@ -301,6 +301,8 @@ impl App {
         let Some(dialog) = self.copy_dialog.take() else {
             return iced::Task::none();
         };
+        // What failed before and was dismissed says so again when it fails again.
+        self.forget_dismissed_error();
         let from_tab = dialog.tab.is_some();
         if from_tab {
             self.with_workspace(WorkspaceState::leave);
