@@ -9,6 +9,7 @@ use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::operation::sketch_transform::TransformValue;
 use modeling_module::persistent_data::Step;
+use modeling_module::session_data::{SessionChange, TransformDraft};
 use modeling_module::tool::expressions::is_shown;
 use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::ruler::Measure;
@@ -375,6 +376,28 @@ impl PartWorkspace {
                 *text = retyped(text, crate::sketch_fillets::fillet_unit(*value));
             }
         });
+        // Only the field texts change. Keep the previews and their undo steps intact.
+        if let Some(mut edit) = Self::text_draft(&cx.read()).cloned() {
+            if let Some(text) = &mut edit.height_text {
+                *text = retyped(text, Unit::Millimeter);
+                Self::commit_session(cx, SessionChange::SetSketchText(Some(edit)));
+            }
+        }
+        if let Some((_, Some(text))) = &mut self.text_typing {
+            *text = retyped(text, Unit::Millimeter);
+        }
+        let retype_move = |edit: &mut TransformDraft| {
+            for (value, text) in &mut edit.texts {
+                *text = retyped(text, crate::sketch_transforms::transform_unit(*value));
+            }
+        };
+        if let Some(mut edit) = Self::transform_draft(&cx.read()).cloned() {
+            retype_move(&mut edit);
+            Self::commit_session(cx, SessionChange::SetSketchTransform(Some(edit)));
+        }
+        if let Some((_, edit)) = &mut self.transform_typing {
+            retype_move(edit);
+        }
         self.sync_offset_input(&cx.read());
         self.analysis.sync_section_offset(units);
         let dimension_unit = self.field_unit(Field::Dimension);

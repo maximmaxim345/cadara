@@ -151,6 +151,21 @@ fn typed_distances_move_the_selection_in_one_undo_step() {
 }
 
 #[test]
+fn changing_units_keeps_the_typed_move_distances_and_angle() {
+    let mut part = selected_rectangle();
+    part.msg("smove");
+    part.msg("smvalue:x=5");
+    part.msg("smvalue:y=15");
+    part.msg("smvalue:angle=30");
+    part.msg("units:in");
+    part.msg("units:rad");
+    let fields = part.ui_field_texts();
+    for expected in ["5 mm", "15 mm", "30 deg"] {
+        assert!(fields.iter().any(|field| field == expected), "{fields:?}");
+    }
+}
+
+#[test]
 fn a_dragged_arrow_moves_the_selection_along_it() {
     let mut part = selected_rectangle();
     part.msg("smove");
