@@ -7,14 +7,17 @@ use super::extrude::ExtrudeInput;
 use super::fillet::FilletInput;
 use super::hole::HoleInput;
 use super::loft::LoftInput;
+use super::move_body::MoveInput;
 use super::pattern::PatternInput;
 use super::revolve::RevolveInput;
 use super::sweep::SweepInput;
 use super::{
-    chamfer, combine, datum, extrude, fillet, hole, loft, pattern, revolve, sweep, StepDialog,
+    chamfer, combine, datum, extrude, fillet, hole, loft, move_body, pattern, revolve, sweep,
+    StepDialog,
 };
 use crate::body::Body;
 use crate::built_model::BuiltModel;
+use crate::operation::move_body::AlignTo;
 use crate::operation::pattern::{Axis, AxisRef};
 use crate::operation::sketch::SketchPlane;
 use crate::operation::ModelingOperation;
@@ -36,6 +39,7 @@ pub enum StepInput {
     Sweep(SweepInput),
     Loft(LoftInput),
     Combine(CombineInput),
+    Move(MoveInput),
     Datum(DatumInput),
 }
 
@@ -58,6 +62,7 @@ impl StepInput {
             ModelingOperation::Sweep(s) => all(sweep::inputs(s), Self::Sweep),
             ModelingOperation::Loft(_) => all(&LoftInput::ALL, Self::Loft),
             ModelingOperation::Combine(_) => all(&CombineInput::ALL, Self::Combine),
+            ModelingOperation::Move(m) => all(move_body::inputs(m), Self::Move),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -77,6 +82,7 @@ impl StepInput {
             (Self::Sweep(input), _) => input.hint(),
             (Self::Loft(input), ModelingOperation::Loft(l)) => input.hint(l),
             (Self::Combine(input), _) => input.hint(),
+            (Self::Move(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -112,6 +118,9 @@ impl StepInput {
             }
             (Self::Combine(input), ModelingOperation::Combine(c)) => {
                 combine::clear(c, input);
+            }
+            (Self::Move(input), ModelingOperation::Move(m)) => {
+                move_body::clear(m, input);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
@@ -160,9 +169,14 @@ impl StepInput {
         }
     }
 
-    /// Puts `plane` into this input of `operation`. An End face takes only the one
+    /// Puts `plane`, picked in `model`, into this input of `operation`. An End face takes only the one
     /// of a datum here, and an input for something else none.
-    pub fn take_plane(self, operation: &mut ModelingOperation, plane: SketchPlane) {
+    pub fn take_plane(
+        self,
+        operation: &mut ModelingOperation,
+        plane: SketchPlane,
+        model: &BuiltModel,
+    ) {
         match (self, operation) {
             (Self::Extrude(ExtrudeInput::EndFace), ModelingOperation::Extrude(e)) => {
                 if let SketchPlane::Datum(id) = plane {
@@ -176,6 +190,9 @@ impl StepInput {
             }
             (Self::Pattern(PatternInput::Plane), ModelingOperation::Pattern(p)) => {
                 pattern::take_plane(p, plane);
+            }
+            (Self::Move(MoveInput::To), ModelingOperation::Move(m)) => {
+                move_body::take_to(m, AlignTo::Plane(plane), model);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_plane(d, input, plane);
@@ -223,6 +240,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Sweep(s) => sweep::missing(s).map(StepInput::Sweep),
         ModelingOperation::Loft(l) => loft::missing(l).map(StepInput::Loft),
         ModelingOperation::Combine(c) => combine::missing(c).map(StepInput::Combine),
+        ModelingOperation::Move(m) => move_body::missing(m).map(StepInput::Move),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

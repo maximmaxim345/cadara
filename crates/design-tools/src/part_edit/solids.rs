@@ -14,7 +14,7 @@ use modeling_module::{
     },
     placement::Placement,
     profile::build_profile,
-    tool::{combine, loft},
+    tool::{combine, loft, move_body},
 };
 use texts::untranslated;
 use uuid::Uuid;
@@ -162,18 +162,19 @@ pub(super) fn create(
         } => {
             let selected = current_body(part, model, body_step)?;
             // A later rotation edit turns about the body's center before translation.
-            let pivot = default_pivot(&selected.shape)
-                .filter(|center| center.iter().all(|n| n.is_finite()))
-                .ok_or(Error::Failed)?;
-            let movement = MoveBody {
-                body: Some(selected.id.clone()),
-                pivot,
+            if !default_pivot(&selected.shape)
+                .is_some_and(|center| center.iter().all(|n| n.is_finite()))
+            {
+                return Err(Error::Failed);
+            }
+            let mut movement = MoveBody {
                 placement: Placement {
                     translation: *translation_mm,
                     ..Placement::default()
                 },
-                align: None,
+                ..MoveBody::default()
             };
+            move_body::take_body(&mut movement, selected);
             (name, ModelingOperation::Move(movement))
         }
         Edit::Scale {

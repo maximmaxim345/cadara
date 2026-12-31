@@ -29,7 +29,7 @@ use modeling_module::operation::{
     gear::GearType,
     hole::{Drill, Hole},
     hole_size::{HoleFit, HoleSize, HoleStandard},
-    move_body::{default_pivot, MoveBody},
+    move_body::MoveBody,
     move_face::MoveFaceKind,
     rib::RibSide,
     scale::{Scale, ScaleCenter},
@@ -40,7 +40,6 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
-use modeling_module::placement::Placement;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
 use modeling_module::tool::chamfer;
 use modeling_module::tool::contour_flange::Sheet;
@@ -48,6 +47,7 @@ use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::loft;
+use modeling_module::tool::move_body;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::tool::sweep::{self, BuiltPath};
@@ -1499,19 +1499,9 @@ impl PartWorkspace {
 
     /// A move of the only body, until a pick chooses another.
     fn new_move(cx: &ViewCx<'_>) -> MoveBody {
-        let body = Self::shown_model(cx).and_then(|model| match model.bodies.as_slice() {
-            [only] => Some(only.clone()),
-            _ => None,
-        });
-        MoveBody {
-            pivot: body
-                .as_ref()
-                .and_then(|b| default_pivot(&b.shape))
-                .unwrap_or_default(),
-            body: body.map(|b| b.id),
-            placement: Placement::default(),
-            align: None,
-        }
+        let mut new = MoveBody::default();
+        move_body::start(&mut new, Self::shown_model(cx).as_deref());
+        new
     }
 
     /// Switches the drafted revolve's extent, keeping its Angle.

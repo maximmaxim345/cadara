@@ -2,12 +2,12 @@
 
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::body::Body;
-use modeling_module::operation::move_body::{default_pivot, Align, AlignPick, AlignTo, MoveBody};
+use modeling_module::operation::move_body::{Align, AlignPick, AlignTo, MoveBody};
 use modeling_module::operation::sketch::SketchPlane;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::snap::SnapGeometry;
+use modeling_module::tool::move_body;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::state::{ModelingViewportState, SelectedPick, SnapPick};
@@ -45,22 +45,6 @@ pub const fn to_plane(align: &Align) -> Option<&SketchPlane> {
 /// The step that made the picked geometry.
 fn source(pick: &AlignPick) -> Option<Uuid> {
     pick.references().first().map(|r| r.name.step)
-}
-
-/// Puts `change` into `align`. Picks that lay the axis of a round face on something set Flip
-/// once so the body makes the smaller turn on `model`, and Flip goes back off when the axis goes.
-pub fn repick(align: &mut Align, model: Option<&BuiltModel>, change: impl FnOnce(&mut Align)) {
-    let before = (align.from.clone(), align.to.clone());
-    let took_axis = align.takes_axis();
-    change(align);
-    if (&before.0, &before.1) == (&align.from, &align.to) {
-        return;
-    }
-    if align.takes_axis() {
-        align.flip = model.is_some_and(|model| align.turns_less_flipped(model));
-    } else if took_axis {
-        align.flip = false;
-    }
 }
 
 /// The Align pick a selected face or edge stands for: the middle of a flat face, the center of a
@@ -122,24 +106,12 @@ fn take(
     Some(pick)
 }
 
-fn put_body(m: &mut MoveBody, body: &Body) {
-    m.pivot = default_pivot(&body.shape).unwrap_or(m.pivot);
-    m.body = Some(body.id.clone());
-}
-
 /// Reads From out of the view, the face or edge selected first, filling an empty Body with the body it lies on.
 pub fn read_from(m: &mut MoveBody, state: &mut ModelingViewportState, model: &BuiltModel) {
     let Some(from) = take(state, model, false, |_| true) else {
         return;
     };
-    if m.body.is_none() {
-        if let Some(body) = model.body_of_align_pick(&from) {
-            put_body(m, body);
-        }
-    }
-    if let Some(align) = &mut m.align {
-        repick(align, Some(model), |align| align.from = Some(from));
-    }
+    move_body::take_from(m, from, model);
 }
 
 /// Reads To out of the view. A selection made before the tool gives a face or edge of another
@@ -151,21 +123,18 @@ pub fn read_to(m: &mut MoveBody, state: &mut ModelingViewportState, model: &Buil
             .body_of_align_pick(pick)
             .is_some_and(|body| Some(&body.id) != moving.as_ref())
     };
-    let Some(align) = &mut m.align else {
+    if m.align.is_none() {
         return;
-    };
+    }
     if let Some(to) = take(state, model, true, elsewhere) {
         state.view.selected_datums.clear();
-        repick(align, Some(model), |align| {
-            align.to = Some(AlignTo::Snap(Box::new(to)));
-        });
+        move_body::take_to(m, AlignTo::Snap(Box::new(to)), model);
         return;
     }
     state.view.selected.clear();
     state.view.selected_datums.truncate(1);
     if let Some(datum) = state.view.selected_datums.first() {
-        let datum = AlignTo::Plane(SketchPlane::Datum(*datum));
-        repick(align, Some(model), |align| align.to = Some(datum));
+        move_body::take_to(m, AlignTo::Plane(SketchPlane::Datum(*datum)), model);
     }
 }
 
@@ -256,8 +225,7 @@ impl PartWorkspace {
         let mut switched = None;
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Move(m) = op {
-                if m.align.is_some() != (kind == MoveType::Align) {
-                    m.align = (kind == MoveType::Align).then(Box::default);
+                if move_body::set_aligned(m, kind == MoveType::Align) {
                     switched = Some(op.clone());
                 }
             }

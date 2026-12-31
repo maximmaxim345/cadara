@@ -1,13 +1,12 @@
 //! Dialog inputs filled by picking in the viewport.
 
-use crate::align::{align_of, align_of_mut};
+use crate::align::align_of;
 use crate::{Cx, PartWorkspace, ViewCx};
 use modeling_module::session_data::StepDraft;
 use workspace::Read;
 
 use modeling_module::body::{replace_ids, Body, BodyId, PieceMark};
 use modeling_module::inputs::ProjectInputs;
-use modeling_module::operation::move_body::{default_pivot, AlignTo};
 use modeling_module::operation::{
     chamfer::{ChamferSide, ChamferTarget},
     coil::{CoilProfile, CoilSection},
@@ -53,6 +52,7 @@ use modeling_module::tool::{
     hole::{self, HoleInput},
     inputs::{in_held_order, repicked_axis, StepInput},
     loft::{self, LoftInput},
+    move_body::{self, MoveInput},
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
     sweep::{self, SweepInput},
@@ -175,6 +175,9 @@ impl PickField {
             StepInput::Loft(LoftInput::Centerline) => Self::Centerline,
             StepInput::Combine(CombineInput::Target) => Self::Target,
             StepInput::Combine(CombineInput::Tools) => Self::Tools,
+            StepInput::Move(MoveInput::Body) => Self::MoveBody,
+            StepInput::Move(MoveInput::From) => Self::AlignFrom,
+            StepInput::Move(MoveInput::To) => Self::AlignTo,
         }
     }
 
@@ -796,13 +799,10 @@ impl PickField {
             Self::Faces if matches!(operation, ModelingOperation::Thread(_)) => {
                 "Pick the side of a rod or the wall of a hole."
             }
-            Self::MoveBody => "Pick a face of the body to move.",
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
             Self::Splitter => "Pick the plane or face to split with.",
-            Self::AlignFrom => "Pick a face or round edge of the body to move.",
-            Self::AlignTo => "Pick where it goes: a face, a round edge or a plane.",
             Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
@@ -865,10 +865,6 @@ impl PickField {
             ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
             ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
-            ModelingOperation::Move(m) if m.align.is_some() => {
-                vec![Self::MoveBody, Self::AlignFrom, Self::AlignTo]
-            }
-            ModelingOperation::Move(_) => vec![Self::MoveBody],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
             ModelingOperation::Draft(_) => vec![Self::Faces, Self::Plane],
@@ -1100,17 +1096,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
-            (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
-            (Self::AlignFrom, operation) => {
-                if let Some(align) = align_of_mut(operation) {
-                    crate::align::repick(align, None, |align| align.from = None);
-                }
-            }
-            (Self::AlignTo, operation) => {
-                if let Some(align) = align_of_mut(operation) {
-                    crate::align::repick(align, None, |align| align.to = None);
-                }
-            }
             (Self::Bodies, ModelingOperation::Split(s)) => s.bodies.clear(),
             (Self::Splitter, ModelingOperation::Split(s)) => s.tool = None,
             (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
@@ -1883,8 +1868,7 @@ impl PickField {
                     return;
                 };
                 state.view.selected.retain(|p| *p == pick);
-                m.pivot = default_pivot(&body.shape).unwrap_or(m.pivot);
-                m.body = Some(body.id);
+                move_body::take_body(m, &body);
             }
             (Self::AlignFrom, ModelingOperation::Move(m)) => {
                 crate::align::read_from(m, state, context.model);
@@ -2545,17 +2529,10 @@ fn put_plane(
     model: &BuiltModel,
 ) {
     if let Some(input) = field.input(operation) {
-        input.take_plane(operation, plane);
+        input.take_plane(operation, plane, model);
         return;
     }
     match (field, operation, plane) {
-        (PickField::AlignTo, operation, plane) => {
-            if let Some(align) = align_of_mut(operation) {
-                crate::align::repick(align, Some(model), |align| {
-                    align.to = Some(AlignTo::Plane(plane));
-                });
-            }
-        }
         (PickField::Splitter, ModelingOperation::Split(split), plane) => {
             split.tool = Some(split_tool(plane));
         }

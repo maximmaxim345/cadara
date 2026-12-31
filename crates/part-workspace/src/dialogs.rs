@@ -1904,8 +1904,6 @@ impl PartWorkspace {
         match operation {
             ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
             ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
-            ModelingOperation::Move(m) if m.align.is_some() => PickField::opening(operation),
-            ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
             ModelingOperation::Split(s) if s.bodies.is_empty() => Some(PickField::Bodies),
             ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
             ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::Faces),
