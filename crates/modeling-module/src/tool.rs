@@ -51,6 +51,7 @@ pub mod revolve;
 pub mod scale;
 pub mod shell;
 pub mod sizes;
+pub mod split;
 pub mod sweep;
 
 use crate::body::{BodyId, PieceMark};

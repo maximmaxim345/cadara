@@ -14,7 +14,6 @@ use crate::selection::Preselection;
 use crate::step_kind::StepKind;
 use crate::suggestions::Preset;
 use crate::thread_dialog::ThreadEdit;
-use modeling_module::body::BodyId;
 use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
@@ -51,6 +50,7 @@ use modeling_module::tool::move_body;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::tool::scale;
+use modeling_module::tool::split;
 use modeling_module::tool::sweep::{self, BuiltPath};
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -1038,13 +1038,7 @@ impl PartWorkspace {
                 ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
                 "Combine",
             ),
-            StepKind::Split => (
-                ModelingOperation::Split(Split {
-                    bodies: Self::only_body(cx),
-                    tool: None,
-                }),
-                "Split",
-            ),
+            StepKind::Split => (ModelingOperation::Split(Self::new_split(cx)), "Split"),
             StepKind::Rib => (
                 ModelingOperation::Rib(modeling_module::operation::rib::Rib::default()),
                 "Rib",
@@ -1465,15 +1459,6 @@ impl PartWorkspace {
         }
     }
 
-    /// The body of a part that has one, which a step on bodies starts with until a pick chooses others.
-    fn only_body(cx: &ViewCx<'_>) -> Vec<BodyId> {
-        let model = Self::shown_model(cx);
-        match model.as_ref().map(|model| model.bodies.as_slice()) {
-            Some([only]) => vec![only.id.clone()],
-            _ => Vec::new(),
-        }
-    }
-
     /// Switches what the drafted scale keeps in place, picking the vertex when it needs one.
     fn set_scale_center(&mut self, cx: &mut Cx<'_>, center: &ScaleCenter) {
         let mut vertex = false;
@@ -1501,6 +1486,13 @@ impl PartWorkspace {
     fn new_scale(cx: &ViewCx<'_>) -> Scale {
         let mut new = Scale::default();
         scale::start(&mut new, Self::shown_model(cx).as_deref());
+        new
+    }
+
+    /// A split of the only body, until a pick chooses others.
+    fn new_split(cx: &ViewCx<'_>) -> Split {
+        let mut new = Split::default();
+        split::start(&mut new, Self::shown_model(cx).as_deref());
         new
     }
 

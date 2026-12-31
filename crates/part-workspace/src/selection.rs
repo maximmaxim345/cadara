@@ -56,6 +56,7 @@ use modeling_module::tool::{
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
     scale::{self, ScaleInput},
+    split::{self, SplitInput},
     sweep::{self, SweepInput},
     StepTool,
 };
@@ -169,9 +170,9 @@ impl PickField {
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
             StepInput::Shell => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
-            StepInput::Pattern(PatternInput::Bodies) | StepInput::Scale(ScaleInput::Bodies) => {
-                Self::Bodies
-            }
+            StepInput::Pattern(PatternInput::Bodies)
+            | StepInput::Scale(ScaleInput::Bodies)
+            | StepInput::Split(SplitInput::Bodies) => Self::Bodies,
             StepInput::Sweep(SweepInput::Path) => Self::Path,
             StepInput::Sweep(SweepInput::GuideRail) => Self::GuideRail,
             StepInput::Loft(LoftInput::Sections) => Self::Sections,
@@ -182,6 +183,7 @@ impl PickField {
             StepInput::Move(MoveInput::From) => Self::AlignFrom,
             StepInput::Move(MoveInput::To) => Self::AlignTo,
             StepInput::Scale(ScaleInput::Vertex) => Self::Vertex,
+            StepInput::Split(SplitInput::Splitter) => Self::Splitter,
         }
     }
 
@@ -767,9 +769,6 @@ impl PickField {
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Center => "Pick a flat face, round edge or sketch point for the gear.",
-            Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
-                "Pick the bodies to split."
-            }
             Self::Axis => match operation {
                 ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 ModelingOperation::MoveFace(m) => match m.kind {
@@ -803,7 +802,6 @@ impl PickField {
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
-            Self::Splitter => "Pick the plane or face to split with.",
             Self::Curve => "Pick a sketch curve for the rib.",
             Self::Rim => "Pick the flat rim around an opening.",
             Self::Face => "Pick the face that stays in place. The edges to bend come from it.",
@@ -866,7 +864,6 @@ impl PickField {
             ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
-            ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
             ModelingOperation::Draft(_) => vec![Self::Faces, Self::Plane],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             _ => vec![],
@@ -1091,8 +1088,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
-            (Self::Bodies, ModelingOperation::Split(s)) => s.bodies.clear(),
-            (Self::Splitter, ModelingOperation::Split(s)) => s.tool = None,
             (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
@@ -1702,7 +1697,7 @@ impl PickField {
             }
             (Self::Splitter, ModelingOperation::Split(s)) => {
                 if let Some(plane) = read_datum(state) {
-                    s.tool = Some(split_tool(plane));
+                    split::take_plane(s, plane);
                     return;
                 }
                 let current = match &s.tool {
@@ -2496,16 +2491,6 @@ pub fn split_plane_of(split: &Split) -> Option<SketchPlane> {
     })
 }
 
-/// What a Split cuts with for the `plane` picked into its field.
-fn split_tool(plane: SketchPlane) -> SplitTool {
-    match plane {
-        SketchPlane::World(plane) => SplitTool::World(plane),
-        SketchPlane::Offset { base, .. } => split_tool(*base),
-        SketchPlane::Datum(id) => SplitTool::Datum(id),
-        SketchPlane::Face { reference, .. } => SplitTool::Face(reference),
-    }
-}
-
 /// The plane `field` holds, for the Plane and Second plane fields.
 pub const fn plane_in(field: PickField, operation: &ModelingOperation) -> Option<&SketchPlane> {
     match field {
@@ -2526,9 +2511,6 @@ fn put_plane(
         return;
     }
     match (field, operation, plane) {
-        (PickField::Splitter, ModelingOperation::Split(split), plane) => {
-            split.tool = Some(split_tool(plane));
-        }
         (PickField::SecondPlane | PickField::EndFace | PickField::Splitter, ..) => {}
         (_, ModelingOperation::Draft(d), plane) => {
             // Another plane faces another way, so Flip starts off like on another axis.
