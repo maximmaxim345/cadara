@@ -663,7 +663,7 @@ fn rendered(
                 .map(|v| v.as_dvec3().to_array())
                 .collect();
             let indices: Vec<usize> = sent.mesh.indices.iter().map(|i| *i as usize).collect();
-            let bases = bases(materials::of_bodies(view, data, &built));
+            let bases = thumbnail::bases(materials::of_bodies(view, data, &built));
             let base = |triangle: usize| {
                 let body = sent.bodies[indices[triangle * 3]] as usize;
                 bases.get(body).copied().unwrap_or(thumbnail::BASE)
@@ -673,23 +673,10 @@ fn rendered(
         Some(_) => None,
         None => render_shape(
             &built.shape,
-            &bases(materials::of_solids(view, data, &built)),
+            &thumbnail::bases(materials::of_solids(view, data, &built)),
         ),
     };
     pixels.map_or(Rendered::Empty, Rendered::Image)
-}
-
-/// The color each of `bodies` draws in.
-fn bases(bodies: Vec<Option<Arc<materials::Resolved>>>) -> Vec<[f32; 3]> {
-    bodies
-        .into_iter()
-        .map(|body| {
-            body.and_then(|body| body.look())
-                .map_or(thumbnail::BASE, |look| {
-                    thumbnail::material_base(materials::srgb8(look.base_color))
-                })
-        })
-        .collect()
 }
 
 fn pixels(positions: &[[f64; 3]], indices: &[usize], base: impl Fn(usize) -> [f32; 3]) -> Vec<u8> {
@@ -721,39 +708,9 @@ fn render_shape(shape: &occara::shape::Shape, bases: &[[f32; 3]]) -> Option<Vec<
     if mesh.indices().is_empty() {
         return None;
     }
-    let bases = triangle_bases(shape, &mesh, bases);
+    let bases = thumbnail::triangle_bases(shape, &mesh, bases);
     let base = |triangle: usize| bases.get(triangle).copied().unwrap_or(thumbnail::BASE);
     Some(pixels(mesh.vertices(), mesh.indices(), base))
-}
-
-/// The color of each triangle of `mesh`, a mesh of `shape` or of a copy of it, from the color of
-/// each solid.
-fn triangle_bases(
-    shape: &occara::shape::Shape,
-    mesh: &occara::shape::MappedMesh,
-    solids: &[[f32; 3]],
-) -> Vec<[f32; 3]> {
-    use occara::shape::Shape;
-    if solids.iter().all(|base| *base == thumbnail::BASE) {
-        return Vec::new();
-    }
-    let of_face: HashMap<u64, [f32; 3]> = shape
-        .solids()
-        .iter()
-        .zip(solids)
-        .flat_map(|(solid, base)| {
-            solid
-                .faces()
-                .map(|face| (Shape::from_face(&face).identity_hash(), *base))
-        })
-        .collect();
-    let mut bases = vec![thumbnail::BASE; mesh.indices().len() / 3];
-    for (span, face) in mesh.face_spans().iter().zip(shape.faces()) {
-        if let Some(base) = of_face.get(&Shape::from_face(&face).identity_hash()) {
-            bases[span.start / 3..(span.start + span.count) / 3].fill(*base);
-        }
-    }
-    bases
 }
 
 /// Stores what `data` on `branch` of `project` rendered to with a note of the `content` it shows, dropping

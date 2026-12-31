@@ -66,6 +66,50 @@ pub fn material_base(srgb: [u8; 3]) -> [f32; 3] {
     shown.map(|c| ((c + lift) * 255.0).min(255.0))
 }
 
+/// The color each of `bodies` draws in.
+#[must_use]
+pub fn bases(bodies: Vec<Option<std::sync::Arc<materials::Resolved>>>) -> Vec<[f32; 3]> {
+    bodies
+        .into_iter()
+        .map(|body| {
+            body.and_then(|body| body.look()).map_or(BASE, |look| {
+                material_base(materials::srgb8(look.base_color))
+            })
+        })
+        .collect()
+}
+
+/// The color of each triangle of `mesh`, a mesh of `shape` or of a copy of it, from the color of
+/// each solid.
+#[must_use]
+pub fn triangle_bases(
+    shape: &occara::shape::Shape,
+    mesh: &occara::shape::MappedMesh,
+    solids: &[[f32; 3]],
+) -> Vec<[f32; 3]> {
+    use occara::shape::Shape;
+    if solids.iter().all(|base| *base == BASE) {
+        return Vec::new();
+    }
+    let of_face: std::collections::HashMap<u64, [f32; 3]> = shape
+        .solids()
+        .iter()
+        .zip(solids)
+        .flat_map(|(solid, base)| {
+            solid
+                .faces()
+                .map(|face| (Shape::from_face(&face).identity_hash(), *base))
+        })
+        .collect();
+    let mut bases = vec![BASE; mesh.indices().len() / 3];
+    for (span, face) in mesh.face_spans().iter().zip(shape.faces()) {
+        if let Some(base) = of_face.get(&Shape::from_face(&face).identity_hash()) {
+            bases[span.start / 3..(span.start + span.count) / 3].fill(*base);
+        }
+    }
+    bases
+}
+
 /// Renders the Z-up triangles `indices` of `positions` fitted into transparent RGBA pixels, the
 /// n-th triangle in the color `base(n)` where the light falls straight on it.
 ///
