@@ -491,6 +491,48 @@ impl Assembly {
         }
     }
 
+    /// Leaves what a copy of a document with the data `own` holds of this assembly.
+    pub(crate) fn settle(&mut self, own: &[DataId]) {
+        self.parts.retain(|part| own.contains(&part.data));
+        let origins = self.instances.iter().filter_map(|i| i.origin.as_ref());
+        let used: BTreeSet<Uuid> = origins.map(|origin| origin.file).collect();
+        self.files.retain(|file| used.contains(&file.id));
+    }
+
+    /// The transactions that make this assembly of an empty one.
+    pub(crate) fn writes(&self) -> Vec<AssemblyTransaction> {
+        use AssemblyTransaction as T;
+        // Named field by field, so a new field can't be left out of the copy.
+        let Self {
+            instances,
+            joints,
+            parts,
+            parameters,
+            patterns,
+            explosions,
+            files,
+            motion_links,
+            units,
+        } = self;
+        let Units { length, angle } = *units;
+        let start = Units::default();
+        // The parameters go first, since each transaction stores the values they give the others.
+        let units = [
+            (length != start.length).then_some(T::SetLengthUnit(length)),
+            (angle != start.angle).then_some(T::SetAngleUnit(angle)),
+        ];
+        (units.into_iter().flatten())
+            .chain(parameters.iter().cloned().map(T::SetParameter))
+            .chain(files.iter().cloned().map(T::AddFile))
+            .chain(parts.iter().cloned().map(T::AddInlinePart))
+            .chain(instances.iter().cloned().map(T::AddInstance))
+            .chain(joints.iter().cloned().map(T::AddJoint))
+            .chain(motion_links.iter().cloned().map(T::AddMotionLink))
+            .chain(patterns.iter().cloned().map(T::AddPattern))
+            .chain(explosions.iter().cloned().map(T::AddExplosion))
+            .collect()
+    }
+
     #[must_use]
     pub fn pattern(&self, id: Uuid) -> Option<&InstancePattern> {
         self.patterns.iter().find(|p| p.id == id)

@@ -8,7 +8,8 @@ Scope: `Duplicate` on a document of any kind, from the Projects page
 and from the open document's title menu: where the copy appears, its
 name, what it holds and what it leaves behind, how an Assembly's inline
 parts and placed documents are copied, and why later changes of the
-original never reach the copy. Copying into another project is left out.
+original never reach the copy. Copying into another project is in
+`copy-to-project.md`.
 
 Builds on: the project page and its document rows (`projects.md`),
 document kinds and inline parts (`document-kinds.md`), parameter
@@ -347,8 +348,7 @@ The notices and `Keep in a separate project` of 8 are not built.
 
 ## Left out
 
-Copying into another project, copying an inline part on its own, copying
-a folder, duplicating placed documents along with an Assembly, and a
+Copying an inline part on its own, copying a folder, duplicating placed documents along with an Assembly, and a
 choice of the copy's name or folder before it is made.
 
 ## Changes to other specs

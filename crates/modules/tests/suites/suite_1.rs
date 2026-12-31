@@ -5,6 +5,8 @@
 mod assigned_materials;
 #[path = "../comments.rs"]
 mod comments;
+#[path = "../copy_to_project.rs"]
+mod copy_to_project;
 #[path = "../front_end.rs"]
 mod front_end;
 #[path = "../material_draft.rs"]

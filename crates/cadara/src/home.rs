@@ -2,6 +2,7 @@
 //! collection pages, and project pages, per
 //! `docs/mockups/projects.png`, `collection.png` and `project.png`.
 
+use crate::copy_to_project::{self, CopyMessage};
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
 use crate::settings::words::settings_open;
@@ -339,6 +340,9 @@ pub struct HomeState {
     pub looking: bool,
     pub notice: Option<crate::page_undo::PageNotice>,
     pub deleted_names: crate::page_undo::DeletedNames,
+    /// The documents copied here from another project since the app started, which Undo leaves
+    /// once they changed.
+    pub copies: std::collections::BTreeSet<project::DocumentId>,
 }
 
 /// Interactions of the Projects tab.
@@ -1030,6 +1034,7 @@ impl App {
             && !std::mem::take(&mut self.home.recent_open)
             && !self.escape_search()
             && !self.cancel_shown_step_import()
+            && self.copy_dialog.take().is_none()
             && self.home.confirm_delete.take().is_none()
             && self.home.confirm_delete_project.take().is_none()
             && self.home.confirm_delete_collection.take().is_none()
@@ -1044,6 +1049,14 @@ impl App {
     fn home_key(&mut self, key: Key) -> iced::Task<Message> {
         use crate::explorer::ExplorerMessage as E;
 
+        // Also over a document. Were Enter taken there, it would then open the copy this page
+        // selects.
+        if self.copy_dialog.is_some() {
+            return match key {
+                Key::Enter => self.update_copy_dialog(CopyMessage::Accept),
+                Key::Rename | Key::Delete => iced::Task::none(),
+            };
+        }
         if self.active_tab != ActiveTab::Projects {
             return iced::Task::none();
         }
@@ -1095,7 +1108,7 @@ impl App {
     }
 
     /// What Delete sends in the Delete question on screen, `None` without one.
-    fn delete_answer(&self) -> Option<HomeMessage> {
+    pub(crate) fn delete_answer(&self) -> Option<HomeMessage> {
         if self.delete_dialog().is_some() {
             Some(HomeMessage::Explorer(
                 crate::explorer::ExplorerMessage::ConfirmDelete,
@@ -1298,6 +1311,15 @@ impl App {
         if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(words::projects_delete_failed(e));
             return;
+        }
+        self.forget_project(path);
+    }
+
+    /// Removes the project just made at `path` for something it then didn't get.
+    pub(crate) fn remove_new_project(&mut self, path: &Path) {
+        self.wait_for_saves();
+        if let Err(e) = storage::fs::store().remove_dir_all(path) {
+            log::error!("removing the project made for a failed copy failed: {e}");
         }
         self.forget_project(path);
     }
@@ -1675,7 +1697,7 @@ impl App {
         {
             layers = layers.push(dialog);
         }
-        if let Some(dialog) = self.step_dialog() {
+        if let Some(dialog) = self.step_dialog().or_else(|| self.copy_dialog()) {
             layers = layers.push(self.in_safe_area(dialog));
         }
         if let Some(banner) = banner {
@@ -2655,6 +2677,7 @@ impl App {
 
         let menu = self.home.menu.as_ref()?;
         let explorer = |m: E| Some(Message::Home(HomeMessage::Explorer(m)));
+        let copy_to = |document| Some(Message::CopyDocument(CopyMessage::FromPage(document)));
         let new_folder = words::projects_new_folder_here();
         let delete = texts::common::common_delete();
         let rename = texts::common::common_rename();
@@ -2717,6 +2740,7 @@ impl App {
                         words::projects_duplicate(),
                         explorer(E::Duplicate(*document)),
                     ),
+                    menu_item(copy_to_project::words::copying_menu(), copy_to(*document)),
                     menu_item(words::projects_move_to(), None).submenu(targets),
                     menu_item(delete, explorer(E::AskDelete(item.clone()))).shortcut("Del"),
                 ]

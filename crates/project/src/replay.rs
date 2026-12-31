@@ -1627,35 +1627,20 @@ fn duplicate(
     };
     let named: HashMap<DataId, DataId> = copy.named.iter().copied().collect();
     let root = rules.index.root_among(&history.keys).or(rules.root);
-    let mut ids: HashMap<DataId, DataId> = HashMap::new();
-    for id in &src_doc.data {
-        let new = match src.fixed.get(id) {
-            Some((owner, purpose)) => (*owner == Some(copy.source) && !named.contains_key(id))
-                .then_some(root)
-                .flatten()
-                .map(|root| crate::fixed::fixed_id(root, Some(copy.document), purpose)),
-            None => named.get(id).copied(),
-        };
-        let Some(new) = new else {
-            state.reports.push(ViewReport::IncompleteCopy {
-                entry: key,
-                document: copy.source,
-            });
-            return Ok(());
-        };
-        ids.insert(*id, new);
-    }
+    let document = (copy.source, src_doc);
+    let ids = crate::copying::ids_in_copy(document, copy.document, &named, &src.fixed, root);
+    let Some(ids) = ids else {
+        state.reports.push(ViewReport::IncompleteCopy {
+            entry: key,
+            document: copy.source,
+        });
+        return Ok(());
+    };
     for old in &src_doc.data {
         let Some(d) = src.data.get(old) else {
             continue;
         };
-        let mut d = d.as_ref().clone();
-        if let Some(entry) = ctx.reg.0.get(&d.module) {
-            (entry.reset_user)(&mut d);
-            if let Some(remap) = entry.hooks.remap {
-                remap(&mut d, &ids);
-            }
-        }
+        let d = crate::copying::copied(d, &ids, ctx.reg);
         let new = ids[old];
         state.forget_user(new);
         if let Some((_, purpose)) = src.fixed.get(old) {

@@ -33,6 +33,7 @@
 
 mod bodies;
 mod built_in;
+mod copying;
 mod density;
 mod draft;
 mod fields;
@@ -45,6 +46,7 @@ pub use bodies::{
     Previewed, Resolved, Source, Unweighed,
 };
 pub use built_in::{built_in, built_in_named, BuiltIn, BUILT_IN};
+pub use copying::{plan_copied, CopyMaterialsError};
 pub use density::DensityUnit;
 pub use draft::{Choice, DraftError, MaterialDraft};
 pub use fields::target;

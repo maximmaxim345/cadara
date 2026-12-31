@@ -97,6 +97,14 @@ impl App {
         }
     }
 
+    /// Whether a question or dialog over the page waits for its answer, a delete, an import or a
+    /// copy, so that nothing may change the page behind it.
+    pub(crate) fn page_asks(&self) -> bool {
+        self.delete_answer().is_some()
+            || self.shown_step_import().is_some()
+            || self.copy_dialog.is_some()
+    }
+
     /// Whether two fingers tap the project page itself: no menu, question, name field, dropdown
     /// or drawer is open over it.
     pub(crate) fn page_takes_tap(&self) -> bool {
@@ -104,9 +112,7 @@ impl App {
         self.home_view.project_path().is_some()
             && home.menu.is_none()
             && home.draft.is_none()
-            && home.confirm_delete.is_none()
-            && home.confirm_delete_project.is_none()
-            && home.confirm_delete_collection.is_none()
+            && !self.page_asks()
             && home.search.text.is_empty()
             && !home.recent_open
             && !self.tab_strip.switcher

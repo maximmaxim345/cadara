@@ -397,6 +397,7 @@ pub enum ViewField {
 | A section's face or datum is lost | The section shows lost after a recall, as a user section does. |
 | An instance removed from an Assembly | Its hidden entry stays and is ignored. |
 | The document renamed or moved | Nothing, the render setup belongs to the document. |
+| A document copied into another project | The copy gets its own render setup with the views that aren't deleted (`copy-to-project.md`). |
 | A document duplicated | The copy gets its own render setup with copies of the views. |
 | A project copied, exported or opened elsewhere | The views travel in the log. |
 | Undo of a save, update, rename or delete | As any undo step of the tab. |

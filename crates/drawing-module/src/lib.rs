@@ -88,6 +88,18 @@ impl project::DataReferences for DrawingModule {
     }
 }
 
+impl project::RemapReferences for DrawingModule {
+    fn remap(data: &mut Drawing, map: &std::collections::HashMap<DataId, DataId>) {
+        data.remap(map);
+    }
+}
+
+impl project::WritesState for DrawingModule {
+    fn writes(data: &Drawing) -> Vec<DrawingTransaction> {
+        data.writes()
+    }
+}
+
 /// The user, session and shared data of a drawing, which hold nothing.
 #[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoState;

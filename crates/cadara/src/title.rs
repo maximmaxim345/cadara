@@ -1,5 +1,6 @@
 //! The document title box above the Design panel and its menu.
 
+use crate::copy_to_project::{words as copying, CopyMessage};
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::{words as past, HistoryMessage};
 use crate::step_import::Place;
@@ -442,6 +443,16 @@ impl App {
         let imported = self
             .tab()
             .is_some_and(|tab| crate::replace_file::is_imported(&self.project_view, tab.data));
+        let copy = (!inline).then(|| {
+            let copies = Some(Message::CopyDocument(CopyMessage::FromTab));
+            let item = menu_item(copying::copying_menu(), copies);
+            // It reads the document as it is now, which an earlier state on screen is not.
+            if shown.is_some() {
+                writes(item)
+            } else {
+                item
+            }
+        });
         let replace = imported.then(|| {
             writes(menu_item(
                 "Replace file\u{2026}",
@@ -453,6 +464,7 @@ impl App {
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
         .chain(duplicate)
+        .chain(copy)
         .chain(inline_entries)
         .chain(replace)
         .chain(entries)

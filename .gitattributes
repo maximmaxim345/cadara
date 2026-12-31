@@ -2,3 +2,5 @@
 crates/replay-check/tests/data/**/*.txt text eol=lf
 crates/cadara/tests/data/tool-sessions/*.txt text eol=lf
 crates/modeling-module/tests/data/region_edits.txt text eol=lf
+# The dialog of Copy to project names the size of this file.
+crates/occara/tests/data/plate.step text eol=lf

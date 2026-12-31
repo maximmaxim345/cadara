@@ -91,7 +91,7 @@ pub struct Kind {
     open: fn(DataId, Arc<model_cache::ModelCache>) -> Box<dyn Dispatch>,
     thumbnail: fn(Arc<model_cache::ModelCache>, Arc<ProjectView>, DataId) -> Option<Drawn>,
     has_draft: fn(&ProjectView, DataId) -> bool,
-    copy_user: fn(&ProjectView, DataId, DataId, &mut ChangeBuilder),
+    copy_user: fn([&ProjectView; 2], DataId, DataId, &mut ChangeBuilder),
     kept_draft: fn(&ProjectView, DataId) -> Result<Option<String>, serde_json::Error>,
     restore_draft: fn(
         &ProjectView,
@@ -223,14 +223,14 @@ fn create<W: KindWorkspace>(
 }
 
 fn copy_user<W: KindWorkspace>(
-    view: &ProjectView,
+    [source, target]: [&ProjectView; 2],
     from: DataId,
     to: DataId,
     cb: &mut ChangeBuilder,
 ) {
     let (Some(from), Some(to)) = (
-        view.open_data_by_id::<W::Module>(from),
-        view.open_data_by_id::<W::Module>(to),
+        source.open_data_by_id::<W::Module>(from),
+        target.open_data_by_id::<W::Module>(to),
     ) else {
         return;
     };
@@ -313,16 +313,17 @@ impl Kinds {
         })
     }
 
-    /// Plans the user state of `from` for `to`, its copy, which starts with none.
+    /// Plans the user state of `from` in the first of `views` for `to` in the second, its copy,
+    /// which starts with none. Both are the same view for a copy in the same project.
     pub fn copy_user_state(
         &self,
-        view: &ProjectView,
+        views: [&ProjectView; 2],
         from: DataId,
         to: DataId,
         cb: &mut ChangeBuilder,
     ) {
-        if let Some(kind) = view.module_of(from).and_then(|module| self.of(module)) {
-            (kind.copy_user)(view, from, to, cb);
+        if let Some(kind) = views[0].module_of(from).and_then(|module| self.of(module)) {
+            (kind.copy_user)(views, from, to, cb);
         }
     }
 

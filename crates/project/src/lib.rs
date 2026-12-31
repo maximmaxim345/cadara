@@ -176,6 +176,7 @@ mod bounds;
 mod branch;
 mod branches;
 mod checkpoint;
+mod copying;
 mod data;
 mod document;
 mod duplicate;
@@ -229,13 +230,14 @@ pub use admission::{
 };
 pub use attachment::{Attachment, AttachmentId, KeptRead, ParseAttachmentIdError};
 pub use beside::ReadBesideError;
-pub use bounds::MAX_TEXT;
+pub use bounds::{files_fit_an_entry, MAX_ENTRY_FILES, MAX_ENTRY_FILE_BYTES, MAX_TEXT};
 pub use branch::BranchId;
 pub use branches::{
     Branch, BranchLine, BranchList, BranchListArgs, BranchesModule, CreateBranchError,
     DeleteBranchError, NoBranchState, OpenBranch, OpenBranchArgs, RenameBranchError,
 };
 pub use checkpoint::CheckpointId;
+pub use copying::{PlanDocumentsError, PlannedCopy, TakeDocumentsError, TakenDocuments, MAX_COPY};
 pub use data::DataId;
 pub use data::DataView;
 pub use data::MoveDataError;
@@ -257,6 +259,7 @@ pub use history::{
 pub use hooks::{
     Around, BuiltOn, EditsObjects, FieldWrite, FieldWrites, Followed, Naming, Put, RemapReferences,
     SolvesParts, StandIn, StandIns, TakenHistory, TakenObject, TakesHistories, TextAt, Went,
+    WritesState,
 };
 pub use merge::MergeError;
 pub use module_data::{ModuleId, ModuleRegistry, ModuleVersions, VersionError};

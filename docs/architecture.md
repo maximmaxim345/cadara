@@ -72,7 +72,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `opencascade-sys` | Builds OpenCASCADE with CMake |
 | `module` | The `Module` and `DataSection` traits, the draft engine both modules share |
 | `project-info` | What a project says about itself, its description and tags: one data of a module of its own that belongs to no document |
-| `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once |
+| `modules` | `registry()` and `kinds()`: every module a project may hold data of and the kind the model cache builds it as, registered once, and the copy of a document into another project (`copying.rs`) |
 | `replay-check` | Tests only: on every target the baseline projects replay as recorded natively and a printable screw fits its nut |
 | `web-check` | Tests only: the app's shell runs in a browser |
 | `shots` | Converts, compares and takes the screenshots of the debug driver, for agents and scripts (`docs/debug-driver.md`) |
@@ -257,6 +257,7 @@ flowchart TD
     assembly-module --> module
     assembly-module --> occara
     materials --> project
+    materials --> texts
     materials --> module
     materials --> modeling-module
     assembly-module --> sketch-solver
@@ -280,6 +281,7 @@ flowchart TD
     render-setup --> project
     render-setup --> module
     project --> module
+    project --> texts
     project-info --> project
     project-info --> module
     texts -. build .-> text-catalog
@@ -731,7 +733,17 @@ the file format.
   `hooks.rs` holds the optional module hooks a review and a copy use.
   Assembly registers the remap of a copy (`RemapReferences` in
   `crates/assembly-module/src/references.rs`), which points a copy's
-  placements and inline part list at its own inline parts.
+  placements and inline part list at its own inline parts, Drawing does so
+  for its views, and Part, Assembly, Drawing and the render setup register
+  the transactions that write a state from nothing (`WritesState`).
+- `copying.rs` gives what a copy holds its new ids, for `duplicate.rs` and
+  for a copy into another project. That one goes `ProjectView::take_documents`,
+  which takes a document with everything it reads,
+  `materials::plan_copied`, which finds or adds the materials,
+  and `Project::plan_documents`, which writes the changes and proves on empty
+  data that they give what was taken and name no document or data of either
+  project. `modules::copy_document` runs the three
+  and applies them only when all succeed.
 - `Project::load` (`saved.rs`) keeps the last entry of a key a damaged file
   holds twice, so a replay can tell entries apart by their keys.
 - `review.rs` derives the open items of a branch, the fields with competing
@@ -2701,6 +2713,10 @@ instances.
   that scrolls the page, and `kept_copy`, which `undo_redo_project`
   asks before the project's Undo takes back a copy that was changed or
   has a draft (`Project::edited_in`). Spec: `docs/specs/duplicate.md`.
+- **Copy to project.** `copy_to_project.rs` asks for the other project, opens
+  it with `ensure_open`, runs `modules::copy_document` on it, copies the user
+  state and the thumbnails and shows its page. `HomeState::copies` remembers
+  the copied documents for `kept_copy`. Spec: `docs/specs/copy-to-project.md`.
 - **Beside the log.** `crates/storage/src/beside.rs` keeps
   `waiting.entries` and `viewer.state` in the project folder. Autosave
   writes them after the log and only once the log holds every entry of the
@@ -4102,7 +4118,8 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
   `replay-check`, and in the crate table and dependency graph of
   section 1 and "Workspace Structure" in `CLAUDE.md`.
 - `modules::registry` in `crates/modules/src/lib.rs` (`register`, or
-  `register_references`), which the app, `worker.rs`, `harness.rs` and
+  `register_references`, and `register_writes_state` with
+  `register_remap` for a copy), which the app, `worker.rs`, `harness.rs` and
   the tests and benches that open projects of every kind use. Many
   other tests build a registry of their own for the one module they
   test.

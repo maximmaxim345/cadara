@@ -270,8 +270,8 @@ impl App {
                 Some(Message::TapUndo),
             )
         });
-        // A file asks how to import it above everything of the page but menus.
-        let importing = self.step_dialog();
+        // A file asks how to import it, and a copy where it goes, above everything of the page but menus.
+        let importing = self.step_dialog().or_else(|| self.copy_dialog());
         let import_blocker = importing
             .is_some()
             .then(|| shield(container(space()).width(Fill).height(Fill)));
