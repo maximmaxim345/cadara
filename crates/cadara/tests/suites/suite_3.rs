@@ -39,3 +39,5 @@ mod export_dialog;
 mod export_dxf;
 #[path = "../history_reading.rs"]
 mod history_reading;
+#[path = "../step_kinds.rs"]
+mod step_kinds;

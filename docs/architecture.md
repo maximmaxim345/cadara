@@ -4213,7 +4213,9 @@ complete example.
 
 - `operation.rs`: the variants, `ModelingChange::undo_name`,
   `ModelingChange::sets_same_field` (which folds repeated edits of one
-  field into one change) and the `Operation` impl.
+  field into one change) and the `Operation` impl. Without the pair of the
+  new kind in `apply_change` and `changes_to` no edit reaches the log, and
+  `crates/cadara/tests/step_kinds.rs` fails.
 - `operation/<kind>.rs`: the stored step, its change type and the undo
   names of its changes.
 - `walk.rs` (`WalkState::apply` dispatches by kind) and `walk/<kind>.rs`:
@@ -4230,7 +4232,7 @@ complete example.
 - `step_error.rs`: its errors.
 - `number.rs` (`Input`): its numbers that take expressions (`fixed`). Not
   asked for: `get` and `set` of a new number. Without them its field shows no
-  value and drops what is typed.
+  value and drops what is typed, and `crates/cadara/tests/step_kinds.rs` fails.
 - `topo/name.rs` (`NameTag`): the names of the faces and edges it makes
   (`docs/specs/naming.md`).
 - `fields.rs` (`each_number`: the numbers each change sets) and
@@ -4240,7 +4242,7 @@ complete example.
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
 - `tool.rs`, not asked for: `StepTool::part_number`, without which a new body
-  gets no number, and `StepTool::seed_only_region`.
+  gets no number and `step_kinds.rs` fails, and `StepTool::seed_only_region`.
 - `tool/<kind>.rs`: its `impl Kind` (section 3.3), with an enum of its
   inputs, or `Only` for one, and an enum of its switches, or `NoSwitch`.
   The compiler asks for `inputs`, `missing`, `hint`, `takes`, `clear` and
