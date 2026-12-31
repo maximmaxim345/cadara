@@ -42,7 +42,8 @@ pub mod user_data;
 pub mod view_state;
 
 pub use inline_part::{
-    delete_inline_part, host_of, host_parameters, new_inline_part, DeletePartError, NewPartError,
+    delete_inline_part, host_of, host_parameters, new_inline_part, new_part_writes,
+    DeletePartError, NewPartError,
 };
 pub use own_document::{move_to_own_document, OwnDocumentError};
 

@@ -1032,6 +1032,25 @@ fn whole_exploded_views() {
 }
 
 #[test]
+fn a_new_part_inside() {
+    // The command names the part and its place as the panel chooses them.
+    let mut shown = machine().0;
+    let (writes, _) = made(&mut shown, &["newpart"]);
+    let [AssemblyTransaction::AddInlinePart(part), AssemblyTransaction::AddInstance(first)] =
+        &writes[..]
+    else {
+        panic!("a part and its placement, not {writes:?}");
+    };
+    same(
+        &mut machine().0,
+        &["newpart"],
+        json!({"action":"create_inline","name":part.name,
+            "translation_mm":first.placement.translation,
+            "rotation_deg":first.placement.rotation_deg}),
+    );
+}
+
+#[test]
 fn a_part_modeled_inside() {
     let (mut h, leg) = machine();
     let at = row(&h, LEG);

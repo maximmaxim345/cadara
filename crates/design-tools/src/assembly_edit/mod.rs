@@ -15,10 +15,11 @@ use super::wire::assembly_edit::{first_placement, Edit, Target, MAX_INLINE_PARTS
 use crate::input;
 use crate::PlanError as Error;
 use assembly_module::{
-    assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, Instance},
+    assembly::{Assembly, AssemblyTransaction as Tx, Instance},
     build::{BuiltAssembly, JointError, SourceError},
     freedom::Freedom,
     joint::Snap,
+    new_part_writes,
     references::insertable,
     session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange},
     tool::{motion_link::LinkTeeth, numbers::moved_instance, ItemId, ItemTool, Writes},
@@ -648,10 +649,7 @@ impl Dialog<'_> {
             )));
         }
         let name = name.trim().to_owned();
-        Ok(vec![
-            Tx::AddInlinePart(InlinePart { data, name }),
-            Tx::AddInstance(self.tool().new_instance(placed, data, placement)),
-        ])
+        Ok(new_part_writes(self.assembly, data, placed, name, placement).into())
     }
 
     fn place(
