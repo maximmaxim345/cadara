@@ -12,7 +12,6 @@ use assembly_module::AssemblyModule;
 use drawing_module::{
     Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, View,
 };
-use materials::MaterialsModule;
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
 use modeling_module::expression::{Expression, Parameter, Units};
@@ -76,8 +75,24 @@ fn state(view: &ProjectView, data: DataId) -> Value {
         .or_else(|| of::<AssemblyModule>(view, data))
         .or_else(|| of::<DrawingModule>(view, data))
         .or_else(|| of::<RenderSetupModule>(view, data))
-        .or_else(|| of::<MaterialsModule>(view, data))
         .expect("a data of a known module")
+}
+
+/// The [`state`] a copy takes of `data`: without what was deleted, and a sketch that edits made
+/// apart met in as it is solved.
+fn taken(view: &ProjectView, data: DataId) -> Value {
+    fn of<M: WritesState>(view: &ProjectView, data: DataId) -> Option<Value> {
+        let mut state = view.open_data_by_id::<M>(data)?.persistent.clone();
+        let document = view.open_document(view.owner_of(data)?)?;
+        let own: Vec<DataId> = document.data().to_vec();
+        M::settle(&mut state, &own).unwrap();
+        Some(serde_json::to_value(state).unwrap())
+    }
+    of::<ModelingModule>(view, data)
+        .or_else(|| of::<AssemblyModule>(view, data))
+        .or_else(|| of::<DrawingModule>(view, data))
+        .or_else(|| of::<RenderSetupModule>(view, data))
+        .expect("a data of a module that writes its state")
 }
 
 /// `state` with each copied id as the one it was copied from.
@@ -138,16 +153,8 @@ fn every_baseline_copies(eighth: usize) {
             let to = view(&target, &reg);
             assert_eq!(to.documents().count(), copied.count, "{what}");
             for (original, copy) in &copied.data {
-                if from.purpose_of(*original).is_some() {
-                    continue;
-                }
-                let before = state(&from, *original);
-                // A sketch edits made apart met in is stored solved.
-                if before.to_string().contains(r#""merged":true"#) {
-                    continue;
-                }
                 let after = with_ids_of_original(&state(&to, *copy), &copied);
-                assert_eq!(before, after, "{what}");
+                assert_eq!(taken(&from, *original), after, "{what}");
             }
             // The log another device gets replays to the same.
             let bytes = target.to_bytes(&reg).unwrap();
@@ -747,6 +754,59 @@ fn named_views_come_along_and_comments_stay() {
         let to = view(&target, &reg);
         assert_eq!(to.open_data_by_type::<AnnotationsModule>().count(), 0);
     }
+}
+
+/// The bracket whose sketch Alex and Robin gave a length apart: its bottom edge `alex`, and the
+/// edge from point `edge` to the next `robin`.
+fn drawn_apart(reg: &ModuleRegistry, alex: f64, (edge, robin): (u128, f64)) -> peers::Peer {
+    let length = |id, edge, value| {
+        sketch_edit(SketchChange::AddConstraint {
+            id: Uuid::from_u128(id),
+            constraint: SketchConstraint::Distance {
+                a: peers::point(edge),
+                b: peers::point(edge + 1),
+                value,
+                axis: DistanceAxis::default(),
+            },
+        })
+    };
+    let mut one = bracket_of(reg, plain_rectangle());
+    let mut other = one.fork(2);
+    one.commit(reg, length(960, 0, alex));
+    other.commit(reg, length(961, edge, robin));
+    one.receive(&other, reg);
+    assert!(one.data(reg).steps().iter().any(|step| step.merged));
+    one
+}
+
+#[test]
+fn a_sketch_two_people_changed_apart_is_copied_as_it_builds() {
+    let reg = modules::registry();
+    let peer = drawn_apart(&reg, 50.0, (1, 30.0));
+    let from = view(&peer.project, &reg);
+    let mut target = Project::new();
+    let document = from.owner_of(peer.part).unwrap();
+    let copied = copy_document(&from, document, &mut target, &reg).unwrap();
+    let to = view(&target, &reg);
+    let copy = primary(&to, copied.document);
+    assert!(part(&to, copy).steps().iter().all(|step| !step.merged));
+    assert_eq!(taken(&from, peer.part), state(&to, copy));
+    assert_eq!(built(&from, peer.part), built(&to, copy));
+}
+
+#[test]
+fn a_sketch_with_lengths_that_contradict_each_other_is_refused() {
+    let reg = modules::registry();
+    let peer = drawn_apart(&reg, 50.0, (0, 60.0));
+    let from = view(&peer.project, &reg);
+    let document = from.owner_of(peer.part).unwrap();
+    let unsettled = |e: &CopyDocumentError| {
+        matches!(
+            e,
+            CopyDocumentError::Take(TakeDocumentsError::Unsettled { .. })
+        )
+    };
+    refused(&from, document, &mut Project::new(), &reg, unsettled);
 }
 
 fn parameter(name: &str, text: &str) -> Parameter {
