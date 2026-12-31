@@ -12,6 +12,10 @@ on:
       - ci/release-package.sh
       - ci/release-smoke.sh
       - ci/release-shot.py
+      - ci/release-project.py
+      - crates/cadara/src/main.rs
+      - crates/model-io/src/step_reader.rs
+      - crates/model-io/src/step_reader/**
   workflow_dispatch:
 
 permissions:

@@ -2,9 +2,11 @@
 # Smoke runs of a native release build in CI.
 #
 #   ci/release-smoke.sh driver BIN DIR   drives a build with the debug-driver feature: opens the
-#                                        example desk lamp, checks its dump, screenshot and STL export
+#                                        example desk lamp, checks its dump, screenshot and STL export,
+#                                        then imports a STEP file
 #   ci/release-smoke.sh start BIN DIR    starts a build without the driver, checks that it keeps running,
-#                                        writes the example project and ignores a driver command file
+#                                        writes the example project and ignores a driver command file, then
+#                                        starts it on a project with an imported STEP file, whose card it draws
 #
 # DIR must not exist yet and must hold no space. The app's output goes to DIR/app.log, the screenshot
 # to DIR/shot.png. Set CADARA_BACKGROUND=1 to keep the driver run's window hidden on your own machine.
@@ -18,8 +20,7 @@ case $dir in *' '*) echo "DIR must hold no space, since the driver's shot line e
 
 mkdir "$dir" "$dir/projects"
 dir=$(cd "$dir" && pwd)
-native=$dir
-if command -v cygpath > /dev/null; then native=$(cygpath -m "$dir"); fi
+projects=$dir/projects
 log=$dir/app.log
 pid=
 
@@ -59,7 +60,9 @@ await() {
 missing() { [ ! -e "$1" ]; }
 present() { [ -s "$1" ]; }
 exited() { ! kill -0 "$pid" 2> /dev/null; }
-thumbnails() { [ "$(find "$dir/projects/.library/thumbnails" -name '*.png' 2> /dev/null | wc -l)" -ge "$1" ]; }
+thumbnails() { [ "$(find "$projects/.library/thumbnails" -name '*.png' 2> /dev/null | wc -l)" -ge "$1" ]; }
+logged() { grep -q "$1" "$log"; }
+native_path() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
 
 send() {
     printf '%s\n' "$@" > "$dir/cmds.tmp"
@@ -69,9 +72,12 @@ send() {
 }
 
 launch() {
-    "$bin" > "$log" 2>&1 &
+    "$bin" >> "$log" 2>&1 &
     pid=$!
 }
+
+python=$(command -v python || command -v python3)
+native=$(native_path "$dir")
 
 case "$mode" in
     driver)
@@ -85,6 +91,11 @@ case "$mode" in
         await 60 present "$dir/shot.raw"
         # Quit once the thumbnails of the example's 33 documents are written: an exit while one renders can crash.
         await 300 thumbnails 33
+        # The app starts itself as a child to read the file, which only a run of the real program shows. The import
+        # adds no document when that fails.
+        send 'msg home' 'msg openproject:0'
+        send "msg importstep:$(native_path "$here/../crates/occara/tests/data/plate.step")" 'wait 300' 'dump'
+        await 60 logged 'debug dump data: .* kind Part tab plate'
         send 'msg quit'
         await 60 exited
         status=0
@@ -100,7 +111,6 @@ case "$mode" in
         [ "$triangles" -ge 100000 ] || fail "The exported STL holds only $triangles triangles."
         [ $(($(wc -c < "$dir/lamp.stl"))) = $((84 + 50 * triangles)) ] || fail "The exported STL is cut short."
         echo "The exported desk lamp holds $triangles triangles."
-        python=$(command -v python || command -v python3)
         "$python" -I "$here/release-shot.py" "$dir/shot.raw" "$dir/shot.png" || fail "The screenshot does not show the desk lamp."
         ;;
     start)
@@ -111,6 +121,17 @@ case "$mode" in
         [ -e "$dir/cmds" ] || fail "The shipped binary contains the debug driver: it read the command file."
         exited && fail "The app exited within 20 s of its start."
         present "$dir/projects/Examples/project.log" || fail "The app wrote no example project within 20 s."
+        stop
+        wait "$pid" 2> /dev/null || true
+        # Nobody clicks here, but the Projects page draws a project's newest part, and this one is an imported STEP file.
+        # The app starts itself as a child to read it. Without that the card stays without a picture.
+        projects=$dir/imported
+        export CADARA_PROJECTS_DIR="$native/imported"
+        "$python" -I "$(native_path "$here/release-project.py")" \
+            "$(native_path "$here/../crates/cadara/tests/data/baselines/step-import-mirrored.cadara")" "$native/imported" Imported
+        launch
+        await 120 thumbnails 1
+        echo "The app that ships read a STEP file."
         ;;
     *)
         echo "usage: $0 driver|start BIN DIR" >&2
