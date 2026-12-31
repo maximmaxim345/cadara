@@ -11,6 +11,9 @@ on:
       - .github/workflows/release-drafter.yml
       - .github/release-drafter.yml
       - ci/release-*
+      - ci/tests/test_release_web_test.py
+      - crates/cadara/index.html
+      - crates/cadara/loading.js
       - ci/flatpak-key.sh
       - Cargo.toml
       - packaging/**
@@ -43,6 +46,8 @@ jobs:
         run: ci/release-rehearsal.sh
       - name: Make the version commit on this commit
         run: ci/release-version.sh 0.2.0
+      - name: Try the browser test on apps that stop
+        run: python3 ci/tests/test_release_web_test.py
       - name: Install Flatpak
         run: sudo apt-get update && sudo apt-get install -y flatpak ostree
       - name: Sign, install and update a Flatpak with a throwaway key

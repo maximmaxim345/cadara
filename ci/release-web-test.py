@@ -2,8 +2,9 @@
 
     ci/release-web-test.py SITE
 
-Serves the folder SITE on this computer. The page takes its loading screen away once the app has
-drawn, and says there when it can't start. Needs Chrome and its chromedriver, which CHROMEWEBDRIVER
+Serves the folder SITE on this computer. The app sends `cadara-ready` once it has drawn, and the
+page then takes its loading screen away. It does that after a while without the event too, so only
+the event counts. The page says when the app can't start or has stopped. Needs Chrome and its chromedriver, which CHROMEWEBDRIVER
 names the folder of, as GitHub's runners do, or PATH holds.
 """
 
@@ -18,10 +19,16 @@ import threading
 import time
 import urllib.request
 
-SECONDS = 120
+SECONDS = int(os.environ.get("WEB_TEST_SECONDS", "120"))
+# An error shows within two seconds whether the app survived it.
+SETTLE = 4
+# Runs before the page does, so it can't miss the event.
+LISTEN = 'addEventListener("cadara-ready", () => { window.webTestDrew = true; });'
 STATE = """const loading = document.getElementById("loading");
-return [document.querySelectorAll("canvas").length, loading ? loading.className : null,
-    loading ? document.getElementById("loading-text").textContent : ""];"""
+const stopped = document.querySelector('dialog[role="alertdialog"]');
+return [window.webTestDrew === true && document.querySelectorAll("canvas").length > 0,
+    loading ? loading.className : null, loading ? document.getElementById("loading-text").textContent : "",
+    stopped ? stopped.innerText : null];"""
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -47,15 +54,23 @@ def ready(driver):
     sys.exit("chromedriver does not answer.")
 
 
+def look(session):
+    """Whether the app has drawn and the loading screen is gone. Exits when the app has stopped."""
+    state = ask("POST", f"{session}/execute/sync", {"script": STATE, "args": []})
+    drew, loading, text, stopped = state
+    if stopped is not None:
+        sys.exit(f"::error::The web app has stopped: {' '.join(stopped.split())}")
+    if loading and "failed" in loading.split():
+        sys.exit(f'::error::The web app does not start: "{text}"')
+    return drew and loading is None, state
+
+
 def wait(session):
     state = None
     for _ in range(SECONDS * 2):
-        state = ask("POST", f"{session}/execute/sync", {"script": STATE, "args": []})
-        canvases, loading, text = state
-        if loading is None and canvases:
+        done, state = look(session)
+        if done:
             return
-        if loading and "failed" in loading.split():
-            sys.exit(f'::error::The web app does not start: "{text}"')
         time.sleep(0.5)
     sys.exit(f"::error::The web app did not draw within {SECONDS} s: {state}")
 
@@ -81,10 +96,14 @@ def main():
         capabilities = {"capabilities": {"alwaysMatch": {"browserName": "chrome", "goog:chromeOptions": options}}}
         session = f"{driver}/session/{ask('POST', f'{driver}/session', capabilities)['sessionId']}"
         try:
+            ask("POST", f"{session}/goog/cdp/execute", {"cmd": "Page.addScriptToEvaluateOnNewDocument", "params": {"source": LISTEN}})
             began = time.monotonic()
             ask("POST", f"{session}/url", {"url": f"http://127.0.0.1:{server.server_port}/"})
             wait(session)
-            print(f"The web app in {sys.argv[1]} drew after {time.monotonic() - began:.1f} s.")
+            took = time.monotonic() - began
+            time.sleep(SETTLE)
+            look(session)
+            print(f"The web app in {sys.argv[1]} drew after {took:.1f} s.")
         finally:
             ask("DELETE", session)
     finally:
