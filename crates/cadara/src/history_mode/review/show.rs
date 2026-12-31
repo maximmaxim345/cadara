@@ -4,6 +4,7 @@ use super::super::follow::Follow;
 use super::super::{copy_at, read_only, taken_over, HistoryMode, USER_STATE};
 use super::{review_in, State};
 use crate::App;
+use drawing_workspace::sheet_view::SheetState;
 use modeling_workspace::viewport::state::{FitIfCovered, ModelingViewportState};
 use workspace_kit::kinds::WorkspaceState;
 
@@ -12,11 +13,9 @@ impl App {
     pub(super) fn select_reviewed(&mut self, index: usize) {
         let layout = self.page().layout();
         let tab = &mut self.tabs[index];
-        let ready = tab
-            .viewport
-            .state
-            .plugin_state::<ModelingViewportState>()
-            .is_some();
+        let shown = &tab.viewport.state;
+        let ready = shown.plugin_state::<ModelingViewportState>().is_some()
+            || shown.plugin_state::<SheetState>().is_some();
         let Some(review) = tab.history.as_deref_mut().and_then(HistoryMode::review_mut) else {
             return;
         };

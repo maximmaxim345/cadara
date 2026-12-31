@@ -3431,6 +3431,7 @@ name = "merge-review"
 version = "0.1.0"
 dependencies = [
  "assembly-module",
+ "drawing-module",
  "model-cache",
  "modeling-module",
  "modules",

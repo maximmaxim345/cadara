@@ -5,13 +5,16 @@
 use crate::assemblies::{assemble, instance, new_assembly, LEG, TOP};
 use crate::peers::{bracket_of, plain_rectangle, Peer, FILLET};
 use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::{delete_inline_part, new_inline_part};
 use merge_review::{About, Field, Item, Review, Session};
 use model_cache::ModelCache;
 use modeling_module::operation::fillet::FilletChange;
 use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::ModelingTransaction;
-use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ProjectView};
+use modeling_module::placement::Placement;
+use project::{BranchId, ChangeBuilder, DataId, MergeProposal, ModuleRegistry, ProjectView};
 use std::sync::Arc;
+use uuid::Uuid;
 
 /// `/Bracket` and `/Table`, an assembly placing it as Leg and as Top, with the branch Tall from
 /// there, open on Main.
@@ -126,4 +129,52 @@ pub fn fillet_radius(radius: f64) -> ModelingTransaction {
         step_id: FILLET,
         change: ModelingChange::Fillet(FilletChange::SetRadius(radius)),
     }
+}
+
+/// What an assembly places.
+#[derive(Clone, Copy, Debug)]
+pub enum Placed {
+    Part,
+    InlinePart,
+    Assembly,
+}
+
+const FRAME: Uuid = Uuid::from_u128(0x507);
+
+/// The table with one more placement, of `what`, on both branches, and what that places.
+pub fn placing(what: Placed) -> (Workshop, DataId) {
+    let mut shop = Workshop::new();
+    let part = shop.peer.part;
+    let source = match what {
+        Placed::Part => part,
+        Placed::InlinePart => {
+            let view = shop.view();
+            let mut cb = ChangeBuilder::from(&*view);
+            let made = new_inline_part(&view, &mut cb, shop.table, Placement::default()).unwrap();
+            shop.peer.project.apply_changes(cb, &shop.reg).unwrap();
+            made
+        }
+        Placed::Assembly => {
+            let frame = new_assembly(&mut shop.peer, &shop.reg, "/Frame");
+            let leg = AssemblyTransaction::AddInstance(instance(LEG, part, "Leg", 0.0));
+            assemble(&mut shop.peer, &shop.reg, frame, [leg]);
+            let first = instance(FRAME, frame, "Shelf", 50.0);
+            shop.assemble(AssemblyTransaction::AddInstance(first));
+            frame
+        }
+    };
+    shop.bring_to_tall();
+    (shop, source)
+}
+
+pub fn delete_source(shop: &mut Workshop, what: Placed, source: DataId) {
+    let view = shop.view();
+    let mut cb = ChangeBuilder::from(&*view);
+    if matches!(what, Placed::InlinePart) {
+        delete_inline_part(&view, &mut cb, shop.table, source, None).unwrap();
+    } else {
+        let document = view.owner_of(source).unwrap();
+        view.open_document(document).unwrap().delete(&mut cb);
+    }
+    shop.peer.project.apply_changes(cb, &shop.reg).unwrap();
 }

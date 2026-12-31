@@ -2619,6 +2619,50 @@ fn with_second_sheet() -> ShellHarness {
     shell
 }
 
+/// The place of the document `name` on the Projects page, which sorts them by name.
+fn place_of(shell: &ShellHarness, name: &str) -> usize {
+    let view = shell.project_view().expect("a project is open");
+    let mut names: Vec<String> = view.documents().map(|d| d.name().into_owned()).collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    let place = names.iter().position(|other| other == name);
+    place.expect("the project has it")
+}
+
+#[test]
+fn an_item_of_a_merge_review_selects_the_view_on_its_sheet() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.msg("branch:new:Tall");
+    shell.workspace_msg("newsheet");
+    shell.settle();
+    shell.workspace_msg("viewfrom:top");
+    shell.settle();
+    shell.workspace_msg("accept");
+    shell.settle();
+    shell.msg("branch:switch:Main");
+    let plate = place_of(&shell, "Plate");
+    shell.msg("home");
+    shell.msg(&format!("deldoc:{plate}"));
+    shell.msg("confirmdel");
+    shell.msg("tab:1");
+    shell.settle();
+    shell.msg("history");
+    shell.msg("branchpick:Tall");
+    shell.settle_view();
+    shell.msg("reviewmerge");
+    shell.settle_review();
+    assert!(shell.shows_text("Top on Sheet 2"), "{}", texts(&shell));
+    let said = "Plate was deleted on Main, so this view shows nothing.";
+    assert!(shell.shows_text(said), "{:?}", shell.texts());
+    assert!(shows_sheet(&shell, "1/2"));
+    shell.msg("reviewitem:1");
+    shell.settle_review();
+    shell.settle();
+    assert!(shows_sheet(&shell, "2/2"), "{}", texts(&shell));
+    assert!(line(&shell, "Top").contains(" selected"));
+    assert!(shell.shows_text("Result preview"), "{:?}", shell.texts());
+}
+
 #[test]
 fn another_sheet_starts_with_its_first_view() {
     let _serial = serial();

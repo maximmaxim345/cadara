@@ -15,9 +15,9 @@ mod brings;
 mod check;
 mod findings;
 mod lost;
-mod placements;
 mod places;
 mod session;
+mod sources;
 mod states;
 
 pub use check::Progress;
