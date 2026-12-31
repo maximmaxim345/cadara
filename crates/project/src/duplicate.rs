@@ -1,7 +1,8 @@
 //! Copying a document (`docs/specs/duplicate.md` section 6).
 
+use crate::copying::fresh_ids;
 use crate::oplog::{Change, LogPayload};
-use crate::{DataId, DocumentId, ModuleRegistry, Path, Project, ProjectViewError, WriteRefusal};
+use crate::{DocumentId, ModuleRegistry, Path, Project, ProjectViewError, WriteRefusal};
 
 /// Error of [`Project::duplicate_document`].
 #[derive(thiserror::Error, Debug)]
@@ -34,15 +35,9 @@ impl Project {
             return Err(refusal.into());
         }
         let view = self.create_view(reg)?;
-        let document = view
-            .open_document(source)
-            .ok_or(DuplicateDocumentError::UnknownDocument(source))?;
-        let data = document
-            .data()
-            .iter()
-            .filter(|id| view.purpose_of(**id).is_none())
-            .map(|id| (*id, DataId::new_v4()))
-            .collect();
+        let document =
+            (view.documents.get(&source)).ok_or(DuplicateDocumentError::UnknownDocument(source))?;
+        let data = fresh_ids(document, &view.fixed);
         let copy = DocumentId::new_v4();
         let taken = self.heads();
         self.write_entry(

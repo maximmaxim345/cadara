@@ -176,6 +176,7 @@ mod bounds;
 mod branch;
 mod branches;
 mod checkpoint;
+mod copying;
 mod data;
 mod document;
 mod duplicate;
