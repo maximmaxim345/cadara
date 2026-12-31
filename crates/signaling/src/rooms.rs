@@ -9,9 +9,9 @@ const MINUTE: u64 = 60_000;
 
 /// What one address, host or guest may use.
 ///
-/// Counts per address hold for the first 64 bits of an IPv6 address, which one household or server has for itself. The addresses that share the first
-/// 48 bits, of which one customer can have 65,536, may together use [`Limits::addresses_per_site`]
-/// times that.
+/// Counts per address hold for the first 64 bits of an IPv6 address, which one household or server
+/// has for itself. The addresses that share the first 48 bits, of which one customer can have
+/// 65,536, may together use [`Limits::addresses_per_site`] times that.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Connections of all addresses together.
@@ -27,9 +27,12 @@ pub struct Limits {
     /// from trying all codes to see which are in use.
     pub joins_per_minute: u32,
     /// Codes nobody uses that all addresses together may ask for or take in a minute. After that
-    /// only an address that did not yet in this minute may, so that somebody with many addresses
-    /// finds the codes in use slowly and most people still join.
+    /// only an address that did so less than [`Limits::misses_left`] times in this minute may, so
+    /// that somebody with many addresses finds the codes in use slowly and most people still join.
     pub misses_per_minute: u32,
+    /// Codes nobody uses an address may ask for or take in any minute: a host its own, and a guest
+    /// one with a mistake in it.
+    pub misses_left: u32,
     /// Times an address may open a room in a minute.
     pub opens_per_minute: u32,
     /// Bytes an address may send in a minute.
@@ -60,6 +63,7 @@ impl Default for Limits {
             addresses_per_site: 4,
             joins_per_minute: 30,
             misses_per_minute: 1_000,
+            misses_left: 2,
             opens_per_minute: 300,
             bytes_per_minute: 4 * 1024 * 1024,
             rooms_per_host: 100,
@@ -393,12 +397,13 @@ impl Rooms {
     }
 
     /// Whether `address` learns nothing of a code now, not even whether it is in use, since codes
-    /// nobody uses were asked for too often and it was one of those who did.
+    /// nobody uses were asked for too often and it did so more than once.
     fn is_held_back(&mut self, address: IpAddr, now: u64) -> bool {
         let (minute, misses) = self.misses;
+        let left = self.limits.misses_left.saturating_sub(1);
         now - minute < MINUTE
             && misses >= self.limits.misses_per_minute
-            && counts(address).any(|who| self.usage(who, now).misses > 0)
+            && self.is_past(address, now, left, |usage| usage.misses)
     }
 
     /// Counts that `address` met a code nobody uses.
@@ -432,17 +437,16 @@ impl Rooms {
         });
         let often = self.is_past(address, now, opens_per_minute, |usage| usage.opens);
         let held = self.peers[&conn].rooms.len();
-        let is_own = self
-            .places
-            .get(&room)
-            .is_some_and(|place| place.claim == claim);
+        let own = self.places.get(&room);
+        let own = own.filter(|place| place.claim == claim);
+        let own = own.map(|place| place.address);
         let full = held >= rooms_per_host || self.places.len() >= rooms;
         if often
             || full
-            // A host that comes back has its rooms already.
-            || !is_own
-                && (self.is_at(address, now, rooms_per_address, |usage| usage.rooms)
-                    || is_code(&room) && self.is_held_back(address, now))
+            // A host that comes back has its rooms already, but one that moves takes them along.
+            || own != Some(address)
+                && self.is_at(address, now, rooms_per_address, |usage| usage.rooms)
+            || own.is_none() && is_code(&room) && self.is_held_back(address, now)
         {
             return vec![Action::Send(conn, FromService::Busy { room })];
         }

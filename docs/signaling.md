@@ -111,7 +111,7 @@ disconnected.
 | Rooms one address joins, or finds taken, in a minute | 30 |
 | Rooms one address opens in a minute | 300 |
 | Bytes one address sends in a minute | 4 MiB |
-| First halves of codes nobody uses that all addresses together join or open in a minute | 1,000, then only addresses that did neither in this minute |
+| First halves of codes nobody uses that all addresses together join or open in a minute | 1,000, then only two for each address |
 | Guests a room introduces at the same time | 8 |
 | Messages of one link in both directions, and its time | 16 and 2 minutes |
 | Time to connect or to take a message | 10 s |
@@ -123,16 +123,18 @@ provider can have, may together use four times what one address may: 160
 connections, 4,000 rooms, 120 joins and 1,200 opened rooms a minute and
 16 MiB a minute. That leaves room for a carrier that puts many phones
 into one such network. An IPv4 address, which a school or a carrier may share
-among many people, has the limits of one address.
+among many people, has the limits of one address. A host that comes back from
+another address takes its rooms along, as long as these limits have room there.
 
 Joining at most 30 rooms a minute, one address needs over three weeks to
 see which of the 1,048,576 first halves are in use, and learns nothing else from
 it. Somebody with many addresses meets the limit for all: past 1,000 unused
-first halves in a minute, an address that asked for one before in that
+first halves in a minute, an address that asked for two of them in that
 minute is told `busy` for every first half, in use or not. So a scan
-learns 1,000 of them a minute and one more for each further address, while
-somebody who joins with a code they were given still gets in. The rooms
-of guests who come back have 128 random bits and never count here.
+learns 1,000 of them a minute and two more for each further address, while
+somebody who joins with a code they were given still gets in, also after one
+mistake, and a host opens its room, which counts like asking for one, and
+another. After that they wait up to a minute. The rooms of guests who come back have 128 random bits and never count here.
 A STUN answer is 32 bytes (44 for IPv6) to a request of 20, so the service is
 no use for flooding others.
 

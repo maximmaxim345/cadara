@@ -401,7 +401,7 @@ fn many_sites_find_the_open_codes_slowly_while_others_join() {
     rooms.tell(host, &open(LONG, 1), 0);
     let sites = 1_500;
     let learned = learned(&mut rooms, (0..sites).map(|site| v6(site, 0)), false);
-    assert!(learned <= 1_000 + usize::from(sites), "{learned}");
+    assert!(learned <= 1_000 + 2 * usize::from(sites), "{learned}");
 
     // Who asks for one code that is there, and who comes back, notices nothing.
     let guest = rooms.connect([203, 0, 113, 1].into(), 1).unwrap();
@@ -522,4 +522,63 @@ fn a_few_devices_do_not_fill_the_service_of_one_device() {
         );
     }
     assert_eq!(rooms.connect([127, 0, 0, 1].into(), 0), None);
+}
+
+/// Whoever has the claim of a room may take it over from anywhere, but not past what one site
+/// holds. A host that only comes back keeps all it has.
+#[test]
+#[wasm_bindgen_test]
+fn a_site_takes_over_no_more_rooms_than_it_may_open() {
+    let limits = Limits {
+        rooms_per_address: 2,
+        addresses_per_site: 2,
+        ..Limits::default()
+    };
+    let mut rooms = Rooms::new(limits);
+    let name = |n: u16| format!("{n:032x}");
+    let opened =
+        |out: Vec<Action>| matches!(out[..], [Action::Send(_, FromService::Opened { .. }), ..]);
+    for n in 0..10 {
+        let elsewhere = rooms.connect(v6(100 + n, 0), 0).unwrap();
+        assert!(opened(rooms.tell(elsewhere, &open(&name(n), 1), 0)));
+        rooms.disconnect(elsewhere, 0);
+    }
+    let mut taken = Vec::new();
+    for n in 0..10 {
+        let here = rooms.connect(v6(1, n / 2), 1).unwrap();
+        if opened(rooms.tell(here, &open(&name(n), 1), 1)) {
+            taken.push(n);
+        }
+        rooms.disconnect(here, 1);
+    }
+    assert_eq!(taken, [0, 1, 2, 3]);
+    for n in taken {
+        let back = rooms.connect(v6(1, n / 2), 2).unwrap();
+        assert!(opened(rooms.tell(back, &open(&name(n), 1), 2)));
+    }
+    // A host that moves with a room or two is let through.
+    let moved = rooms.connect(HERE, 3).unwrap();
+    assert!(opened(rooms.tell(moved, &open(&name(9), 1), 3)));
+}
+
+/// While somebody asks for all codes, a mistake or a second code costs nobody a minute.
+#[test]
+#[wasm_bindgen_test]
+fn a_mistake_while_codes_are_guessed_costs_nothing() {
+    let mut rooms = Rooms::new(Limits::default());
+    let nets = (0..40).map(|site| v6(site, 0));
+    learned(&mut rooms, nets, false);
+    let host = rooms.connect(HERE, 1).unwrap();
+    for code in ["4K7P", "4K7R"] {
+        let opened = Action::Send(host, FromService::Opened { room: room(code) });
+        assert_eq!(rooms.tell(host, &open(code, 1), 1), [opened]);
+    }
+    let guest = rooms.connect([203, 0, 113, 1].into(), 1).unwrap();
+    let absent = Action::Send(guest, FromService::Absent { room: room("4K7Z") });
+    assert_eq!(rooms.tell(guest, &join("4K7Z"), 1), [absent]);
+    rooms.introduce(host, guest, "4K7P", 1);
+    // Another mistake is one too many.
+    rooms.tell(guest, &join("4K7Y"), 1);
+    let busy = Action::Send(guest, FromService::Busy { room: room("4K7R") });
+    assert_eq!(rooms.tell(guest, &join("4K7R"), 1), [busy]);
 }
