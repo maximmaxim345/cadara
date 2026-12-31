@@ -79,7 +79,7 @@ impl FromIterator<FileName> for Names {
 
 impl BodyNames {
     /// The name the body is known by, the smallest one of its faces unless it lost that face.
-    pub(super) fn identity(&self) -> Option<FileName> {
+    pub(crate) fn identity(&self) -> Option<FileName> {
         self.seed.or_else(|| self.faces.iter().min())
     }
 }

@@ -1049,7 +1049,8 @@ promise covers more than the bytes:
   it busy for good. The step warns and keeps the other bodies, with their ids and
   those of their faces and edges, by position as by saved names. Bodies without a
   name in the file may get another number in `Part N`. The step fails when nothing
-  whole is left. Later steps on a body that was left out fail. The project opens, and the file and all steps stay
+  whole is left. Later steps on a body that was left out fail, as their picks
+  never move to another body. The project opens, and the file and all steps stay
   saved.
 - The limit of 1e11 (`LARGEST` in `crates/occara/cpp/step.cpp`): above it the
   kernel hangs, crashes or takes all memory on some shapes, and below it lie the

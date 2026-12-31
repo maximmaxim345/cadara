@@ -898,6 +898,81 @@ fn an_old_part_without_a_solid_keeps_no_new_one_out() {
     assert_eq!(part.assert_silent(), 6);
 }
 
+/// Two parts with the same rod in the same place, the first of them damaged when asked.
+fn twins(damaged: bool) -> Vec<u8> {
+    let axis = Point::new(100.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = |name| part(name, Shape::cylinder(&axis, 7.375, 5.0).unwrap());
+    let file = String::from_utf8(together(vec![rod("Rod"), rod("Spare")])).unwrap();
+    assert!(file.contains("(107.375,"));
+    let odd = if damaged { "(2E11," } else { "(107.375," };
+    file.replacen("(107.375,", odd, 1).into_bytes()
+}
+
+/// Fails unless the fillet is lost and the only rod left is as its file has it.
+fn assert_nothing_moved(part: &Part) {
+    let built = part.built();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(FILLET)),
+        "the fillet moved to the other rod: {:?}",
+        built.warnings
+    );
+    assert_eq!(built.bodies.len(), 1);
+    assert_eq!(built.shape.faces().count(), 3);
+}
+
+#[test]
+fn a_pick_on_a_body_the_file_lost_does_not_move_to_another_one() {
+    let mut saved = Part::new(twins(false), None);
+    saved.fillet(|built| edge_at(built, [100.0, 0.0, 5.0]));
+    let whole = saved.steps.clone();
+    let import = Import {
+        attachment: saved.attach(twins(true)),
+        ..saved.import()
+    };
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    assert_nothing_moved(&saved);
+    // Nor when the damaged file came in by Replace file, which then gives the body back.
+    saved.steps = whole;
+    let before = ids(&saved.built());
+    saved.replace(twins(true));
+    assert_nothing_moved(&saved);
+    saved.replace(twins(false));
+    let after = ids(&saved.built());
+    assert!(before.iter().all(|id| after.contains(id)));
+    saved.assert_asks();
+}
+
+#[test]
+fn a_pick_on_a_file_that_fails_as_a_whole_does_not_move_to_another_import() {
+    let rod = |name: &str| FilePart {
+        product: name.into(),
+        nth: 0,
+        scale: Scale::default(),
+    };
+    let mut saved = Part::new(twins(false), Some(rod("Rod")));
+    let spare = Import {
+        part: Some(rod("Spare")),
+        ..saved.import()
+    };
+    add(&mut saved.steps, 3, ModelingOperation::Import(spare));
+    saved.fillet(|built| edge_at(built, [100.0, 0.0, 5.0]));
+    let import = Import {
+        attachment: saved.attach(twins(true)),
+        ..saved.import()
+    };
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    assert_nothing_moved(&saved);
+}
+
 /// A part of three rods in a row, those at `broken` damaged.
 fn row(broken: &[&str]) -> Vec<u8> {
     let mut rods = Compound::builder();

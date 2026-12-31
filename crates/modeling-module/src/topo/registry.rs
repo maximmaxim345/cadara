@@ -33,6 +33,9 @@ pub struct NameRegistry {
     gathered: OnceLock<Box<Gathered>>,
     /// The loft steps, whose sides carry numbers that a changed section can hand to another side.
     lofts: BTreeSet<Uuid>,
+    /// The Import steps that lack bodies of their file, as it is damaged, each with the numbers of
+    /// the bodies it brings in.
+    damaged: BTreeMap<Uuid, BTreeSet<u32>>,
     /// The pieces of the Splits so far.
     split_pieces: SplitPieces,
     repairs: Repairs,
@@ -123,6 +126,7 @@ impl StoredNames {
             entries: Arc::clone(&names.entries),
             repairable: names.repairable.clone(),
             lofts: names.lofts.clone(),
+            damaged: names.damaged.clone(),
             split_pieces: names.split_pieces.clone(),
             by_name: Arc::default(),
             by_shape: Arc::default(),
@@ -330,11 +334,12 @@ impl NameRegistry {
         &self.entries
     }
 
-    /// An empty registry that knows the same lofts and pieces of Splits, for names copied over from this one.
+    /// An empty registry that knows the same lofts, damaged files and pieces of Splits, for names copied over from this one.
     #[must_use]
     pub fn emptied(&self) -> Self {
         Self {
             lofts: self.lofts.clone(),
+            damaged: self.damaged.clone(),
             split_pieces: self.split_pieces.clone(),
             ..Self::default()
         }
@@ -350,9 +355,39 @@ impl NameRegistry {
         self.lofts.insert(step);
     }
 
-    /// Notes the lofts `other` knows, whose names are copied into this one.
-    pub(crate) fn note_lofts_of(&mut self, other: &Self) {
+    /// The damaged files of this model, see [`Self::note_damaged`].
+    pub(crate) const fn damaged(&self) -> &BTreeMap<Uuid, BTreeSet<u32>> {
+        &self.damaged
+    }
+
+    /// Notes that `step` imports a damaged file and brings in only the bodies of these numbers. A
+    /// pick on another one is lost, as nothing says that what lies there now is the same.
+    pub(crate) fn note_damaged(&mut self, step: Uuid, bodies: BTreeSet<u32>) {
+        self.damaged.insert(step, bodies);
+    }
+
+    /// Knows the damaged files `damaged` of another registry.
+    #[must_use]
+    pub(crate) fn with_damaged(mut self, damaged: BTreeMap<Uuid, BTreeSet<u32>>) -> Self {
+        self.damaged = damaged;
+        self
+    }
+
+    /// Whether `name` is of a body a damaged file left out, or comes from one.
+    fn is_left_out(&self, name: &TopoName) -> bool {
+        let own = match name.tag {
+            NameTag::Imported { body, .. } => {
+                (self.damaged.get(&name.step)).is_some_and(|brought_in| !brought_in.contains(&body))
+            }
+            _ => false,
+        };
+        own || name.parents.iter().any(|parent| self.is_left_out(parent))
+    }
+
+    /// Notes the lofts and damaged files `other` knows, whose names are copied into this one.
+    pub(crate) fn note_steps_of(&mut self, other: &Self) {
         self.lofts.extend(&other.lofts);
+        self.damaged.extend(other.damaged.clone());
     }
 
     /// A registry of `entries`, `lofts` being the loft steps among those that made them.
@@ -553,6 +588,7 @@ impl NameRegistry {
             other.tell_apart_from(&held);
         }
         self.lofts.extend(other.lofts);
+        self.damaged.extend(other.damaged);
         Arc::make_mut(&mut self.entries).extend(Arc::unwrap_or_clone(other.entries));
         self.reindex();
     }
@@ -1724,7 +1760,7 @@ impl NameRegistry {
     }
 
     /// The live subshapes of `r`'s kind passing `test`, each once, none when `r`'s step may not be
-    /// repaired.
+    /// repaired or a damaged file left its body out.
     fn repair_candidates(
         &self,
         r: &TopoRef,
@@ -1735,6 +1771,7 @@ impl NameRegistry {
             .repairable
             .as_ref()
             .is_some_and(|steps| !steps.contains(&r.name.step))
+            || (!self.damaged.is_empty() && self.is_left_out(&r.name))
         {
             return Vec::new();
         }

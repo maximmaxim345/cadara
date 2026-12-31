@@ -346,6 +346,10 @@ thumbnail and an export, and also for a file the app wrote itself.
   step for the whole file.
 - A part the file scales is checked again once it is scaled. So one far away can
   come in at its own size and be left out of the step that makes it larger.
+- A pick on a body that was left out is lost, and the step holding it says so. It
+  never moves to another body that lies there, which a pick on a face that is gone
+  may do with a warning (`naming.md`). The same holds when the whole step brings in
+  nothing, as its file is damaged or took too much time or memory to read.
 - Up to four files are read at once, as long as together they need no more than a
   quarter of the memory of the computer, counting 64 MB and 12 times its size for
   each file, or what its last read took since the app started. One that needs more is

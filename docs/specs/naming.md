@@ -326,7 +326,9 @@ one, and every snap of a joint, has `RefSelector::Single`.
 
 When the name resolves to nothing, `resolve_all` repairs the pick, but only
 while the step that made the name is part of the walk: a name of a
-suppressed or deleted step is lost (`NameRegistry::repair_only`).
+suppressed or deleted step is lost (`NameRegistry::repair_only`), and so is one
+of a body a damaged file left out (`NameRegistry::note_damaged`,
+`attachments-and-step-import.md`).
 
 A pick with a place only takes what is plausible there. A candidate has to
 face alike, lie between faces that leave it alike (within the repair angle),

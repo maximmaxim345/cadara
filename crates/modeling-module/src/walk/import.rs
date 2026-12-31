@@ -6,7 +6,8 @@ use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use occara::shape::{Compound, OperationError, Shape};
-use occara::step::{StepTree, TreeContent};
+use occara::step::{StepSolid, StepTree, TreeContent};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -19,6 +20,15 @@ impl WalkState<'_> {
         let solids = match import::solids(&contents, import.part.as_ref()) {
             Ok(solids) => solids,
             Err(error) => {
+                if matches!(
+                    error,
+                    ImportError::Numbers
+                        | ImportError::Damaged
+                        | ImportError::TooSlow
+                        | ImportError::NoMemory
+                ) {
+                    self.names.note_damaged(step, BTreeSet::new());
+                }
                 self.fail(step, error);
                 return;
             }
@@ -30,6 +40,11 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if solids.iter().any(StepSolid::is_damaged) {
+            let brought_in = (names.iter().zip(&solids)).filter(|(_, solid)| !solid.is_damaged());
+            let bodies = brought_in.filter_map(|(names, _)| Some(names.identity()?.body));
+            self.names.note_damaged(step, bodies.collect());
+        }
         let tree = contents.as_ref().as_ref().ok();
         for message in tree.map_or_default(|tree| warnings(import, tree, &solids)) {
             self.warnings.push(StepWarning {
