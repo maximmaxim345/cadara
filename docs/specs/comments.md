@@ -39,11 +39,12 @@ before.
   settled.
 - A comment holds its id, its writer, its time, its text, and whether it was
   edited or deleted.
-- A pin holds the data it is about (the Part, the Assembly or an inline
-  part) and where on it: the whole document, a placed part, or a face or
-  edge with its name, its measurements and the clicked point in the frame
-  of its part. On a placed part it also names the placement, so moving the
-  part cannot hurt the pin.
+- A pin holds the data it is about (the Part, the Assembly or an inline part)
+  and where on it: the whole document, a placed part, or a face or edge with
+  its name, its measurements and the clicked point in the frame of its part,
+  laid onto the exact face or edge, since the triangles a click hits stray from
+  a very large round one. On a placed part it also names the placement, so
+  moving the part cannot hurt the pin.
 
 The changes:
 

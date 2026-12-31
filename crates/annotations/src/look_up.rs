@@ -175,6 +175,8 @@ impl<'a> PartPins<'a> {
         let numbered = siblings(&on.name);
         let holes = hole.map_or_else(Siblings::default, siblings);
         let copies = self.copies_of(&on.name);
+        // A click lands on a triangle, which strays far from a very large round face.
+        let at = closest(shape, at).map_or(at, |(_, on)| on);
         Some(Pin {
             data,
             on: Target::Item {
