@@ -453,6 +453,16 @@ impl ModelCache {
                 *id == data && !build.is_others() && run.wanted() && run.asked_by_copy(view)
             })
             .collect();
+        for (key, run) in &stopped {
+            if !key.1.beside() {
+                self.stop_for_copies(*key, run);
+            }
+        }
+        self.drop_runs(stopped);
+    }
+
+    /// Release all detached requests before restarting a replica, so none is resent.
+    fn drop_runs(&self, stopped: Vec<((DataId, Build), Running)>) {
         if stopped.is_empty() {
             return;
         }
@@ -462,9 +472,6 @@ impl ModelCache {
                 restart |= !run.answered;
             } else {
                 self.let_go(key, &run.view);
-            }
-            if !key.1.beside() {
-                self.stop_for_copies(key, &run);
             }
         }
         if restart {
@@ -552,21 +559,21 @@ impl ModelCache {
     /// unaccepted, without leaving out any step. A build on a thread keeps
     /// running unseen until its kernel call returns, a replica is replaced.
     pub fn drop_shown(self: &Arc<Self>, data: DataId) {
-        let key = (data, Build::Shown);
-        let Some(run) = self.running().remove(&key) else {
-            return;
-        };
-        if run.request().is_some() {
-            if !run.answered {
-                self.restart_remote();
-            }
-        } else {
-            self.let_go(key, &run.view);
-        }
-        self.notify_landed();
-        if let Some(background) = &self.background {
-            background.landed();
-        }
+        let previews = self
+            .running()
+            .extract_if(|(id, build), _| {
+                *id == data
+                    && matches!(
+                        build,
+                        Build::Shown
+                            | Build::InPlace {
+                                before_draft: false,
+                                ..
+                            }
+                    )
+            })
+            .collect();
+        self.drop_runs(previews);
     }
 
     /// Lets go of the build of `key` at `view` on a thread, which then keeps nothing it builds.

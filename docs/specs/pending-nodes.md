@@ -266,8 +266,8 @@ What the user sees:
   adding or deleting a step before it builds it again. A build stopped
   while neither it nor a build it waits for walks a step (while it meshes)
   fails until its data changes, with the notice of a failed build.
-- Cancel of a draft whose build runs ends that build too (on the web it
-  replaces the worker), so the next change builds at once and the notice
+- Cancel ends the draft build, including previews with instance overrides.
+  On the web it replaces the worker once. The next change builds at once and the notice
   never names a step of a closed draft.
 - On the web a build whose worker dies (a trap, out of memory) runs again
   on a new worker. A step the worker died in twice fails

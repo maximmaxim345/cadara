@@ -1189,8 +1189,7 @@ fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
     assert_eq!(bodies(&cache, &f, second), 2);
 }
 
-#[test]
-fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it_changes() {
+fn table_with_an_overridden_leg() -> (Fixture, project::DataId, project::DataId) {
     let mut f = Fixture::new();
     let (document, table) = f.document::<AssemblyModule>();
     let leg = f.inline_part(document);
@@ -1201,8 +1200,6 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
             name: "Leg".into(),
         }),
     );
-    let gap =
-        |mm: f64| AssemblyTransaction::SetParameter(Parameter::new("gap", format!("{mm} mm")));
     f.change(table, gap(10.0));
     let depth = Parameter::new("depth", "1 mm");
     f.part_change(leg, ModelingTransaction::SetParameter(depth.clone()));
@@ -1226,6 +1223,38 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
             )])),
         },
     );
+    (f, leg, table)
+}
+
+fn gap(mm: f64) -> AssemblyTransaction {
+    AssemblyTransaction::SetParameter(Parameter::new("gap", format!("{mm} mm")))
+}
+
+#[test]
+fn cancelling_both_previews_restarts_the_replica_once_and_resends_neither() {
+    let (mut f, leg, table) = table_with_an_overridden_leg();
+    let placed = model_cache::Placed {
+        host: table,
+        instance: Uuid::from_u128(1),
+    };
+    let (wire, cache) = remote();
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    let _ = cache.shown_ready(&f.view(), leg).unwrap();
+    f.open_depth_draft(leg, Uuid::from_u128(2), 3.0);
+    let _ = cache.shown_ready(&f.view(), leg).unwrap();
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    assert_eq!(wire.sent.lock().unwrap().len(), 2);
+
+    cache.drop_shown(leg);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(wire.sent.lock().unwrap().is_empty());
+    assert!(cache.idle());
+}
+
+#[test]
+fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it_changes() {
+    let (mut f, _, table) = table_with_an_overridden_leg();
     let (wire, cache) = remote();
     let mut replica = Replica::new(modules::kinds());
     let _ = cache.shown_ready(&f.view(), table).unwrap();

@@ -1293,6 +1293,41 @@ fn the_longer_walk_of_two_overrides_stays_named_when_the_other_finishes() {
 }
 
 #[test]
+fn cancelling_an_overridden_preview_lets_the_next_edit_land_first() {
+    let (mut f, leg, table) = table_whose_placements_all_override();
+    let placed = model_cache::Placed {
+        host: table,
+        instance: uuid::Uuid::from_u128(1),
+    };
+    let (paused, waits) = std::sync::mpsc::channel();
+    let kinds = modules::kinds().with(PausedPlacements {
+        steps: Mutex::new(vec![common::walked(&f, leg, 2)]),
+        paused,
+    });
+    let stuck = Arc::new(Stuck::default());
+    stuck.first_away.store(true, Ordering::SeqCst);
+    let cache = Arc::new(ModelCache::in_background(kinds, stuck.clone()));
+    let _ = cache.placed_ready(&f.view(), leg, placed);
+    let resume = waits
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+
+    f.session::<ModelingModule>(leg, SessionChange::CloseDraft);
+    cache.drop_shown(leg);
+    assert!(!cache.building(leg));
+    f.open_depth_draft(leg, uuid::Uuid::from_u128(2), 7.0);
+    let next = f.view();
+    let _ = cache.placed_ready(&next, leg, placed);
+    let replacement = stuck.threads.lock().unwrap().pop().unwrap();
+    replacement.join().unwrap();
+    assert!(cache.placed_landed(&next, leg, placed));
+
+    resume.send(()).unwrap();
+    stuck.join();
+    assert!(cache.placed_landed(&next, leg, placed));
+}
+
+#[test]
 fn an_assembly_builds_its_parts_at_once() {
     let mut f = Fixture::new();
     let (first, second) = (f.part(0.0).1, f.part(2.0).1);
