@@ -514,12 +514,10 @@ The complete list found, since it is the part most likely to matter:
 - The sketch solve of every committed edit (`sketch_commit::solve_edit`).
 - The hover pick of a frame, a click's pick and the pick a zoom starts
   from, through the mesh's index of boxes (`picking.rs`, section 3.7).
-- View creation on every commit, which clones the persistent data of every
-  data in the project (`Project::create_view_at` clones the data of
-  `replay.state`, and `Data<M>` derives `Clone`,
-  `crates/project/src/module_data.rs`). An
-  ordinary edit replays only the entries it appended, on top of the cached
-  replay (`Replay::extend`).
+- View creation on every commit. A view shares each data with the kept replay
+  behind an `Arc` and copies only the data the change writes. An
+  ordinary edit replays only the entries it appended, on top of the kept
+  replay of the branch (`Replay::extend`).
 - An Undo or Redo outside a draft applies the changes after the newest
   replay snapshot below the entry it reaches again (section 3.13), sketch
   solves inside `apply` included. `Replay::follow`
@@ -530,12 +528,14 @@ The complete list found, since it is the part most likely to matter:
   shows now, so replaying them makes the rules (`LateRules`), a walk over
   the whole log. A change undone itself needs none once a Redo brings it
   back over the entries its writer had (`Turns::settled`), so a run of
-  Undos and Redos makes none. An import into the branch, an
-  Undo of one, an Undo in another branch's session and an entry that sorts
-  before the last make `create_view_at` fall back to `Replay::full`, which
-  sorts the whole log and works out what every entry means, as opening a
-  project does. The cost of an Undo grows with how far below the tip the
-  undone entry
+  Undos and Redos makes none. An Undo in another branch's session changes
+  nothing here (`Replay::turn_elsewhere`), unless it reaches project wide
+  data. That, an import into the branch, an Undo of one and an entry that
+  sorts before the last make `create_view_at` fall back to `Replay::full`,
+  which sorts the whole log and works out what every entry means, as opening
+  a project does. So does the first view of another branch, while switching
+  back to one of the last four goes on from its kept replay (section 3.13).
+  The cost of an Undo grows with how far below the tip the undone entry
   lies.
 - Taking in what others wrote once a thread replayed it
   (`Project::take_caught_up`): the entries move into the log and the view
@@ -602,8 +602,8 @@ Owns the project as a log of changes, views made by replaying it, undo and
 the file format.
 
 - `Project` (`crates/project/src/lib.rs`) holds `log: Vec<LogEntry>`, the
-  session and shared data of open data in memory, attachments, a cached
-  `Replay` of the whole log, replay snapshots, and the undo state of the
+  session and shared data of open data in memory, attachments, a kept
+  `Replay` of the whole log per branch viewed last, replay snapshots, and the undo state of the
   current session.
 - `LogEntry` (`oplog.rs`) carries a Lamport key, a wall clock for display
   only, an optional `scope` (the data whose undo history holds it), from
@@ -2952,11 +2952,14 @@ place of the page's start function. It is a crate of its own since
   mesh, and found by id by the next `Geometry` (`KEPT`), so a mesh landing
   with the same parts reads none of them again. The rasterizer never reads
   them.
-- **Replay cache** (`Project::replay`, `crates/project/src/replay.rs`): one
-  replay of the whole log per project, extended in place, rebuilt by
-  `Replay::full` (section 2). It keeps the key and mark of every entry
-  (about 60 bytes each) and, once a session wrote an Undo or a Redo, the
-  walk of that session. `Project::history` keeps the walk of the own
+- **Kept replays** (`Project::replays`, `crates/project/src/replay.rs`): one
+  replay of the whole log for each of the `LINES` branches viewed last,
+  extended in place, rebuilt by `Replay::full` (section 2). The replay of a
+  branch left a while ago goes on over what the others wrote meanwhile. All go
+  when entries leave the log or the user changes. The review of a merge and
+  the edit times of the documents read them too. Each keeps the key and mark
+  of every entry (about 60 bytes each) and, once a session wrote an Undo or a
+  Redo, the walk of that session. `Project::history` keeps the walk of the own
   session, which says what Undo and Redo would reach next.
 - **Followers** (`Follower`, `crates/project/src/follower.rs`), at most one
   per open project others write into: a second copy of its log and a replay
@@ -3341,17 +3344,23 @@ state the invariant they rely on.
 Ranked by how likely they bite a user and what they cost a maintainer.
 
 1. **Work on the UI thread grows with the project.** (user-visible) The
-   list in section 2. The worst items: opening a project and importing a
-   branch walk the whole log, an Undo or Redo outside a draft applies the
-   changes after a replay snapshot below the entry it reaches again, sketch
-   solves inside `apply` included, and every commit
-   clones all data (`Project::create_view_at`). Drag solves run per pointer
-   move, the first save of an open project serializes the whole log, and on
-   the web each
-   build request serializes every changed data whole. How each scales on
-   large real projects is unverified, but the cost of opening grows with
-   history and the rest with size. The fixed mesh deflection of 0.01 (`modeling_module::VIEW_DEFLECTION`) adds to it on
-   large parts.
+   list in section 2. Measured without a window on projects of up to a year
+   of work (`cargo bench -p cadara --features debug-driver --bench large`).
+   The largest has 19 parts of up to 200 steps, an assembly of 300
+   placements, branches and 50,000 log entries. Editing, saving, Undo and
+   the drag of a sketch point take a few milliseconds there: a view shares
+   its data with the replay it goes on from, and an entry costs what it
+   changes. What replays or reads the whole log grows with its age. On a
+   quiet desktop opening History takes about 1.8 s, opening the project
+   0.5 s, the import of a branch 0.25 s and the first switch to a branch
+   0.2 s, and two to three times that while other programs keep it busy. A
+   frame of the assembly with its Parts panel took 17 ms on such a busy
+   desktop and 19 ms while a part is dragged, as the panel builds a row per
+   placement in every frame, in view or not. The first save of an open
+   project serializes the whole log, and on the web each build request
+   serializes every changed data whole. Browsers, phones and drawing on the
+   GPU are not measured. The fixed mesh deflection of 0.01
+   (`modeling_module::VIEW_DEFLECTION`) adds to it on large parts.
 2. **The Part workspace is the largest and least tested part of the
    system.** (maintainer, regressions reach users) Few tests reach
    `crates/part-workspace`, through `WorkspaceHarness` (section
@@ -3364,7 +3373,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening and saving cost more the older a project is,
    whatever its size, and so does each import of a branch and each Undo of
-   one. `Project::history` is built whole, and each Undo or Redo of an
+   one. 50,000 entries take 1.6 MB on disk and 74 MB in memory, and reading
+   the JSON takes about as long as replaying it (debt 1). `Project::history` is built whole, and each Undo or Redo of an
    Assembly edit or a document or data change replays the log again from
    the newest snapshot of its own line below the entry it reached. A
    timeline that follows the log as entries land needs to keep its light
@@ -3446,15 +3456,18 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     for saved assemblies. A failed joint leaves its part at its stored
     placement, which Accept and a drag store (`kept.rs`), with an error.
 13. **Replay snapshots have no byte bound.** (user-visible on projects with
-    large data) Only their count is bounded (section 3.13), so a project
-    pays for about 10 to 25 versions of the data it edits, and up to 513
-    copies of its data when every entry changes all of it. A byte budget
-    is more than a few lines: data does not know its size, so a module
-    would report it (a size function in the registry next to `init_data`,
-    or the length of the serialized data, paid at every snapshot), each
-    `Line` would add up the data a snapshot does not share with the one
-    before it, and `Line::thin` would drop the farthest snapshots past the
-    budget.
+    large data) Only their count is bounded (section 3.13). On the largest
+    project of the `large` bench the first view with its snapshots takes
+    19 MB, 60 edits 5 MB more, and an hour of 240 edits leaves the memory of
+    the app where it was, so this matters only for data of megabytes that
+    changes often. A project pays for about 10 to 25 versions of the data it
+    edits, and up to 513 copies of its data when every entry changes all of
+    it. A byte budget is more than a few lines: data does not know its size,
+    so a module would report it (a size function in the registry next to
+    `init_data`, or the length of the serialized data, paid at every
+    snapshot), each `Line` would add up the data a snapshot does not share
+    with the one before it, and `Line::thin` would drop the farthest
+    snapshots past the budget.
 14. **Dead or interface only code.** (cosmetic) `merge_branch` and
     `Project::merge_behind` in `project`, `links_of` in `assembly-module`
     and `bends_freely` in `modeling-module`.
