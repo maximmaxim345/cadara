@@ -291,6 +291,15 @@ impl<'a> ParameterTool<'a> {
         };
         self.settle(&mut writes, vec![delete]);
         if let Some(value) = value {
+            // The deletion puts the value into the numbers of the assembly alone.
+            for parameter in self.assembly.parameters().iter() {
+                if let Some(expression) = parameter.expression.replaced(name, &value) {
+                    writes.assembly(AssemblyTransaction::SetParameter(Parameter {
+                        expression,
+                        ..parameter.clone()
+                    }));
+                }
+            }
             self.rewrite_uses(&mut writes, name, &value);
         }
         Ok(writes)

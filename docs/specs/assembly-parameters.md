@@ -103,7 +103,8 @@ Undo:
   inline part that reads the parameter (the part's `SetParameter` and
   `SetExpression`). Another person's text typed at the same time into one
   of them competes with that write like any two edits of one field: the
-  later one stays.
+  later one stays. A deletion writes its value the same way into the other
+  parameters of the assembly that read it, with their `SetParameter`.
 
 ## 3. Choices made like Fusion 360
 

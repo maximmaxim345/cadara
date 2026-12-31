@@ -12,7 +12,8 @@ use assembly_module::tool::numbers::{limit_refusal, with_limit, LimitEnd, LimitR
 use assembly_module::tool::parameters::{ParameterTool, RenameRefusal};
 use assembly_module::tool::{ItemId, ItemTool, Writes};
 use assembly_module::{new_inline_part, AssemblyModule};
-use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::expression::{Expression, LengthUnit, Parameter, Units};
+use modeling_module::number::Unit;
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
@@ -431,4 +432,88 @@ fn a_deleted_parameter_leaves_its_value() {
         "{}",
         set.text
     );
+}
+
+/// The value of the parameter `name` as a length, an angle or a plain number.
+fn value_of(assembly: &Assembly, name: &str) -> (Unit, f64) {
+    let parameters = assembly.parameters();
+    let read = parameters.iter().find(|p| p.name == name).unwrap();
+    let units = [Unit::Factor, Unit::Millimeter, Unit::Degree].into_iter();
+    let mut values = units.filter_map(|unit| {
+        let value = read.expression.evaluate(unit, parameters);
+        Some((unit, value.ok()?))
+    });
+    let shown = &read.expression.text;
+    let value = values.next();
+    value.unwrap_or_else(|| panic!("{name} = {shown} has no value"))
+}
+
+#[test]
+fn a_deleted_parameter_leaves_its_value_in_the_parameters_reading_it() {
+    let mut table = Table::new();
+    let inches = Units {
+        length: LengthUnit::Inch,
+        ..Units::default()
+    };
+    let read = [
+        ("gap", "4 mm"),
+        ("n", "3"),
+        // A name with the other one in it.
+        ("gap_2", "1 mm"),
+        ("twice", "gap * 2 + gap_2"),
+        // Reads it through another one alone.
+        ("chain", "twice + 1 mm"),
+        ("ratio", "gap / 2 mm"),
+        ("lean", "gap / 1 mm * 5 deg"),
+        ("turn", "n * 10 deg"),
+        ("area", "gap * n"),
+        ("sum", "gap + n"),
+    ];
+    for (id, (name, text)) in (30..).zip(read) {
+        table.edit(AssemblyTransaction::SetParameter(parameter(id, name, text)));
+    }
+    for (id, name, text) in [(50, "wide", "gap + n"), (51, "tall", "gap + 1")] {
+        let mut read = parameter(id, name, text);
+        read.expression.units = inches;
+        table.edit(AssemblyTransaction::SetParameter(read));
+    }
+
+    for (gone, reading) in [
+        (
+            "gap",
+            &["twice", "ratio", "lean", "area", "sum", "wide", "tall"][..],
+        ),
+        ("n", &["turn", "area", "sum", "wide"]),
+    ] {
+        let before = table.assembly();
+        let entries = table.project.log_len();
+        let view = table.view();
+        let data = view.open_data_by_id::<AssemblyModule>(table.table).unwrap();
+        let writes = ParameterTool::of(&view, &data).delete(gone).unwrap();
+        let mut cb = ChangeBuilder::from(&view);
+        writes.record(&view, &data, &mut cb);
+        drop(view);
+        let applied = table.project.apply_changes_in(cb, table.table, &table.reg);
+        applied.unwrap();
+        assert_eq!(table.project.log_len(), entries + 1, "one undo step");
+
+        let after = table.assembly();
+        assert_eq!(after.parameters().len(), before.parameters().len() - 1);
+        for old in before.parameters().iter().filter(|p| p.name != gone) {
+            let name = old.name.as_str();
+            let new = after.parameters().iter().find(|p| p.id == old.id).unwrap();
+            assert_eq!(new.name, name);
+            assert_eq!(new.expression != old.expression, reading.contains(&name));
+            assert_eq!(new.expression.units, old.expression.units);
+            let ((unit, value), (was_unit, was)) =
+                (value_of(&after, name), value_of(&before, name));
+            assert_eq!(unit, was_unit, "{name}");
+            assert!((value - was).abs() < 1e-9, "{name}: {value} was {was}");
+        }
+
+        table.project.undo_in(table.table);
+        assert_eq!(table.assembly(), before);
+        table.project.redo_in(table.table);
+        assert_eq!(table.assembly(), after);
+    }
 }

@@ -1,7 +1,7 @@
 use super::{ModelingTransaction, PersistentData, Settled, SettledStep, Step};
 use crate::expression::{
-    names, parameter_value, replace_name, Expression, ExpressionError, Parameter,
-    ParameterOverrides, Quantity, Values,
+    names, parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity,
+    Values,
 };
 use crate::number::words;
 use crate::number::{Input, Number};
@@ -136,15 +136,8 @@ impl PersistentData {
         if own || !self.may_replace_parameter(name, to) {
             return Vec::new();
         }
-        let replaced = |expression: &Expression| {
-            let reads = names(&expression.text).iter().any(|read| read == name);
-            reads.then(|| Expression {
-                text: replace_name(&expression.text, name, to),
-                ..expression.clone()
-            })
-        };
         let parameters = self.parameters.iter().filter_map(|parameter| {
-            let expression = replaced(&parameter.expression)?;
+            let expression = parameter.expression.replaced(name, to)?;
             Some(ModelingTransaction::SetParameter(Parameter {
                 expression,
                 ..parameter.clone()
@@ -163,7 +156,7 @@ impl PersistentData {
             let moved = settled.iter().find(|settled| settled.step == step.id);
             let first = numbers.len();
             for (input, expression) in &step.expressions {
-                numbers.extend(replaced(expression).map(|expression| {
+                numbers.extend(expression.replaced(name, to).map(|expression| {
                     ModelingTransaction::SetExpression {
                         step_id: step.id,
                         input: *input,
