@@ -646,8 +646,9 @@ as a hidden image, one seen from its edge or a file that can't be read.
 
 Only images that show in the picture are read, at most 32 of them, so an unreadable
 file beside the crop or with an opacity of 0 has no `problem`. A file with more
-than 100 million pixels or more than 65535 on a side is never decoded, in the app
-neither. A photo is drawn from at most 2048 pixels on its longer side, so a
+than 100 million pixels or more than 65535 on a side isn't read here and has a
+`problem`, though the app itself shows images of up to 200 million pixels. A photo
+is drawn from at most 2048 pixels on its longer side, so a
 `crop` shows no more detail than that. `pixels` and `image_px` still count in
 pixels of the file. When the images cover too much of the picture to draw it, the
 request is refused and `images` set to `none` leaves them out. A photo hardly

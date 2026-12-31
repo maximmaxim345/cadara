@@ -82,32 +82,41 @@ impl Drop for Decode {
     }
 }
 
-/// The most pixels an image file may have. Its decoded pixels take four bytes each, however few
-/// bytes the file has.
-pub const MOST_PIXELS: u64 = 100_000_000;
+/// The most pixels of an image file the view shows, enough to trace a sheet of A0 scanned at 300
+/// dots per inch. Its decoded pixels take four bytes each, however few bytes the file has.
+const MOST_PIXELS: u64 = 200_000_000;
+/// The most for a picture without a view, which shows few of them, since an assistant can ask for
+/// one after the other without the person noticing what they take.
+#[cfg(not(target_arch = "wasm32"))]
+const MOST_WITHOUT_VIEW: u64 = 100_000_000;
 /// The longest side, which is also the longest of a JPEG. Scaling a longer strip down takes
 /// gigabytes.
-pub const LONGEST_SIDE: u32 = 65_535;
+const LONGEST_SIDE: u32 = 65_535;
 
-/// Whether an image of `size` is small enough to decode.
+/// Whether an image of `size` is small enough for the view to show it.
 #[must_use]
-pub fn decodable([width, height]: [u32; 2]) -> bool {
-    u64::from(width) * u64::from(height) <= MOST_PIXELS && width.max(height) <= LONGEST_SIDE
+pub fn decodable(size: [u32; 2]) -> bool {
+    fits(size, MOST_PIXELS)
+}
+
+fn fits([width, height]: [u32; 2], most_pixels: u64) -> bool {
+    u64::from(width) * u64::from(height) <= most_pixels && width.max(height) <= LONGEST_SIDE
 }
 
 /// Decodes the image file `bytes` with no side longer than `max_size`, unless its header says that
-/// it is too large.
-fn levels(bytes: &[u8], max_size: u32) -> Result<Levels, String> {
+/// it has more than `most_pixels` or is too long.
+fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, String> {
     let (width, height) = ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| e.to_string())?
         .into_dimensions()
         .map_err(|e| e.to_string())?;
-    if !decodable([width, height]) {
+    if !fits([width, height], most_pixels) {
         return Err(format!(
-            "{} {width} x {height}. {}",
+            "{} {width} x {height}. {} {most_pixels}, {} {LONGEST_SIDE}.",
             untranslated("It has too many pixels:"),
-            untranslated("At most 100 million decode, and at most 65535 along a side."),
+            untranslated("The most is"),
+            untranslated("and along a side"),
         ));
     }
     let mut base = image::load_from_memory(bytes)

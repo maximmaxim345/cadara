@@ -444,9 +444,10 @@ fn a_picture_without_anything_in_it_says_why_no_image_shows() {
     assert!(said.contains("fully transparent"), "{said}");
     let said = why(&only(vec![1, 2, 3], flat()), json!({}));
     assert!(said.contains("can't be read"), "{said}");
-    let huge = claimed_png::claiming(22_000, 22_000);
+    // The window shows an image of this size.
+    let huge = claimed_png::claiming(10_000, 14_000);
     let said = why(&only(huge, flat()), json!({}));
-    assert!(said.contains("22000 x 22000"), "{said}");
+    assert!(said.contains("10000 x 14000"), "{said}");
 }
 
 #[test]

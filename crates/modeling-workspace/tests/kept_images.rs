@@ -29,15 +29,26 @@ fn refusal(kept: &KeptImages, width: u32, height: u32) -> String {
 fn a_file_with_too_many_pixels_is_refused_by_its_header() {
     let kept = KeptImages::new(usize::MAX);
     for [width, height] in [[22_000, 22_000], [200_000_000, 1], [10_001, 10_000]] {
-        assert!(!decodable([width, height]));
         let why = refusal(&kept, width, height);
         assert!(why.contains(&format!("{width} x {height}")), "{why}");
     }
-    // The largest one gets as far as its missing pixels.
-    assert!(decodable([10_000, 10_000]) && decodable([65_535, 1]));
-    let why = refusal(&kept, 10_000, 10_000);
-    assert!(!why.contains("too many pixels"), "{why}");
+    // The largest ones get as far as their missing pixels.
+    for [width, height] in [[10_000, 10_000], [65_535, 1]] {
+        let why = refusal(&kept, width, height);
+        assert!(!why.contains("too many pixels"), "{why}");
+    }
     assert_eq!(kept.bytes(), 0);
+}
+
+#[test]
+fn the_view_shows_images_twice_as_large() {
+    // The last two are the largest ones, the first a sheet of A0 scanned at 300 dots per inch.
+    for size in [[9_933, 14_043], [20_000, 10_000], [65_535, 3_051]] {
+        assert!(decodable(size), "{size:?}");
+    }
+    for size in [[20_001, 10_000], [65_535, 3_052], [65_536, 1]] {
+        assert!(!decodable(size), "{size:?}");
+    }
 }
 
 #[test]

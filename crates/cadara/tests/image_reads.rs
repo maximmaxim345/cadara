@@ -144,8 +144,17 @@ fn an_image_with_too_many_pixels_says_so() {
     assert_eq!(
         shell.file_banner(),
         Some(
-            "Adding board.png failed. The image has 22000 x 18000 pixels, too many to show. Make it smaller, to at most 100 million pixels and 65535 on a side."
+            "Adding board.png failed. The image has 22000 x 18000 pixels, too many to show. Make it smaller, to at most 200 million pixels and 65535 on a side."
         )
     );
     assert!(!shell.shows_text(DIALOG));
+}
+
+#[test]
+fn a_scan_too_large_for_an_assistant_opens() {
+    let (mut shell, pipe) = reading();
+    pipe.feed(&claimed_png::claiming(9_933, 14_043));
+    shell.settle();
+    assert_eq!(shell.file_banner(), None);
+    assert!(shell.shows_text(DIALOG));
 }

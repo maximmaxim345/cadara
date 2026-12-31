@@ -176,5 +176,5 @@ fn an_image_with_too_many_pixels_that_is_already_there_says_so_in_its_dialog() {
             .any(|(text, _)| text.starts_with(WARNING))
     };
     assert!(warns([22_000, 22_000]));
-    assert!(!warns([4000, 3000]));
+    assert!(!warns([10_000, 14_000]));
 }

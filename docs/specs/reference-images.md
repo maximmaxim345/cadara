@@ -168,11 +168,15 @@ again. The image adds nothing to the shape, the names or the bodies.
   another, since a 24 megapixel photo takes 130 MB until it is uploaded. Natively
   an image dropped while it decodes still holds up the next one until it is done.
   On a page whose worker does not start, the page decodes the file.
-- A file whose header claims more than 100 million pixels or more than 65535 on
+- A file whose header claims more than 200 million pixels or more than 65535 on
   a side is refused before anything decodes, since a small file can claim a size
   that takes gigabytes. Picking such a file says so in the banner and adds
   nothing. An image that is already in the Part keeps its place and its outline,
-  and its dialog shows the same sentence as a warning.
+  and its dialog shows the same sentence as a warning. A sheet of A0 scanned at 300
+  dots per inch stays below the limit with 139 million pixels. The pictures an
+  assistant asks for stop at 100 million, since it can ask for one after the other.
+- A color file with 8 bits per channel decodes only up to about 178 million pixels,
+  or 134 million with transparency, since the `image` crate stops at 512 MiB per file.
 - Any other file that fails to decode draws only the quad's outline and logs the
   error, the step itself stays valid.
 

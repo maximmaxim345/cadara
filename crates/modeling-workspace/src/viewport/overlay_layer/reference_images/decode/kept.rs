@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use image::RgbaImage;
 use project::Attachment;
 
-use super::levels;
 use super::native::TURN;
+use super::{levels, MOST_WITHOUT_VIEW};
 
 /// A decoded image file or why it is none, for pictures drawn without a view.
 #[derive(Debug)]
@@ -48,7 +48,7 @@ impl KeptImages {
         let entry = known.map_or_else(
             || {
                 let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-                let image = KeptImage(levels(file, KeptImage::MAX_SIDE));
+                let image = KeptImage(levels(file, KeptImage::MAX_SIDE, MOST_WITHOUT_VIEW));
                 drop(turn);
                 (Arc::downgrade(file), Arc::new(image))
             },

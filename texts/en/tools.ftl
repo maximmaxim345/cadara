@@ -412,7 +412,7 @@ tools-image-drops = { tools-image } uses a flat face or plane. It skips { $dropp
 # the file, and as a warning in the dialog of an image that is already in the Part.
 # $width: how many pixels the image is wide, for example "22000".
 # $height: how many pixels it is high, for example "18000".
-tools-image-too-large = The image has { $width } x { $height } pixels, too many to show. Make it smaller, to at most 100 million pixels and 65535 on a side.
+tools-image-too-large = The image has { $width } x { $height } pixels, too many to show. Make it smaller, to at most 200 million pixels and 65535 on a side.
 
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It brings the solids of a file into the Part, such as a STEP file of another CAD program.

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use project::Attachment;
 
-use super::{levels, Awaited, Levels};
+use super::{levels, Awaited, Levels, MOST_PIXELS};
 use crate::viewport::appearance::refine;
 
 type Outcome = Result<Levels, String>;
@@ -44,7 +44,7 @@ impl Job {
                 if !landing.awaited.0.load(Ordering::SeqCst) {
                     return;
                 }
-                let outcome = levels(&file, max_size);
+                let outcome = levels(&file, max_size, MOST_PIXELS);
                 drop(turn);
                 if let Some(send) = &landing.send {
                     // Nobody waits for an image no longer shown.

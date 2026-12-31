@@ -1,12 +1,12 @@
 //! Files that claim to be larger than any that decodes.
 
-/// A gray PNG whose header says it has `width` x `height` pixels, without any of them.
+/// A PNG of one bit per pixel whose header says it has `width` x `height` pixels, without any of them.
 pub fn claiming(width: u32, height: u32) -> Vec<u8> {
     let mut file = b"\x89PNG\r\n\x1a\n".to_vec();
     let mut header = b"IHDR".to_vec();
     header.extend(width.to_be_bytes());
     header.extend(height.to_be_bytes());
-    header.extend([8, 0, 0, 0, 0]);
+    header.extend([1, 0, 0, 0, 0]);
     for (chunk, length) in [(&header[..], 13_u32), (b"IDAT", 0)] {
         file.extend(length.to_be_bytes());
         file.extend(chunk);
