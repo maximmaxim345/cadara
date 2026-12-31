@@ -44,8 +44,11 @@ fn permitted(change: &Change) -> bool {
         return match tx {
             Part::Create(c) => match &c.operation {
                 ModelingOperation::Sketch(s) => {
-                    matches!(s.plane.base(), SketchPlane::World(_))
-                        && desktop_mcp::policy::sketch_edit::coordinate(s.plane.offset())
+                    (match s.plane.base() {
+                        SketchPlane::World(_) => true,
+                        SketchPlane::Datum(step) => !step.is_nil() && *step != c.id,
+                        SketchPlane::Face { .. } | SketchPlane::Offset { .. } => false,
+                    }) && desktop_mcp::policy::sketch_edit::coordinate(s.plane.offset())
                         && *s
                             == Sketch {
                                 plane: s.plane.clone(),

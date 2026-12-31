@@ -4,7 +4,7 @@
 //! whole body in the current Part. Each new feature returns its own step ID.
 use super::datum::{self, Datum, DatumInput, DatumKind};
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
-use super::{Exposure, Selection, SelectionKind};
+use super::{given, Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,12 +15,15 @@ mod sheets;
 mod solids;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
 pub use options::{ChamferSecond, ExtrudeEnd, FilletSet, MAX_FILLET_SETS};
-pub use planes::{AxisPick, FaceMovement, PlanePick};
+pub use planes::{AxisPick, FaceMovement, MovePivot, PlanePick};
 pub use sheets::{FlangePosition, Relief, WidthSide};
 pub use solids::{CoilRise, CoilSection, GearCenter, GearForm, RibSide, ThreadForm, ThreadRun};
 
 /// Number of instances including the source in one Part pattern.
 pub const MAX_PATTERN_COUNT: u32 = 32;
+
+/// The most bodies the tool steps of one Combine can stand for, as each can be a pattern of bodies.
+pub const MAX_COMBINED: usize = MAX_SOLID_INPUTS * MAX_PATTERN_COUNT as usize;
 
 /// A body is copied whole. A feature repeats its material change.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -55,6 +58,15 @@ fn solid_inputs(
             .iter()
             .enumerate()
             .all(|(index, item)| !items[..index].contains(item))
+}
+
+/// Whether these numbers of a Move are in range and move something.
+#[must_use]
+pub fn moves(translation_mm: &[f64; 3], rotation_deg: &[f64; 3]) -> bool {
+    let apart = |n: &f64| n.abs() >= 0.001;
+    translation_mm.iter().copied().all(coordinate)
+        && rotation_deg.iter().all(|n| n.abs() <= 360.)
+        && translation_mm.iter().chain(rotation_deg).any(apart)
 }
 
 // Omission means the whole sketch. An explicit null must never fill a hole.
@@ -169,15 +181,6 @@ pub enum FlatBase {
 }
 }
 
-// Omission keeps what is saved. An explicit null must never do so.
-fn given<'de, D, T>(input: D) -> Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(input).map(Some)
-}
-
 /// The unit a Part shows its lengths in.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -217,6 +220,7 @@ pub enum Edit {
         depth_mm: Option<f64>,
         #[serde(default)]
         symmetric: bool,
+        /// Above 0 the sides lean out and the end is larger than the sketch, below 0 they lean in.
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::taper))]
         taper_deg: f64,
@@ -270,12 +274,17 @@ pub enum Edit {
         #[serde(deserialize_with = "crate::string_enum")]
         source: PatternSource,
         step: Target,
-        #[serde(deserialize_with = "crate::string_enum")]
-        axis: Axis,
+        /// Give this or around.
+        #[serde(default, deserialize_with = "crate::given_name")]
+        #[cfg_attr(feature = "schema", schemars(with = "Axis", default))]
+        axis: Option<Axis>,
         #[cfg_attr(feature = "schema", schemars(range(min = 2, max = 32)))]
         count: u32,
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 360)))]
         angle_deg: f64,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "AxisPick", default))]
+        around: Option<AxisPick>,
     },
     Mirror {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -283,8 +292,13 @@ pub enum Edit {
         #[serde(deserialize_with = "crate::string_enum")]
         source: PatternSource,
         step: Target,
-        #[serde(deserialize_with = "crate::string_enum")]
-        plane: Plane,
+        /// Give this or across.
+        #[serde(default, deserialize_with = "crate::given_name")]
+        #[cfg_attr(feature = "schema", schemars(with = "Plane", default))]
+        plane: Option<Plane>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "PlanePick", default))]
+        across: Option<PlanePick>,
     },
     Loft {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -311,6 +325,7 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         target_step: Target,
+        /// Steps of one whole body each. A pattern of bodies stands for all its copies without the original.
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
         tool_steps: Vec<Target>,
@@ -322,9 +337,22 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
         body_step: Target,
+        /// More bodies that move the same way, one step for each.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = 15)))]
+        more_body_steps: Vec<Target>,
+        /// Applied after the rotation. Omit to only turn.
+        #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
-        #[cfg_attr(feature = "schema", schemars(extend("contains" = {"anyOf":[{"minimum":0.001},{"maximum":-0.001}]})))]
         translation_mm: [f64; 3],
+        /// Turns about X, then Y, then Z, along the axes of the Part through the pivot.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::turns))]
+        rotation_deg: [f64; 3],
+        /// What the rotation turns about. Omit for the middle of the box around all these bodies.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "MovePivot", default))]
+        pivot: Option<MovePivot>,
     },
     Scale {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -934,8 +962,15 @@ impl Edit {
                 picks.extend(end.selection());
                 picks
             }
+            Self::CircularPattern {
+                around: Some(axis), ..
+            }
+            | Self::Coil { axis, .. } => axis.selection().into_iter().collect(),
+            Self::Mirror {
+                across: Some(plane),
+                ..
+            } => plane.selection().into_iter().collect(),
             Self::Split { by, .. } => by.selection().into_iter().collect(),
-            Self::Coil { axis, .. } => axis.selection().into_iter().collect(),
             Self::Gear { center, .. } => center.selection().into_iter().collect(),
             Self::Lid { rim, .. } => vec![rim],
             Self::ConvertToSheet { face, bends, .. } => std::iter::once(face)
@@ -1032,7 +1067,7 @@ impl Edit {
         }
     }
 
-    fn check_solid(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+    fn check_pattern(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
         match self {
             Self::LinearPattern {
                 name,
@@ -1050,16 +1085,40 @@ impl Edit {
             Self::CircularPattern {
                 name,
                 step,
+                axis,
                 count,
                 angle_deg,
+                around,
                 ..
             } => {
                 text(name)
                     && visit(step)
                     && (2..=MAX_PATTERN_COUNT).contains(count)
                     && (0.001..=360.).contains(angle_deg)
+                    && crate::one_of(axis.is_some(), around.is_some())
+                    && around.as_mut().is_none_or(|axis| axis.check(visit))
             }
-            Self::Mirror { name, step, .. } => text(name) && visit(step),
+            Self::Mirror {
+                name,
+                step,
+                plane,
+                across,
+                ..
+            } => {
+                text(name)
+                    && visit(step)
+                    && crate::one_of(plane.is_some(), across.is_some())
+                    && across.as_mut().is_none_or(|plane| plane.check(visit))
+            }
+            _ => false,
+        }
+    }
+
+    fn check_solid(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::LinearPattern { .. } | Self::CircularPattern { .. } | Self::Mirror { .. } => {
+                self.check_pattern(visit)
+            }
             Self::Loft { name, sections, .. } => text(name) && solid_inputs(sections, 2, visit),
             Self::Sweep {
                 name,
@@ -1096,12 +1155,21 @@ impl Edit {
             Self::Move {
                 name,
                 body_step,
+                more_body_steps,
                 translation_mm,
+                rotation_deg,
+                pivot,
             } => {
                 text(name)
                     && visit(body_step)
-                    && translation_mm.iter().copied().all(coordinate)
-                    && translation_mm.iter().any(|d| d.abs() >= 0.001)
+                    && more_body_steps.len() < MAX_SOLID_INPUTS
+                    && solid_inputs(more_body_steps, 0, visit)
+                    && !more_body_steps.contains(body_step)
+                    && moves(translation_mm, rotation_deg)
+                    && match pivot {
+                        Some(MovePivot::Point { at_mm }) => at_mm.iter().copied().all(coordinate),
+                        Some(MovePivot::Origin {}) | None => true,
+                    }
             }
             Self::Scale {
                 name,
@@ -1343,6 +1411,9 @@ impl Edit {
             },
             Self::Rib { sketch, .. } | Self::ContourFlange { sketch, .. } => Some(sketch),
             Self::Revolve {
+                around: Some(axis), ..
+            }
+            | Self::CircularPattern {
                 around: Some(axis), ..
             }
             | Self::Coil { axis, .. } => axis.drawn_in(),

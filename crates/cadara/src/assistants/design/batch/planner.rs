@@ -94,6 +94,15 @@ fn takes_picks(op: &Operation) -> bool {
     }
 }
 
+/// The step `id` and every step `writes` create, as a move of several bodies adds one for each.
+fn steps_changed(writes: &[ModelingTransaction], id: Uuid) -> BTreeSet<Uuid> {
+    let added = writes.iter().filter_map(|tx| match tx {
+        ModelingTransaction::Create(created) => Some(created.id),
+        _ => None,
+    });
+    added.chain([id]).collect()
+}
+
 impl Trial<'_> {
     // A later operation may hide a broken feature. Check its first
     // rebuild while the inputs and the affected body are still available.
@@ -230,13 +239,14 @@ impl Trial<'_> {
                 let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;
                 // A setting of the Part has no item of its own.
                 let id = if id.is_nil() { doc } else { id };
+                let changed = steps_changed(&writes, id);
                 Step {
                     writes: writes
                         .into_iter()
                         .map(|tx| Change::new_transaction::<ModelingModule>(data, tx))
                         .collect(),
                     id,
-                    changed: BTreeSet::from([id]),
+                    changed,
                     result,
                 }
             }

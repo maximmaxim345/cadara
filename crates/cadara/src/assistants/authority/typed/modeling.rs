@@ -12,7 +12,9 @@ use design_tools::{
     part_edit::{needs_check, needs_placement_check},
 };
 use desktop_mcp::policy::{
-    part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS},
+    part_edit::{
+        moves, Mode, SweepProfile, MAX_COMBINED, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS,
+    },
     sketch_edit::{Target, MAX_TEXT_BYTES},
     valid_distance_mm,
 };
@@ -24,7 +26,7 @@ use modeling_module::{
         pattern::{Axis, AxisRef, Pattern, PatternSource},
         revolve::RevolveExtent,
         scale::ScaleCenter,
-        sketch::{SketchChange as S, SketchEntity, SketchPlane},
+        sketch::{SketchChange as S, SketchEntity},
         sweep::{Sweep, SweepOrientation},
         ModelingChange, ModelingOperation as Feature,
     },
@@ -200,7 +202,8 @@ const fn world(axis: &Axis) -> bool {
     matches!(axis.reference, AxisRef::World(_)) && !axis.flip && !axis.oriented
 }
 
-fn pattern(id: Uuid, pattern: &Pattern) -> bool {
+fn pattern(c: &Create, pattern: &Pattern) -> bool {
+    let id = c.id;
     let source = match pattern.source() {
         PatternSource::Bodies {
             bodies,
@@ -213,7 +216,7 @@ fn pattern(id: Uuid, pattern: &Pattern) -> bool {
         return false;
     }
     match pattern {
-        Pattern::Mirror { plane, .. } => matches!(plane, SketchPlane::World(_)),
+        Pattern::Mirror { plane, .. } => steps::plane(c, Some(plane)),
         Pattern::Linear {
             direction,
             count,
@@ -230,7 +233,9 @@ fn pattern(id: Uuid, pattern: &Pattern) -> bool {
         Pattern::Circular {
             axis, count, angle, ..
         } => {
-            world(axis)
+            // A new picked axis starts without Flip.
+            *axis == Axis::picked(axis.reference.clone())
+                && steps::axis(c, Some(axis))
                 && (2..=MAX_PATTERN_COUNT).contains(count)
                 && (0.001_f64.to_radians()..=std::f64::consts::TAU).contains(angle)
         }
@@ -373,7 +378,7 @@ pub(super) fn solid(c: &Create) -> bool {
     }
     match &c.operation {
         Feature::Extrude(_) | Feature::Revolve(_) => profile(c),
-        Feature::Pattern(p) => pattern(c.id, p),
+        Feature::Pattern(p) => pattern(c, p),
         Feature::Sweep(s) => sweep(c, s),
         Feature::Loft(l) => {
             (2..=MAX_SOLID_INPUTS).contains(&l.sections.len())
@@ -388,9 +393,19 @@ pub(super) fn solid(c: &Create) -> bool {
                 && l.follows_turns
         }
         Feature::Combine(b) => {
-            b.target.is_some()
-                && (1..=MAX_SOLID_INPUTS).contains(&b.tools.len())
-                && distinct(c.id, b.target.iter().chain(&b.tools).map(|id| id.step))
+            // A tool step names one body, or all copies of a pattern.
+            let steps: BTreeSet<_> = b.tools.iter().map(|id| id.step).collect();
+            let mut tools = b.tools.iter().enumerate();
+            b.target
+                .as_ref()
+                .is_some_and(|target| !b.tools.contains(target))
+                && (1..=MAX_SOLID_INPUTS).contains(&steps.len())
+                && b.tools.len() <= MAX_COMBINED
+                && tools.all(|(index, tool)| !b.tools[..index].contains(tool))
+                && distinct(c.id, steps.into_iter())
+                && b.target
+                    .as_ref()
+                    .is_some_and(|t| t.step != c.id && !t.step.is_nil())
                 && b.gap.to_bits() == 0
         }
         Feature::Move(m) => {
@@ -401,12 +416,7 @@ pub(super) fn solid(c: &Create) -> bool {
                 // The exact pivot is derived from the selected body's bounds
                 // by the plan below. History has no model for that step.
                 && m.pivot.iter().all(|n| n.is_finite())
-                && m.placement.rotation_deg.iter().all(|n| n.to_bits() == 0)
-                && m.placement
-                    .translation
-                    .iter()
-                    .all(|n| n.abs() <= 1_000_000.)
-                && m.placement.translation.iter().any(|n| n.abs() >= 0.001)
+                && moves(&m.placement.translation, &m.placement.rotation_deg)
         }
         Feature::Scale(s) => {
             (1..=MAX_SOLID_INPUTS).contains(&s.bodies.len())

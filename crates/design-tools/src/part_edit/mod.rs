@@ -34,9 +34,11 @@ pub use profile_cuts::check_profile_result;
 pub(crate) use profile_cuts::missing_regions;
 pub(crate) use selected::picked;
 pub use selected::{check_region_picks, plan_in, plan_selected};
+pub(crate) use solids::moved_steps;
 pub use sweep::check_sweep_result;
 
 use crate::input;
+pub(crate) use dialog::datum_plane;
 use dialog::{New, Picks};
 
 use super::wire::{
@@ -656,7 +658,9 @@ fn checked(
     }
     placements::check(part, &next, &[], Some(model))?;
     if next == *part {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "Nothing changed, the Part already has these values.",
+        )));
     }
     Ok((writes, id, result))
 }
@@ -686,7 +690,7 @@ fn plan_with(
         }
         Edit::Sweep { .. } => (seed, sweep::create(part, model, edit, seed)?),
         Edit::LinearPattern { .. } | Edit::CircularPattern { .. } | Edit::Mirror { .. } => {
-            (seed, patterns::create(part, model, edit, seed)?)
+            (seed, patterns::create(new, edit)?)
         }
         Edit::Loft { .. } | Edit::Combine { .. } | Edit::Move { .. } | Edit::Scale { .. } => {
             (seed, solids::create(part, model, edit, seed)?)
@@ -746,6 +750,13 @@ fn plan_with(
         }
         _ => tree(part, edit, seed)?,
     };
-    let result = report.unwrap_or_else(|| json!({"object":id}));
+    let mut result = report.unwrap_or_else(|| json!({"object":id}));
+    if matches!(edit, Edit::Move { more_body_steps, .. } if !more_body_steps.is_empty()) {
+        let steps = writes.iter().filter_map(|tx| match tx {
+            Tx::Create(created) => Some(created.id),
+            _ => None,
+        });
+        result["steps"] = json!(steps.collect::<Vec<_>>());
+    }
     checked(part, model, (id, writes, result))
 }

@@ -138,3 +138,16 @@ impl FaceMovement {
         }
     }
 }
+
+crate::named::commands! { "kind",
+/// The point the rotation of a Move turns about.
+pub enum MovePivot {
+    /// The origin of the Part.
+    Origin {},
+    /// A point in Part coordinates.
+    Point {
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        at_mm: [f64; 3],
+    },
+}
+}

@@ -104,6 +104,30 @@ pub(super) const fn base(plane: wire::Plane) -> SketchPlane {
     })
 }
 
+/// The plane a sketch goes on: an origin plane or the datum plane of an earlier step.
+fn drawn_on(
+    part: &PersistentData,
+    model: &BuiltModel,
+    (plane, datum): (Option<wire::Plane>, Option<&Target>),
+    sketch: Option<Uuid>,
+) -> Result<SketchPlane, Error> {
+    match (plane, datum) {
+        (Some(plane), None) => Ok(base(plane)),
+        (None, Some(datum)) => {
+            let datum = id(datum)?;
+            let plane = super::part_edit::datum_plane(part, model, datum)?;
+            let position = |step| part.steps().iter().position(|s| s.id == step);
+            if sketch.is_some_and(|sketch| position(sketch) < position(datum)) {
+                return Err(problem(untranslated(
+                    "The datum plane comes after this sketch. Move it before the sketch with reorder first.",
+                )));
+            }
+            Ok(plane)
+        }
+        _ => Err(Error::Invalid),
+    }
+}
+
 fn solver_report(solved: &SolvedSketch) -> (SolveStatus, Value) {
     let (state, dof) = match solved.state {
         Some(ConstraintState::FullyConstrained) => ("fully_constrained", Some(0)),
@@ -123,6 +147,8 @@ fn solver_report(solved: &SolvedSketch) -> (SolveStatus, Value) {
 }
 
 struct Editor<'a> {
+    part: &'a PersistentData,
+    model: &'a BuiltModel,
     step: &'a Step,
     stored: &'a Sketch,
     shown: &'a Sketch,
@@ -311,7 +337,12 @@ impl Editor<'_> {
                     }],
                 ))
             }
-            Edit::Plane { plane, .. } => Ok((self.step.id, vec![Change::SetBase(base(*plane))])),
+            Edit::Plane { plane, datum, .. } => {
+                let sketch = self.step.id;
+                let picked = (*plane, datum.as_ref());
+                let base = drawn_on(self.part, self.model, picked, Some(sketch))?;
+                Ok((sketch, vec![Change::SetBase(base)]))
+            }
             Edit::Offset { offset_mm, .. } => {
                 if self.step.formula(&Input::SketchOffset).is_some() {
                     return Err(input(untranslated("The offset of this sketch follows a formula. Change the parameter it reads.")));
@@ -792,6 +823,8 @@ fn editor<'a>(
         image::check_solver_input(shown)?;
     }
     Ok(Editor {
+        part,
+        model,
         step,
         stored,
         shown,
@@ -846,10 +879,12 @@ pub fn plan(
         Edit::Create {
             name,
             plane,
+            datum,
             offset_mm,
         } => {
+            let plane = drawn_on(part, model, (*plane, datum.as_ref()), None)?;
             let s = Sketch {
-                plane: base(*plane).with_offset(*offset_mm),
+                plane: plane.with_offset(*offset_mm),
                 ..Sketch::default()
             };
             let writes = super::part_edit::create(part, seed, name, ModelingOperation::Sketch(s))?;

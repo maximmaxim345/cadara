@@ -632,6 +632,7 @@ pub fn run() -> Bench {
     forms(b);
     sheets(b);
     options(b);
+    copies(b);
 
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
@@ -907,6 +908,45 @@ fn options(b: &mut Bench) {
         doc,
         json!({"action":"chamfer","name":"Foot","edges":[side],"distance_mm":1,
             "second":{"kind":"angle","angle_deg":30},"flip":true}),
+    );
+}
+
+/// What Pattern, Mirror, Move, Combine and a new sketch take besides the world axes and planes.
+fn copies(b: &mut Bench) {
+    let doc = next(b);
+    let first = plate(b, doc, "new_body", [20., 20.], [10., 10., 10.]);
+    let second = plate(b, doc, "new_body", [40., 20.], [10., 10., 10.]);
+    let [edge] = b.near(doc, [(SubshapeKind::Edge, [25., 25., 5.])]);
+    let [face] = b.near(doc, [(SubshapeKind::Face, [25., 20., 5.])]);
+    let copy = |action: &str| json!({"action":action,"name":"Copies","source":"body","step":first});
+    let mut ring = copy("circular_pattern");
+    ring["count"] = json!(3);
+    ring["angle_deg"] = json!(180);
+    ring["around"] = json!({"kind":"edge","edge":edge});
+    let mut pair = copy("mirror");
+    pair["across"] = json!({"kind":"face","face":face});
+    for edit in [ring, pair] {
+        b.check("part_edit", doc, &edit);
+    }
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"move","name":"Turn","body_step":first,"more_body_steps":[second],
+            "rotation_deg":[0,0,30],"pivot":{"kind":"point","at_mm":[1,2,3]}}),
+    );
+
+    let doc = next(b);
+    let target = plate(b, doc, "new_body", [20., 20.], [10., 10., 10.]);
+    let tool = plate(b, doc, "new_body", [26., 20.], [4., 4., 10.]);
+    let row = b.run(
+        "part_edit",
+        doc,
+        json!({"action":"linear_pattern","name":"Row","source":"body","step":tool,"axis":"x","count":3,"spacing_mm":2}),
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"combine","name":"Join","target_step":target,"tool_steps":[row],"mode":"add","keep_tools":false}),
     );
 }
 

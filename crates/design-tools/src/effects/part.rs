@@ -225,7 +225,15 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::Loft { name, .. } => create(StepKind::Loft, name),
         Edit::Sweep { name, .. } => create(StepKind::Sweep, name),
         Edit::Combine { name, .. } => create(StepKind::Combine, name),
-        Edit::Move { name, .. } => create(StepKind::Move, name),
+        Edit::Move {
+            name,
+            more_body_steps,
+            ..
+        } => Some(
+            crate::part_edit::moved_steps(name, more_body_steps.len(), seed)
+                .flat_map(|(id, name)| new_step(StepKind::Move, &name, id))
+                .collect(),
+        ),
         Edit::Scale { name, .. } => create(StepKind::Scale, name),
         Edit::ThroughHole { name, .. } | Edit::Hole { name, .. } => create(StepKind::Hole, name),
         Edit::Fillet { name, .. } => create(StepKind::Fillet, name),

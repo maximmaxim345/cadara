@@ -1,7 +1,7 @@
 //! Copy a whole body or the material changed by one earlier feature.
 use super::{
-    create_feature, id, problem, profiles, solids, step, whole, wire, BuiltModel, Edit, Error,
-    ModelingOperation, PersistentData, Step, Target, Tx,
+    create_feature, dialog::New, id, problem, profiles, solids, step, whole, wire, BuiltModel,
+    Edit, Error, ModelingOperation, PersistentData, Step, Target, Tx,
 };
 use design_commands::valid_distance_mm;
 use modeling_module::{
@@ -473,7 +473,9 @@ pub fn check_result(model: &BuiltModel, id: Uuid, count: u32) -> Result<(), Erro
     if missing.is_empty() {
         Ok(())
     } else {
-        Err(incomplete())
+        Err(problem(untranslated(
+            "Not every copy can be told apart in the finished Part. It missed the body, changed nothing, or its faces merged into others. Check the positions, or copy the whole body with source body.",
+        )))
     }
 }
 
@@ -490,19 +492,32 @@ fn source(
         }),
         wire::PatternSource::Feature => {
             let s = step(part, id(target)?)?;
-            if !matches!(
-                s.operation,
-                ModelingOperation::Extrude(_) | ModelingOperation::Hole(_)
-            ) {
-                return Err(Error::Invalid);
-            }
-            // A Design row supplies a face of the step. A consumed step
-            // remains in the history but can no longer supply that pick.
-            if s.suppressed || model.face_of_step(s.id).is_none() {
-                return Err(Error::Stale);
-            }
-            if model.warnings.iter().any(|w| w.step == s.id) {
-                return Err(Error::Failed);
+            // The kinds the Features field of the dialog has no row for.
+            let refused = match s.operation {
+                ModelingOperation::Sketch(_) => Some(untranslated(
+                    "step is a sketch, which a pattern of features cannot copy. Give the Extrude, Revolve or other step made from it.",
+                )),
+                ModelingOperation::Datum(_) => Some(untranslated(
+                    "step is a datum, which has no material to copy. Give the step that made the shape, and use the datum as the axis or plane.",
+                )),
+                ModelingOperation::ReferenceImage(_) => Some(untranslated(
+                    "step is a reference image, which has no material to copy. Give the step that made the shape.",
+                )),
+                _ if s.suppressed => Some(untranslated(
+                    "step is suppressed. Turn it on with suppress before copying it.",
+                )),
+                // A Design row supplies a face of the step. A consumed step
+                // remains in the history but can no longer supply that pick.
+                _ if model.face_of_step(s.id).is_none() => Some(untranslated(
+                    "No face of this step is left in the finished Part, so it cannot be picked. Copy the whole body with source body, or give the step whose faces are left.",
+                )),
+                _ if model.warnings.iter().any(|w| w.step == s.id) => Some(untranslated(
+                    "This step has a warning, so its copies would be incomplete too. Read it with inspect issues and fix it first.",
+                )),
+                _ => None,
+            };
+            if let Some(refused) = refused {
+                return Err(problem(refused));
             }
             Ok(PatternSource::Features(vec![s.id]))
         }
@@ -517,12 +532,13 @@ pub(super) const fn axis(direction: wire::Axis) -> WorldAxis {
     }
 }
 
-pub(super) fn create(
-    part: &PersistentData,
-    model: &BuiltModel,
-    edit: &Edit,
-    seed: Uuid,
-) -> Result<Vec<Tx>, Error> {
+pub(super) fn create(new: New, edit: &Edit) -> Result<Vec<Tx>, Error> {
+    let New {
+        part,
+        model,
+        id: seed,
+        ..
+    } = new;
     whole(model)?;
     check_names(
         model,
@@ -546,22 +562,42 @@ pub(super) fn create(
             name,
             source,
             step,
-            axis: around,
+            axis: world,
             count,
             angle_deg,
+            around,
         } => {
             let source = pick(*source, step)?;
             let angle = angle_deg.to_radians();
-            (name, pattern::around(source, axis(*around), *count, angle))
+            let turned = |axis| pattern::around(source, axis, *count, angle);
+            let turned = match (world, around) {
+                (Some(world), None) => turned(axis(*world)),
+                (None, Some(around)) => {
+                    let input = pattern::PatternInput::Axis;
+                    let reference = new.axis(around)?;
+                    let reference = reference.ok_or_else(|| problem(input.hint()))?;
+                    let mut turned = turned(WorldAxis::Z);
+                    pattern::take_axis(&mut turned, input, reference, model);
+                    turned
+                }
+                _ => return Err(Error::Invalid),
+            };
+            (name, turned)
         }
         Edit::Mirror {
             name,
             source,
             step,
             plane,
+            across,
         } => {
             let source = pick(*source, step)?;
-            let plane = crate::sketch_edit::base(*plane);
+            let plane = match (plane, across) {
+                (Some(plane), None) => Some(crate::sketch_edit::base(*plane)),
+                (None, Some(across)) => new.plane(across)?,
+                _ => return Err(Error::Invalid),
+            };
+            let plane = plane.ok_or_else(|| problem(pattern::PatternInput::Plane.hint()))?;
             let mut mirrored = pattern::mirrored(source);
             pattern::take_plane(&mut mirrored, plane);
             (name, mirrored)

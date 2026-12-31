@@ -365,7 +365,17 @@ impl Aliases {
         // every operand of a geometric relation, belongs to that sketch.
         let mut edit = edit.clone();
         let (sketch, child): (_, fn(Uuid) -> Kind) = match &mut edit {
-            S::Create { .. } => return true,
+            S::Create { datum, .. } => {
+                return datum
+                    .as_ref()
+                    .is_none_or(|d| self.id(d, Kind::Step).is_some())
+            }
+            S::Plane { sketch, datum, .. } => {
+                return [Some(&*sketch), datum.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .all(|step| self.id(step, Kind::Step).is_some())
+            }
             S::Dimension { sketch, .. }
             | S::Expression { sketch, .. }
             | S::SetCoordinate { sketch, .. }
@@ -388,7 +398,6 @@ impl Aliases {
             | S::Construction { sketch, .. }
             | S::Trim { sketch, .. }
             | S::Extend { sketch, .. }
-            | S::Plane { sketch, .. }
             | S::Offset { sketch, .. }
             | S::Delete { sketch, .. }
             | S::Resize { sketch, .. }

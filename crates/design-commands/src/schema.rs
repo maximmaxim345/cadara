@@ -224,6 +224,12 @@ pub(super) fn coordinates(schema: &mut Schema) {
         json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000}),
     );
 }
+pub(super) fn turns(schema: &mut Schema) {
+    schema.insert(
+        "items".into(),
+        json!({"type":"number","minimum":-360,"maximum":360}),
+    );
+}
 pub(super) fn centers(schema: &mut Schema) {
     schema.insert(
         "items".into(),

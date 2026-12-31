@@ -317,9 +317,10 @@ fn a_missing_suppressed_consumed_or_recursive_feature_cannot_be_picked() {
         PlanError::Failed
     );
     let at = part.build();
+    let why = |part, model, step| reject(part, model, &mirror(step, "feature")).to_string();
     assert_eq!(
-        reject(&part, &at, &mirror(sketch, "feature")),
-        PlanError::Invalid
+        why(&part, &at, sketch),
+        "step is a sketch, which a pattern of features cannot copy. Give the Extrude, Revolve or other step made from it."
     );
     assert_eq!(reject(&part, &at, &mirror(hole, "body")), PlanError::Stale);
     assert_eq!(
@@ -337,9 +338,10 @@ fn a_missing_suppressed_consumed_or_recursive_feature_cannot_be_picked() {
         step_id: hole,
         suppressed: true,
     });
+    let unbuilt = off.build();
     assert_eq!(
-        reject(&off, &off.build(), &mirror(hole, "feature")),
-        PlanError::Stale
+        why(&off, &unbuilt, hole),
+        "step is suppressed. Turn it on with suppress before copying it."
     );
     let mut filled = part.clone();
     block(&mut filled, [8., 0.], 6., 5., "add");
@@ -347,8 +349,8 @@ fn a_missing_suppressed_consumed_or_recursive_feature_cannot_be_picked() {
     assert!(full.errors.is_empty());
     assert!(full.face_of_step(hole).is_none());
     assert_eq!(
-        reject(&filled, &full, &mirror(hole, "feature")),
-        PlanError::Stale
+        why(&filled, &full, hole),
+        "No face of this step is left in the finished Part, so it cannot be picked. Copy the whole body with source body, or give the step whose faces are left."
     );
     let pair = pattern(
         &mut part,
@@ -357,10 +359,8 @@ fn a_missing_suppressed_consumed_or_recursive_feature_cannot_be_picked() {
     );
     let after = built(&part, pair, 2);
     assert!(after.face_of_step(pair).is_some());
-    assert_eq!(
-        reject(&part, &after, &mirror(pair, "feature")),
-        PlanError::Invalid
-    );
+    // The dialog copies a pattern like any other feature.
+    plan(&part, &after, &mirror(pair, "feature"), Uuid::new_v4()).unwrap();
 }
 
 #[test]
@@ -923,7 +923,8 @@ fn nonfinite_distances_and_angles_never_reach_the_kernel() {
             source: PatternSource::Body,
             step: step.clone(),
             name: "Ring".into(),
-            axis: Axis::Z,
+            axis: Some(Axis::Z),
+            around: None,
             count: 2,
             angle_deg: x,
         };
@@ -1170,7 +1171,7 @@ fn a_new_row_checks_names_in_larger_placements_too() {
 }
 
 #[test]
-fn a_desktop_pattern_counts_each_revolved_region_without_exposing_a_new_source() {
+fn a_pattern_counts_each_revolved_region() {
     let mut part = PersistentData::default();
     let sketch = outline(&mut part);
     for i in 0..9 {
@@ -1187,10 +1188,7 @@ fn a_desktop_pattern_counts_each_revolved_region_without_exposing_a_new_source()
     );
     let model = part.build();
     assert!(model.errors.is_empty());
-    assert_eq!(
-        reject(&part, &model, &mirror(rings, "feature")),
-        PlanError::Invalid
-    );
+    plan(&part, &model, &mirror(rings, "feature"), Uuid::new_v4()).unwrap();
     let row = |count| {
         let mut next = part.clone();
         desktop_row(&mut next, PatternSource::Features(vec![rings]), count);

@@ -223,15 +223,24 @@ impl<'a> New<'a> {
 
     /// The plane of the datum step `target`.
     pub(super) fn datum(self, target: Uuid) -> Result<SketchPlane, Error> {
-        let datum = step(self.part, target)?;
-        let mut frames = self.model.datum_frames.iter();
-        if datum.suppressed || !frames.any(|(id, _)| *id == target) {
-            return Err(problem(untranslated(
-                "Use a datum plane step of this Part.",
-            )));
-        }
-        Ok(SketchPlane::Datum(target))
+        datum_plane(self.part, self.model, target)
     }
+}
+
+/// The plane of the datum step `target`.
+pub fn datum_plane(
+    part: &PersistentData,
+    model: &BuiltModel,
+    target: Uuid,
+) -> Result<SketchPlane, Error> {
+    let datum = step(part, target)?;
+    let mut frames = model.datum_frames.iter();
+    if datum.suppressed || !frames.any(|(id, _)| *id == target) {
+        return Err(problem(untranslated(
+            "Use a datum plane step of this Part.",
+        )));
+    }
+    Ok(SketchPlane::Datum(target))
 }
 
 /// A new step in its open dialog.

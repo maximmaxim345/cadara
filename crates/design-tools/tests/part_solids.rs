@@ -12,7 +12,12 @@ use design_tools::{
 use model_cache::ModelCache;
 use modeling_module::{
     body::Body,
-    operation::{extrude::ExtrudeMode, loft::Loft, ModelingOperation},
+    operation::{
+        extrude::ExtrudeMode,
+        loft::Loft,
+        pattern::{Pattern, PatternChange},
+        ModelingChange, ModelingOperation,
+    },
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData},
     ModelingModule,
 };
@@ -716,4 +721,58 @@ fn an_override_can_lose_a_cutter_only_in_the_placed_part() {
         dependents(&trial.cache, &before, &after),
         Err(DependencyError::Plan(PlanError::Design(_)))
     ));
+}
+
+#[test]
+fn a_combine_of_too_many_copies_names_the_limit_before_it_builds() {
+    let mut p = Part::default();
+    p.block("tool", [0., 20.], [1.; 3]);
+    p.block("base", [0., 0.], [10.; 3]);
+    let row = json!({"action":"linear_pattern","name":"Row","source":"body",
+        "step":p.aliases["tool"],"axis":"x","count":2,"spacing_mm":2});
+    let row: Edit = serde_json::from_value(row).unwrap();
+    let (writes, id, _) = part_edit::plan(&p.data, &p.data.build(), &row, Uuid::new_v4()).unwrap();
+    p.apply("row", id, writes);
+    // A person can make more copies than a command.
+    let row = p.aliases["row"];
+    let ModelingOperation::Pattern(mut copies) = p.data.steps().last().unwrap().operation.clone()
+    else {
+        panic!("a pattern");
+    };
+    let Pattern::Linear { count, .. } = &mut copies else {
+        panic!("a row, not {copies:?}");
+    };
+    *count = 514;
+    p.data.apply(Tx::Edit {
+        step_id: row,
+        change: ModelingChange::Pattern(PatternChange::Set(copies)),
+    });
+    let refused = p.rejected(
+        json!({"action":"combine","name":"Join","target_step":p.aliases["base"],
+        "tool_steps":[row],"mode":"add","keep_tools":true}),
+    );
+    let PlanError::Design(why) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(why.contains("more than 512 bodies"), "{why}");
+}
+
+#[test]
+fn the_second_step_of_a_move_keeps_within_the_longest_name() {
+    let name = "é".repeat(512);
+    let mut p = Part::default();
+    p.block("one", [0., 0.], [1.; 3]);
+    p.block("two", [5., 0.], [1.; 3]);
+    let edit = json!({"action":"move","name":name,"body_step":p.aliases["one"],
+        "more_body_steps":[p.aliases["two"]],"translation_mm":[1,0,0]});
+    let edit: Edit = serde_json::from_value(edit).unwrap();
+    let (writes, _, _) = part_edit::plan(&p.data, &p.data.build(), &edit, Uuid::new_v4()).unwrap();
+    let names: Vec<_> = writes
+        .iter()
+        .map(|tx| match tx {
+            Tx::Create(step) => step.name.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(names, [name.clone(), format!("{} 2", "é".repeat(511))]);
 }

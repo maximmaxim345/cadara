@@ -17,6 +17,8 @@ mod bare;
 mod bodies;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "assistant_typed_access/copies.rs"]
+mod copies;
 #[path = "assistant_typed_access/created.rs"]
 mod created;
 #[path = "assistant_typed_access/datums.rs"]

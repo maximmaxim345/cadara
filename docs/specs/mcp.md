@@ -583,8 +583,8 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
-| `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or transform bodies, change picked faces, add ribs, coils, threads, gears, lids and sheet metal, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
+| `sketch` | `sketch_edit` | Create on a world plane or a datum plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or move, turn or scale bodies, change picked faces, add ribs, coils, threads, gears, lids and sheet metal, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
 | `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -826,14 +826,22 @@ the app gave one a formula, change it there.
   `end` takes neither `symmetric` nor `taper_deg`. One to the `next` place
   keeps the side it landed on, also when another wall grows later.
 - For `combine`, give a target, 1 to 16 distinct tools and `keep_tools`.
-  Choose `add`, `subtract` or `intersect`. Use `move` to translate a body
-  along the Part axes. To scale up to 16 bodies, choose `origin` for
-  the Part origin or `bodies` for the center of their combined bounds.
+  Choose `add`, `subtract` or `intersect`. A tool step that is a pattern of
+  bodies stands for all its copies without the original, up to 512 bodies in
+  one Combine. To scale up to 16 bodies, choose `origin`
+  for the Part origin or `bodies` for the center of their combined bounds.
   Use the step that created each body, even after moving or scaling it.
   The step must still identify one intact body. For a new body in the
   same batch, use its alias. When a cut consumes its tools, each one
   must remove material. Moving a tool clear of the target in an earlier
   step can invalidate the cut even if another tool still hits.
+- `move` turns a body by `rotation_deg` and then shifts it by
+  `translation_mm`. The angles turn about X, then Y, then Z, along the axes of
+  the Part through the `pivot`: `{"kind":"origin"}`, a point
+  (`{"kind":"point","at_mm":[0,0,10]}`), or without one the middle of the box
+  around the bodies. `more_body_steps` moves up to 15 more bodies the same
+  way about that one pivot. A Move step holds one body, so each gets a step of
+  its own, named after `name` with a number.
 - For `hole`, `place` says where it drills: a `face` with a point of it in
   Part coordinates (`at_mm`), flat or a cylinder, the center of a round
   `edge`, which the hole then follows, or up to 64 `points` of one sketch.
@@ -881,13 +889,21 @@ the app gave one a formula, change it there.
   it smaller.
 - For `linear_pattern`, `circular_pattern` or `mirror`, pick a `step` in
   the Part. Use `"source":"body"` for separate copies of one whole body.
-  Use `"source":"feature"` to repeat material added or cut by an Extrude
-  or Hole that still has a face. A pattern cannot be the source feature.
+  Use `"source":"feature"` to repeat what a step did to a body, as the
+  dialog does: any step that is not suppressed and still has a face, also a
+  fillet, a shell or another pattern. A sketch, a datum or a reference image
+  is refused with what to pick instead. Each copy has to keep a face of its
+  own in the finished Part. One whose faces all merge into others, as in a
+  pattern of a pattern whose copies touch, is refused though its dialog takes
+  it, since the app can't tell it from a copy that did nothing. Use
+  `"source":"body"` there.
 - Counts include the original and range from 2 to 32. A row follows a
   positive world axis with up to 1,000,000 mm from the first to last
-  position. A circular pattern turns about a world axis through the
-  origin. A full turn spaces copies evenly. For a partial turn the last
-  copy lands at `angle_deg`. Mirror uses the XY, XZ or YZ plane.
+  position. A circular pattern turns about a world `axis` through the
+  origin or `around` an edge, a face, a line of a sketch or a datum axis. A
+  full turn spaces copies evenly. For a partial turn the last copy lands at
+  `angle_deg`. Mirror uses the XY, XZ or YZ `plane` or goes `across` a flat
+  face or a datum plane.
 - Check every copy. A skipped copy or a cut that misses the solid rejects
   the pattern. The planner limits work to 256 additional copies per Part,
   counting each hole center, each region of a repeated Extrude and copies

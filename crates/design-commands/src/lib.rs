@@ -38,6 +38,11 @@ where
     T::deserialize(serde::de::value::StringDeserializer::<D::Error>::new(name))
 }
 
+// Whether exactly one of two inputs that replace each other is there.
+const fn one_of(first: bool, second: bool) -> bool {
+    first != second
+}
+
 // An optional input is left out or has a value. An explicit null is neither.
 fn given<'de, D: serde::Deserializer<'de>, T: serde::Deserialize<'de>>(
     input: D,

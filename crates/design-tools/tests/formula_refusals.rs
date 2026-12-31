@@ -89,7 +89,8 @@ fn a_sketch_length_says_what_is_wrong_with_its_expression() {
     let (part, _) = part(&[("width", "40 mm")]);
     let profile = SketchEdit::Create {
         name: "Profile".into(),
-        plane: Plane::Xy,
+        plane: Some(Plane::Xy),
+        datum: None,
         offset_mm: 0.0,
     };
     let (writes, sketch, _) =
