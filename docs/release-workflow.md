@@ -62,21 +62,26 @@ the tag `vX.Y.Z` points at it, it is on no branch.
    package. macOS gets a disk image with an ad hoc signed `Hinagata.app` for
    Apple chips, Windows an installer for the current user and a zip, Linux a
    tar file and a Flatpak made of the same program. The installer asks the
-   user to close an open Hinagata and changes nothing before. Nothing is notarized or signed for
-   Windows. "Release Builds" does the same on every merge.
+   user to close an open Hinagata, and an assistant that still uses it, and
+   changes nothing before. Nothing is notarized or signed for Windows.
+   "Release Builds" does the same on every merge.
 4. **Web** builds the web app twice, for the download and for
    cad.hinagata.app, which also knows the signaling service, and starts both
-   in a headless Chrome (`ci/release-web-test.py`).
+   in a headless Chrome (`ci/release-web-test.py`). Each must say that it
+   has drawn, and must not stop right after.
 5. **Sign** is the only job with the signing key. It refuses an app that asks
    for other permissions than `ci/release-flatpak.sh` lists, and adds the Flatpak to the
    repository of the release before and keeps the last three versions. The
    next job has no key, installs the signed app and starts it.
-6. **Publish** uploads everything to a draft, downloads it again and checks
-   it against `SHA256SUMS`, pushes the tag and makes the release public last
-   (`ci/release-github.sh`).
+6. **Publish** checks that all seven packages are there and that
+   cad.hinagata.app stays below the 1 GB of GitHub Pages. It uploads
+   everything to a draft, downloads it again and checks it against
+   `SHA256SUMS`, pushes the tag and makes the release public last
+   (`ci/release-github.sh`). A `dry-run` stops before the upload.
 7. **Site** and **Deploy** put the web app, the Flatpak repository and
    `release.json`, which the website reads for its download buttons, on
-   cad.hinagata.app.
+   cad.hinagata.app. Deploy stops when a newer release is out by then, so
+   repeating an old run never takes the site back.
 
 The Windows programs link the C and C++ runtime of MSVC in, the UCRT
 included (`.cargo/config.toml`), so they need no Visual C++ Redistributable
@@ -95,33 +100,40 @@ GitHub's `ubuntu-latest`. The Flatpak brings its own.
 - **Before "Publish the release"**: nothing is public. When a download or a
   machine failed, press "Re-run failed jobs". When you merged a fix, press
   "Run workflow", since a repeated run keeps its old commit.
-- **In "Publish the release"**: press "Re-run failed jobs". It keeps the
-  files the draft holds already. When the tag was pushed but the release is
-  still a draft, a new run finds the tag and finishes that version on its
-  old commit, also when `main` moved on. GitHub may refuse the tag when a
-  workflow file changed on `main` meanwhile. Nothing is public then, and a
-  new run works.
+- **In "Publish the release"**: press "Re-run failed jobs" when nothing was
+  merged. It keeps the files the draft holds already. When you merged a fix,
+  press "Run workflow". The run before may have pushed its tag already. A
+  tag never moves, so the new run then takes the next number, for example
+  0.2.1 when v0.2.0 was never published, and says so in "Check the commit
+  and the version". When nothing was merged since, a new run finishes the
+  tagged version instead. GitHub may refuse the tag when a workflow file
+  changed on `main` meanwhile. Nothing is public then, and a new run works.
 - **After it**: the release is public and only the deploy is missing. Press
   "Re-run failed jobs". A new run would find nothing to release.
 
-A release never moves a tag and never changes a published release. To give
-up a version whose tag exists but which was never published, delete the
-workflow's draft of it, the one marked "Pre-release", and the tag. Leave
-release-drafter's draft of the same version alone.
+A release never moves a tag and never changes a published release. No tag
+has to be deleted, not even one of a pre-release: a number that is taken is
+passed over. The draft of a run that never published, marked "Pre-release",
+stays on the Releases page and can be deleted. Leave release-drafter's draft,
+the one without that mark, alone.
 
 ## Deploying the web app by hand
 
 "Deploy Web App" builds the tip of `main` and puts it on cad.hinagata.app,
 for emergencies. The Flatpak repository and `release.json` come from the
 last release, so installed Flatpaks still find their updates. The web app is
-then newer than the desktop app until the next release.
+then newer than the desktop app until the next release. A repeated run
+deploys only while its commit is still the tip of `main` and no release came
+after it. Repeating the deploy of the last release puts the web app of that
+release back.
 
 ## The Flatpak repository
 
 The release holds it as `hinagata-X.Y.Z-flatpak-repository.tar`, and every
 deploy unpacks that file into `/flatpak/`. GitHub Pages takes 1 GB, and a
-deploy fails before that. A release without the file is followed by a
-repository that starts anew, which installed Flatpaks accept as well.
+release fails before anything is public when the site comes near that. A
+release without the file is followed by a repository that starts anew,
+which installed Flatpaks accept as well.
 
 ## When something happens to the signing key
 
@@ -141,6 +153,12 @@ repository that starts anew, which installed Flatpaks accept as well.
   instead, after it asked. Everybody who has not updated since the change
   must then open the link again, as after a leak. When the first key turns
   up later, `create` with its stick repairs this.
+- **A run says that a signing key is the wrong one.** Delete the secret it
+  names under Settings, Environments, `release` and run the command again
+  that made it, as for one that is gone. The scripts never replace a secret
+  that is there. After a change of the key a release checks both, since
+  installed apps that missed the change find no update signed without the
+  first one.
 - **The key leaked**, for example the secret on GitHub was read. Whoever has
   it can sign a Flatpak that installed apps accept, but must also get it
   onto cad.hinagata.app. So first make sure that nobody else can use the
@@ -170,6 +188,7 @@ repository that starts anew, which installed Flatpaks accept as well.
 "Lint Release Workflow" runs on every pull request that changes these files.
 `ci/release-rehearsal.sh` tries the scripts on a scratch repository and a
 stand-in for GitHub, with failures at every step.
+`ci/tests/test_release_web_test.py` starts pages whose app stops.
 `ci/release-flatpak-test.sh` makes throwaway keys, installs a signed
 Flatpak, updates it, also after a change of the key and a leak, and tries
 wrong signatures and permissions. `ci/release-package-test.sh`
