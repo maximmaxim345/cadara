@@ -7,7 +7,9 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::{commands::sketch_edit::Edit, sketch_edit};
-use modeling_module::operation::sketch::{Point2D, Sketch, ORIGIN, X_AXIS, Y_AXIS};
+use modeling_module::operation::sketch::{
+    Point2D, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
+};
 use modeling_module::operation::sketch_pattern::copy_id;
 use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
 use modeling_module::operation::ModelingOperation;
@@ -688,4 +690,80 @@ fn a_new_text_on_an_arc() {
             part.msg("accept");
         },
     );
+}
+
+/// What a slot drawn after `before` holds, in the order it was added and without its ids: where its
+/// points lie, its curves by the points they go through and what holds them together. The line the
+/// tool draws between the centers and the dimensions a command adds are left out.
+fn outline(before: &Sketch, after: &Sketch) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let at = |id: Uuid| {
+        let pos = after.point_position(id).expect("the point is stored");
+        format!("{:.6} {:.6}", pos.x, pos.y)
+    };
+    let new = after.entities.iter().skip(before.entities.len());
+    let curves: Vec<_> = new
+        .filter(|(id, _)| !after.construction.contains(id))
+        .collect();
+    let place = |id: Uuid| curves.iter().position(|(curve, _)| *curve == id);
+    let points = after.points.iter().skip(before.points.len());
+    let constraints = after.constraints.iter().skip(before.constraints.len());
+    (
+        points.map(|(id, _)| at(*id)).collect(),
+        curves
+            .iter()
+            .map(|(_, entity)| match entity {
+                SketchEntity::Line { start, end } => format!("{} to {}", at(*start), at(*end)),
+                SketchEntity::Arc { center, start, end } => {
+                    let [center, start, end] = [center, start, end].map(|id| at(*id));
+                    format!("{start} to {end} around {center}")
+                }
+                other => panic!("no curve of a slot: {other:?}"),
+            })
+            .collect(),
+        constraints
+            .filter_map(|(_, constraint)| match constraint {
+                SketchConstraint::Tangent { a, b, internal } => Some(format!(
+                    "{:?} touches {:?}, {internal}",
+                    place(*a),
+                    place(*b)
+                )),
+                SketchConstraint::EqualRadius { a, b } => {
+                    Some(format!("{:?} equals {:?}", place(*a), place(*b)))
+                }
+                _ => None,
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_slot_drawn_by_hand_has_the_outline_of_one_by_command() {
+    for (vertical, end, side) in [
+        (false, [90.0, 40.0], [72.0, 48.0]),
+        (true, [60.0, 70.0], [52.0, 58.0]),
+    ] {
+        let mut part = rectangle();
+        let mut planned = data(&part);
+        let before = sketch(&planned);
+        let edit = json!({
+            "action": "slot", "sketch": planned.steps()[0].id, "x_mm": 60, "y_mm": 40,
+            "spacing_mm": 30, "width_mm": 16, "vertical": vertical,
+        });
+        let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
+        let (writes, _, _) = sketch_edit::plan(&planned, &part.built(), &edit, Uuid::new_v4())
+            .expect("the command is planned");
+        for write in writes {
+            planned.apply(write);
+        }
+        part.msg("edit:0");
+        part.msg("tool:slot");
+        for [x, y] in [[60.0, 40.0], end, side] {
+            part.click_sketch(x, y);
+        }
+        part.msg("finish");
+        let drawn = outline(&before, &sketch(&data(&part)));
+        assert_eq!(drawn, outline(&before, &sketch(&planned)));
+        let (points, curves, constraints) = drawn;
+        assert_eq!([points.len(), curves.len(), constraints.len()], [6, 4, 5]);
+    }
 }

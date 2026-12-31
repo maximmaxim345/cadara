@@ -49,6 +49,7 @@ pub mod sketch_polygon;
 mod sketch_projection;
 pub mod sketch_rectangle;
 pub mod sketch_scale;
+pub mod sketch_slot;
 pub mod sketch_solve;
 pub mod sketch_spline;
 pub mod sketch_text;

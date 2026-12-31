@@ -7,6 +7,8 @@ mod sketch_polygons;
 mod sketch_rectangle;
 #[path = "../sketch_scale.rs"]
 mod sketch_scale;
+#[path = "../sketch_slot.rs"]
+mod sketch_slot;
 #[path = "../sketch_solving.rs"]
 mod sketch_solving;
 #[path = "../sketch_symmetric.rs"]

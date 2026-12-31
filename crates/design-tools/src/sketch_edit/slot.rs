@@ -1,9 +1,9 @@
 //! A slot with editable center spacing and width, two walls and equal semicircular caps.
 use super::{
     length, problem, profile::Center, solve_sketch, wire, Change, Constraint, ConstraintState,
-    Edit, Entity, Error, Expression, Input, PersistentData, Point2D, Profile, Sketch, SketchPoint,
+    Edit, Error, Expression, Input, PersistentData, Point2D, Profile, Sketch, SketchPoint,
 };
-use modeling_module::operation::{sketch::DistanceAxis, Operation};
+use modeling_module::operation::{sketch::DistanceAxis, sketch_slot::Slot, Operation};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -12,52 +12,6 @@ const fn point(id: Uuid, pos: Point2D) -> Change {
         id,
         point: SketchPoint { pos, fixed: false },
     }
-}
-
-// As in the sketch tool, both walls share their ends with the arcs. The solver
-// can then hold tangency at each actual contact instead of along an extension.
-fn outline(
-    [first, second]: [Uuid; 2],
-    [a, b, c, d]: [Uuid; 4],
-    changes: &mut Vec<Change>,
-    mut next: impl FnMut() -> Uuid,
-) -> ([Uuid; 2], [Uuid; 2]) {
-    let lines = [(a, b), (c, d)].map(|(start, end)| {
-        let id = next();
-        changes.push(Change::AddEntity {
-            id,
-            entity: Entity::Line { start, end },
-        });
-        id
-    });
-    let arcs = [(first, a, d), (second, c, b)].map(|(center, start, end)| {
-        let id = next();
-        changes.push(Change::AddEntity {
-            id,
-            entity: Entity::Arc { center, start, end },
-        });
-        id
-    });
-    for line in lines {
-        for arc in arcs {
-            changes.push(Change::AddConstraint {
-                id: next(),
-                constraint: Constraint::Tangent {
-                    a: line,
-                    b: arc,
-                    internal: false,
-                },
-            });
-        }
-    }
-    changes.push(Change::AddConstraint {
-        id: next(),
-        constraint: Constraint::EqualRadius {
-            a: arcs[0],
-            b: arcs[1],
-        },
-    });
-    (lines, arcs)
 }
 
 // When the walls are very short compared to the caps, the solver can lose
@@ -107,28 +61,17 @@ impl Profile {
         {
             return Err(Error::Invalid);
         }
-        let at = |along: f64, left: f64| {
-            if *vertical {
-                Point2D::new(x - left, y + along)
-            } else {
-                Point2D::new(x + along, y + left)
-            }
+        let opposite = if *vertical {
+            Point2D::new(x, y + spacing)
+        } else {
+            Point2D::new(x + spacing, y)
         };
         let mut next = self.sub_ids();
         let (first, second) = (self.seed, next());
-        let mut changes = vec![point(first, center.pos), point(second, at(spacing, 0.))];
-        let points = [
-            at(0., radius),
-            at(spacing, radius),
-            at(spacing, -radius),
-            at(0., -radius),
-        ]
-        .map(|pos| {
-            let id = next();
-            changes.push(point(id, pos));
-            id
-        });
-        let (lines, arcs) = outline([first, second], points, &mut changes, &mut next);
+        let mut changes = vec![point(first, center.pos), point(second, opposite)];
+        let along = if *vertical { (0., 1.) } else { (1., 0.) };
+        let centers = [(first, center.pos), (second, opposite)];
+        let slot = Slot::around(centers, along, radius, &mut changes, &mut next);
         let (x_id, y_id) = (next(), next());
         center.constrain(first, [x_id, y_id], &mut changes, expressions);
         let (alignment, along, across) = if *vertical {
@@ -159,7 +102,14 @@ impl Profile {
         let (spacing_id, width_id) = (next(), next());
         for (id, a, b, axis, value, expression) in [
             (spacing_id, first, second, along, spacing, spacing_formula),
-            (width_id, points[0], points[3], across, width, width_formula),
+            (
+                width_id,
+                slot.corners[0],
+                slot.corners[3],
+                across,
+                width,
+                width_formula,
+            ),
         ] {
             changes.push(Change::AddConstraint {
                 id,
@@ -172,7 +122,8 @@ impl Profile {
         Ok((
             changes,
             json!({
-                "center":first, "second_center":second, "points":points, "lines":lines, "arcs":arcs,
+                "center":first, "second_center":second, "points":slot.corners,
+                "lines":slot.walls, "arcs":slot.caps,
                 "x_constraint":x_id, "y_constraint":y_id,
                 "spacing_constraint":spacing_id, "width_constraint":width_id,
             }),
