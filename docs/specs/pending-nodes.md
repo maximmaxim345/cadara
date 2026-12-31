@@ -149,7 +149,8 @@ What the user sees on the web:
 - The regions of sketches are found on the page, only for sketches whose
   curves changed.
 - A worker that fails to start leaves the builds of its project to the
-  page from then on. The page triangulates each model before the view
+  page from then on, and a banner asks to reload the page (`web.md`,
+  "Upgrades and other tabs"). The page triangulates each model before the view
   takes it and meshes it when the view asks. A worker that dies, or whose
   reply can't be read, is replaced by a new one (see "Stopping a build").
 - Thumbnails build in the worker too, the page only rasterizes them.
@@ -159,11 +160,12 @@ What the user sees on the web:
   Export again once it shows.", and for a model that failed "The model
   failed to build."
 - A page that doesn't name the script the worker loads builds on the page.
-  The single-file bundle names a Blob URL of the glue it carries.
 
 How it works:
 - The page compiles the wasm once and posts the compiled module to the
-  worker, which instantiates it without downloading anything. Nothing needs
+  worker, which instantiates it without downloading anything. The JavaScript
+  glue of the program comes from the copy the page read at its start, a Blob
+  URL, in the one file build a data URL (`cadaraGlue`). Nothing needs
   `SharedArrayBuffer` or cross-origin isolation, so a plain static host
   works.
 - The worker keeps a replica of the project view. With each build request

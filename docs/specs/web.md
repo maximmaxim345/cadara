@@ -77,6 +77,15 @@ without asking. `export.md` describes the notice.
 
 ## Upgrades and other tabs
 
+- The page asks the server whether its program files are still the newest each
+  time it loads, so it never runs files of two versions the browser kept.
+- A page left open while a new version is deployed goes on as the version it
+  loaded. It asks the server for no program file after its start, also for the
+  workers it starts later, so builds, exports, Interference and Measure stay
+  off the page. The next reload loads the new version.
+- A server whose `Content-Security-Policy` allows no scripts from `blob:`
+  addresses still runs the app, but its workers load the glue from the server
+  each time, so a page left open over a deployment starts none.
 - Opening the editor checks the connection settings in their own read and
   write transaction in version 2 of the `cadara` IndexedDB database. It
   removes the old relay password, keeping the address, username, signaling

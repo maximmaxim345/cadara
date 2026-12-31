@@ -459,7 +459,7 @@ use std::error::Error;
 use std::io::Write;
 use std::path::Path;
 
-// The workers of a page opened from a file can import a data URL but not the page's Blob URLs.
+// The workers of a page opened from a file can import a data URL but not the Blob URL index.html uses.
 const LOADER: &str = r#"
 const glueElement = document.getElementById("cadara-glue");
 globalThis.cadaraGlue = "data:text/javascript;charset=utf-8," + encodeURIComponent(glueElement.textContent);
@@ -478,7 +478,7 @@ if (await window.cadaraSupported) {
 }
 "#;
 
-const ENTRY: &str = r#"import init from "./pkg/cadara_lib.js";"#;
+const ENTRY: &str = r#"fetch("./pkg/cadara_lib.js", newest)"#;
 
 fn base64(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)

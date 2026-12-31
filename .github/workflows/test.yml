@@ -99,6 +99,8 @@ jobs:
           key: occt-src-${{ runner.os }}-clang22-${{ steps.occt.outputs.name }}
       - name: Build the web app
         run: cargo make build-wasm-dev
+      - name: Check that a page left open over a deployment still builds
+        run: python3 ci/tests/test_open_page.py
       - name: Check that the web build doesn't read std's clock
         run: cargo make check-web-clock
       - name: Prune the cargo cache

@@ -197,13 +197,29 @@
         : adapter.then(function (found) { return webgl2 || !!found || unsupported(true); });
     </script>
     <script type="module">
-      import init from "./pkg/cadara_lib.js";
+      // The glue and the program only fit each other, so neither comes from the browser's cache
+      // without asking the server whether it is still the newest.
+      const newest = { cache: "no-cache" };
 
-      globalThis.cadaraGlue = new URL("./pkg/cadara_lib.js", document.baseURI).href;
+      // The page and its workers read the glue from this copy: once a new version is deployed, the
+      // server's glue no longer fits the program this page runs.
+      async function loadGlue() {
+        const response = await fetch("./pkg/cadara_lib.js", newest);
+        if (!response.ok) throw new Error(`The program's glue did not load: ${response.status}`);
+        const glue = new Blob([await response.arrayBuffer()], { type: "text/javascript" });
+        globalThis.cadaraGlue = URL.createObjectURL(glue);
+        try {
+          return await import(globalThis.cadaraGlue);
+        } catch (error) {
+          console.warn("The server may forbid scripts from blob: addresses, so workers load from it.", error);
+          globalThis.cadaraGlue = new URL("./pkg/cadara_lib.js", document.baseURI).href;
+          return import(globalThis.cadaraGlue);
+        }
+      }
 
       // Counts the bytes on a copy: the browser keeps what it compiled only for the response itself.
       async function download(url) {
-        const response = await fetch(url);
+        const response = await fetch(url, newest);
         if (!response.ok) throw new Error(`The program did not load: ${response.status}`);
         count(response.clone(), Number(document.querySelector("meta[name=program-bytes]").content)).catch(() => {});
         return response;
@@ -225,6 +241,7 @@
 
       (async () => {
         if (await window.cadaraSupported) {
+          const { default: init } = await loadGlue();
           await init({ module_or_path: download(new URL("./pkg/cadara_lib_bg.wasm", document.baseURI)) });
         }
       })();
