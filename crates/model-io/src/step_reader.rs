@@ -39,11 +39,10 @@ const TICK: Duration = Duration::from_millis(50);
 const ENDING: Duration = Duration::from_secs(1);
 /// The largest error a child may answer.
 const ERROR_LIMIT: u64 = 64 << 10;
-/// What a child read may take [`TREE_AT_LEAST`] bytes and this many more for each byte of its file.
-/// Healthy files gave 0.2 to 0.6 bytes for each of theirs, the smallest one 1.3.
-const TREE_TIMES_THE_FILE: u64 = 8;
-/// Enough for a small file that places a part hundreds of thousands of times.
-const TREE_AT_LEAST: u64 = 64 << 20;
+/// What a child read may take this much, or a quarter of the memory where that is more. It only
+/// ends one that went wrong. A small file gives as much as it likes, since each mirrored or scaled
+/// placement in it is a copy of the part.
+const TREE_LIMIT: u64 = 1 << 30;
 /// Enough for the deep recursions of the kernel, like the main thread has on most systems.
 const STACK: usize = 8 << 20;
 
@@ -149,7 +148,7 @@ impl Reader {
         let patience = self
             .patience
             .unwrap_or_else(|| Duration::from_secs(30 + (file.len() as u64 >> 19)));
-        let tree_limit = TREE_AT_LEAST + TREE_TIMES_THE_FILE * file.len() as u64;
+        let tree_limit = TREE_LIMIT.max(memory / 4);
         let (tell, told) = mpsc::channel();
         let read = std::thread::scope(|scope| {
             let talk = std::thread::Builder::new().spawn_scoped(scope, move || {

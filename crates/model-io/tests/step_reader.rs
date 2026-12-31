@@ -5,17 +5,20 @@
 #[path = "common/altered.rs"]
 #[allow(dead_code)]
 mod altered;
+mod common;
 #[path = "common/reader.rs"]
 #[allow(dead_code)]
 mod reader;
 
 use altered::{altered, without, FILES};
+use common::prism;
 use model_io::step_reader::{confine, serve, Reader};
 use modeling_module::operation::import::{answer, read_ahead};
 use modeling_module::step_error::{ImportError, WalkError};
-use occara::step::ReadWatch;
+use occara::step::{Content, Product, ReadWatch, IDENTITY};
 use project::Attachment;
 use reader::{built, is_child, reader, AS_CHILD};
+use std::f64::consts::TAU;
 use std::io::Write;
 use std::time::{Duration, Instant};
 
@@ -243,6 +246,62 @@ fn files_that_don_t_fit_the_memory_together_are_read_one_after_another() {
         }
     });
     assert!(since.elapsed() >= patience * 3);
+}
+
+/// Each mirrored placement is a copy of the part, so what is read takes far more than the file.
+#[test]
+fn a_small_file_that_places_a_mirrored_part_many_times_is_read() {
+    let corners: Vec<_> = (0..240)
+        .map(|i| (f64::from(i) * TAU / 240.0).sin_cos())
+        .collect();
+    let part = |name: &str, content| Product {
+        name: name.into(),
+        content,
+    };
+    let mut product = part("Gear", Content::Part(prism(&corners, 1.0), None));
+    for _ in 0..3 {
+        product = part("Row", Content::Assembly(vec![(IDENTITY, product)]));
+    }
+    let written = String::from_utf8(occara::step::write(&product).unwrap()).unwrap();
+    // Each row places what it does eight times, and mirrored, which the kernel doesn't write.
+    let mirror =
+        "CARTESIAN_TRANSFORMATION_OPERATOR_3D('','','',#900001,#900002,#900004,1.,#900003)";
+    let mut entities = written.split_inclusive(";\n");
+    let mut file = String::new();
+    while let Some(entity) = entities.next() {
+        if !entity.contains("= CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(") {
+            file += entity;
+            continue;
+        }
+        let first: u32 = entity[1..entity.find(' ').unwrap()].parse().unwrap();
+        let mut placement = entity.to_owned();
+        for _ in 0..4 {
+            placement += entities.next().unwrap();
+        }
+        let at = placement.find("ITEM_DEFINED_TRANSFORMATION(").unwrap();
+        let end = at + placement[at..].find(';').unwrap();
+        placement.replace_range(at..end, mirror);
+        for copy in 0..8 {
+            file += &(first..first + 5).fold(placement.clone(), |text, own| {
+                let new = own + copy * 100_000;
+                let text = text.replace(&format!("#{own} "), &format!("#{new} "));
+                let text = text.replace(&format!("#{own},"), &format!("#{new},"));
+                text.replace(&format!("#{own})"), &format!("#{new})"))
+                    .replace(&format!("#{own}\n"), &format!("#{new}\n"))
+            });
+        }
+    }
+    let end = file.rfind("ENDSEC;").unwrap();
+    file.insert_str(
+        end,
+        "#900001 = DIRECTION('',(1.,0.,0.));\n#900002 = DIRECTION('',(0.,1.,0.));\n\
+         #900003 = DIRECTION('',(0.,0.,-1.));\n#900004 = CARTESIAN_POINT('',(0.,0.,0.));\n",
+    );
+    let read = read(&file).unwrap();
+    assert!(file.len() < 1 << 20, "{}", file.len());
+    // What was too much before.
+    let limit = (64 << 20) + 8 * file.len();
+    assert!(read.len() > limit, "{} of {limit}", read.len());
 }
 
 #[test]
