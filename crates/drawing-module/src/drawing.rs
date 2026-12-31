@@ -181,10 +181,16 @@ impl Drawing {
         sources
     }
 
-    /// Points the views of data of `map` at their copies.
+    /// Points the views and the numbered parts of data of `map` at their copies.
     pub(crate) fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
-        for view in self.sheets.iter_mut().flat_map(|sheet| &mut sheet.views) {
-            if let Shows::Model { source, .. } = &mut view.shows {
+        for sheet in &mut self.sheets {
+            let views = sheet.views.iter_mut();
+            let shown = views.filter_map(|view| match &mut view.shows {
+                Shows::Model { source, .. } => Some(source),
+                _ => None,
+            });
+            let numbers = sheet.parts_tables.iter_mut().flat_map(|t| &mut t.numbers);
+            for source in shown.chain(numbers.map(|given| &mut given.part.source)) {
                 if let Some(copy) = map.get(source) {
                     *source = *copy;
                 }

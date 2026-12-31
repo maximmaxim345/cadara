@@ -10,7 +10,8 @@ use annotations::AnnotationsModule;
 use assembly_module::assembly::{AssemblyTransaction, InlinePart};
 use assembly_module::AssemblyModule;
 use drawing_module::{
-    Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, View,
+    Direction, DrawingModule, DrawingTransaction, Finite, Paper, Part, PartNumber, PartsTable,
+    Scale, Sheet, Shows, View,
 };
 use model_cache::ModelCache;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
@@ -384,6 +385,7 @@ fn a_drawing_of_a_part_modeled_in_an_assembly_brings_the_assembly() {
                     direction: Direction::Front,
                     at: [Finite::ZERO; 2],
                     explosion: None,
+                    left_out: std::collections::BTreeSet::new(),
                 }),
             },
         ],
@@ -400,6 +402,60 @@ fn a_drawing_of_a_part_modeled_in_an_assembly_brings_the_assembly() {
     assert_eq!(to.owner_of(shows[0]), Some(table));
     assert_ne!(shows, [primary(&to, table)]);
     assert_eq!(built(&to, shows[0]), built(&from, leg));
+}
+
+#[test]
+fn a_part_keeps_its_number_in_the_parts_list_of_a_copied_drawing() {
+    let reg = modules::registry();
+    let mut peer = bracket_of(&reg, plain_rectangle());
+    let table = assemblies::new_assembly(&mut peer, &reg, "/Table");
+    let placed = assemblies::instance(assemblies::LEG, peer.part, "", 0.0);
+    let place = AssemblyTransaction::AddInstance(placed);
+    assemblies::assemble(&mut peer, &reg, table, [place]);
+    let paper = Sheet::new("Sheet 1", Paper::A4, Scale::new(1, 1).unwrap());
+    let sheet = paper.id;
+    let front = View::new(Shows::Model {
+        source: table,
+        direction: Direction::Front,
+        at: [Finite::ZERO; 2],
+        explosion: None,
+        left_out: std::collections::BTreeSet::new(),
+    });
+    let mut list = PartsTable::new(Uuid::from_u128(980), front.id);
+    let numbered = |source| Part {
+        source,
+        overrides: std::collections::BTreeMap::default(),
+    };
+    list.numbers = vec![PartNumber {
+        part: numbered(peer.part),
+        number: 7,
+    }];
+    let drawing = new_document::<DrawingModule>(
+        &mut peer,
+        &reg,
+        "/Table drawing",
+        [
+            DrawingTransaction::AddSheet(paper),
+            DrawingTransaction::AddView { sheet, view: front },
+            DrawingTransaction::AddPartsTable(Box::new(list)),
+        ],
+    );
+
+    let from = view(&peer.project, &reg);
+    let mut target = Project::new();
+    let copied = copy_document(&from, drawing, &mut target, &reg).unwrap();
+    let to = view(&target, &reg);
+    let table = primary(&to, named(&to, "Table"));
+    let assembly = to.open_data_by_id::<AssemblyModule>(table).unwrap();
+    let part = numbered(assembly.persistent.instances()[0].source);
+    assert_ne!(part.source, peer.part);
+    let copy = primary(&to, copied.document);
+    let drawing = to.open_data_by_id::<DrawingModule>(copy).unwrap();
+    let list = drawing
+        .persistent
+        .parts_table(Uuid::from_u128(980))
+        .unwrap();
+    assert_eq!(list.numbers_of(&[part]), [7]);
 }
 
 /// An assembly that lists a part of another document or project as its own could delete it.
