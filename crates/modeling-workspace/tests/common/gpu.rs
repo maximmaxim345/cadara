@@ -101,11 +101,24 @@ impl Gpu {
 
     /// [`Self::rasterizer`] on `backends`, `GL` being the one browsers draw with.
     pub fn rasterizer_for(backends: wgpu::Backends) -> Option<Self> {
+        Self::rasterizer_with(backends, wgpu::Limits::downlevel_webgl2_defaults())
+    }
+
+    /// [`Self::rasterizer`] with no buffer of more than `bytes`.
+    pub fn with_buffers_of(bytes: u64) -> Option<Self> {
+        let limits = wgpu::Limits {
+            max_buffer_size: bytes,
+            ..wgpu::Limits::downlevel_webgl2_defaults()
+        };
+        Self::rasterizer_with(wgpu::Backends::PRIMARY, limits)
+    }
+
+    fn rasterizer_with(backends: wgpu::Backends, limits: wgpu::Limits) -> Option<Self> {
         let adapter = adapter(backends)?;
         let limits = wgpu::Limits {
             max_bind_groups: 2,
             max_non_sampler_bindings: 2048,
-            ..wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits())
+            ..limits.using_resolution(adapter.limits())
         };
         Some(Self::on(&adapter, limits))
     }

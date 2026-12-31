@@ -11,6 +11,8 @@ mod recall_view;
 mod round_edges;
 #[path = "../ruler.rs"]
 mod ruler;
+#[path = "../section_buffers.rs"]
+mod section_buffers;
 #[path = "../selection_handle.rs"]
 mod selection_handle;
 #[path = "../shaders.rs"]

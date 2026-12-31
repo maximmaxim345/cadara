@@ -188,11 +188,24 @@ impl Segment {
     }
 }
 
-/// Stroke instances grouped into same-colored draw ranges.
+/// Stroke instances grouped into same-colored draw ranges, in as many buffers as the device's
+/// limit asks for.
 #[derive(Debug)]
 pub struct StrokeBuffer {
-    instances: wgpu::Buffer,
-    ranges: Vec<(std::ops::Range<u32>, Stroke)>,
+    pieces: Vec<(wgpu::Buffer, Ranges)>,
+}
+
+/// The instances of a buffer each color draws.
+type Ranges = Vec<(std::ops::Range<u32>, Stroke)>;
+
+/// What `ranges` draw of the `count` instances from `start` on, counted from there.
+fn ranges_within(ranges: &Ranges, start: u32, count: u32) -> Ranges {
+    let within = |at: u32| at.saturating_sub(start).min(count);
+    ranges
+        .iter()
+        .map(|(range, stroke)| (within(range.start)..within(range.end), *stroke))
+        .filter(|(range, _)| !range.is_empty())
+        .collect()
 }
 
 impl StrokeBuffer {
@@ -202,7 +215,7 @@ impl StrokeBuffer {
         strokes: impl IntoIterator<Item = (Stroke, Vec<Segment>)>,
     ) -> Option<Self> {
         let mut segments: Vec<Segment> = Vec::new();
-        let mut ranges: Vec<(std::ops::Range<u32>, Stroke)> = Vec::new();
+        let mut ranges = Ranges::new();
         for (stroke, part) in strokes {
             #[allow(clippy::cast_possible_truncation)]
             let start = segments.len() as u32;
@@ -214,14 +227,22 @@ impl StrokeBuffer {
                 _ => ranges.push((start..end, stroke)),
             }
         }
-        (!segments.is_empty()).then(|| Self {
-            instances: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Stroke Instances"),
-                contents: bytemuck::cast_slice(&segments),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
-            ranges,
-        })
+        let mut start = 0;
+        let pieces: Vec<_> = viewport::buffer_pieces(&segments, device.limits().max_buffer_size)
+            .map(|piece| {
+                let instances = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Stroke Instances"),
+                    contents: bytemuck::cast_slice(piece),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+                #[allow(clippy::cast_possible_truncation)]
+                let count = piece.len() as u32;
+                let drawn = ranges_within(&ranges, start, count);
+                start += count;
+                (instances, drawn)
+            })
+            .collect();
+        (!pieces.is_empty()).then_some(Self { pieces })
     }
 }
 
@@ -410,10 +431,12 @@ impl StrokeRenderer {
             },
             &[],
         );
-        render_pass.set_vertex_buffer(0, strokes.instances.slice(..));
-        for (range, stroke) in &strokes.ranges {
-            render_pass.set_bind_group(1, color(*stroke), &[]);
-            render_pass.draw(0..6, range.clone());
+        for (instances, ranges) in &strokes.pieces {
+            render_pass.set_vertex_buffer(0, instances.slice(..));
+            for (range, stroke) in ranges {
+                render_pass.set_bind_group(1, color(*stroke), &[]);
+                render_pass.draw(0..6, range.clone());
+            }
         }
         render_pass.set_bind_group(0, camera, &[]);
     }
