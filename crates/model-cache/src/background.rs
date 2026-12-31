@@ -186,6 +186,12 @@ impl Running {
             .chain(&self.copies)
     }
 
+    /// Whether the read only copy `view` asked for it.
+    fn asked_by_copy(&self, view: &ProjectView) -> bool {
+        self.asked_by_copies()
+            .any(|copy| copy.is_same_source_as(view))
+    }
+
     pub(crate) const fn request(&self) -> Option<u64> {
         self.request
     }
@@ -411,7 +417,9 @@ impl ModelCache {
     pub fn progress(&self, view: &ProjectView, data: DataId) -> Option<Progress> {
         let key = (data, crate::shown_build(&self.kinds, view, data)?);
         let running = self.running();
-        let run = running.get(&key).filter(|run| run.wanted())?;
+        // History shows no notice of a live build, which its Stop leaves alone.
+        let shows = |run: &Running| !view.is_read_only_copy() || run.asked_by_copy(view);
+        let run = (running.get(&key)).filter(|run| run.wanted() && shows(run))?;
         let since = run.since;
         let served = run.request().map(|_| {
             crate::remote::served_entry(&running)
@@ -429,6 +437,42 @@ impl ModelCache {
                 .or(walking)
         });
         Some(Progress { since, step, taken })
+    }
+
+    /// Stops what the tab shows. A History point can wait behind a live build on
+    /// the replica. Only the point may fail, whichever request the replica serves.
+    pub fn stop_shown(self: &Arc<Self>, view: &ProjectView, data: DataId) {
+        if !view.is_read_only_copy() {
+            self.stop(data);
+            return;
+        }
+        let stopped: Vec<_> = self
+            .running()
+            .extract_if(|(id, build), run| {
+                *id == data && !build.is_others() && run.wanted() && run.asked_by_copy(view)
+            })
+            .collect();
+        if stopped.is_empty() {
+            return;
+        }
+        let mut restart = false;
+        for (key, run) in stopped {
+            if run.request().is_some() {
+                restart |= !run.answered;
+            } else {
+                self.let_go(key, &run.view);
+            }
+            if !key.1.beside() {
+                self.stop_for_copies(key, &run);
+            }
+        }
+        if restart {
+            self.restart_remote();
+        }
+        self.notify_landed();
+        if let Some(background) = &self.background {
+            background.landed();
+        }
     }
 
     /// Stops the background builds of `data`, or for a replica the build it

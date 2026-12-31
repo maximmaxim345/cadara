@@ -165,7 +165,7 @@ impl App {
     /// Stops the build of the tab on screen, which builds again without the step it walked.
     pub(crate) fn stop_build(&self) {
         if let Some(tab) = self.tab() {
-            self.model_cache.stop(tab.data);
+            self.model_cache.stop_shown(self.shown_view(), tab.data);
         }
     }
 }

@@ -1119,6 +1119,38 @@ fn a_worker_that_fails_to_start_leaves_the_first_build_to_the_page() {
 }
 
 #[test]
+fn stopping_history_behind_a_live_build_keeps_every_live_step() {
+    let mut f = Fixture::new();
+    let first = f.part(0.0).1;
+    let second = f.part(5.0).1;
+    let (wire, cache) = remote();
+    assert_eq!(bodies(&cache, &f, first), 1);
+    assert_eq!(bodies(&cache, &f, second), 1);
+    f.cube(first, 3.0, 3);
+    f.cube(second, 8.0, 3);
+    let earlier = f.copy_at(f.project().log_len() - 1);
+    assert_eq!(bodies(&cache, &f, first), 1);
+    cache.walking(waiting(&wire), Some(walked(&f, first, 4)));
+    assert!(cache.progress(&f.view(), first).is_some());
+    assert!(cache.progress(&earlier, first).is_none());
+    let _ = cache.shown_ready(&earlier, second).unwrap();
+    assert!(cache.progress(&earlier, second).is_some());
+
+    cache.stop_shown(&earlier, second);
+
+    assert!(matches!(
+        cache.shown_now(&earlier, second),
+        Some(Soon::Failed)
+    ));
+    assert_eq!(
+        serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache),
+        1
+    );
+    assert_eq!(bodies(&cache, &f, first), 2);
+    assert!(!cache.building(second));
+}
+
+#[test]
 fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
     let mut f = Fixture::new();
     let first = f.part(0.0).1;

@@ -358,7 +358,8 @@ section 5, debt 1), so nothing waits for it:
   in the build notice and offers Stop (`pending-nodes.md`), and a step
   that failed then shows its error then. Stop ends the build of the whole
   point, "Stop keeps the point on screen.", and leaves no step out, so
-  the present builds as if History had never been open. Selecting the
+  the present builds as if History had never been open, even when the point
+  waits behind another document on the web. Selecting the
   point again builds it again.
 - Until the selected point's model lands, the view keeps the model on
   screen, which belongs to the point shown before, or to a point passed on
