@@ -200,7 +200,8 @@ section 4), the camera convention of the compatibility promise
 | --- | --- | --- | --- | --- |
 | Render setup (new, `36946b0c-3443-4d5d-8558-afb3613a8cfa`, fixed by `saved-format.md` section 14.6) | `render-setup` (core layer) | one per document | the document, never its primary data | 1 |
 
-- Created on the first saved view, in an entry of its own scoped to the
+- Created on the first saved view, and again on the first one after a merge
+  that made it (`history-semantics.md` section 14), in an entry of its own scoped to the
   render setup data, which no tab's Undo reaches, the way `materials.md`
   section 2 creates the library. The `AddView` follows in the tab's entry.
   Undoing that save removes the view and keeps the data, as the plan says
@@ -397,6 +398,7 @@ pub enum ViewField {
 | A section's face or datum is lost | The section shows lost after a recall, as a user section does. |
 | An instance removed from an Assembly | Its hidden entry stays and is ignored. |
 | The document renamed or moved | Nothing, the render setup belongs to the document. |
+| A document copied into another project | The copy gets its own render setup with the views that aren't deleted (`copy-to-project.md`). |
 | A document duplicated | The copy gets its own render setup with copies of the views. |
 | A project copied, exported or opened elsewhere | The views travel in the log. |
 | Undo of a save, update, rename or delete | As any undo step of the tab. |

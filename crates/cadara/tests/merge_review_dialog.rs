@@ -49,7 +49,10 @@ fn name_document(shell: &mut ShellHarness, name: &str) {
 
 /// The steps of the Part on screen as JSON, to tell which offsets they have.
 fn steps(shell: &ShellHarness) -> String {
-    let view = shell.project_view().expect("a project is open");
+    steps_in(&shell.project_view().expect("a project is open"), shell)
+}
+
+fn steps_in(view: &project::ProjectView, shell: &ShellHarness) -> String {
     let data = shell.tab_data().expect("a tab is open");
     let part = view
         .open_data_by_id::<ModelingModule>(data)
@@ -369,6 +372,113 @@ fn pattern_and_exploded_view() -> ShellHarness {
     shell.msg("branch:switch:Main");
     both(&mut shell, "value:count=4", "value:distance=40");
     shell
+}
+
+fn capture_parts_csv(shell: &mut ShellHarness) -> Option<(String, Vec<u8>)> {
+    use assembly_workspace::{AssemblyWorkspace, Message};
+    use std::sync::{Arc, OnceLock};
+    use workspace_kit::kinds::WorkspaceMessage;
+    let file = Arc::new(OnceLock::new());
+    shell.send(WorkspaceMessage::of::<AssemblyWorkspace>(
+        Message::CapturePartsList(
+            shell.shown_view().unwrap(),
+            shell.tab_data().unwrap(),
+            Arc::clone(&file),
+        ),
+    ));
+    file.get().cloned()
+}
+
+#[test]
+fn a_queued_parts_list_export_cannot_use_the_view_of_an_absent_assembly() {
+    use assembly_workspace::{AssemblyWorkspace, Message};
+    use std::sync::{Arc, OnceLock};
+    use workspace_kit::kinds::WorkspaceMessage;
+    let _serial = serial();
+    let projects =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
+    let mut shell = ShellHarness::with_projects(&projects);
+    shell.resize(1440.0, 900.0);
+    shell.msg("openproject:0");
+    shell.catch_up();
+    shell.msg("branch:new:Tall");
+    shell.msg("newassembly");
+    shell.workspace_msg("insertsrc:1");
+    shell.settle_builds();
+    shell.workspace_msg("accept");
+    shell.settle_builds();
+    shell.msg("history");
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    shell.settle_view();
+    assert!(shell.shows_text("Export CSV"));
+    let queue = |shell: &ShellHarness| {
+        let file = Arc::new(OnceLock::new());
+        let queued = WorkspaceMessage::of::<AssemblyWorkspace>(Message::CapturePartsList(
+            shell.shown_view().unwrap(),
+            shell.tab_data().unwrap(),
+            Arc::clone(&file),
+        ));
+        (queued, file)
+    };
+    let (queued, file) = queue(&shell);
+    shell.msg("branchpick:Main");
+    shell.settle_view();
+    assert!(has(&shell.texts(), "doesn't exist at this point of Main"));
+    assert!(!shell.shows_text("Export CSV"));
+    shell.send(queued);
+    assert!(file.get().is_none(), "the previous view must not export");
+
+    shell.msg("reviewmerge");
+    shell.settle_review();
+    shell.msg("reviewstate:dest");
+    shell.settle_review();
+    if !shell.shows_text("Export CSV") {
+        shell.click_text("Parts list");
+        shell.settle_review();
+    }
+    assert!(shell.shows_text("Export CSV"), "{:?}", shell.texts());
+    let (queued, file) = queue(&shell);
+    shell.msg("reviewstate:source");
+    shell.settle_review();
+    assert!(has(&shell.texts(), "doesn't exist in Main"));
+    shell.send(queued);
+    assert!(file.get().is_none(), "the previous preview must not export");
+}
+
+#[test]
+fn the_parts_list_uses_the_time_of_an_earlier_revision() {
+    let _serial = serial();
+    let mut shell = pattern_and_exploded_view();
+    shell.msg("history");
+    shell.msg("historyprev");
+    shell.settle_view();
+    let stamp = shell
+        .export_stamp()
+        .expect("an earlier revision has a time");
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    shell.settle_view();
+    let (name, _) = capture_parts_csv(&mut shell).expect("a visible list exports the revision");
+    assert!(name.ends_with(&format!(" {stamp}")), "{name}");
+}
+
+#[test]
+fn the_parts_list_uses_the_preview_stamp_and_leaves_escape_to_a_review_when_hidden() {
+    let _serial = serial();
+    let mut shell = pattern_and_exploded_view();
+    open_review(&mut shell);
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    shell.settle_review();
+    assert!(shell.shows_text("Export CSV"), "{:?}", shell.texts());
+    let (name, _) = capture_parts_csv(&mut shell).expect("a visible list exports the preview");
+    assert!(name.ends_with(" merge preview"), "{name}");
+    shell.msg("drawer");
+    assert!(!shell.shows_text("Export CSV"));
+    assert!(capture_parts_csv(&mut shell).is_none());
+    shell.key("Escape");
+    assert!(review(&shell).is_empty());
 }
 
 #[test]
@@ -863,6 +973,36 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     shell.msg("history");
     shell.settle_view();
     assert!(!shell.shows_text("Resolve 1 conflict"));
+}
+
+#[test]
+fn a_settled_item_shows_before_the_changes_are_read_again() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.read_history_like_the_window(false);
+    shell.msg("history");
+    shell.settle();
+    shell.msg("historyhold:on");
+    shell.click_text("Resolve 1 conflict");
+    shell.settle_review();
+    shell.click_text("30 mm");
+    shell.settle_review();
+    let shown = |shell: &ShellHarness| steps_in(&shell.view_on_screen(), shell);
+    let settled = shown(&shell);
+    assert!(settled.contains("30.0") && !settled.contains("20.0"));
+    shell.click_text("Close");
+    shell.settle_view();
+    let button = "Resolve 1 conflict";
+    assert_eq!(shown(&shell), settled);
+    assert!(shell.shows_text("Read only · Present"));
+    assert!(!shell.shows_text(button), "{:?}", shell.texts());
+    let dump = shell.history_dump();
+    assert!(!has(&dump, "Offset 20 to 30 mm"), "{dump:?}");
+    shell.msg("historyhold:off");
+    shell.settle_view();
+    assert!(!shell.shows_text(button), "{:?}", shell.texts());
+    let dump = shell.history_dump();
+    assert!(has(&dump, "Offset 20 to 30 mm"), "{dump:?}");
 }
 
 #[test]

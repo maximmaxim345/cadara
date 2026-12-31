@@ -23,7 +23,9 @@ merged histories (`history-semantics.md`).
 - Everyone who opens the project sees the same threads. Who wrote a comment
   and when is saved with it. The time is the clock of the writer's device.
 - A person's name is the one they last opened the project with, from the
-  sessions of the log (`Project::user_names`).
+  sessions of the log (`Project::user_names`). One no session would take
+  (`sessions.md` section 2), as a file from elsewhere may hold, shows as
+  nobody's name.
 
 ## 2. What is saved
 
@@ -50,7 +52,7 @@ The changes:
 | Comment | Starts a thread. |
 | Answer | Adds a comment to a thread. A resolved thread is open again. |
 | Edit | Replaces a comment's text and marks it as edited. |
-| Delete | Takes a comment's text away. Its place stays while other comments of the thread are left, a thread with none left no longer shows. |
+| Delete | Takes a comment's text away. Its place stays while other comments of the thread are left, a thread with none left no longer shows. An answer somebody else was typing to it stays in a notice (`sessions.md` section 4). |
 | Pin again | Pins the thread to something else. |
 | Resolve | Settles the comments its writer saw. |
 | Reopen | Opens a resolved thread. |
@@ -76,6 +78,7 @@ History timeline.
 | --- | --- |
 | The document is renamed or moved | Nothing. |
 | The document is duplicated | The copy has the threads too, pinned to the copy's own part and its inline parts. From then on the two lists are separate. Comments about a part that moved to its own document stay with the original, and the others keep their numbers. |
+| The document is copied into another project | The comments stay behind (`copy-to-project.md`). |
 | The document is deleted | Goes with it and comes back with Undo. Comments it holds on a part that moved to its own document go too, and the question before says how many (`Also deletes 2 comments on Leg.`). The part's own comments, which counted on from those, then count from 1 again. The question says that too (`Later ones get new numbers.`). |
 | An inline part moves to its own document | Its comments stay where they are saved, and its tab goes on showing them with their numbers. New ones are saved in its own document and count on from there. An answer goes to the document of its thread. |
 | Undo takes that move back | The comments written since stay with the part, after those of its Assembly, and can still be answered. No document owns them until Redo. A later comment in the Assembly can raise their numbers, and so can one on the part after it moved out again. |

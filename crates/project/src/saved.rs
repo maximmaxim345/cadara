@@ -1,6 +1,7 @@
 //! Saving and loading a [`Project`] in the saved [format](mod@crate::format).
 
 use crate::format::{self, DecodeError};
+use crate::given::Given;
 use crate::migration;
 use crate::module_data::{ModuleId, ModuleVersions, VersionError, MODULE_REGISTRY};
 use crate::oplog::{Change, LogEntry, LogPayload};
@@ -99,6 +100,7 @@ impl Project {
         let mut project = Self {
             log,
             uuid: body.uuid,
+            given: Given::unread(),
             ..Self::default()
         };
         project.rebuild_heads();

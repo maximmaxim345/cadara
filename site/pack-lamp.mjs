@@ -74,6 +74,25 @@ function corners({ points, index }) {
   return { vertices, triangles };
 }
 
+/**
+ * What packs well: small numbers, so the step from one point to the next, one coordinate after the other. A corner is
+ * how far its point lies behind the newest one so far, as the points come in the order the triangles use them. Numbers
+ * of 16 bits have all their low bytes first. `unpacked` in lamp.js turns it back.
+ */
+function squeezed(vertices, triangles) {
+  const steps = (k) => vertices.map((v, i) => v[k] - (i ? vertices[i - 1][k] : 0));
+  const bytes = (values) => Buffer.from([...values.map((v) => v & 255), ...values.map((v) => (v >> 8) & 255)]);
+  let newest = 0;
+  const corners = triangles.map((v) => {
+    const back = newest - v;
+    if (back < 0) throw new Error("The points are not in the order of the triangles.");
+    if (!back) newest += 1;
+    return back;
+  });
+  const places = [0, 1, 2].flatMap(steps).map((v) => (v << 1) ^ (v >> 31));
+  return [bytes(places), bytes(corners), Buffer.from([3, 4, 5].flatMap(steps).map((v) => v & 255))];
+}
+
 await MeshoptSimplifier.ready;
 const [lamp, [upright]] = [objects(process.argv[2]), objects(process.argv[3])];
 const parts = [];
@@ -117,12 +136,7 @@ const head = Buffer.from(JSON.stringify({ units: UNITS, vertices: vertices.lengt
 const padded = Buffer.concat([head, Buffer.alloc((4 - (head.length % 4)) % 4, 32)]);
 const size = Buffer.alloc(4);
 size.writeUInt32LE(padded.length);
-// One coordinate after the other, which packs better than point by point.
-const column = (k) => vertices.map((v) => v[k]);
-const places = Buffer.from(new Int16Array([0, 1, 2].flatMap(column)).buffer);
-const order = Buffer.from(new Uint16Array(triangles).buffer);
-const normals = Buffer.from(new Int8Array([3, 4, 5].flatMap(column)).buffer);
-const packed = gzipSync(Buffer.concat([size, padded, places, order, normals]), { level: 9 });
+const packed = gzipSync(Buffer.concat([size, padded, ...squeezed(vertices, triangles)]), { level: 9 });
 writeFileSync(new URL("media/lamp.bin.gz", import.meta.url), packed);
 console.log(`${parts.length} parts, ${vertices.length} points, ${triangles.length / 3} triangles, ${packed.length} bytes, the shade fits to ${worst.toFixed(3)} mm`);
 if (process.env.LIST) console.log(parts.map((p) => `${p.group} ${p.name} ${p.count / 3} ${p.middle}`).join("\n"));

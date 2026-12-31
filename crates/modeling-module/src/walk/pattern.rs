@@ -654,13 +654,11 @@ impl WalkState<'_> {
             return self.cut_copies(step, tools, names, deltas);
         }
         let fresh = self.clone();
-        let mut unsound = None;
-        let plain = |state: &mut Self| state.cut_copies(step, tools, names.clone(), deltas).ok();
-        if plain(self).is_some() && self.lost_only(copy, &fresh.body, deltas.sub_mass) {
-            if self.body.is_valid() || !fresh.body.is_valid() {
-                return Ok(());
-            }
-            unsound = Some(self.clone());
+        if self.cut_copies(step, tools, names.clone(), deltas).is_ok()
+            && self.lost_only(copy, &fresh.body, deltas.sub_mass)
+            && (self.body.is_valid() || !fresh.body.is_valid())
+        {
+            return Ok(());
         }
         for fuzzy in touching::FARTHER {
             *self = fresh.clone();
@@ -671,8 +669,8 @@ impl WalkState<'_> {
                 return Ok(());
             }
         }
-        *self = unsound.ok_or(CutError::Kernel)?;
-        Ok(())
+        // Let the whole pattern try again under the volume and validity checks in may_hold.
+        Err(CutError::Kernel)
     }
 
     /// Cuts `copy` out of the body with what lies up to `fuzzy` apart treated as touching, `None` when that fails

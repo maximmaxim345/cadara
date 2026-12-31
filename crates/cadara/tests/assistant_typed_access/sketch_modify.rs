@@ -3,15 +3,18 @@ use super::{common::Fixture, *};
 use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use modeling_module::{
     expression::{Expression, Parameter, Units},
+    inputs::{NoProject, ProjectInputs},
     number::Input,
     operation::{
-        sketch::{Point2D, Sketch, SketchEntity, SketchPoint, X_AXIS},
+        sketch::{Point2D, Sketch, SketchChange, SketchEntity, SketchPoint, X_AXIS},
         sketch_pattern::{PatternKind, PatternRow, PatternValue, SketchPattern},
-        ModelingOperation,
+        sketch_text::{SketchFont, TextChange},
+        ModelingChange, ModelingOperation,
     },
     persistent_data::{ModelingTransaction, PersistentData},
 };
 use module::DataSection;
+use project::Attachment;
 
 /// The two sketch steps. The first only has points, with the ids of items of the second, so that
 /// an alias of it names something the second sketch has as well.
@@ -421,4 +424,59 @@ fn no_parameter_takes_a_pattern_of_a_sketch_past_the_limit() {
     w.batch(assembly.uuid(), &placed("41"), false, Uuid::new_v4())
         .unwrap();
     w.undo_batch(key).unwrap();
+}
+
+#[test]
+fn a_text_in_a_font_file_of_the_project_turns_about_its_middle_and_names_missing_letters() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.document::<ModelingModule>();
+    f.step(data, 1, ModelingOperation::Sketch(sketch()));
+    let font = include_bytes!("../../../sketch-text/fonts/FiraSans-SemiBold.ttf");
+    let font = f.attach(Arc::new(Attachment::new(font.to_vec())));
+    f.part_change(
+        data,
+        ModelingTransaction::Edit {
+            step_id: FIRST,
+            change: ModelingChange::Sketch(SketchChange::SetText {
+                entity: TEXT,
+                change: TextChange::Font(SketchFont::File {
+                    file: font,
+                    name: "Brand.ttf".into(),
+                }),
+            }),
+        },
+    );
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let mut run = |edit: Value| {
+        let ops = json!([{"op":"sketch_edit","document":doc,"edit":edit}]);
+        let reply = w.batch(doc.uuid(), &ops, false, Uuid::new_v4()).unwrap();
+        (reply["result"]["operations"][0].clone(), w.view())
+    };
+    let middle = |view: &ProjectView, picks: &[Uuid]| {
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let ModelingOperation::Sketch(sketch) = &part.persistent.steps()[0].operation else {
+            panic!("the step is a sketch");
+        };
+        let [middle, line] = [view as &dyn ProjectInputs, &NoProject]
+            .map(|inputs| sketch.middle_of(picks, inputs).unwrap());
+        assert!(middle.distance(line) > 1., "the letters count");
+        middle
+    };
+    let (reply, view) =
+        run(json!({"action":"edit_text","sketch":FIRST,"text":TEXT,"content":"Lid \u{2603}"}));
+    let notice = reply["notice"].as_str().unwrap();
+    assert!(
+        notice.contains("Brand.ttf") && notice.contains("U+2603"),
+        "{notice}"
+    );
+    let before = middle(&view, &[LINE, TEXT]);
+    let (reply, view) = run(json!({"action":"transform","sketch":FIRST,
+        "geometry":[LINE,TEXT],"copy":true,"angle_deg":180}));
+    let copies: Vec<Uuid> = reply["copies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|copy| serde_json::from_value(copy["copy"].clone()).unwrap())
+        .collect();
+    assert!(before.distance(middle(&view, &copies)) < 1e-9);
 }

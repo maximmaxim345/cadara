@@ -11,6 +11,7 @@ use assembly_module::tool::joint::edit_joint;
 use assembly_module::tool::numbers::{limit_refusal, with_limit, LimitEnd, LimitRefusal};
 use assembly_module::tool::overrides::{OverrideRefusal, OverrideTool};
 use assembly_module::tool::parameters::{written_into, ParameterTool, RenameRefusal};
+use assembly_module::tool::part_parameters::{PartParameterTool, SaveRefusal};
 use assembly_module::tool::{ItemId, ItemTool, Writes};
 use assembly_module::{new_inline_part, AssemblyModule};
 use modeling_module::expression::{
@@ -21,10 +22,11 @@ use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
+use modeling_module::tool::parameters::{NameRefusal, Stays};
 use modeling_module::ModelingModule;
 use module::tool::Write;
 use module::DataSection as _;
-use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
+use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView, MAX_TEXT};
 use uuid::Uuid;
 
 mod common;
@@ -613,4 +615,116 @@ fn an_override_goes_when_its_parameter_is_gone() {
     assert_eq!(tool.reset(gone).unwrap().len(), 1);
     assert_eq!(tool.with(gone, set).len(), 1);
     assert_eq!(tool.typed(gone, "3", Units::default()).unwrap().len(), 1);
+}
+
+/// The table with `gap` of 4 mm around a part with `gap` of 1 mm and `own`, whose one instance has
+/// `gap` of 5 mm and sets `own` to `formula`.
+fn overridden(formula: &str) -> Table {
+    let mut table = Table::new();
+    table.edit(AssemblyTransaction::SetParameter(parameter(
+        20, "gap", "4 mm",
+    )));
+    for own in [parameter(21, "gap", "1 mm"), parameter(22, "own", "1 mm")] {
+        table.edit_part(ModelingTransaction::SetParameter(own));
+    }
+    let value = |text| Expression::new(text, Units::default());
+    let overrides = ParameterOverrides::from([
+        (Uuid::from_u128(21), value("5 mm")),
+        (Uuid::from_u128(22), value(formula)),
+    ]);
+    let change = InstanceChange::SetOverrides(overrides);
+    let id = table.first();
+    table.edit(AssemblyTransaction::EditInstance { id, change });
+    table
+}
+
+impl Table {
+    /// What `edit` returns for the parameters of the part.
+    fn with_part<T>(&self, edit: impl FnOnce(&PartParameterTool<'_>) -> T) -> T {
+        let view = self.view();
+        let data = view.open_data_by_id::<ModelingModule>(self.part).unwrap();
+        let outer = self.assembly().parameters().to_vec();
+        let part = data.persistent;
+        edit(&PartParameterTool::new(
+            &view, self.part, part, &outer, None,
+        ))
+    }
+
+    /// Writes what an edit of the part's parameters returned.
+    fn record(&mut self, writes: assembly_module::tool::host::HostWrites) {
+        let view = self.view();
+        let mut cb = ChangeBuilder::from(&view);
+        writes.record_for_part(&view, self.part, &mut cb);
+        self.project.apply_changes(cb, &self.reg).unwrap();
+    }
+
+    fn value_set(&self) -> String {
+        let assembly = self.assembly();
+        let set = &assembly.instances()[0].overrides;
+        set[&Uuid::from_u128(22)].text.clone()
+    }
+}
+
+#[test]
+fn a_value_of_an_instance_follows_the_parameters_of_its_part() {
+    let mut table = overridden("gap * 2");
+    let readers = table.with_part(|tool| tool.readers("gap"));
+    assert_eq!(readers.len(), 1, "{readers:?}");
+    let renamed = Some(("gap".to_owned(), "mine".to_owned()));
+    let writes = table.with_part(|tool| tool.save(None, renamed)).unwrap();
+    table.record(writes);
+    assert_eq!(table.value_set(), "mine * 2");
+
+    // The value the instance has, not the one of the part.
+    let writes = table.with_part(|tool| tool.delete("mine")).unwrap();
+    table.record(writes);
+    assert_eq!(table.value_set(), "(5 mm) * 2");
+}
+
+#[test]
+fn a_part_takes_no_name_that_an_instance_reads_from_the_assembly() {
+    let mut table = overridden("gap * 2");
+    // The instance reads the assembly's from here on.
+    table.edit_part(ModelingTransaction::RenameParameter {
+        from: "gap".into(),
+        to: "mine".into(),
+    });
+    let added = parameter(23, "gap", "9 mm");
+    let renamed = ("mine".to_owned(), "gap".to_owned());
+    for (set, renamed) in [(Some(added), None), (None, Some(renamed))] {
+        let refusal = table.with_part(|tool| tool.save(set, renamed));
+        let Err(SaveRefusal::Read(read)) = refusal else {
+            panic!("{refusal:?}");
+        };
+        assert_eq!(read.name, "gap");
+        let says = format!(
+            "{} reads the parameter \u{201c}gap\u{201d} of the assembly.",
+            read.instance
+        );
+        assert_eq!(read.to_string(), says);
+    }
+    // Any other name of the part is as before.
+    let taken = table.with_part(|tool| tool.save(Some(parameter(24, "own", "1 mm")), None));
+    let own = NameRefusal::Taken("own".into());
+    assert_eq!(taken, Err(SaveRefusal::Name(own)));
+    let free = parameter(25, "depth", "1 mm");
+    let writes = table.with_part(|tool| tool.save(Some(free), None));
+    assert!(matches!(
+        writes.unwrap().iter().as_slice(),
+        [HostWrite::Part(..)]
+    ));
+}
+
+/// A formula of an instance that would get too long keeps the parameter, as one of the part does.
+#[test]
+fn a_value_of_an_instance_that_would_get_too_long_keeps_the_parameter() {
+    let long = vec!["gap"; MAX_TEXT / 6].join(" + ");
+    let table = overridden(&long);
+    let renamed = Some(("gap".to_owned(), "a_longer_name".to_owned()));
+    let refusal = table.with_part(|tool| tool.save(None, renamed));
+    let too_long = NameRefusal::TooLong("gap".into());
+    assert_eq!(refusal, Err(SaveRefusal::Name(too_long)));
+    // Its value there is "(5 mm)".
+    let stays = table.with_part(|tool| tool.delete("gap"));
+    assert_eq!(stays, Err(Stays("gap".into())));
 }

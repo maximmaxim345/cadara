@@ -1977,17 +1977,23 @@ fn export_names_the_failed_step_that_left_no_shape() {
     assert!(shell.shows_text(said), "as the view says it");
 }
 
+/// Opens the drawing on screen again and holds back its builds from then on. Only a document
+/// opened after [`ShellHarness::hold_builds`] has them held back.
+fn hold_builds_of_plate_drawing(shell: &mut ShellHarness) {
+    shell.hold_builds();
+    shell.msg("closetab:1");
+    shell.msg("home");
+    pick(shell, "Plate drawing");
+    shell.land_builds();
+    shell.settle();
+}
+
 #[test]
 fn export_waits_for_the_lines() {
     let _serial = serial();
     let mut shell = showing("Plate drawing");
     let part = source_of(&shell, "Plate");
-    shell.hold_builds();
-    shell.msg("closetab:1");
-    shell.msg("home");
-    pick(&mut shell, "Plate drawing");
-    shell.land_builds();
-    shell.settle();
+    hold_builds_of_plate_drawing(&mut shell);
     shell.workspace_msg("export");
     add_failing_hole(&mut shell, part);
     shell.settle_view();
@@ -2057,10 +2063,10 @@ fn enter_exports_while_the_export_button_does() {
     assert_eq!(shell.notice(), Some(format!("Exported {name}")));
 
     std::fs::remove_file(&pdf.0).expect("it was written");
+    let part = source_of(&shell, "Plate");
+    hold_builds_of_plate_drawing(&mut shell);
     shell.workspace_msg("export");
     shell.workspace_msg(&format!("exportto:{}", pdf.0.display()));
-    let part = source_of(&shell, "Plate");
-    shell.hold_builds();
     add_failing_hole(&mut shell, part);
     shell.settle_view();
     assert!(shell.shows_text("The lines are still being worked out."));

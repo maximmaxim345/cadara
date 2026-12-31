@@ -1,7 +1,7 @@
 //! Linkages dragged by a point on one of their bars, in a plane seen from above.
 
 use assembly_module::mechanism::{Closing, Link, Mechanism, Memory, On, Pull, Unknown};
-use nalgebra::{Isometry3, Point3, UnitQuaternion, Vector3};
+use nalgebra::{Isometry3, Point3, Quaternion, UnitQuaternion, Vector3};
 use std::f64::consts::{PI, TAU};
 
 type P = [f64; 2];
@@ -611,15 +611,11 @@ fn a_bar_at_a_dead_point_moves_and_comes_back() {
 }
 
 /// Two crossed pairs of bars on top of each other, all in one line: the first hinged to the ground
-/// and to a block that slides along it, whose rail is turned by `rounded` last digits more.
-fn flat_lift(angle: f64, rounded: u64) -> (Mechanism, [P; 4]) {
+/// and to a block that slides along it.
+fn flat_lift(angle: f64, along: UnitQuaternion<f64>) -> (Mechanism, [P; 4]) {
     let (sin, cos) = f64::sin_cos(f64::to_radians(angle));
     let p = |x: f64, y: f64| [x * 100.0 * cos, y * 100.0 * sin];
-    let along = UnitQuaternion::<f64>::rotation_between(&Vector3::z(), &Vector3::x())
-        .expect("the two are square to each other");
-    let mut along = along.into_inner();
-    along.j = f64::from_bits(along.j.to_bits() + rounded);
-    let rail = at(p(1.0, 0.0)) * UnitQuaternion::new_unchecked(along);
+    let rail = at(p(1.0, 0.0)) * along;
     let links = vec![
         hinge(0, p(0.0, 0.0)),
         Link {
@@ -645,13 +641,26 @@ fn flat_lift(angle: f64, rounded: u64) -> (Mechanism, [P; 4]) {
 
 #[test]
 fn a_lift_that_lies_flat_opens_by_any_of_its_parts() {
-    // Platforms round the rail's direction either way.
-    for (angle, rounded) in [(0.0, 0), (0.0, 1), (1e-6, 0), (0.01, 0)] {
-        let (lift, [low, block, middle, top]) = flat_lift(angle, rounded);
+    // Platforms round the rail's direction either way. Include a rail whose
+    // opening directions together barely move the block, even though each can.
+    let along = UnitQuaternion::<f64>::rotation_between(&Vector3::z(), &Vector3::x())
+        .expect("the two are square to each other");
+    let mut turned = along.into_inner();
+    turned.j = turned.j.next_up();
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let other = Quaternion::new(half.next_down(), 0.0, half, 0.0);
+    for (angle, rail) in [
+        (0.0, along),
+        (0.0, UnitQuaternion::new_unchecked(turned)),
+        (0.0, UnitQuaternion::new_unchecked(other)),
+        (1e-6, along),
+        (0.01, along),
+    ] {
+        let (lift, [low, block, middle, top]) = flat_lift(angle, rail);
         assert_eq!(
             lift.moving(&[0.0; 7]),
             [false, true, true, true, true, true],
-            "{angle}"
+            "{angle} {rail:?}"
         );
         for (body, p, to) in [
             (2, block, [80.0, 0.0]),
@@ -664,7 +673,7 @@ fn a_lift_that_lies_flat_opens_by_any_of_its_parts() {
             let end = now(&lift, frames.last().unwrap(), body, p);
             assert!(
                 distance(end, p) > 5.0,
-                "{angle} {rounded}: {body} to {to:?} stays at {end:?}"
+                "{angle} {rail:?}: {body} to {to:?} stays at {end:?}"
             );
         }
     }

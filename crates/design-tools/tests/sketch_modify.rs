@@ -2,9 +2,14 @@
 //! The modify commands of a sketch: what they write, what stays editable and what the solver says
 //! of the result.
 
+#[path = "common/budget.rs"]
+mod budget;
+
+use budget::check_budget;
 use design_tools::{commands::sketch_edit::Edit, part_edit, sketch_edit, PlanError};
 use modeling_module::{
     expression::{Expression, Units},
+    inputs::NoProject,
     number::Input,
     operation::{
         sketch::{
@@ -616,9 +621,9 @@ fn a_parameter_cannot_take_a_pattern_past_the_limit() {
     stored.expression = Expression::new("480", Units::default());
     let mut smaller = large.clone();
     smaller.apply(ModelingTransaction::SetParameter(stored));
-    part_edit::check_budget(&large, &smaller).unwrap();
-    part_edit::check_budget(&large, &large).unwrap();
-    assert!(part_edit::check_budget(&smaller, &large).is_err());
+    check_budget(&large, &smaller).unwrap();
+    check_budget(&large, &large).unwrap();
+    assert!(check_budget(&smaller, &large).is_err());
 }
 
 #[test]
@@ -866,7 +871,8 @@ fn projected_edges_follow_the_model_and_only_what_stands_before_the_sketch() {
     let model = f.part.build();
     let picks = [(SubshapeKind::Face, top(&model))];
     let seed = Uuid::from_u128(700);
-    let plan = |sketch| sketch_edit::plan_projection(&f.part, &model, sketch, &picks, seed);
+    let plan =
+        |sketch| sketch_edit::plan_projection(&f.part, &model, sketch, &picks, seed, &NoProject);
     let (writes, id, report) = plan(above).unwrap();
     assert_eq!(plan(above).unwrap().0, writes);
     assert_eq!(id, seed);
@@ -892,7 +898,14 @@ fn projected_edges_follow_the_model_and_only_what_stands_before_the_sketch() {
         shown.entity(seed),
         Some(SketchEntity::Line { .. })
     ));
-    let again = sketch_edit::plan_projection(&part, &built, above, &picks, Uuid::from_u128(701));
+    let again = sketch_edit::plan_projection(
+        &part,
+        &built,
+        above,
+        &picks,
+        Uuid::from_u128(701),
+        &NoProject,
+    );
     assert!(matches!(again, Err(PlanError::Design(reason)) if reason.contains("already")));
     // The block grows and the projection with it.
     let width = |part: &PersistentData| {
@@ -967,7 +980,14 @@ fn edges_are_only_projected_into_a_sketch_with_room_for_them() {
     let project = |part: &PersistentData| {
         let model = part.build();
         let picks = [(SubshapeKind::Face, top(&model))];
-        sketch_edit::plan_projection(part, &model, above, &picks, Uuid::from_u128(700))
+        sketch_edit::plan_projection(
+            part,
+            &model,
+            above,
+            &picks,
+            Uuid::from_u128(700),
+            &NoProject,
+        )
     };
     let refused = project(&f.part);
     assert!(

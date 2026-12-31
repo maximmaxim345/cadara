@@ -92,16 +92,19 @@ Shift.
   pick list (`picking.md`) at the press point (everything under it:
   face, edge, body, in an Assembly the part and each placed Assembly around
   it, sketch region, sketch curve). With a mouse the same
-  press and hold works, and so does a right click that doesn't travel.
+  press and hold works, and so does a right click that doesn't travel. On a
+  part of an Assembly it opens the part's menu, which holds the pick list
+  under `Select other` (`edit-in-place.md` section 1.1).
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a
   face it opens the step that made the face and on a datum plane its
   Datum step, like a double click on its Design tree row
-  (`ViewRequest::OpenStep`). The second click
-  leaves the selection as the first made it. In sketch mode and while a
-  field picks it is two clicks, except that with Select a double click on a
-  polygon, a fillet or chamfer, or a pattern's or offset's copies or the
-  sources only it copies opens its dialog
+  (`ViewRequest::OpenStep`). On a part of an Assembly it edits the part in
+  place (`ViewRequest::OpenPlaced`, `edit-in-place.md` section 1). It opens
+  what lies where the first of the two was, and leaves the selection as that
+  made it. In sketch mode and while a field picks it is two clicks, except
+  that with Select a double click on a polygon, a fillet or chamfer, or a
+  pattern's or offset's copies or the sources only it copies opens its dialog
   (`ViewRequest::OpenShape`).
 
 ### 1.2 Mouse
@@ -115,8 +118,8 @@ Shift.
 | Shift + left drag | Orbit (one-button mice, touchpad click and drag), also from a sketch curve |
 | Middle drag | Pan |
 | Wheel (line deltas) | Zoom at the cursor |
-| Right click without travel, or press and hold | Pick list |
-| Double click | Fit on empty space, edit on a sketch or face |
+| Right click without travel, or press and hold | Pick list, on a part of an Assembly its menu |
+| Double click | Fit on empty space, edit on a sketch or face or a part of an Assembly |
 | Shift while dragging a handle | Fine, no snap steps |
 
 ### 1.3 Touchpad
@@ -136,7 +139,7 @@ along both axes at once, which a shifted or tilted wheel never sends.
 | Pinch | Zoom at the cursor |
 | Click and drag | Pan, on a handle drags it |
 | Shift + click and drag, two-finger click and drag | Orbit |
-| Two-finger tap (right click) | Pick list |
+| Two-finger tap (right click) | Pick list, on a part of an Assembly its menu |
 
 - There is no setting to swap pan and orbit in 0.1.
 - Pixel deltas arrive in physical pixels and move the view by logical
@@ -164,8 +167,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 | Two fingers moving together | Orbit around the pivot under their midpoint |
 | Two fingers pinching | Zoom at the midpoint |
 | Two fingers twisting | Roll the view about their midpoint |
-| Long press | Pick list |
-| Double tap | Fit on empty space, edit on a sketch or face |
+| Long press | Pick list, on a part of an Assembly its menu |
+| Double tap | Fit on empty space, edit on a sketch or face or a part of an Assembly |
 | Two-finger tap | Undo, with a notice naming what was undone (`Workspace::undo` names it) |
 
 - Two fingers orbit, zoom and roll at once, like a map: the change of
@@ -454,7 +457,7 @@ suggestion bar can never disagree with the toolbar.
   Dimension armed, else "Press D, then pick what to dimension". Sketch notices
   like this float above the suggestion bar (`Panels::notice`), so the
   dialog never moves, and a notice past six words shows longer the more
-  words it has (`history::notice_time`).
+  words it has (`history::notice_time`) and stays while the pointer is on it (6.8).
 - The sketch pattern dialog's numbers take typing the same way while no
   field has the focus (`PartWorkspace::pattern_typing_target`): a digit or a
   letter replaces the number and focuses its field, Esc puts it back, Tab moves
@@ -571,6 +574,13 @@ suggestion bar can never disagree with the toolbar.
 
 ### 3.2 What it shows
 
+The hint follows the last input even when the selection stays the same.
+For example, the same empty Part shows “Click a plane” after a mouse move
+and “Tap a plane” after a touch.
+
+![The suggestion bar after a mouse move.](../screenshots/suggestions-mouse.png)
+![The same suggestion bar after a touch.](../screenshots/suggestions-touch.png)
+
 Each kind of selection has a fixed list of candidates in order. A step
 offered for a selection needs a `Complete` fit so it opens with its inputs
 filled. With nothing selected, a step can ask for its inputs when opened
@@ -632,7 +642,7 @@ constraints) have their own checks.
 | A pattern's copy | Joint, Move (greyed, its tip says what holds it), Edit pattern, Leave out, Take out, Open, Hide or Show |
 | A pattern row | Edit pattern, Hide copies or Show copies, Delete |
 | A joint or motion link row | Edit, Delete |
-| A part inside a placed Assembly (`assembly.md` section 16) | Open, Open the Assembly it is in, Hide or Show |
+| A part inside a placed Assembly (`assembly.md` section 16) | Edit in place (greyed with its reason), Open, Open the Assembly it is in, Hide or Show |
 | A joint's motion plays | Stop |
 
 - The tiles of a sketch keep their places once something is drawn, so a
@@ -792,7 +802,7 @@ One `tool_fits` answer drives four things, so they never disagree:
 ## 5. Screen sizes
 
 Sizes (`layout::SizeClass`, `layout::Page`) use the window's logical
-width. A window shorter than 560 px counts
+width, divided by the `Size of the interface` (`settings.md` section 5). A window shorter than 560 px counts
 as one class smaller, so a phone held sideways (844 x 390) is Phone, not
 Compact. On Compact and Phone the orientation also counts: a window wider
 than tall is landscape.
@@ -1256,7 +1266,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   framing counts them with the bar (`Layout::with_controls`).
 - In sketch mode the bottom row holds `Finish` between the document
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
-  cut short with an ellipsis to make room.
+  cut short with an ellipsis to make room. A page narrower than 360 px, like
+  a phone at a larger size of the interface, leaves the switcher out there.
 - While a part is edited in place, `‹ Table` sits right of the switcher, which
   then shows no name, since both would name the assembly. A phone held upright
   leaves the switcher out while `Finish` shows. Undo and Redo keep their size
@@ -1316,7 +1327,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   of buttons that scrolls sideways (`icara::side_scroll`) does the same, also
   at its end.
 - A submenu opens when the mouse moves over its entry, and with a tap on it. A
-  finger that scrolls the menu opens none.
+  pointer that leaves it is on none of its entries, so letting go of a held
+  press there runs nothing. A finger that scrolls the menu opens none.
 - A list with nothing more to show the way the finger moves leaves it to the
   list around it, so a short list in a sheet scrolls the sheet.
 - A tap on the error or warning badge of a row (Design, Parts of an Assembly,
@@ -1500,6 +1512,55 @@ macOS, on Windows and in the browser it finds nothing yet.
   window, without the position of the window.
 - The app looks at the page for this only while an assistive tool like a screen
   reader asks for it.
+
+### 6.7 Contrast
+
+- Text on a panel, a row or a button has a contrast of at least 4.5:1 with
+  what it lies on, in every state of the row or button, and an icon, the
+  outline of a field and the ring of the keyboard at least 3:1 (WCAG 2.2 AA).
+- Secondary text (hints, units, shortcuts, placeholders, rows set back like
+  rolled back ones) is `DIMMED_INK`. The lighter `DISABLED_INK` is only for a
+  control that takes no press, never for something to read, like why it takes
+  none.
+- White text lies on `ACCENT_FILL`, blue text is `ACCENT_INK`. `ACCENT` itself
+  is for outlines and marks.
+- The glyph of an automatic constraint is paler, `AUTOMATIC_INK` at 1.9:1 on the
+  canvas and 2.6:1 on a panel. No grey has 3:1 there and stands apart from the
+  ink of a kept one as well as it does, and the tip of the glyph says the same.
+- The frame of a drawing's view is `WARNING_FRAME` or `FAILED_FRAME`, both at
+  least 3:1 on the paper and 2:1 from each other, also to somebody who sees no
+  red or no green.
+- `crates/icara/tests/contrast.rs` measures the pairs of the palette. It fails on
+  a new color of the palette it does not know, and on a color made anywhere else
+  in the code of the interface that is not in its list with a reason.
+- `crates/cadara/tests/drawn_contrast.rs` measures what the main pages draw at a
+  desktop and at a phone size, each text and icon against the panels and buttons
+  under it, at rest and with the mouse on it: the Projects page, a project, the
+  settings, a Part with a step dialog, a sketch, the tool search and History, an
+  Assembly with a joint and a Drawing.
+- Not measured: outlines, like the one of a tab that takes a drop, what a canvas
+  draws, like the marks of the timeline beyond their color, and a panel over a
+  dark model it lets shine through.
+- Curves and marks in the 3D view lie on a model of any color and are not
+  measured.
+
+### 6.8 Time and motion
+
+- A notice that goes by itself (Undo, a deleted document, a finished export, a
+  sketch's hint, a step that doesn't work yet) stays while the pointer, a finger
+  held down or the ring is on it or on another notice beside it. After they
+  leave it stays 1 s at least, and its own time counts too
+  (`icara::rested_on`, `App::hold_notices`). It still goes at once when what it
+  offers is no longer possible, and nothing keeps it once its tab or page is no
+  longer on screen.
+- A user who asked their system for less motion gets a camera that jumps where
+  it would fly: views of the cube, Fit, a sketch opening, a dialog that frames
+  the model, a recalled view. The app asks `prefers-reduced-motion` in a browser
+  and Reduce motion on macOS, again every second at most, so a change counts
+  without a restart (`crates/cadara/src/motion.rs`). There is no setting in the
+  app, and on Linux and Windows nothing is asked.
+- What the user starts to watch it move still moves: the play of a joint and of
+  an exploded view.
 
 ## 7. Debug driver
 

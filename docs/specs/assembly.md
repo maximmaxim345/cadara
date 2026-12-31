@@ -490,6 +490,11 @@ selected as a whole, in the view or by its row, and to a selected joint row.
 With a face, several parts or nothing selected, or while a dialog is open,
 they delete no part.
 
+A right click or a long press on a part in the view opens the same entries as
+a menu there, with `Edit in place`, `Open` and `Hide` first and the pick list under
+`Select other`, and a double click on it edits it in place
+(`edit-in-place.md` section 1).
+
 The keys of the rows are in `design-panel.md`, Keyboard.
 
 Deleting a part keeps every part that was joined to it where it shows, in
@@ -525,6 +530,74 @@ In a placed Assembly the first click takes all of it (section 16).
 A small `+ Insert` link under the last Parts row opens the Insert dialog
 (section 1). With one part placed a note below it says "Insert a second part
 to join them".
+
+### Parts list
+
+Choose `Parts list` in the heading of the Parts panel, also in the drawer on
+a phone. The panel shows each part and its quantity in order of first
+placement, with a total at the end. Use `Back` to return to the placements.
+The list works in History too. Opening it makes no change to the project.
+Finish an open tool that needs the placements before counting. Esc closes
+an open tool such as Interference or Section before it returns to the
+placements. A folded panel, hidden side panels or a closed drawer leave Esc
+to the page, including during a merge review.
+
+- Each placed Part counts once, even with several bodies. A placed Assembly
+  contributes its parts, down to the last level. Two placements of the same
+  Assembly count everything in it twice. Hidden parts, placed inline parts
+  and copies made by patterns count. Skipped copies and inline parts nobody
+  placed stay out.
+- Rows use the name of the source Part, with its folder or the assembly it
+  belongs to. Renaming a placement leaves the count alone. Each different
+  set of overrides the build uses has its own row (section 11). The rows
+  show the values of the parameters that differ, in the assembly's units.
+  A value with a derived unit, such as an area, shows its expression. If
+  any labels still read alike, the list numbers every row so a real name
+  like "Pin (item 1)" remains distinct.
+- The list waits for the accepted assembly to build after a change. An
+  assembly with no placements says so. A missing, empty or failed placement,
+  a build error (including a failed pattern or joint), an assembly imported
+  with missing files or a placement of just one body replaces the entire
+  list with an explanation. An import of a whole file into one Part can
+  leave out parts with only a warning. Any warning on such an import also
+  withholds the list. After `Build again`, the open list updates as soon
+  as the recovered assembly builds. No partial quantities appear.
+- The list supports up to 10,000 placements including the assembly placements
+  themselves, 64 levels of nested assemblies and 256 different rows. It can
+  show 4,096 parameter settings and 1,000,000 bytes of labels in all. Each
+  variant counts every setting it displays, including shared defaults. The
+  same limits apply to the parameters and text read to label one variant.
+  Beyond those limits the panel suggests opening a smaller assembly.
+  Materials and prices are outside its scope.
+
+The two mounts below use four 12 mm spacers between them. The 20 mm
+spacer uses the same Part with a different height, so it gets its own row.
+
+![Two mounting plates, four short spacers and one tall spacer in the parts list.](../screenshots/assembly-parts-list.png)
+
+Choose `Export CSV` beside the total to save the complete list. The desktop
+asks where to save it. Cancel leaves the list open and writes nothing. In
+a browser the file downloads. An empty or incomplete list has no export
+button. If the list changes before the click, check the new list and try again.
+Only a visible list can export. If the selected branch or merge preview
+lacks the assembly, a pending export of the previous view writes nothing.
+As with other exports, an earlier revision
+adds its date and time to the suggested file name. A merge preview adds
+the branch name or `merge preview` for the result.
+
+The file has the same rows in the same order. `Part` holds the full label,
+`Details` the folder within the project, owning assembly or variant values
+shown below it, and `Quantity` the number of parts. Summing that column
+gives the total, so the file leaves out the total row. It includes no path
+to the project or the library on disk.
+
+Import as UTF-8 with a byte order mark, a comma between fields and double
+quotes around text. A detail can span several lines. A leading apostrophe
+protects text a spreadsheet might read as a formula, even after spaces or
+invisible characters. Ordinary labels such as `螺栓-8` keep their spelling.
+The export accepts up to 32,000 bytes per text field
+and 1,000,000 bytes in all. A larger list or a null character gives an
+error and no file.
 
 ## 6. First-time user
 
@@ -610,8 +683,9 @@ turns, the group's other parts drag the group.
   and the part would have to turn back, it stops, and dragging the bar that
   can pass that point goes on through it. A part dropped there isn't held: the
   next drag takes it back out, and where the bars lie exactly in one line, like
-  a lift set flat, they may open to either side. Several loops that share a joint
-  move as one. How a part can move is found by trying, not by counting
+  a lift set flat, they may open to either side. Dragging the sliding block
+  opens the lift too, even if the block barely moves at first. Several loops
+  that share a joint move as one. How a part can move is found by trying, not by counting
   joints, so joints that say the same twice, like two hinges on one line,
   don't hold it, also when they are out of line by as little as the build
   accepts (`JOINT_TOLERANCE`). A loop of about 100 joints takes a tenth of
@@ -681,7 +755,7 @@ turns, the group's other parts drag the group.
   that leaves the part another motion (Ground), cancels it the same way.
 - Touch: one finger dragging on a part that can move moves it, on empty
   space or a held part it pans. A long press without travel still opens
-  the pick list.
+  the part's menu.
 - `dump` logs the part drag (instance, the angle and offset it sets, or
   shift, and for a loop the joint that places the part with its values).
 
@@ -1044,9 +1118,24 @@ When the part changes:
 - A parameter whose kind changes (a length becomes an angle) makes the
   stored override fail where steps read it, as a wrong value in the part
   would, and the dialog shows the error under its field.
-- An override reading another parameter by name (`width * 2`) is text:
-  renaming `width` in the part leaves it reading a missing name, and its
-  field shows the error until it is typed again.
+- An override of an inline part reading another parameter of the part by
+  name (`width * 2`) follows it. Renaming `width` puts the new name into the
+  override of every placement reading it, also of one typed in an open
+  dialog, and Delete names those placements among the users and puts the
+  value `width` has there in its place. That is one undo step of the part.
+  The assembly may have a `width` too, which the override would read
+  without a word otherwise.
+- The part takes no name of a parameter of the assembly that such an
+  override reads. Adding it or renaming to it is refused under the row,
+  "Leg 2 reads the parameter “gap” of the assembly.".
+- A rename or delete sets all overrides of a placement at once, like the
+  dialog does. When two people change the same placement at once the later
+  change holds, and an Undo in the assembly's tab of an override set before
+  a rename leaves what the rename wrote.
+- An override of a part with its own document is text: renaming or deleting
+  `width` there leaves it reading a missing name, as the part's panel
+  changes no other document. The placement and its field show the error
+  until it is typed again.
 - An override that makes a step of the part fail, where the part's own
   values build, marks the instance's Parts row with the error badge and
   the dialog names the step in its status lines above the footer
@@ -1122,7 +1211,7 @@ Making one:
   Undo during a pull takes back the pull alone.
 - `Along` takes an edge or a face of a placed part too: a straight edge, a
   circle's or cylinder's axis, a flat face's normal. X, Y and Z of the
-  assembly stand below it under `Origin axis`, in the colors of their arrows. A direction is kept in
+  assembly stand below it under `Origin axis`, in the colors of their arrows, darker to read. A direction is kept in
   the frame of the part it follows, so it turns with the part when a joint
   turns it. `Flip` turns it around.
 - `Distance` is typed, or shown and typed at the tip of the arrow, clear of
@@ -1436,13 +1525,15 @@ of its copies, "Leg #2" to "Leg #6", numbered from the copied part on.
 
 - A click on the pattern's row selects its copies, a click on a copy's row
   or on a copy in the view that copy. Double-click on the pattern opens the
-  dialog, on a copy the document of its part.
+  dialog, on a copy's row the document of its part, on a copy in the view it
+  edits the part it copies in place (`edit-in-place.md` section 1).
 - The eye of the pattern hides or shows all copies, the one of a copy that
   copy alone. Hidden copies are kept per user like hidden parts, and stay
   hidden when the count changes and in a reopened tab.
 - The menu of the pattern's row has `Rename`, `Edit`, `Hide copies`,
   `Break up` and `Delete`, the menu of a copy's row `Hide`, `Leave out`,
-  `Take out of pattern`, `Edit pattern` and `Open`.
+  `Take out of pattern`, `Edit pattern`, `Open` and `Edit in place`, which edits
+  the part it copies.
 - `Leave out`, in the menu, among the copy's tiles, with Delete on selected
   copies or by a click on a copy while the dialog is open and no field
   picks, in a new pattern too, leaves its place empty. With several copied parts everything at
@@ -1803,8 +1894,10 @@ others.
 
 An Assembly placed in another one, say Gearbox in Table, is one part of the
 Table: it moves, joins, grounds, hides and copies as a whole. The parts in it
-can be seen, selected and measured from the Table. Only Gearbox changes them,
-since every Gearbox placed anywhere shows the same (code:
+can be seen, selected, measured and edited in place from the Table
+(`edit-in-place.md` section 1). Where they lie, how they are joined and which
+there are only Gearbox changes, since every Gearbox placed anywhere shows the
+same (code:
 `crates/assembly-workspace/src/inside.rs`).
 
 - In the Parts panel the row of a placed Assembly, and the row of a copy of
@@ -1822,16 +1915,17 @@ since every Gearbox placed anywhere shows the same (code:
   Undo leaves it alone.
 - A click in the view selects all of Gearbox, the next one the face or edge
   under the cursor, as for a part. To select a Bolt in it, click its row, or
-  hold the press (or right click) and choose it in the pick list
-  (`picking.md`), which names it "Bolt 2 in Gearbox" and has Gearbox after it.
+  hold the press (or right click) and choose it in the pick list under
+  `Select other` (`picking.md`), which names it "Bolt 2 in Gearbox" and has Gearbox after it.
 - The selected Bolt shows its outline and its row, which the pick list
   unfolds. The next click on it in the view takes its face or edge, a click on
   another part of Gearbox all of Gearbox. A click on empty space, Esc and a
   box drop the selection.
-- The suggestion bar names it, says "Change it in Gearbox" and offers `Open`
-  for the Bolt, `Open Gearbox` and `Hide` or `Show`. A double click on its row
-  opens the Bolt.
-- The menu of its row has `Hide` or `Show`, `Open` and `Open Gearbox`, and
+- The suggestion bar names it and offers `Edit in place`, `Open` for the Bolt,
+  `Open Gearbox` and `Hide` or `Show`. A double click on its row opens the Bolt,
+  one on the Bolt in the view edits it in place (`edit-in-place.md` section 1).
+- `Open Gearbox` selects the Bolt there, so it can be moved or joined at once.
+- The menu of its row has `Open`, `Edit in place`, `Open Gearbox` and `Hide` or `Show`, and
   `Move`, `Ground` and `Delete` greyed with "Change it in Gearbox". The Move
   and Ground tools say the same, and so does a notice on M or G.
 - Measure takes it like a part (`section-measure.md`).
@@ -1879,12 +1973,13 @@ Phase 2: dragging parts (section 7), dropping documents from Projects
 the manipulator, `Replace with...`, free-part markers.
 
 Phase 3: in-context modeling on inserted geometry, motion studies, contact
-sets, bill of materials.
+sets.
 
 Not built yet: local axes for the manipulator and `Replace with...`.
 
 Built since: exploded views (section 12), patterns of placed parts (section 13), flexible
-sub-assemblies (section 14) and motion links (section 15).
+sub-assemblies (section 14), motion links (section 15) and a parts list
+with CSV export (section 5).
 
 Out of scope: inserting from other projects (Notes.md: assemblies only work
 inside one project).

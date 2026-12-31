@@ -26,7 +26,7 @@ pub fn annotations(view: &ProjectView, document: DocumentId) -> Option<&Annotati
 /// Undo reaches them and they clear no tab's Redo.
 #[derive(Debug)]
 pub struct PlannedChange {
-    /// The annotations data, which `ensure` creates when the document has none.
+    /// The annotations data, which `ensure` creates when nothing the branch keeps does.
     pub data: DataId,
     /// Creates the annotations data, written in an entry of its own.
     pub ensure: Option<ChangeBuilder>,
@@ -63,14 +63,17 @@ pub fn plan_change(
 ) -> Result<PlannedChange, WriteCommentError> {
     view.open_document(document)
         .ok_or(WriteCommentError::UnknownDocument)?;
-    if let Some(data) = annotations_id(view, document) {
+    let saved_in = annotations_id(view, document);
+    let data = saved_in.unwrap_or_else(|| project.fixed_id(Some(document), ANNOTATIONS));
+    // A thread needs the data also when the Undo of a merge takes back what made it.
+    let adds = matches!(change, AnnotationsChange::AddThread { .. });
+    if saved_in.is_some() && (!adds || project.keeps_data(data)) {
         return plan_change_in(view, data, change);
     }
     check(&change)?;
-    if !matches!(change, AnnotationsChange::AddThread { .. }) {
+    if !adds {
         return Err(WriteCommentError::UnknownThread);
     }
-    let data = project.fixed_id(Some(document), ANNOTATIONS);
     let mut ensure = ChangeBuilder::from(view);
     ensure.push(Change::EnsureData {
         id: data,

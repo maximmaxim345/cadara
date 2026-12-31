@@ -3,6 +3,7 @@ use assembly_module::build::{SourceError, Sources};
 use assembly_module::flexible::PlacedWith;
 use assembly_module::session::AssemblySession;
 use model_mesh::mesh_cache::{MeshCache, SharedModel};
+use model_mesh::names_around::NamesAround;
 use model_mesh::pick_index::boxed;
 use model_mesh::rich_mesh::{body_count, mesh_with, rich_mesh, RichMesh};
 use modeling_module::body::PartId;
@@ -649,13 +650,13 @@ fn the_size_of_a_gear_counts_the_outline_each_cap_name_holds() {
         .collect();
     let mesh = rich_mesh(&part(&points, &entities, 1.0));
 
-    let names = |own: &TopoName, others: &[TopoName]| {
-        outlines(own) + others.iter().map(outlines).sum::<usize>()
+    let names = |own: &TopoName, others: &NamesAround| {
+        outlines(own) + others.iter().map(|name| outlines(&name)).sum::<usize>()
     };
     let held: usize = mesh
         .faces
         .iter()
-        .map(|f| names(&f.name, &f.adjacency) + f.edges.iter().map(outlines).sum::<usize>())
+        .map(|f| names(&f.name, &f.adjacency) + f.edges.iter().map(|e| outlines(&e)).sum::<usize>())
         .chain(mesh.edges.iter().map(|e| names(&e.name, &e.adjacency)))
         .sum();
     let triangles = size_of_val(&mesh.mesh.vertices[..]) + size_of_val(&mesh.mesh.indices[..]);
@@ -1133,4 +1134,62 @@ fn hiding_a_body_of_a_part_keeps_the_ids_of_the_others() {
 
     assert!(!mesh.bodies.is_empty());
     assert!(mesh.bodies.iter().all(|&body| body == 1));
+}
+
+/// `name` of a part as the `instances` leading to it name it, the outermost first.
+fn placed(name: &TopoName, instances: &[Uuid]) -> TopoName {
+    instances
+        .iter()
+        .rev()
+        .fold(name.clone(), |name, instance| TopoName {
+            step: *instance,
+            kind: name.kind,
+            tag: NameTag::Inserted,
+            parents: vec![name],
+        })
+}
+
+#[test]
+fn the_names_around_a_placed_face_are_those_of_its_part_as_the_instances_name_them() {
+    let sources = sources();
+    let inner = assembly(&sources, 1.0, HIDDEN);
+    let nested = Table(vec![sources.0[0].clone(), (data_id(), inner)]);
+    let mesh = rich_mesh(&assembly(&nested, 0.0, HIDDEN));
+    let parts: Vec<_> = sources.0.iter().map(|(_, part)| rich_mesh(part)).collect();
+    let mut deepest = 0;
+    for face in &mesh.faces {
+        let instances: Vec<_> = face.name.instances().collect();
+        deepest = deepest.max(instances.len());
+        let shown = instances
+            .iter()
+            .fold(&face.name, |name, _| &name.parents[0]);
+        // Both parts are made by steps of the same ids, so either can have a face of that name.
+        let own = parts.iter().flat_map(|part| &part.faces);
+        let mut own = own.filter(|of| of.name == *shown);
+        let as_placed = |names: &NamesAround| -> Vec<_> {
+            names.iter().map(|name| placed(&name, &instances)).collect()
+        };
+        assert!(own.any(|of| {
+            face.adjacency.to_vec() == as_placed(&of.adjacency)
+                && face.edges.to_vec() == as_placed(&of.edges)
+        }));
+        for names in [&face.adjacency, &face.edges] {
+            assert!(!names.is_empty());
+            for name in names.iter() {
+                assert!(names.contains(&name));
+                assert!(!names.contains(&name.parents[0]), "the part's own name");
+            }
+            let read: NamesAround =
+                serde_json::from_str(&serde_json::to_string(names).unwrap()).unwrap();
+            assert_eq!((&read, names.to_vec()), (names, read.to_vec()));
+            assert_eq!(read.len(), names.len());
+        }
+    }
+    assert_eq!(deepest, 2);
+    // The same part placed twice has the same names around it but for the instance.
+    let others = |face: &model_mesh::rich_mesh::PickableFace| {
+        let mut around = mesh.faces.iter().filter(|f| f.name != face.name);
+        !around.any(|f| f.edges == face.edges)
+    };
+    assert!(mesh.faces.iter().all(others));
 }

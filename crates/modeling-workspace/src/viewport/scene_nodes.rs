@@ -110,17 +110,17 @@ pub struct ModelNode {
     pub cache: super::SharedCache,
     /// The instance edited in place in front of this model, which the model leaves out.
     pub hosting: Option<workspace::Hosting>,
-    /// The instance of a host this model is edited at, whose overrides it builds with.
+    /// The instance this model is edited at, whose overrides it builds with.
     pub in_place: Option<workspace::InPlace>,
 }
 
 #[node(ModelNode)]
 fn run(&self, project: &ProjectState) -> SharedModel {
-    let shown = match (self.hosting, self.in_place) {
+    let shown = match (&self.hosting, &self.in_place) {
         (Some(hosting), _) => {
             self.cache
                 .0
-                .hosting_tracked(project, self.data_uuid, hosting.instance, hosting.source)
+                .hosting_tracked(project, self.data_uuid, &hosting.way, hosting.source)
         }
         (None, Some(in_place)) => {
             self.cache
@@ -163,7 +163,7 @@ fn index_ahead(mesh: &RichMesh) {
 pub struct BeforeDraftNode {
     pub data_uuid: project::DataId,
     pub cache: super::SharedCache,
-    /// The instance of a host this model is edited at, whose overrides it builds with.
+    /// The instance this model is edited at, whose overrides it builds with.
     pub in_place: Option<workspace::InPlace>,
 }
 
@@ -190,13 +190,13 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let model = self.cache.0.before_draft_placed_tracked(
         project,
         self.data_uuid,
-        self.in_place.map(placed),
+        self.in_place.as_ref().map(placed),
     )?;
     picks_before.then_some(SharedModel(model, true))
 }
 
 /// Where the model cache finds the overrides of a part edited in place.
-const fn placed(in_place: workspace::InPlace) -> model_cache::Placed {
+const fn placed(in_place: &workspace::InPlace) -> model_cache::Placed {
     model_cache::Placed {
         host: in_place.host,
         instance: in_place.instance,
@@ -405,8 +405,9 @@ pub fn run(
         dir: into.transform_vector3(ray.dir.as_dvec3()).as_vec3(),
     };
     let hit = super::picking::face_hit(around.geometry.world(), &ray, scene::Clip::default());
-    if let Some(instance) = hit.and_then(|hit| hit.name.instances().next()) {
-        state.outbox.replace(ViewRequest::AroundClicked(instance));
+    let way: Option<Vec<_>> = hit.map(|hit| hit.name.instances().collect());
+    if let Some(way) = way.filter(|way| !way.is_empty()) {
+        state.outbox.replace(ViewRequest::AroundClicked(way));
     }
     state
 }
@@ -766,7 +767,7 @@ pub fn run(
             continue;
         }
         // Only plain selection opens or fits on a double tap, drawing and pick fields take two taps.
-        if gesture.kind == GestureKind::DoubleTap
+        if matches!(gesture.kind, GestureKind::DoubleTap { .. })
             && (in_sketch_mode || state.inbox.pick_mode != PickMode::Normal)
         {
             gesture.kind = GestureKind::Tap;
@@ -807,7 +808,7 @@ pub fn run(
         // A finger on a value pill drags the value, and lifting it in place opens it like a click.
         if touch && state.tools.dimension_drag.is_some() {
             gesture.kind = match gesture.kind {
-                GestureKind::Tap | GestureKind::DoubleTap | GestureKind::LongPress => {
+                GestureKind::Tap | GestureKind::DoubleTap { .. } | GestureKind::LongPress => {
                     GestureKind::DragEnd
                 }
                 GestureKind::DragStart { .. } => GestureKind::Drag,
@@ -831,7 +832,7 @@ pub fn run(
             && matches!(
                 gesture.kind,
                 GestureKind::Tap
-                    | GestureKind::DoubleTap
+                    | GestureKind::DoubleTap { .. }
                     | GestureKind::DragEnd
                     | GestureKind::Cancel
                     | GestureKind::DragCancel
@@ -851,7 +852,7 @@ pub fn run(
             && matches!(
                 gesture.kind,
                 GestureKind::Tap
-                    | GestureKind::DoubleTap
+                    | GestureKind::DoubleTap { .. }
                     | GestureKind::LongPress
                     | GestureKind::TwoFingerTap
             )
@@ -1017,8 +1018,10 @@ pub fn run(
                 }
             }
             GestureKind::LongPress => {
-                // A press held on a handle drags it once it moves.
-                if pick_list::offered(&state) && clear_at(&state, at, event.bounds) {
+                // A press held on a handle drags it once it moves. A right click has come up
+                // already, and the handles of a selected part must not hide its menu.
+                let clicked = state.inbox.placed_menu && !state.view.recognizer.holding();
+                if pick_list::offered(&state) && (clicked || clear_at(&state, at, event.bounds)) {
                     pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }
@@ -1048,10 +1051,15 @@ pub fn run(
             GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
             GestureKind::Roll { angle } => roll(&mut state, angle, at, mesh, event.bounds),
             // The first tap picked what lies there, the second opens what made it.
-            GestureKind::DoubleTap => {
-                let under = pick_list::candidates(&state, &sketches, mesh, at, event.bounds);
+            GestureKind::DoubleTap { first } => {
+                let under = pick_list::candidates(&state, &sketches, picks, first, event.bounds);
                 if under.is_empty() {
                     state.fit_all();
+                } else if let Some(path) = pick_list::placed_under(&state, &under) {
+                    // Two clicks that add to the selection stay two clicks.
+                    if !gesture.modifiers.shift() && !gesture.modifiers.command() {
+                        state.outbox.replace(ViewRequest::OpenPlaced(path));
+                    }
                 } else if let Some(step) = under.iter().find_map(pick_list::PickCandidate::step) {
                     state.outbox.replace(ViewRequest::OpenStep(step));
                 } else {
@@ -1267,7 +1275,9 @@ fn box_gesture(
             true
         }
         // A mouse press released in place clicks however long it was held, a box needs travel.
-        GestureKind::Tap | GestureKind::DoubleTap => armed && gesture.pointer == PointerKind::Touch,
+        GestureKind::Tap | GestureKind::DoubleTap { .. } => {
+            armed && gesture.pointer == PointerKind::Touch
+        }
         GestureKind::LongPress => armed,
         _ => false,
     }
@@ -1665,7 +1675,7 @@ fn apply_session_transitions(
                 kind: SubshapeKind::Face,
                 fingerprint: face.fingerprint,
                 planar: face.planar,
-                adjacency: face.adjacency.clone(),
+                adjacency: face.adjacency.to_vec(),
                 thread: None,
             })
             .collect();

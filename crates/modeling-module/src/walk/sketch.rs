@@ -17,6 +17,7 @@ use occara::shape::{Edge, Shape, Vertex};
 use sketch_solver::SolveStatus;
 use std::collections::HashSet;
 use std::f64::consts::TAU;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// What the walk solves a sketch again for.
@@ -111,13 +112,13 @@ impl WalkState<'_> {
             .collect();
         self.sketch_outputs.insert(
             step_id,
-            SketchOutput {
+            Arc::new(SketchOutput {
                 frame,
                 sketch: sketch.clone(),
                 regions,
                 lines,
                 entity_edges,
-            },
+            }),
         );
     }
 

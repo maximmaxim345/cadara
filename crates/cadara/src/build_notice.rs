@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 use uuid::Uuid;
 
+texts::area!(words, "building");
+
 /// How long a build or mesh runs before its notice shows.
 const SHOW_AFTER: Duration = Duration::from_millis(300);
 /// How long a build or mesh runs before its notice counts its seconds and a build's offers to
@@ -40,13 +42,15 @@ impl App {
             .and_then(|step| step_name(view, data, step.part, step.step.step));
         let shown = self.shown_history();
         let stops = if shown.is_some_and(|history| history.review().is_some()) {
-            "Stop keeps the model on screen."
+            words::building_stop_merge()
         } else if shown.is_some() {
-            "Stop keeps the point on screen."
+            words::building_stop_point()
         } else if step.is_some() {
-            "Stop leaves this step out until it or a step before it changes."
+            words::building_stop_step()
+        } else if self.model_cache.first_building(data) {
+            words::building_stop_first()
         } else {
-            "Stop shows the model from before this change."
+            words::building_stop_change()
         };
         let line = match (progress.taken, step) {
             (Some((taken, parts)), _) => [

@@ -107,6 +107,7 @@ impl App {
 
     /// Closes the review of the tab at `index` without a trace and shows the selected point again.
     pub(super) fn close_review(&mut self, index: usize) {
+        let log_mark = self.log_mark();
         let tab = &mut self.tabs[index];
         let Some(history) = tab.history.as_deref_mut() else {
             return;
@@ -117,18 +118,27 @@ impl App {
         // The choices written since lie past the point that was the present.
         let at_present = history.selected == history.present() && history.preview().is_none();
         let refresh = review.of_left() && at_present;
+        if review.of_left() && history.log_mark != log_mark {
+            // What is being read by now lacks the choices.
+            history.reading = None;
+            history.left = 0;
+        }
         let point = &history.points[history.selected];
         let from = Some((&history.project, history.since));
-        let copy = point
-            .exists
-            .then(|| copy_at(&self.project, &self.reg, point, from))
-            .flatten();
-        let exists = copy.is_some();
-        // The workspace needs its document also where the view of a point without it is empty.
-        let copy = copy.or_else(|| {
+        let present = || {
             let present = self.project.read_only_at(&self.reg, None, USER_STATE);
             taken_over(present.ok()?, &self.reg, from)
-        });
+        };
+        let copy = if !point.exists {
+            None
+        } else if refresh {
+            present()
+        } else {
+            copy_at(&self.project, &self.reg, point, from)
+        };
+        let exists = copy.is_some();
+        // The workspace needs its document also where the view of a point without it is empty.
+        let copy = copy.or_else(present);
         let home = history.home().filter(|(_, data)| *data != tab.data);
         if let Some((document, data)) = home {
             let view = copy

@@ -571,6 +571,20 @@ fn check_project(name: &str, reg: &ModuleRegistry, project: &Project, branches: 
                 );
             }
         }
+        // Points looked at out of order, each going on from the one before or starting over.
+        let log = sorted_log(project);
+        for step in 1..=log.len() {
+            let position = step * 7 % log.len();
+            let point = project
+                .view_right_after(reg, *branch, log[position].key())
+                .expect("registered");
+            let view = &views[position];
+            assert_eq!(
+                shown(&point),
+                shown(view),
+                "{context}: jumping to {position}"
+            );
+        }
     }
     check_timeline(reg, project, &shows);
 }

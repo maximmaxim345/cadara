@@ -2,9 +2,10 @@
 
 use crate::assembly::AssemblyTransaction;
 use crate::session::SessionChange;
-use crate::AssemblyModule;
+use crate::{host_of, AssemblyModule};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::SessionChange as PartSessionChange;
+use modeling_module::tool::Writes as PartWrites;
 use modeling_module::ModelingModule;
 use module::tool::Write;
 use project::{ChangeBuilder, DataId, DataView, ProjectView};
@@ -22,6 +23,12 @@ pub enum HostWrite {
 pub struct HostWrites(Vec<HostWrite>);
 
 impl HostWrites {
+    /// `writes` as changes of the assembly's own part `part`, or of one with its own document.
+    pub(super) fn of_part(part: DataId, writes: PartWrites) -> Self {
+        let writes = writes.into_iter();
+        Self(writes.map(|write| HostWrite::Part(part, write)).collect())
+    }
+
     #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -53,10 +60,34 @@ impl HostWrites {
         data: &DataView<'_, AssemblyModule>,
         cb: &mut ChangeBuilder,
     ) {
+        self.record_on(view, Some(data), cb);
+    }
+
+    /// Records these on `cb` like [`Self::record`], for an edit of `part`. The assembly that made it
+    /// in `view` takes the changes to one, of which a part with its own document has none.
+    pub fn record_for_part(self, view: &ProjectView, part: DataId, cb: &mut ChangeBuilder) {
+        let host = host_of(view, part);
+        let host = host.and_then(|(host, _)| view.open_data_by_id::<AssemblyModule>(host));
+        self.record_on(view, host.as_ref(), cb);
+    }
+
+    fn record_on(
+        self,
+        view: &ProjectView,
+        host: Option<&DataView<'_, AssemblyModule>>,
+        cb: &mut ChangeBuilder,
+    ) {
         for write in self.0 {
             match write {
-                HostWrite::Assembly(Write::Persistent(change)) => data.apply_persistent(change, cb),
-                HostWrite::Assembly(Write::Session(change)) => data.apply_session(change, cb),
+                HostWrite::Assembly(change) => {
+                    let Some(host) = host else {
+                        continue;
+                    };
+                    match change {
+                        Write::Persistent(change) => host.apply_persistent(change, cb),
+                        Write::Session(change) => host.apply_session(change, cb),
+                    }
+                }
                 HostWrite::Part(part, change) => {
                     let Some(part) = view.open_data_by_id::<ModelingModule>(part) else {
                         continue;

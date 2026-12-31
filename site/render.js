@@ -189,10 +189,11 @@ export function turned(axis, degrees, at = [0, 0, 0]) {
 }
 
 export class Renderer {
-  constructor(canvas, lamp) {
-    const gl = canvas.getContext("webgl2", { antialias: false, depth: false, alpha: true, premultipliedAlpha: true, powerPreference: "low-power" });
-    if (!gl) throw new Error("no WebGL 2");
-    Object.assign(this, { canvas, gl, lamp });
+  /** What to ask a canvas for. There is none where the browser would draw without a graphics card. */
+  static context = { antialias: false, depth: false, alpha: true, premultipliedAlpha: true, powerPreference: "low-power", failIfMajorPerformanceCaveat: true };
+
+  constructor(gl, lamp) {
+    Object.assign(this, { canvas: gl.canvas, gl, lamp });
     const program = (vertex, fragment) => {
       const p = gl.createProgram();
       for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -261,6 +262,21 @@ export class Renderer {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     for (const scene of scenes) this.view(scene);
+  }
+
+  /** Resolves once everything asked for is drawn. The page goes on meanwhile. */
+  async drawn() {
+    const { gl } = this;
+    const mark = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    do await new Promise((next) => setTimeout(next, 4));
+    while (gl.getSyncParameter(mark, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost());
+    gl.deleteSync(mark);
+  }
+
+  /** Blocks until everything asked for is drawn. */
+  finish() {
+    this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
   clip(box, scale) {

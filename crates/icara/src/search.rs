@@ -4,8 +4,8 @@ use crate::button::{self, button};
 use crate::icon::{icon, Icon};
 use crate::inline_text::{cut_to, MAX_INPUT};
 use crate::theme::{
-    ghost_button_style, panel_style, ACTIVE_FILL, DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_LG,
-    RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
+    ghost_button_style, panel_style, ACTIVE_FILL, DIMMED_INK, DISABLED_INK, INK, OUTLINE, PANEL,
+    RADIUS_LG, RADIUS_XL, TEXT_BODY, TEXT_CAPTION, TEXT_GLYPH, TEXT_LARGE, TEXT_ROW, TEXT_SMALL,
 };
 use iced::widget::{column, container, row, text, text_input};
 use iced::{Background, Border, Color, Element, Length, Shadow};
@@ -229,7 +229,7 @@ impl<'a, Message: Clone + 'a> From<SearchField<'a, Message>> for Element<'a, Mes
                 let mut style = text_input::default(theme, status);
                 style.background = Background::Color(Color::TRANSPARENT);
                 style.border = Border::default();
-                style.placeholder = DISABLED_INK;
+                style.placeholder = DIMMED_INK;
                 style
             });
         if let Some(id) = field.id {
@@ -341,7 +341,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
         }
         any = true;
         list = list.push((!title.is_empty()).then(|| {
-            container(text(title).size(TEXT_SMALL).color(DISABLED_INK)).padding(iced::Padding {
+            container(text(title).size(TEXT_SMALL).color(DIMMED_INK)).padding(iced::Padding {
                 top: 6.0,
                 left: 8.0,
                 right: 8.0,
@@ -364,7 +364,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
                         .push(text(result.name).size(TEXT_ROW).color(ink))
                         .spacing(4)
                         .align_y(iced::Alignment::Center),
-                    text(result.location).size(TEXT_CAPTION).color(DISABLED_INK),
+                    text(result.location).size(TEXT_CAPTION).color(DIMMED_INK),
                 ]
                 .spacing(1)
                 .width(Length::Fill),
@@ -372,7 +372,7 @@ pub fn results_list<'a, Message: Clone + 'a>(
             .push(
                 result
                     .key
-                    .map(|key| text(key).size(TEXT_SMALL).color(DISABLED_INK)),
+                    .map(|key| text(key).size(TEXT_SMALL).color(DIMMED_INK)),
             )
             .spacing(10)
             .align_y(iced::Alignment::Center);
@@ -398,8 +398,8 @@ pub fn results_list<'a, Message: Clone + 'a>(
         }
     }
     if !any {
-        list = list
-            .push(container(text(empty_message).size(TEXT_BODY).color(DISABLED_INK)).padding(10));
+        list =
+            list.push(container(text(empty_message).size(TEXT_BODY).color(DIMMED_INK)).padding(10));
     }
     list.width(Length::Fill).into()
 }

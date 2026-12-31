@@ -51,6 +51,7 @@ fn options() -> Options {
         listen: here,
         stun,
         behind_proxy: false,
+        refuse_pages: false,
         limits,
     }
 }
@@ -160,6 +161,26 @@ async fn it_counts_the_address_the_web_server_adds() {
         tokio_tungstenite::connect_async(request).await.is_err(),
         "the header counts nothing"
     );
+}
+
+#[tokio::test]
+async fn it_refuses_pages_only_where_it_should() {
+    for refuse_pages in [false, true] {
+        let to = start(Options {
+            refuse_pages,
+            ..options()
+        })
+        .await;
+        for origin in ["https://cad.example", "null"] {
+            let mut request = format!("ws://{to}").into_client_request().unwrap();
+            let headers = request.headers_mut();
+            headers.insert("Origin", origin.parse().unwrap());
+            let answer = tokio_tungstenite::connect_async(request).await;
+            assert_eq!(answer.is_err(), refuse_pages, "{origin}: {answer:?}");
+        }
+        let mut app = Client::connect(to, &[]).await;
+        assert!(app.next().await.is_some());
+    }
 }
 
 #[tokio::test]

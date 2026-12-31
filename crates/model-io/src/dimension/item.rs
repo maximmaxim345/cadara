@@ -737,7 +737,7 @@ impl<'a> Surroundings<'a> {
         around.reference(shape)
     }
 
-    /// See [`reference`].
+    /// See [`reference()`].
     pub(super) fn reference(
         &mut self,
         model: &'a BuiltModel,

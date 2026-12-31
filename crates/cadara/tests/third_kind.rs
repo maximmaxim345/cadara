@@ -229,7 +229,7 @@ impl Workspace for PostWorkspace {
             modeling_workspace::viewport::ModelingViewportPlugin {
                 data_uuid: self.data,
                 cache: modeling_workspace::viewport::SharedCache(Arc::clone(&self.cache)),
-                embedding: *embedding,
+                embedding: embedding.clone(),
             }
             .into(),
         )
@@ -273,6 +273,10 @@ impl Workspace for PostWorkspace {
             controls: None,
             notice: Some(format!("handled {}", cx.shared.handled).into()),
         }
+    }
+
+    fn typed(&self, _cx: &ViewContext<'_, PostShared>) -> Vec<workspace::Typed> {
+        Vec::new()
     }
 
     fn update(

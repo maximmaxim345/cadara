@@ -42,6 +42,7 @@ pub mod motion_link;
 pub mod numbers;
 pub mod overrides;
 pub mod parameters;
+pub mod part_parameters;
 pub mod pattern;
 pub mod positions;
 mod remove;

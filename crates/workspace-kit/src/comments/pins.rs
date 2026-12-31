@@ -157,7 +157,7 @@ impl Comments {
                 fill: if bubble.unsure {
                     theme::WARNING_INK
                 } else {
-                    theme::ACCENT
+                    theme::ACCENT_FILL
                 },
                 faint: !open && (through || bubble.hidden),
                 open,
@@ -169,7 +169,7 @@ impl Comments {
         }
         if let Some(at) = self.new_place(cx) {
             let look = Look {
-                fill: theme::ACCENT,
+                fill: theme::ACCENT_FILL,
                 faint: false,
                 open: true,
             };

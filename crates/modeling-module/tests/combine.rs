@@ -1,5 +1,5 @@
 mod common;
-use common::{add, rect_sketch};
+use common::{add, drum, plates, rect_sketch};
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
@@ -19,7 +19,8 @@ use modeling_module::session_data::Rollback;
 use modeling_module::step_error::{CombineError, MoveError, WalkError};
 use modeling_module::topo::name::{NameTag, TopoName};
 use module::DataSection;
-use occara::shape::Shape;
+use occara::geom::{Direction, Point, Transformation};
+use occara::shape::{Edge, Shape, Wire};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -778,5 +779,99 @@ fn every_piece_a_combine_cut_makes_came_from_the_target() {
     assert_eq!(pieces.len(), 2);
     for piece in pieces {
         assert_eq!(built.came_from(piece), Some(&target));
+    }
+}
+
+/// A ring with a tube of 3 mm, tilted so that the kernel's box around it is too small at its top.
+fn tilted_ring() -> Shape {
+    let across = Direction::new(0.0, 1.0, 0.0).unwrap();
+    let up = Direction::new(0.0, 0.0, 1.0).unwrap();
+    let circle = Edge::circle(&Point::new(10.0, 0.0, 0.0), &across, 3.0).unwrap();
+    let ring = Wire::new(&[&circle])
+        .unwrap()
+        .face()
+        .unwrap()
+        .revolve_op(&Point::origin().axis_with(&up), std::f64::consts::TAU)
+        .shape()
+        .unwrap();
+    let about = Direction::new(0.955_336, 0.295_520, 0.0).unwrap();
+    let tilt = Transformation::rotation(&Point::origin().axis_with(&about), 0.36);
+    ring.transform_op(&tilt).shape().unwrap()
+}
+
+/// A rod of 24 mm whose end is rounded by 8.5 mm, turned to lean, which the kernel's box misses even more of.
+fn leaning_rounded_rod() -> PersistentData {
+    let mut pd = drum::drum(12.0, 0.0);
+    let end = drum::rim(&pd.build(), drum::HIGH, 12.0);
+    drum::fillet(&mut pd, end, 8.5);
+    let lean = ModelingOperation::Move(MoveBody {
+        body: Some(pd.build().bodies[0].id.clone()),
+        pivot: [0.0; 3],
+        placement: Placement {
+            translation: [0.0; 3],
+            rotation_deg: [0.0, 36.0, 0.0],
+        },
+        align: None,
+    });
+    add(&mut pd, 6, lean);
+    pd
+}
+
+#[test]
+fn a_kept_pin_that_dips_into_a_tilted_ring_leaves_its_copy_on_the_ring() {
+    let (files, ring) = plates::imported(&tilted_ring());
+    assert_keeps_the_copy_of_a_pin(&files, &ring, [0.002, 0.03]);
+}
+
+#[test]
+fn a_kept_pin_that_dips_into_a_leaning_rounded_rod_leaves_its_copy_on_the_rod() {
+    assert_keeps_the_copy_of_a_pin(&NoProject, &leaning_rounded_rod(), [0.03, 0.1]);
+}
+
+fn assert_keeps_the_copy_of_a_pin(
+    files: &impl ProjectInputs,
+    of: &PersistentData,
+    depths: [f64; 2],
+) {
+    let body = of.build_with(files).bodies.remove(0).shape;
+    let ceiling = plates::block([-60.0, -60.0, 90.0], [60.0, 60.0, 91.0]);
+    let [x, y, top] = body.distance(&ceiling).unwrap().on_self;
+    let boxed = body.enclosing_box().unwrap().1[2];
+    assert!(top - boxed > 0.03, "the box reaches {boxed} of {top}");
+    for deep in depths {
+        let mut pd = of.clone();
+        let plane = SketchPlane::Offset {
+            base: Box::new(SketchPlane::World(Plane::XY)),
+            distance: top - deep,
+        };
+        let outline = rect_sketch(plane, 300, (x - 0.1, y - 0.1), (x + 0.1, y + 0.1));
+        add(&mut pd, 3, ModelingOperation::Sketch(outline));
+        add(
+            &mut pd,
+            4,
+            ModelingOperation::Extrude(Extrude {
+                sketch_id: Uuid::from_u128(3),
+                extent: ExtrudeExtent::Blind { depth: 4.0 },
+                picked_mode: Some(ExtrudeMode::NewBody),
+                ..Extrude::default()
+            }),
+        );
+        let apart = pd.build_with(files);
+        assert_eq!(apart.bodies.len(), 2, "{:?}", apart.errors);
+        add(
+            &mut pd,
+            COMBINE,
+            ModelingOperation::Combine(Combine {
+                target: Some(apart.bodies[0].id.clone()),
+                tools: vec![apart.bodies[1].id.clone()],
+                mode: CombineMode::Join,
+                keep_tools: true,
+                gap: 0.0,
+            }),
+        );
+        let built = pd.build_with(files);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        // The kernel's boolean misses that they overlap, so the copy of the pin stays a body of its own.
+        assert_eq!(built.bodies.len(), 3, "{deep} mm deep");
     }
 }

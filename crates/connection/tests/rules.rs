@@ -34,12 +34,22 @@ fn a_guest_that_sends_before_it_is_let_in_is_cut_off() {
             _ => None,
         })
     });
+    assert!(guest.connection.is_none());
+    guest.hold_confirmation = true;
+    table.host.admit(caller, ALEX, name("Workshop")).unwrap();
+    bell.wait("the direct channel", || {
+        table.host.pump(now());
+        guest
+            .pump()
+            .iter()
+            .any(|step| matches!(step, GuestStep::Control(_)))
+            .then_some(())
+    });
     let connection = guest.connection.as_mut().unwrap();
     connection.send(Channel::Reliable, vec![0; 100]).unwrap();
-    table.host_says("the request is gone", |event| {
-        matches!(event, HostEvent::Withdrawn(by) if *by == caller).then_some(())
-    });
     let refused = bell.wait("the end", || {
+        assert!(table.host.pump(now()).is_empty());
+        assert!(table.host.connection(ALEX).is_none());
         let steps = guest.pump().into_iter();
         steps.rev().find_map(|step| match step {
             GuestStep::Refused(why) => Some(why),
@@ -59,6 +69,7 @@ fn a_guest_that_leaves_as_it_comes_back_is_not_shown() {
     table.host_says("the guest is gone", |event| {
         matches!(event, HostEvent::Disconnected { .. }).then_some(())
     });
+    table.until_found();
     let mut guest = Raw::new(&table.network, &service.address(), way, person("Alex"));
     let bell: &Bell = &network().1;
     // From here on the window of the host is busy.
