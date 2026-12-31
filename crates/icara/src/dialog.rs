@@ -8,8 +8,8 @@ use crate::panel::{
     CONTENT_BOTTOM, CONTENT_INSET, CONTENT_TOP, FOOTER_CORNER,
 };
 use crate::theme::{
-    panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
-    WARNING_INK,
+    panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, SEPARATOR, TEXT_BODY,
+    TEXT_SMALL, WARNING_INK,
 };
 use crate::words;
 use iced::widget::{column, container, mouse_area, row, text};
@@ -295,7 +295,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             None => column![].push(hint).into(),
         };
         let inset = iced::Padding::ZERO.horizontal(CONTENT_INSET);
-        let above = above.map(|above| container(above).padding(inset.top(CONTENT_TOP)).into());
+        let above = above.map(|above| {
+            column![
+                container(above).padding(inset.top(CONTENT_TOP).bottom(8)),
+                hairline(SEPARATOR),
+            ]
+            .into()
+        });
         let inputs = usize::from(above.is_some());
         // The inputs give up height first, so the hint and the footer stay in a short window.
         let content = crate::share_column(
