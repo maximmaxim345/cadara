@@ -569,11 +569,11 @@ fields-hole-gone = The hole this pattern starts from is gone. Edit its joint and
 
 # Error at a step of the Design tree and in its dialog: building it took so long that the app or the user
 # stopped it. To build is to work out the shape of the model.
-fields-step-stopped = Building this step took too long, so it was stopped. It builds again once it or a step before it changes.
+fields-step-stopped = This step was stopped and left out. Change a value in this step or an earlier one to try again.
 
 # Error at a step of the Design tree and in its dialog: the part of the app that works out shapes, the
 # modeling kernel, broke down over it.
-fields-step-crashed = This step crashed the modeling kernel, so it was stopped. It builds again once it or a step before it changes.
+fields-step-crashed = Hinagata couldn’t build this step after two tries and left it out. Change a value in this step or an earlier one to try again.
 
 # Error at a step of the Design tree and in its dialog: the app ended while it built this step, maybe
 # because of it. "Build again" is a button in a notice on the same page. To suppress a step is to turn

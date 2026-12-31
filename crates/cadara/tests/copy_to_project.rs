@@ -383,7 +383,7 @@ fn the_dialog_names_the_size_of_a_big_file_that_comes_along() {
     let said = "\"This copies Arm. An imported file of 12 MB comes along.\"";
     assert!(asked.contains(said), "{asked}");
     let asked = add(13_000_000);
-    let said = "\"This copies Arm. Imported files of 25 MB come along.\"";
+    let said = "\"This copies Arm. Includes 2 large imported files (25 MB total).\"";
     assert!(asked.contains(said), "{asked}");
 }
 

@@ -419,8 +419,8 @@ In the sketch:
   along (`Sketch::follow_polygon_sides`). A side count that drops the
   side a Mirror or Linear pattern uses as its line or direction, or the
   corner a Circular one turns about, removes the pattern with its copies,
-  as deleting that line does: the Polygon dialog warns before Accept ("5
-  sides removes Mirror 1, whose mirror line is a side it drops."), Accept
+  as deleting that line does: the Polygon dialog warns before Accept ("Changing to 5 sides removes
+   Mirror 1 because its mirror line disappears."), Accept
   shows the same words as a notice, and one Undo brings back the pattern
   with the old side count. The copies have no Polygon dialog of their
   own, and a double-click on one opens the pattern. The original keeps
@@ -623,8 +623,8 @@ projection moves and the copies follow.
    frame of the drag.
 12. The same hexagon mirrored about its own side 0: 5 copied lines. 8
    sides: 7 copied lines of a regular octagon. Mirrored about side 5
-   instead, 5 sides: the dialog and then a notice say "5 sides removes
-   Mirror 1, whose mirror line is a side it drops.", and `msg undo`
+   instead, 5 sides: the dialog and then a notice say "Changing to 5 sides removes
+   Mirror 1 because its mirror line disappears.", and `msg undo`
    brings back 6 sides and the mirror.
 
 ## Decisions

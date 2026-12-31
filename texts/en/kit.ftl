@@ -569,16 +569,16 @@ kit-reopen-damaged = The kept drafts are damaged: { $why }.
 
 # Error, the reason why the settings of the user could not be stored. The app is open in another window
 # or tab, which wrote a file this one can't read. The user is who the app thinks works here.
-kit-user-unusable = Another window stored an unreadable user.
+kit-user-unusable = Another window saved a user ID this window can’t read.
 
 # Notice after the start, on a computer. The user is who the app thinks works here, a number in a file
 # that says whose cameras and hidden parts are whose.
 # $file: where the unreadable file is, for example ".library/user.unreadable.json".
-kit-user-reset-kept = The user of this install could not be read, so Hinagata made a new one and the cameras, sections and shown or hidden parts saved before no longer show. The file is kept as { $file }.
+kit-user-reset-kept = Hinagata couldn’t read your local user ID and made a new one. Your models are unchanged. Previous camera positions, sections and visibility settings for steps and parts no longer apply. The file is kept as { $file }.
 
 # Notice after the start, in a browser, where the user can't see the unreadable file. The user is who
 # the app thinks works here, a number in a file that says whose cameras and hidden parts are whose.
-kit-user-reset = The user of this install could not be read, so Hinagata made a new one and the cameras, sections and shown or hidden parts saved before no longer show.
+kit-user-reset = Hinagata couldn’t read your local user ID and made a new one. Your models are unchanged. Previous camera positions, sections and visibility settings for steps and parts no longer apply.
 
 # Notice after the start, on a computer. Recents are the projects opened last.
 # $file: where the unreadable file is, for example ".library/state.unreadable.json".

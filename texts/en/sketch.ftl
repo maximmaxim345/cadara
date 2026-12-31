@@ -352,27 +352,27 @@ sketch-move-lets-go = Accept takes the selection off { $names }.
 # State in the Polygon dialog: what goes with the sides when their number gets smaller.
 # $sides: the new number of sides, for example 4.
 # $names: what goes, for example Distance 20 mm and Fillet 1.
-sketch-sides-drop = { $sides } sides removes { $names } with the sides it drops.
+sketch-sides-drop = Changing to { $sides } sides also removes { $names }.
 
 # State in the Polygon dialog: a mirror goes, since its line is a side that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the mirror, for example Mirror 1.
-sketch-sides-drop-mirror-line = { $sides } sides removes { $name }, whose mirror line is a side it drops.
+sketch-sides-drop-mirror-line = Changing to { $sides } sides removes { $name } because its mirror line disappears.
 
 # State in the Polygon dialog: a pattern goes, since the line it follows is a side that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the pattern, for example Linear pattern 1.
-sketch-sides-drop-direction = { $sides } sides removes { $name }, whose direction is a side it drops.
+sketch-sides-drop-direction = Changing to { $sides } sides removes { $name } because the side that sets its direction disappears.
 
 # State in the Polygon dialog: a pattern goes, since the line its second row follows is a side that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the pattern, for example Linear pattern 1.
-sketch-sides-drop-second-direction = { $sides } sides removes { $name }, whose second direction is a side it drops.
+sketch-sides-drop-second-direction = Changing to { $sides } sides removes { $name } because the side that sets its second direction disappears.
 
 # State in the Polygon dialog: a pattern goes, since the point it goes around is a corner that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the pattern, for example Circular pattern 1.
-sketch-sides-drop-center = { $sides } sides removes { $name }, whose center is a corner it drops.
+sketch-sides-drop-center = Changing to { $sides } sides removes { $name } because the corner at its center disappears.
 
 # State in the Text dialog of a sketch: a letter the font can't draw.
 # $font: the name of the font, for example Sans.

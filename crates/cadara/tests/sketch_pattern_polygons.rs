@@ -554,7 +554,8 @@ fn a_side_count_dropping_the_mirror_line_says_so_and_undo_brings_it_back() {
     let mut part = mirrored_about_own_side(LAST_SIDE);
     part.msg("editpoly:0");
     part.msg("value:sides=5");
-    const DROPPED: &str = "5 sides removes Mirror 1, whose mirror line is a side it drops.";
+    const DROPPED: &str =
+        "Changing to 5 sides removes Mirror 1 because its mirror line disappears.";
     let polygons = dump_line(&part, "debug dump polygons:");
     assert!(
         polygons.contains(DROPPED),

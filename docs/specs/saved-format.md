@@ -2100,7 +2100,7 @@ serializes as `{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, with
   hidden steps and parts) shows but is held back from the file, since the
   next start would not know that user again. Once the user is stored, every
   open project writes as it and the state held back is saved as its own.
-  User state still held back when the app closes is lost.
+  The error warns that closing the app loses any view changes still held back.
 - User state is resolved per viewer as `history-semantics.md` section 8
   says: every change written as `local` applied first, then the viewer's
   own, each in key order. So a user who upgrades keeps the cameras,

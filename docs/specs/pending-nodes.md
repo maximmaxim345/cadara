@@ -247,8 +247,8 @@ What the user sees:
 - Another notice, such as "Press Cancel to discard the changes", shows
   above the build notice for its time (`App::notice`).
 - Stop ends the build and builds again without the step it walked or waited for, which
-  fails with "Building this step took too long, so it was stopped. It
-  builds again once it or a step before it changes." The steps after it
+  fails with "This step was stopped and left out.
+  Change a value in this step or an earlier one to try again." The steps after it
   build on the model before it. The document, an open draft and its undo
   history stay as they were (`Halt`). On the web Stop ends the worker and
   starts a new one, or shows the model from before the change when the worker
@@ -271,9 +271,8 @@ What the user sees:
   never names a step of a closed draft.
 - On the web a build whose worker dies (a trap, out of memory) runs again
   on a new worker. A step the worker died in twice fails
-  (`Halt::Crashed`) with "This step crashed the modeling kernel, so it was
-  stopped. It builds again once it
-  or a step before it changes."
+  (`Halt::Crashed`) with "Hinagata couldn’t build this step after two tries and left it out.
+  Change a value in this step or an earlier one to try again."
 - A first build runs away from the page too (natively after 0.1 s, an empty
   model standing in), so a document whose saved
   steps never finish building opens, shows the notice and can be stopped.

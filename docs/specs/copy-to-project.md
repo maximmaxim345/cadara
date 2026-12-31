@@ -25,7 +25,8 @@ reaches the other.
   or "This copies Lamp.", then "A STEP file of 3 MB comes along with all its
   parts." when a STEP file of any size does, "An imported file of 98 MB comes
   along." when another file of 10 MB or more does, and "Comments stay here."
-  when one of the documents has any.
+  when one of the documents has any. For several files in either group,
+  it gives the count and total size of that group.
 - A click chooses a project, a double click or Enter on its row copies.
   Enter presses `Copy`, Esc presses `Cancel`. The only other project is
   chosen from the start.
@@ -97,7 +98,7 @@ Either everything is copied or nothing is written, and the page says "Copying
 failed." with one of these reasons:
 
 - "The document no longer exists."
-- "Lamp lost its content."
+- "Hinagata couldn’t copy all the data in Lamp. The original project hasn’t changed."
 - "A file Lamp uses is missing or still loading. Try again in a moment."
 - "Sketch 2 in Lamp holds changes that contradict each other. Fix the sketch
   first." This happens to a sketch two people changed at the same time.
