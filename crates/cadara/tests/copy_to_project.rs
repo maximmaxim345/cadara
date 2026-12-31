@@ -544,3 +544,30 @@ fn the_copy_name_and_filtered_destinations_fit_above_a_sideways_keyboard() {
     }
     panic!("the first match is out of reach");
 }
+
+#[test]
+fn a_long_collection_leaves_room_to_replace_the_offered_name() {
+    let collection = "W".repeat(60);
+    for width in [360.0, 430.0] {
+        let mut shell = no_projects();
+        shell.resize(width, 844.0);
+        shell.msg(&format!("newproject:{collection}"));
+        shell.msg("newdoc");
+        shell.msg("tab:0");
+        shell.ui_msg("copyto:0");
+        shell.settle_page();
+        let name = shell.field_bounds("copy-new-project").unwrap();
+        assert!(name.width > 140.0, "{name:?}");
+        shell.page_tap(name.center());
+        let command = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        shell.ui_key_with("a", &[command]);
+        shell.page_type("Bench");
+        assert_eq!(shell.typed_text().as_deref(), Some("Bench"));
+        shell.msg("copydialog:accept");
+        assert_eq!(projects_in(&shell, &collection), ["Bench", "New project"]);
+    }
+}

@@ -38,8 +38,10 @@ reaches the other.
   name offered is that of the document, cut where it is too long for a folder,
   with the next free number when a project there has it, as in `Lamp (2)`. The
   new project goes into the collection of the document's own, which the row
-  names. A name no project can have says why above the buttons and `Copy`
-  stays grey. With no other project this row is chosen from the start.
+  names. A long collection name ends in an ellipsis to leave room for
+  typing. Its tip shows the whole name. A name no project can have says
+  why above the buttons and `Copy` stays grey. With no other project this
+  row is chosen from the start.
 - A project that can't be read, or that takes no change from this user, has
   a grey name. Choosing it says why above the buttons and `Copy` stays grey.
 
