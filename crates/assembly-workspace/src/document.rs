@@ -36,6 +36,7 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub struct KeptFields {
     numbers: BTreeMap<Number, String>,
+    joint: JointDialog,
     pattern: Option<PatternDialog>,
 }
 
@@ -616,6 +617,7 @@ impl AssemblyWorkspace {
         kept.before = self.explode.before;
         let fields = KeptFields {
             numbers: self.numbers.clone(),
+            joint: self.joint_dialog,
             pattern: self.pattern_dialog.clone(),
         };
         Some(Cancelled::new(cx.project, kept, fields))
@@ -644,6 +646,7 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.numbers = fields.numbers;
+        self.joint_dialog = fields.joint;
         self.pattern_dialog = fields.pattern;
         let empty = [SnapField::First, SnapField::Second]
             .into_iter()

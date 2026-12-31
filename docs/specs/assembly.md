@@ -313,7 +313,8 @@ Rules:
   while editing it.
 - A new second snap sets the axis to Y for edge and vertex snaps, Z
   otherwise, unless the axis was chosen. Switching the axis carries the
-  offset over to the new axis.
+  offset over to the new axis. Undo after Cancel keeps the chosen axis
+  and Flip even when the user picks a snap again.
 - A Planar joint slides a part in a plane, like Fusion's and Onshape's. The
   joint axis is the plane's normal. `Offset` is the gap along it, which
   every drag keeps, and two more fields hold the offsets along the other two

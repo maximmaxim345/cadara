@@ -64,6 +64,45 @@ fn undo_after_cancel_reopens_the_draft_with_its_typed_value_and_undo_step() {
 }
 
 #[test]
+fn undo_after_cancel_keeps_flip_and_axis_when_picking_the_socket_again() {
+    let archive = include_bytes!("data/baselines/ball-in-socket.cadara");
+    let data = serde_json::from_value(serde_json::json!("1debeb1b-9b1a-405b-9819-791cbcfe86b4"))
+        .expect("the assembly of the ball and socket");
+    let mut tab = WorkspaceHarness::import(archive, data);
+    tab.msg("view:iso");
+    tab.msg("fit");
+    tab.msg("editjoint:0");
+    tab.msg("flip");
+    tab.msg("jaxis:x");
+    let joint = |tab: &WorkspaceHarness| {
+        let DraftItem::Joint(joint) = draft(tab).unwrap().draft.item else {
+            panic!("the joint dialog is open");
+        };
+        joint
+    };
+    let chosen = joint(&tab);
+    let automatic = chosen.flip_as_drawn(&tab.built().occurrences).unwrap();
+    assert_ne!(chosen.flip, automatic);
+    assert_eq!(chosen.axis, assembly_module::joint::JointAxis::X);
+
+    tab.msg("cancel");
+    assert!(draft(&tab).is_none());
+    tab.msg("undo");
+    assert_eq!(joint(&tab), chosen);
+    tab.msg("clear:second");
+    assert!(joint(&tab).second.is_none());
+    // The point on the socket used to make the baseline.
+    tab.click_world([-9.68, 2.81, 12.66]);
+
+    let picked = joint(&tab);
+    assert_eq!(
+        picked.flip_as_drawn(&tab.built().occurrences),
+        Some(automatic)
+    );
+    assert_eq!((picked.flip, picked.axis), (chosen.flip, chosen.axis));
+}
+
+#[test]
 fn closing_the_tab_keeps_an_open_insert_draft_for_the_reopened_tab() {
     let mut assembly = WorkspaceHarness::assembly();
     assembly.msg("insertsrc:1");
