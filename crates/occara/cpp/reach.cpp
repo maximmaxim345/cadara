@@ -772,13 +772,15 @@ bool Shape::distance_within(const Shape &other, double reach, double *out) const
     return by_kernel();
   }
   search.compare_all(a, b);
-  // Last, as it takes long and solids that touch are found by then.
-  if (!search.found() || search.value() > reach) {
-    if (a.has_gap() || b.has_gap()) {
+  // Last, as it takes long and solids that touch are found by then. The boundaries of a solid and of
+  // one inside it can also lie within reach of each other.
+  if (!search.touches()) {
+    if (!a.has_gap() && !b.has_gap()) {
+      search.look_inside(a, b);
+      search.look_inside(b, a);
+    } else if (!search.found() || search.value() > reach) {
       return by_kernel();
     }
-    search.look_inside(a, b);
-    search.look_inside(b, a);
   }
   if (!search.found() || search.value() > reach) {
     return farther();

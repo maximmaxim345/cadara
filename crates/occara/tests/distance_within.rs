@@ -638,9 +638,13 @@ fn a_solid_inside_another_is_no_distance_away() {
     wasm_libc::init();
     let axis = PlaneAxis::new(&Point::origin(), &up());
     let around = Shape::cylinder(&axis, 9.0, 9.0).unwrap();
-    let inside = cube(1.0, 1.0, 4.0);
-    for (a, b) in [(&around, &inside), (&inside, &around)] {
-        assert_eq!(a.distance_within(b, REACH).unwrap().value, 0.0);
+    // The second lies 0.05 mm above the base.
+    for inside in [cube(1.0, 1.0, 4.0), cube(1.0, 1.0, 0.05)] {
+        for (a, b) in [(&around, &inside), (&inside, &around)] {
+            for reach in [REACH, 0.01, 0.1] {
+                assert_eq!(a.distance_within(b, reach).unwrap().value, 0.0, "{reach}");
+            }
+        }
     }
 }
 
