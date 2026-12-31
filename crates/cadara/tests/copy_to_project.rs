@@ -10,10 +10,8 @@ use std::path::Path;
 
 /// The shell without a project.
 fn no_projects() -> ShellHarness {
-    // A folder with something in it gets no example project.
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("copy-to-project");
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join("notes.txt"), "").unwrap();
+    // Each shell copies the same fixture. Writing it here would race with parallel copies.
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/no-example");
     let mut shell = ShellHarness::with_projects(&folder);
     shell.resize(1440.0, 900.0);
     shell
