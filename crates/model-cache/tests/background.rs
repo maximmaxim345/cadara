@@ -1079,11 +1079,12 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
 fn a_stop_builds_a_part_again_that_waits_for_the_walk_of_a_closed_draft() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
-    for i in 1..20_u32 {
+    // Long enough that the walk of the draft still runs when the other one waits for it.
+    for i in 1..60_u32 {
         f.cube(part, 3.0 * f64::from(i), u128::from(1 + 2 * i));
     }
     let plain = f.view();
-    f.open_depth_draft(part, uuid::Uuid::from_u128(40), 2.0);
+    f.open_depth_draft(part, uuid::Uuid::from_u128(120), 2.0);
     let drafted = f.view();
     let stuck = Arc::new(Stuck::default());
     stuck.first_away.store(true, Ordering::SeqCst);
@@ -1094,6 +1095,7 @@ fn a_stop_builds_a_part_again_that_waits_for_the_walk_of_a_closed_draft() {
     };
     let _ = cache.shown_ready(&drafted, part);
     while !named(&drafted) {
+        assert!(cache.building(part), "the walk ended before anyone looked");
         std::thread::yield_now();
     }
     let _ = cache.built_ready(&plain, part);
