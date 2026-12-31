@@ -32,7 +32,7 @@ pub enum View {
         eye: [f64; 3],
         up: [f64; 3],
     },
-    /// Straight onto the reference image of this step, with the image upright.
+    /// Straight onto the reference image of this step, with the image as its file has it.
     Image {
         image: Uuid,
     },

@@ -24,7 +24,7 @@ pub(super) fn schema() -> Tool {
         "description":untranslated("World XYZ directions toward the viewer and toward screen up. Use nonparallel vectors of length at least 0.000001."),
         "properties":{"eye":xyz,"up":xyz}});
     let onto = json!({"type":"object","additionalProperties":false,"required":["image"],
-        "description":untranslated("Look straight onto the reference image of this step, with the image upright."),
+        "description":untranslated("Look straight onto the reference image of this step, with the image as it is stored in the file. A phone photo can lie on its side."),
         "properties":{"image":{"type":"string","format":"uuid","not":{"const":uuid::Uuid::nil()}}}});
     let crop = json!({"type":"object","additionalProperties":false,"required":["center_mm","width_mm"],
         "description":untranslated("Center on a world point and set the horizontal span. Height follows the pixel aspect. Omit to fit."),
