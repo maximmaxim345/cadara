@@ -1,9 +1,10 @@
 //! Reference images in the picture of a Part, and the way from its pixels to a sketch.
-use super::{render, render_size, Fixture};
+use super::{claimed_png, design, render, render_size, Fixture};
 use assembly_module::{
     assembly::{AssemblyTransaction, InlinePart},
     AssemblyModule,
 };
+use desktop_mcp::policy::{Call, Tool};
 use image::RgbaImage;
 use modeling_module::{
     operation::{
@@ -391,6 +392,61 @@ fn a_suppressed_photo_is_gone() {
     );
     let (meta, _) = render(&f, doc, json!({})).unwrap();
     assert!(meta.get("images").is_none());
+}
+
+/// The answer to `options` when the person hides the image of [`STEP`].
+fn hidden(f: &Fixture, doc: DocumentId, options: &Value) -> String {
+    let mut args = json!({"grant":Uuid::new_v4(),"document":doc,"view":"top"});
+    args.as_object_mut()
+        .unwrap()
+        .extend(options.as_object().unwrap().clone());
+    let call = Call::parse("render", args).unwrap();
+    let Tool::Render(mut request) = call.tool().clone() else {
+        unreachable!()
+    };
+    request.hidden_images.insert(Uuid::from_u128(STEP));
+    let mut project = f.project().fork_replica(f.project().user());
+    let cache = model_cache::ModelCache::new(modules::kinds());
+    let tool = Tool::Render(request);
+    let refused = design::execute(&mut project, &tool, &cache, Default::default());
+    refused.unwrap_err().to_string()
+}
+
+#[test]
+fn a_picture_without_anything_in_it_says_why_no_image_shows() {
+    let only = |bytes: Vec<u8>, image: ReferenceImage| {
+        let mut f = Fixture::new();
+        let (doc, data) = f.document::<modeling_module::ModelingModule>();
+        place(&mut f, data, STEP, bytes, image);
+        (f, doc)
+    };
+    let flat = || on(SketchPlane::World(Plane::XY));
+    let why = |(f, doc): &(Fixture, DocumentId), options: Value| {
+        render(f, *doc, options).unwrap_err().to_string()
+    };
+    let fine = only(marked(), flat());
+    let straight = json!({"view":{"image":Uuid::from_u128(STEP)}});
+    for options in [json!({}), straight] {
+        let said = hidden(&fine.0, fine.1, &options);
+        assert!(said.contains("The person hides"), "{said}");
+    }
+    let said = why(&fine, json!({"view":"front"}));
+    assert!(said.contains("from its edge"), "{said}");
+    // Nothing is known of an image beside the crop.
+    let beside = json!({"crop":{"center_mm":[500,0,0],"width_mm":4}});
+    assert!(why(&fine, beside).contains("Check the crop"));
+
+    let clear = ReferenceImage {
+        opacity: 0.,
+        ..flat()
+    };
+    let said = why(&only(marked(), clear), json!({}));
+    assert!(said.contains("fully transparent"), "{said}");
+    let said = why(&only(vec![1, 2, 3], flat()), json!({}));
+    assert!(said.contains("can't be read"), "{said}");
+    let huge = claimed_png::claiming(22_000, 22_000);
+    let said = why(&only(huge, flat()), json!({}));
+    assert!(said.contains("22000 x 22000"), "{said}");
 }
 
 #[test]

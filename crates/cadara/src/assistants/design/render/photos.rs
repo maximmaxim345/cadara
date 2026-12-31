@@ -201,6 +201,33 @@ impl<'a> Photos<'a> {
         self.drawn.iter().map(picture).collect()
     }
 
+    /// Why no image shows in a picture seen along `axes` that shows nothing at all, empty when
+    /// there is nothing to say.
+    pub(super) fn why_none(&self, axes: DMat3) -> String {
+        let mut why = Vec::new();
+        if !self.hidden.is_empty() {
+            why.push(String::from(untranslated(
+                "The person hides a reference image here. Ask them to show it.",
+            )));
+        }
+        let problem = self.drawn.iter().find_map(Photo::problem);
+        if let Some(problem) = problem {
+            let image = untranslated("A reference image doesn't show.");
+            why.push(format!("{image} {problem}"));
+        }
+        if self.drawn.iter().any(|photo| photo.edge_on(axes)) {
+            why.push(String::from(untranslated(
+                "A reference image is seen from its edge. Set view to its step ID in image to look straight at it.",
+            )));
+        }
+        if self.drawn.iter().any(|photo| photo.opacity <= 0.0) {
+            why.push(String::from(untranslated(
+                "A reference image is fully transparent. Set images to outlines to see it.",
+            )));
+        }
+        why.join(" ")
+    }
+
     /// The PNG of `rgba`. A photo hardly compresses, so one that doesn't fit the reply takes
     /// slower compression and then coarser colors, only as coarse as it needs. Says whether it did.
     pub(super) fn encode(

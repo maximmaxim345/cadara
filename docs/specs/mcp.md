@@ -634,7 +634,8 @@ and `sketch_mm` is `{"at_top_left":[-60,40],"per_px_right":[0.15,0],"per_px_down
 Then it lies at -60 + 300 * 0.15 = -15 mm and 40 - 200 * 0.15 = 10 mm of the sketch.
 This holds in every view, crop and tile. A row has `edge_on` instead when the view
 runs along the plane of the image, and `problem` when its file is missing or
-can't be read.
+can't be read. A picture without anything in it is refused with the reason, such
+as a hidden image, one seen from its edge or a file that can't be read.
 
 Only images that show in the picture are read, at most 32 of them, so an unreadable
 file beside the crop or with an opacity of 0 has no `problem`. A file with more

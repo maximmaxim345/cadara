@@ -1,5 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "../../modeling-workspace/tests/common/claimed_png.rs"]
+mod claimed_png;
 #[path = "assistant_render/colors.rs"]
 mod colors;
 #[path = "../../model-cache/tests/common/mod.rs"]

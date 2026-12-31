@@ -250,6 +250,15 @@ impl Mesh {
     }
 }
 
+/// Why a picture is empty: what is known of its images, or else `usual`.
+fn nothing_shows(usual: &'static str, images: &str) -> Error {
+    if images.is_empty() {
+        return problem(usual);
+    }
+    let nothing = untranslated("Nothing shows in this picture.");
+    Error::Design(format!("{nothing} {images}"))
+}
+
 /// What to change when a picture takes too much work to draw.
 fn over_budget(over: OverBudget) -> Error {
     problem(match over {
@@ -323,9 +332,10 @@ pub(super) fn image(
         colors,
     )?;
     if mesh.indices.is_empty() && photos.is_empty() {
-        return Err(problem(untranslated(
-            "There are no visible surfaces. Inspect steps or items first.",
-        )));
+        return Err(nothing_shows(
+            untranslated("There are no visible surfaces. Inspect steps or items first."),
+            &photos.why_none(axes),
+        ));
     }
     let (width, height) = (request.width_px, request.height_px);
     let tile = request.tile.unwrap_or(Tile {
@@ -373,9 +383,10 @@ pub(super) fn image(
         )
         .map_err(over_budget)?;
     if request.tile.is_none() && !rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
-        return Err(problem(untranslated(
-            "No surfaces visible in this view. Check the crop and section direction.",
-        )));
+        return Err(nothing_shows(
+            untranslated("No surfaces visible in this view. Check the crop and section direction."),
+            &photos.why_none(axes),
+        ));
     }
     let (png, colors_reduced) = photos.encode(rgba, width, height)?;
     // center_mm always locates the returned PNG. Pixel rows run against up.
