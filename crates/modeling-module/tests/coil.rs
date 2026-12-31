@@ -96,6 +96,42 @@ fn a_long_thin_coil_shows_with_few_triangles_close_to_its_surface() {
 }
 
 #[test]
+fn a_cut_through_all_of_a_large_coil_makes_few_triangles() {
+    let mut pd = PersistentData::default();
+    let coil = Coil {
+        diameter: 300.0,
+        revolutions: 5.0,
+        ..spring(CoilSection::Circle, CoilSize::Pitch { pitch: 5.0 })
+    };
+    add(&mut pd, COIL, ModelingOperation::Coil(coil));
+    let whole = pd.build().shape.volume();
+    let plane = SketchPlane::World(Plane::XY);
+    let across = rect_sketch(plane, 700, (146.0, -4.0), (154.0, 4.0));
+    add(&mut pd, 500, ModelingOperation::Sketch(across));
+    let cut = Extrude {
+        extent: ExtrudeExtent::ThroughAll,
+        picked_mode: Some(ExtrudeMode::Subtract),
+        sketch_id: Uuid::from_u128(500),
+        owns_faces: false,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+        taper: 0.0,
+    };
+    add(&mut pd, 501, ModelingOperation::Extrude(cut));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.volume() < whole - 1.0);
+    let made = built
+        .shape
+        .faces()
+        .map(|f| f.triangle_count())
+        .sum::<usize>();
+    assert!(made < 300_000, "{made}");
+}
+
+#[test]
 fn a_coil_given_by_height_is_the_coil_given_by_its_pitch() {
     let by_pitch = built_coil(spring(CoilSection::Square, CoilSize::Pitch { pitch: 5.0 })).1;
     let by_height = built_coil(spring(

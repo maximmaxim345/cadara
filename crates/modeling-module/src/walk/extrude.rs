@@ -778,6 +778,15 @@ impl WalkState<'_> {
                     EndPlane::DATUM,
                 )
             }
+            ExtrudeExtent::ThroughAll
+                if e.mode() == ExtrudeMode::Subtract && !body_is_empty(&self.body) =>
+            {
+                let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
+                Ok(Reach::Span(ExtentSpan::TwoSided {
+                    start: reach,
+                    end: reach,
+                }))
+            }
             _ => Ok(Reach::Span(self.resolve_extent(extent, frame, regions)?)),
         }
     }
@@ -818,7 +827,7 @@ impl WalkState<'_> {
                 if body_is_empty(&self.body) {
                     return Err(ExtentError::NoBodyToPass);
                 }
-                let reach = self.body_reach(frame).ok_or(ExtentError::Unmeasured)?;
+                let reach = self.kept_reach(frame).ok_or(ExtentError::Unmeasured)?;
                 Ok(ExtentSpan::TwoSided {
                     start: reach,
                     end: reach,
@@ -878,14 +887,21 @@ impl WalkState<'_> {
     }
 
     /// A distance guaranteed to span the whole body from the sketch plane, `None` when the
-    /// body can't be meshed.
+    /// body can't be meshed. On a very large round body it depends on which faces were meshed
+    /// before, so only a tool that ends outside the body may take it.
     pub(super) fn body_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
-        let mut reach: f64 = 1.0;
-        for v in self.body.mesh().ok()?.vertices() {
-            let along = (point3(&v) - frame.origin).dot(&frame.normal);
-            reach = reach.max(along.abs() * 2.0);
+        self.body.triangulate_bounded(crate::VIEW_DEFLECTION).ok()?;
+        reach_of(&self.body, frame)
+    }
+
+    /// [`Self::body_reach`] from the triangles the kernel makes without a bound, for an extrude
+    /// whose result is that long. Where the body holds others it measures a copy. The body
+    /// gets triangles either way, since the kernel cuts a body with and without them apart in places.
+    fn kept_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
+        if self.body.triangulate_bounded(crate::VIEW_DEFLECTION).ok()? {
+            return reach_of(&self.body.deep_copy().ok()?, frame);
         }
-        Some(reach)
+        reach_of(&self.body, frame)
     }
 
     /// Builds tool solids from the regions `selection` picks in a sketch and combines them with the body.
@@ -1705,4 +1721,14 @@ pub(super) fn plane_square(
         .collect();
     let face = Face::from_wires(&Wire::new(&wire).ok()?, &[]).ok()?;
     Some(Shape::from_face(&face))
+}
+
+/// Twice how far the triangles of `body` reach from the sketch plane, `None` when it can't be meshed.
+fn reach_of(body: &Shape, frame: &ResolvedFrame) -> Option<f64> {
+    let mut reach: f64 = 1.0;
+    for v in body.mesh().ok()?.vertices() {
+        let along = (point3(&v) - frame.origin).dot(&frame.normal);
+        reach = reach.max(along.abs() * 2.0);
+    }
+    Some(reach)
 }

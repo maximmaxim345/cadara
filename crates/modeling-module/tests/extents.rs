@@ -1,9 +1,13 @@
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::move_body::MoveBody;
+use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{Delete, ModelingTransaction, PersistentData};
+use modeling_module::placement::Placement;
 use modeling_module::step_error::{ExtentError, ProfileError, WalkError};
 use modeling_module::topo::name::{
     CapSide, CurveFragmentKey, Fingerprint, FragmentStart, GeometryKey, NameTag, RefSelector,
@@ -366,4 +370,73 @@ fn up_to_next_stops_at_the_body() {
         (mass - (0.3 + 0.25)).abs() < 0.01,
         "column stops at the wall: {mass}"
     );
+}
+
+/// A ring of 970 mm so large that the view shows fewer triangles than the kernel makes. It is tilted, so
+/// that its highest point lies inside its face.
+fn tilted_ring() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let middle = Uuid::from_u128(11);
+    let round = Sketch {
+        plane: SketchPlane::World(Plane::XZ),
+        points: vec![(
+            middle,
+            SketchPoint {
+                pos: Point2D::new(485.0, 0.0),
+                fixed: true,
+            },
+        )],
+        entities: vec![(
+            Uuid::from_u128(12),
+            SketchEntity::Circle {
+                center: middle,
+                radius: 48.5,
+            },
+        )],
+        ..Sketch::default()
+    };
+    add(&mut pd, SKETCH1, ModelingOperation::Sketch(round));
+    let turned = Revolve {
+        sketch_id: Uuid::from_u128(SKETCH1),
+        axis: Some(Axis::world(WorldAxis::Z)),
+        angle: std::f64::consts::TAU,
+        mode: ExtrudeMode::Add,
+        owns_faces: false,
+        regions: RegionSelection::All,
+        extent: RevolveExtent::default(),
+    };
+    add(&mut pd, EXTRUDE1, ModelingOperation::Revolve(turned));
+    let tilt = MoveBody {
+        body: Some(pd.build().bodies[0].id.clone()),
+        pivot: [0.0; 3],
+        placement: Placement {
+            translation: [0.0; 3],
+            rotation_deg: [33.0, 21.0, 0.0],
+        },
+        align: None,
+    };
+    add(&mut pd, 201, ModelingOperation::Move(tilt));
+    pd
+}
+
+#[test]
+fn an_added_through_all_is_as_long_after_a_cut_through_all_of_a_very_large_body() {
+    let length = |cut: bool| {
+        let mut pd = tilted_ring();
+        let mut all = |x0: f64, sketch: u128, mode| {
+            let square = square(x0, x0, 1.0, sketch + 10);
+            add(&mut pd, sketch, ModelingOperation::Sketch(square));
+            let extrude = extrude_with(sketch, ExtrudeExtent::ThroughAll, mode);
+            add(&mut pd, sketch + 1, extrude);
+        };
+        if cut {
+            all(-0.5, 300, ExtrudeMode::Subtract);
+        }
+        all(3000.0, 400, ExtrudeMode::NewBody);
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        built.bodies.last().unwrap().shape.volume()
+    };
+    let (alone, after_cut) = (length(false), length(true));
+    assert!((alone - after_cut).abs() < 1e-6, "{alone}, {after_cut}");
 }
