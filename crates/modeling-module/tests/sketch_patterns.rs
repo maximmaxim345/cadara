@@ -581,6 +581,73 @@ fn count_expression_adds_copies() {
 }
 
 #[test]
+fn a_parameter_changes_both_pattern_counts_together() {
+    let mut sketch = Sketch::default();
+    sketch.points.push((
+        id(1),
+        SketchPoint {
+            pos: Point2D::new(0.0, 0.0),
+            fixed: false,
+        },
+    ));
+    sketch.entities.push((
+        id(11),
+        SketchEntity::Circle {
+            center: id(1),
+            radius: 1.0,
+        },
+    ));
+    let row = |direction, count| PatternRow {
+        direction,
+        count,
+        spacing: 5.0,
+    };
+    sketch.apply_change(SketchChange::SetPattern {
+        id: id(PATTERN),
+        pattern: SketchPattern::new(
+            vec![id(11)],
+            PatternKind::Linear {
+                first: row(X_AXIS, 2),
+                second: Some(row(Y_AXIS, 23)),
+            },
+        ),
+    });
+    let count = (PatternValue::Count, "n");
+    let second = (PatternValue::SecondCount, "25 - n");
+    for fields in [[count, second], [second, count]] {
+        let mut pd = slot_model(sketch.clone(), vec![]);
+        pd.apply(ModelingTransaction::SetParameter(Parameter::new("n", "2")));
+        let set = |(value, text): (PatternValue, &str)| ModelingTransaction::SetExpression {
+            step_id: id(SKETCH),
+            input: Input::SketchPattern {
+                pattern: id(PATTERN),
+                value,
+            },
+            expression: Some(Expression::new(text, Units::default())),
+            settled: None,
+        };
+        for field in fields {
+            pd.apply(set(field));
+        }
+        pd.apply(ModelingTransaction::SetParameter(Parameter::new("n", "23")));
+        let resolved = pd.resolve(&pd.steps()[0], &[]).unwrap();
+        let ModelingOperation::Sketch(wide) = resolved.operation else {
+            panic!("the step is a sketch");
+        };
+        assert_eq!(wide.entities.len(), 46);
+        assert!(wide
+            .entity(mixed_copy_id(id(PATTERN), id(11), 22))
+            .is_some());
+        assert!(wide
+            .entity(mixed_copy_id(id(PATTERN), id(11), 2 << 16))
+            .is_none());
+
+        pd.apply(set((PatternValue::SecondCount, "n")));
+        assert!(pd.resolve(&pd.steps()[0], &[]).is_err());
+    }
+}
+
+#[test]
 fn region_with_copies_as_holes_survives_a_count_decrease() {
     let sketch = plate_with_slots(3);
     let refs = slot_refs(&sketch, &[90.0]);

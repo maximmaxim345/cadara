@@ -7,12 +7,14 @@ use crate::number::words;
 use crate::number::{Input, Number};
 use crate::operation::sketch::{Sketch, SketchChange};
 use crate::operation::sketch_commit::followed_changes;
+use crate::operation::sketch_pattern::PatternValue;
 use crate::operation::sketch_solve::{converged_moves, solve_sketch, typed_moves};
 use crate::operation::sketch_text::{TextChange, TEXT_HEIGHT_HINT};
 use crate::operation::{ModelingOperation, Operation};
 use crate::step_error::InputError;
 use sketch_solver::SolveStatus;
 use std::borrow::Cow;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 impl PersistentData {
@@ -320,6 +322,53 @@ fn resolve_input(
 }
 
 impl Step {
+    /// When a count doesn't fit beside the old count of the other direction,
+    /// try their two expressions together. Returns the other input already applied.
+    fn resolve_counts(
+        &self,
+        input: Input,
+        operation: &mut ModelingOperation,
+        parameters: &Values<'_>,
+    ) -> Option<Input> {
+        let Input::SketchPattern { pattern, value } = input else {
+            return None;
+        };
+        let other = match value {
+            PatternValue::Count => PatternValue::SecondCount,
+            PatternValue::SecondCount => PatternValue::Count,
+            _ => return None,
+        };
+        let ModelingOperation::Sketch(sketch) = operation else {
+            return None;
+        };
+        let mut both = sketch.pattern(pattern)?.clone();
+        for field in [value, other] {
+            let key = Input::SketchPattern {
+                pattern,
+                value: field,
+            };
+            let (_, expression) = self.live_expressions().find(|(i, _)| **i == key)?;
+            let count = expression
+                .evaluate_with(field.number().unit(), parameters)
+                .ok()?;
+            if !field.accepts(count) {
+                return None;
+            }
+            field.set(&mut both.kind, count);
+        }
+        if !both.kind.fits() {
+            return None;
+        }
+        sketch.apply_change(SketchChange::SetPattern {
+            id: pattern,
+            pattern: both,
+        });
+        Some(Input::SketchPattern {
+            pattern,
+            value: other,
+        })
+    }
+
     /// Whether `to` can take the place of parameter `from` in the expressions of the step, see
     /// [`crate::expression::may_replace`].
     #[must_use]
@@ -332,9 +381,18 @@ impl Step {
     pub(crate) fn resolved(&self, parameters: &Values<'_>) -> (Cow<'_, Self>, Option<InputError>) {
         let mut resolved = Cow::Borrowed(self);
         let mut error = None;
+        let mut paired = HashSet::new();
         for (input, expression) in self.live_expressions() {
+            if paired.remove(input) {
+                continue;
+            }
             let operation = &mut resolved.to_mut().operation;
             if let Err(e) = resolve_input(input, expression, operation, parameters) {
+                // Preserve the order of successful builds, including placement of copies of copies.
+                if let Some(other) = self.resolve_counts(*input, operation, parameters) {
+                    paired.insert(other);
+                    continue;
+                }
                 error.get_or_insert(e);
             }
         }
