@@ -179,8 +179,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   removes it. A click on nothing changes nothing, a drag moves the camera
   as ever, a double click counts as one, and the selection from before is there again when the dialog
   closes. An Assembly picks its instances, a placed sub-assembly as one, and
-  leaves out those without a body. The row of a pattern picks all its copies
-  at once.
+  leaves out those without a body. Selecting a part inside a placed assembly
+  or clicking its row in the dialog picks the whole placed assembly.
+  The row of a pattern picks all its copies at once.
 - Picked parts are outlined in the view like the selection and their rows
   show selected. The part under the pointer, or under it in the Parts panel
   of a Part, lights up.

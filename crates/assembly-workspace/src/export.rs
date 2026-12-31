@@ -101,6 +101,12 @@ impl AssemblyWorkspace {
                 self.toggle_exported(cx, *id);
                 true
             }
+            Message::Row(RowMessage::SelectInside(path)) => {
+                if let Some(&instance) = path.first() {
+                    self.toggle_exported(cx, instance);
+                }
+                true
+            }
             Message::Row(RowMessage::SelectPattern(id)) => {
                 self.toggle_exported_copies(cx, *id);
                 true
@@ -159,8 +165,8 @@ impl AssemblyWorkspace {
         PartPicks::show(cx.viewport, picks);
     }
 
-    /// The instances selected as whole parts or by a face or edge, none while Measure takes the
-    /// picks or the assembly has one instance.
+    /// The instances selected directly, through an inner part or by a face or edge, none while
+    /// Measure takes the picks or the assembly has one instance.
     fn selected_to_export(&self, cx: &ViewCx<'_>) -> Vec<Uuid> {
         if self.analysis.measuring() || self.listed(cx).len() == 1 {
             return Vec::new();
@@ -179,6 +185,13 @@ impl AssemblyWorkspace {
             .selected_parts
             .iter()
             .copied()
+            .chain(
+                state
+                    .view
+                    .selected_inside
+                    .iter()
+                    .filter_map(|path| path.first().copied()),
+            )
             .chain(faces)
             .collect()
     }

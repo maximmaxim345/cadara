@@ -319,6 +319,34 @@ fn hidden(harness: &WorkspaceHarness) -> String {
 }
 
 #[test]
+fn picking_an_inner_part_for_print_or_export_picks_its_whole_assembly() {
+    let picked = |table: &WorkspaceHarness| {
+        table
+            .view_state()
+            .inbox
+            .part_picks
+            .clone()
+            .unwrap()
+            .instances
+    };
+    for tool in ["print", "export"] {
+        let mut table = table();
+        let gearbox = path(&table, [1, 1])[0];
+        open_list(&mut table, INNER);
+        table.msg("pickchoose:1");
+        table.msg(tool);
+        assert_eq!(picked(&table), [gearbox]);
+        table.msg("inside:1/1");
+        assert!(picked(&table).is_empty());
+        table.msg("inside:1/0");
+        assert_eq!(picked(&table), [gearbox]);
+        if tool == "export" {
+            assert_eq!(exported(&mut table), Some(2));
+        }
+    }
+}
+
+#[test]
 fn a_hidden_inner_part_is_out_of_picks_and_exports_of_its_assembly_only() {
     let mut table = table();
     assert_eq!(exported(&mut table), Some(5));
