@@ -101,8 +101,6 @@ struct App {
     preview_guards: workspace_kit::ui::recovery::PreviewGuards,
     /// Entry of the open title or toolbar menu whose submenu shows.
     menu_submenu: Option<usize>,
-    /// The window's held keys, also for tabs that missed a modifier change.
-    modifiers: iced::keyboard::Modifiers,
     /// What pixel scrolls come from, for every tab.
     scroll_input: modeling_workspace::viewport::gesture::ScrollInput,
     /// The length unit new documents start in.
@@ -265,6 +263,7 @@ impl Default for App {
 enum Message {
     /// The window has this many physical pixels per logical pixel.
     ScaleFactor(f32),
+    /// Other keys are held, which only the view on screen hears by itself.
     ModifiersChanged(iced::keyboard::Modifiers),
     /// A touchpad pinch on macOS changed the magnification by this much.
     #[cfg(target_os = "macos")]
@@ -511,7 +510,6 @@ impl App {
             shared: workspaces::kinds().shared(&library_state, &preview_guards),
             preview_guards,
             menu_submenu: None,
-            modifiers: iced::keyboard::Modifiers::empty(),
             scroll_input: library_state.scroll_input,
             new_document_length: library_state.new_document_length,
             touchpad_seen: false,
@@ -770,7 +768,7 @@ impl App {
             }
             #[cfg(debug_driver)]
             Message::OpenLamp => self.open_lamp(),
-            Message::ModifiersChanged(held) => self.modifiers = held,
+            Message::ModifiersChanged(held) => self.hold_modifiers(held),
             Message::ScaleFactor(scale_factor) => {
                 self.scale_factor = Some(scale_factor);
                 #[cfg(target_os = "linux")]

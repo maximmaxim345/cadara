@@ -245,7 +245,7 @@ impl Recognizer {
         self.modifiers
     }
 
-    /// Restores the window's modifiers after another tab received their changes.
+    /// Takes the keys held now, for a view that is not on screen and hears no events.
     pub const fn set_modifiers(&mut self, modifiers: Modifiers) {
         self.modifiers = modifiers;
     }
