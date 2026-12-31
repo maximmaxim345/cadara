@@ -671,6 +671,9 @@ pub struct Inbox {
     pub small_view_cube: bool,
     /// Whether the workspace shows a pick list for held presses, set by the application.
     pub pick_list_offered: bool,
+    /// Whether a double tap on a placed part goes to the application, and a held press or right
+    /// click on one opens its menu around the pick list, set by the application.
+    pub placed_menu: bool,
     /// Where the application asks the pick list to open on the next update.
     pub pick_list_at: Option<iced::Point>,
     /// The application builds its controls at touch density, so the pointer

@@ -65,6 +65,14 @@ pub enum ViewRequest {
     SelectionReplaced,
     /// The step a double tap outside sketch mode asks to open.
     OpenStep(Uuid),
+    /// The part a double tap asks to open while [`Inbox::placed_menu`] is set, as the instances
+    /// from the shown assembly down to it.
+    ///
+    /// [`Inbox::placed_menu`]: super::state::Inbox::placed_menu
+    OpenPlaced(Vec<Uuid>),
+    /// The press that opened the menu of a part came up away from where it went down and on no
+    /// entry of the pick list, for the application to run the action under it.
+    PlacedMenuReleased,
     /// The placement the manipulator drag's last move produced.
     ManipulatorMoved(Moved),
     /// The value the handle drag's last move produced.

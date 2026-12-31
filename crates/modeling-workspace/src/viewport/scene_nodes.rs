@@ -1017,8 +1017,10 @@ pub fn run(
                 }
             }
             GestureKind::LongPress => {
-                // A press held on a handle drags it once it moves.
-                if pick_list::offered(&state) && clear_at(&state, at, event.bounds) {
+                // A press held on a handle drags it once it moves. A right click has come up
+                // already, and the handles of a selected part must not hide its menu.
+                let clicked = state.inbox.placed_menu && !state.view.recognizer.holding();
+                if pick_list::offered(&state) && (clicked || clear_at(&state, at, event.bounds)) {
                     pick_list::open(&mut state, &sketches, picks, at, event.bounds);
                 }
             }
@@ -1052,6 +1054,11 @@ pub fn run(
                 let under = pick_list::candidates(&state, &sketches, picks, first, event.bounds);
                 if under.is_empty() {
                     state.fit_all();
+                } else if let Some(path) = pick_list::placed_under(&state, &under) {
+                    // Two clicks that add to the selection stay two clicks.
+                    if !gesture.modifiers.shift() && !gesture.modifiers.command() {
+                        state.outbox.replace(ViewRequest::OpenPlaced(path));
+                    }
                 } else if let Some(step) = under.iter().find_map(pick_list::PickCandidate::step) {
                     state.outbox.replace(ViewRequest::OpenStep(step));
                 } else {
