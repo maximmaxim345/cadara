@@ -1,4 +1,5 @@
 //! Typed sketch operations. All sketch coordinates are in the plane's local XY frame.
+use super::Exposure;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -145,7 +146,9 @@ impl Coordinate {
     }
 }
 
-crate::named::commands! { "action",
+crate::named::commands! {
+/// One sketch command without its fields.
+Action, "action",
 pub enum Edit {
     Create {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -310,7 +313,43 @@ pub enum Edit {
 }
 }
 
-crate::named::commands! { "kind",
+impl Action {
+    /// Every command states here whether an assistant may call it.
+    #[must_use]
+    pub const fn exposure(self) -> Exposure {
+        match self {
+            Self::Create
+            | Self::Dimension
+            | Self::Expression
+            | Self::Point
+            | Self::MovePoint
+            | Self::ReleaseFix
+            | Self::Rectangle
+            | Self::RoundProfile
+            | Self::RegularPolygon
+            | Self::Slot
+            | Self::Spline
+            | Self::SetCoordinate
+            | Self::Line
+            | Self::Circle
+            | Self::Arc
+            | Self::Ellipse
+            | Self::Construction
+            | Self::Keep
+            | Self::RemoveConstraint
+            | Self::Constrain
+            | Self::PlaceDimension
+            | Self::Plane
+            | Self::Offset
+            | Self::Trim
+            | Self::Extend => Exposure::Open,
+        }
+    }
+}
+
+crate::named::commands! {
+/// One geometric relation of [`Edit::Constrain`] without its fields.
+RelationKind, "kind",
 pub enum Relation {
     Horizontal {
         line: Target,

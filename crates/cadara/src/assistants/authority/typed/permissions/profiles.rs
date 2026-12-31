@@ -1,9 +1,10 @@
 //! History has no command or alias table. Read the dimensions of each new
 //! profile at its position in the batch and reproduce the authored geometry
 //! without building the Part. The live check compares the entire solved plan.
-use super::{Change, ModelingModule, Part, SketchEdit};
+use super::{Change, ModelingModule, Part};
 use desktop_mcp::policy::sketch_edit::{
-    self as wire, Coordinate::Millimeters as Position, Length::Millimeters as Size, Target,
+    self as wire, Coordinate::Millimeters as Position, Edit as SketchEdit,
+    Length::Millimeters as Size, Target,
 };
 use modeling_module::{
     free_curve::SAME_POINT,

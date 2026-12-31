@@ -23,6 +23,8 @@ mod geometry;
 mod patterns;
 #[path = "assistant_typed_access/profiles.rs"]
 mod profiles;
+#[path = "assistant_typed_access/undeclared.rs"]
+mod undeclared;
 
 // Deliberately corrupt a trusted plan after its domain checks. The production
 // authority must still enforce the requested document, module and group count.
@@ -31,8 +33,17 @@ pub mod design {
     pub mod batch {
         pub use super::super::actual::batch::{apply, dependents, expected, resolve, seed};
         use super::super::{actual, Error, ModelCache, Project, Value};
+        use design_tools::commands::Exposure;
         use desktop_mcp::policy::Operation;
         use project::{Change, DocumentId, ModuleRegistry};
+        /// Reserves the operation a test names so, whatever it does.
+        pub fn exposure(op: &Operation) -> Exposure {
+            if super::super::forged::output(op) == Some("reserved") {
+                Exposure::Reserved(super::super::undeclared::REASON)
+            } else {
+                actual::batch::exposure(op)
+            }
+        }
         pub fn plan_checked(
             project: &Project,
             reg: &ModuleRegistry,

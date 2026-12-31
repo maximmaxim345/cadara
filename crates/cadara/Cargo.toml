@@ -287,3 +287,7 @@ path = "tests/picks/main.rs"
 [[test]]
 name = "drag_scenarios"
 path = "tests/drag_scenarios/main.rs"
+
+[[test]]
+name = "assistant_command_effects"
+path = "tests/assistant_command_effects.rs"

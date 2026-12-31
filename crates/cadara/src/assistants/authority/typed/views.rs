@@ -4,7 +4,7 @@ use super::{
     AssemblyModule, Change, DocumentId, DrawingEdit as Edit, DrawingModule, ModelCache,
     ProjectView, Uuid,
 };
-use desktop_mcp::policy::drawing_edit::{base_view_id, Explosion};
+use desktop_mcp::policy::drawing_edit::Explosion;
 use drawing_module::{DrawingTransaction as Tx, Shows, ViewChange};
 use std::sync::Arc;
 
@@ -88,6 +88,8 @@ fn association(
             })
 }
 
+/// Beyond the declared sheets, views and fields: the exploded view exists in
+/// the model shown, and scale, place and every other value are the planned ones.
 pub(super) fn matches(
     view: &ProjectView,
     cache: &ModelCache,
@@ -99,67 +101,10 @@ pub(super) fn matches(
     let Some(doc) = view.open_document(document) else {
         return false;
     };
-    let Some(drawing) = doc.open_data_by_id::<DrawingModule>(doc.primary()) else {
-        return false;
-    };
-    let drawing = drawing.persistent;
-    let tx = |i: usize| group.get(i)?.transaction::<DrawingModule>().map(|(_, t)| t);
-    match edit {
-        Edit::SetExplosion { .. } => return association(view, drawing, edit, group),
-        Edit::StartSheet {
-            source_document, ..
-        }
-        | Edit::AddSheet {
-            source_document, ..
-        } => {
-            let Some(Tx::AddSheet(sheet)) = tx(0) else {
-                return false;
-            };
-            let Some(Tx::AddView {
-                sheet: page,
-                view: base,
-            }) = tx(1)
-            else {
-                return false;
-            };
-            let Shows::Model {
-                source,
-                explosion: None,
-                ..
-            } = base.shows
-            else {
-                return false;
-            };
-            let source_doc = DocumentId::from_uuid(*source_document);
-            if group.len() != 2
-                || sheet.id != seed
-                || *page != seed
-                || base.id != base_view_id(seed)
-                || drawing.sheet(seed).is_some()
-                || drawing.view(base.id).is_some()
-                || view.owner_of(source) != Some(source_doc)
-                || view
-                    .open_document(source_doc)
-                    .is_none_or(|d| d.primary() != source)
-            {
-                return false;
-            }
-        }
-        Edit::EditView {
-            sheet,
-            view: target,
-            ..
-        } => {
-            let Some((page, item)) = target.id().and_then(|id| drawing.view(id)) else {
-                return false;
-            };
-            if sheet.id() != Some(page.id) || !group.iter().all(|c| matches!(
-                c.transaction::<DrawingModule>(), Some((_, Tx::EditView { id, .. })) if *id == item.id
-            )) {
-                return false;
-            }
-        }
-        _ => return false,
+    if matches!(edit, Edit::SetExplosion { .. }) {
+        return doc
+            .open_data_by_id::<DrawingModule>(doc.primary())
+            .is_some_and(|drawing| association(view, drawing.persistent, edit, group));
     }
     // The layout sets the scale and center. A source change can also reset
     // the explosion. Compare every field write, in order, including omissions.

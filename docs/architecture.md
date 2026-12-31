@@ -3148,6 +3148,9 @@ The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
 one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
 Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
 The four editor guides can describe one action or a whole operation.
+A catalog row names the commands behind it, and the tool and access it
+serves follow from them. `desktop-mcp/tests/catalog_commands.rs` fails for
+an open command without a row and for a row without its command.
 For a constraint, the caller can ask for just one relation. That filters
 the generated schema and keeps its enclosing operation intact.
 The `schema` feature of `design-commands` derives the shapes from the Rust
@@ -3233,6 +3236,21 @@ These descriptions never read a project or identify a connection. Only
    on successive views of a private replica. It replays their transactions
    together and compares the resulting data and dependent diagnostics.
    `authority/typed.rs` checks the ordered groups before delivery.
+   It refuses a command `Action::exposure` reserves, which the schema and
+   discovery already leave out. `typed/permissions/effects.rs` then compares
+   each planned transaction with what `design_tools::effects::of` declares
+   for the command: the document, data, item, field and, where the command
+   states it, the value. The planner has no part in that comparison and a
+   transaction nobody declared is refused. The checks after it take only
+   the `Declared` group it hands out. They plan sketch commands, most solid
+   steps, parameters, new sheets and edited views again and compare every
+   write. They compare the size and the count of picks of a fillet, chamfer
+   or shell, rebuild overrides and exploded steps, and look up the picks
+   of joints. Three things stay the planner's word: the positions and joint
+   values an assembly solve writes, the plane and size of `through_hole`,
+   and the places, numbers and measures in a drawing outside new sheets and
+   edited views. For those the window only proves which items and fields
+   are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. A batch of literal Extrude changes keeps its separate
@@ -4197,7 +4215,10 @@ Construct an edit from `design_tools::commands`,
 check its inputs and resolve references against earlier results in the same
 document. Give the planner fresh IDs and the build for that project view.
 Apply its transactions to a private copy and rebuild before planning the
-next edit. The front end owns access, stale view checks, validation of the
+next edit. `design_tools::effects::of` says at most what the edit may write,
+and `effects::State` reads what a transaction does write, for a front end
+that does not trust its planner alone. The front end owns access, stale view
+checks, validation of the
 finished model and recording the accepted changes in the project.
 
 The sketch tool and the planner share the rectangle construction in
@@ -4262,7 +4283,13 @@ reserving space for the projected grid. The interactive workspace keeps
 its own scheduling and cancellation behavior.
 
 For a client of the open desktop app see section 3.15. Extend the MCP
-tool schema, the window's typed request and its allowed effect together.
+tool schema and the window's typed request together. A new editor command
+does not compile before it states its exposure in `design-commands`, its
+effects in `design-tools/src/effects` and, in `proven` of
+`typed/permissions.rs`, what the window has to compute again.
+`cadara/tests/assistant_command_effects.rs` runs each command once and
+smuggles undeclared writes into its plan, and
+`assistant_typed_access/undeclared.rs` sends one through the window.
 Register the schema in `server/tools.rs`, update the area's actions and
 guide, and record each limitation and its client test. Keep an explicit
 gap for a desktop command until the whole operation is available.

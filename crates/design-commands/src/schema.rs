@@ -32,10 +32,22 @@ fn concise(node: &mut Value) {
     }
 }
 
-fn operation<T: JsonSchema>(op: &str) -> Value {
+fn operation<T: JsonSchema>(op: &str, reserved: &[String]) -> Value {
+    let mut edit = inline::<T>();
+    without(&mut edit, reserved);
     json!({"type":"object","additionalProperties":false,"required":["op","document","edit"],
         "properties":{"op":{"const":op},"document":{"type":"string","format":"uuid"},
-        "as":{"type":"string","pattern":"^[a-zA-Z0-9_]{1,64}$"},"edit":inline::<T>()}})
+        "as":{"type":"string","pattern":"^[a-zA-Z0-9_]{1,64}$"},"edit":edit}})
+}
+
+/// Leave the named actions out of the schema of an edit.
+pub fn without(edit: &mut Value, actions: &[String]) {
+    if let Some(variants) = edit["oneOf"].as_array_mut() {
+        variants.retain(|variant| {
+            let name = variant["properties"]["action"]["const"].as_str();
+            name.is_some_and(|name| !actions.iter().any(|action| action == name))
+        });
+    }
 }
 
 /// Share a definition for repeated UUID-or-alias fields in a complete operation schema.
@@ -73,24 +85,34 @@ fn find_targets<'a>(node: &'a mut Value, target: &Value, fields: &mut Vec<&'a mu
     }
 }
 
+macro_rules! reserved {
+    ($commands:ident) => {
+        $commands::Action::ALL
+            .iter()
+            .filter(|action| !action.exposure().is_open())
+            .map(|action| action.name())
+            .collect::<Vec<_>>()
+    };
+}
+
 #[must_use]
 pub fn sketch() -> Value {
-    operation::<sketch_edit::Edit>("sketch_edit")
+    operation::<sketch_edit::Edit>("sketch_edit", &reserved!(sketch_edit))
 }
 
 #[must_use]
 pub fn part() -> Value {
-    operation::<part_edit::Edit>("part_edit")
+    operation::<part_edit::Edit>("part_edit", &reserved!(part_edit))
 }
 
 #[must_use]
 pub fn drawing() -> Value {
-    operation::<drawing_edit::Edit>("drawing_edit")
+    operation::<drawing_edit::Edit>("drawing_edit", &reserved!(drawing_edit))
 }
 
 #[must_use]
 pub fn assembly() -> Value {
-    operation::<assembly_edit::Edit>("assembly_edit")
+    operation::<assembly_edit::Edit>("assembly_edit", &reserved!(assembly_edit))
 }
 
 #[must_use]

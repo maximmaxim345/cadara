@@ -1,5 +1,5 @@
 //! Typed drawing inputs. An edit never supplies a measurement or a saved topology reference.
-use super::{Selection, SelectionKind};
+use super::{Exposure, Selection, SelectionKind};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -173,7 +173,9 @@ fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     T::deserialize(d).map(Some)
 }
 
-crate::named::commands! { "action",
+crate::named::commands! {
+/// One Drawing command without its fields.
+Action, "action",
 pub enum Edit {
     SetSheet {
         sheet: Target,
@@ -354,6 +356,32 @@ pub enum Edit {
         view: Target,
     },
 }
+}
+
+impl Action {
+    /// Every command states here whether an assistant may call it.
+    #[must_use]
+    pub const fn exposure(self) -> Exposure {
+        match self {
+            Self::SetSheet
+            | Self::SetTitle
+            | Self::AddNote
+            | Self::EditNote
+            | Self::DeleteNote
+            | Self::AddDimension
+            | Self::RepickDimension
+            | Self::EditDimension
+            | Self::ConfirmDimension
+            | Self::DeleteDimension
+            | Self::StartSheet
+            | Self::AddSheet
+            | Self::AddBase
+            | Self::AddSide
+            | Self::SetExplosion
+            | Self::EditView
+            | Self::DeleteView => Exposure::Open,
+        }
+    }
 }
 
 fn paper_point(at: [f64; 2]) -> bool {

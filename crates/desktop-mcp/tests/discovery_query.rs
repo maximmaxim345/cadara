@@ -4,7 +4,7 @@
 mod query;
 
 use desktop_mcp::policy::{Call, Error};
-use query::{parse, Query};
+use query::{input, parse, Query};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -196,4 +196,16 @@ fn a_misplaced_relation_never_falls_back_to_a_broader_query() {
             None
         );
     }
+}
+
+#[test]
+fn a_reserved_constrain_leaves_no_relation_to_ask_for() {
+    let with = input(&["sketch"], Some(&[json!("tangent")]));
+    assert_eq!(with["properties"]["relation"]["enum"], json!(["tangent"]));
+    let choices = |input: &Value| input["oneOf"].as_array().unwrap().clone();
+    let without = input(&["sketch"], None);
+    assert!(without["properties"].get("relation").is_none());
+    let left = choices(&without);
+    assert_eq!(left.len(), choices(&with).len() - 1);
+    assert!(!json!(left).to_string().contains("relation"));
 }

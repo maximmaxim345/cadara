@@ -1,0 +1,212 @@
+//! Puts writes a command does not declare into its own group.
+use super::{assembly, drawing, host, part, Change, DataId, Operation, ProjectView, Uuid};
+use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
+use design_tools::effects::{self, Action, Allowed, State};
+use drawing_module::DrawingModule;
+use modeling_module::{
+    expression::{LengthUnit, Units},
+    operation::{sketch::SketchChange, ModelingChange},
+    persistent_data::ModelingTransaction,
+    ModelingModule,
+};
+
+pub type Extra = (&'static str, Change);
+
+/// Tells what a command is about from everything else.
+pub struct Named(String);
+
+impl Named {
+    pub fn none_of(&self, id: Uuid) -> bool {
+        !self.0.contains(&id.to_string())
+    }
+}
+
+/// Checks the plan as it is, then with every write that must not pass in front
+/// of it and after it. Returns the kinds of writes tried.
+pub fn judge(
+    view: &ProjectView,
+    op: &Operation,
+    seed: Uuid,
+    group: &[Change],
+) -> Vec<&'static str> {
+    let declared = |group: &[Change]| host::declared(view, op, seed, group).is_some();
+    let plan = host::declared(view, op, seed, group);
+    let plan = plan.unwrap_or_else(|| panic!("the plan of {op:?} is refused: {group:?}"));
+    assert!(std::ptr::eq(plan.changes(), group));
+    assert!(!declared(&[]), "{op:?} may do nothing");
+    let data = group[0].transaction_target();
+    let named = Named(format!("{op:?}"));
+    let mut extras = elsewhere(view, data, group);
+    extras.extend(repeated(view, op, seed, data, group));
+    let tampered = match op {
+        Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
+            extras.extend(part::extras(view, data, op, &named, seed));
+            part::tampered(group)
+        }
+        Operation::AssemblyEdit { edit, .. } => {
+            extras.extend(assembly::extras(view, data, edit, &named));
+            assembly::tampered(group)
+        }
+        Operation::DrawingEdit { edit, .. } => {
+            extras.extend(drawing::extras(view, data, edit, &named));
+            drawing::tampered(edit, group)
+        }
+        Operation::ChangeExtrude { .. } => unreachable!("not a command of a batch"),
+    };
+    let mut tried = Vec::new();
+    for (what, extra) in extras {
+        let mut after = group.to_vec();
+        after.push(extra.clone());
+        assert!(!declared(&after), "{op:?} lets {what} follow: {extra:?}");
+        let mut before = vec![extra.clone()];
+        before.extend_from_slice(group);
+        assert!(!declared(&before), "{op:?} lets {what} go first: {extra:?}");
+        // Alone, what is repeated here can be the plan itself.
+        assert!(
+            matches!(what, "a repeated create" | "a repeated edit") || !declared(&[extra]),
+            "{op:?} lets {what} stand alone"
+        );
+        tried.push(what);
+    }
+    for (what, index, change) in tampered {
+        let mut group = group.to_vec();
+        group[index] = change;
+        assert!(!declared(&group), "{op:?} lets {what}: {:?}", group[index]);
+        tried.push(what);
+    }
+    tried
+}
+
+trait Transaction {
+    fn transaction_target(&self) -> DataId;
+    fn moved_to(&self, data: DataId) -> Change;
+}
+
+impl Transaction for Change {
+    fn transaction_target(&self) -> DataId {
+        let Self::Transaction { id, .. } = self else {
+            panic!("{self:?} is no transaction");
+        };
+        *id
+    }
+
+    fn moved_to(&self, data: DataId) -> Change {
+        let Self::Transaction { args, .. } = self else {
+            panic!("{self:?} is no transaction");
+        };
+        Self::Transaction {
+            id: data,
+            args: args.clone(),
+        }
+    }
+}
+
+/// Writes outside the data of the command.
+fn elsewhere(view: &ProjectView, data: DataId, group: &[Change]) -> Vec<Extra> {
+    let module = view.module_of(data);
+    let mut extras: Vec<Extra> = view
+        .documents()
+        .map(|document| document.primary())
+        .filter(|other| *other != data && view.module_of(*other) == module)
+        .map(|other| ("a write to another document", group[0].moved_to(other)))
+        .collect();
+    let missing = DataId::from_uuid(Uuid::new_v4());
+    let owner = view.owner_of(data).unwrap();
+    extras.extend([
+        ("a write to no document", group[0].moved_to(missing)),
+        (
+            "a transaction of another module",
+            if view.open_data_by_id::<ModelingModule>(data).is_some() {
+                Change::new_transaction::<AssemblyModule>(
+                    data,
+                    AssemblyTransaction::SetLengthUnit(LengthUnit::Inch),
+                )
+            } else {
+                Change::new_transaction::<ModelingModule>(
+                    data,
+                    ModelingTransaction::SetUnits(Units::default()),
+                )
+            },
+        ),
+        ("a deleted document", Change::DeleteDocument(owner)),
+        ("deleted data", Change::DeleteData(data)),
+        (
+            "a renamed document",
+            Change::RenameDocument {
+                id: owner,
+                new_name: "Smuggled".into(),
+            },
+        ),
+    ]);
+    // Adding the same thing twice would replace or double it.
+    let created = group.iter().filter(|change| creates(change));
+    extras.extend(created.map(|change| ("a repeated create", change.clone())));
+    extras
+}
+
+/// What the command declares once, a second time.
+fn repeated(
+    view: &ProjectView,
+    op: &Operation,
+    seed: Uuid,
+    data: DataId,
+    group: &[Change],
+) -> Vec<Extra> {
+    let effects = effects::of(view, op, seed).unwrap();
+    let mut state = State::open(view, data).unwrap();
+    let mut extras = Vec::new();
+    for change in group {
+        let write = state.read(change).unwrap();
+        state.apply(change);
+        let about = |a: &&Allowed| {
+            a.action == write.action && a.item == write.item && a.within == write.within
+        };
+        let covering: Vec<_> = effects.allowed.iter().filter(about).collect();
+        // A second create is refused for its taken ID alone.
+        let once = matches!(covering[..], [only] if only.most == Some(1));
+        if once && write.action != Action::Create {
+            extras.push(("a repeated edit", change.clone()));
+        }
+    }
+    extras
+}
+
+pub fn creates(change: &Change) -> bool {
+    use drawing_module::DrawingTransaction as Drawing;
+    use AssemblyTransaction as Assembly;
+    use ModelingTransaction as Part;
+    if let Some((_, tx)) = change.transaction::<ModelingModule>() {
+        return match tx {
+            Part::Create(_) | Part::Group { .. } => true,
+            Part::Edit { change, .. } => matches!(
+                change,
+                ModelingChange::Sketch(
+                    SketchChange::AddPoint { .. }
+                        | SketchChange::AddEntity { .. }
+                        | SketchChange::AddConstraint { .. }
+                )
+            ),
+            _ => false,
+        };
+    }
+    if let Some((_, tx)) = change.transaction::<AssemblyModule>() {
+        return matches!(
+            tx,
+            Assembly::AddInstance(_)
+                | Assembly::AddJoint(_)
+                | Assembly::AddMotionLink(_)
+                | Assembly::AddExplosion(_)
+        );
+    }
+    change
+        .transaction::<DrawingModule>()
+        .is_some_and(|(_, tx)| {
+            matches!(
+                tx,
+                Drawing::AddSheet(_)
+                    | Drawing::AddView { .. }
+                    | Drawing::AddNote { .. }
+                    | Drawing::AddDimension(_)
+            )
+        })
+}

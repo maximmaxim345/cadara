@@ -47,10 +47,62 @@ pub fn fields<'de, A: MapAccess<'de>>(
     })
 }
 
+/// Rename a variant the way Serde's `snake_case` does.
+pub fn snake(variant: &str) -> String {
+    let mut name = String::with_capacity(variant.len() + 4);
+    for (index, c) in variant.char_indices() {
+        if index > 0 && c.is_ascii_uppercase() {
+            name.push('_');
+        }
+        name.push(c.to_ascii_lowercase());
+    }
+    name
+}
+
 // Use a private Serde mirror so callers always reach the same tag checks,
 // even when calling Edit::deserialize directly. Describe the variants only
 // once. Both the derived parser and the public schema see the same fields.
+//
+// A leading name also lists the variants without their fields, so that each
+// variant can state what holds for the command as a whole.
 macro_rules! commands {
+    ($(#[$action_meta:meta])* $action:ident, $tag:literal, $(#[$meta:meta])* pub enum $ty:ident {
+        $(
+            $(#[$variant_attr:meta])*
+            $variant:ident { $($body:tt)* }
+        ),* $(,)?
+    }) => {
+        crate::named::commands! { $tag, $(#[$meta])* pub enum $ty {
+            $( $(#[$variant_attr])* $variant { $($body)* }, )*
+        } }
+
+        $(#[$action_meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum $action {
+            $($variant,)*
+        }
+
+        impl $action {
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+
+            /// The tag of the command on the wire.
+            #[must_use]
+            pub fn name(self) -> String {
+                crate::named::snake(match self {
+                    $(Self::$variant => stringify!($variant),)*
+                })
+            }
+        }
+
+        impl $ty {
+            #[must_use]
+            pub const fn action(&self) -> $action {
+                match self {
+                    $(Self::$variant { .. } => $action::$variant,)*
+                }
+            }
+        }
+    };
     ($tag:literal, $(#[$meta:meta])* pub enum $ty:ident {
         $(
             $(#[$variant_attr:meta])*

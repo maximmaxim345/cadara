@@ -32,9 +32,27 @@ static GROUPS: LazyLock<Vec<Group>> = LazyLock::new(|| {
         include_str!("../../catalog/drawing.json"),
         include_str!("../../catalog/files.json"),
     ]
-    .map(|source| serde_json::from_str(source).expect("the bundled capability groups are tested"))
+    .map(|source| {
+        let mut group: Group =
+            serde_json::from_str(source).expect("the bundled capability groups are tested");
+        group.actions.iter_mut().for_each(serve);
+        group
+    })
     .into()
 });
+
+/// A row that names editor commands is one a client reaches with a batch. The
+/// names tie the row to the commands in the tests. Clients read them from the
+/// operation schemas.
+fn serve(row: &mut Value) {
+    let Some(row) = row.as_object_mut() else {
+        return;
+    };
+    if row.remove("commands").is_some() {
+        row.insert("tool".into(), json!("batch"));
+        row.insert("requires".into(), json!("write"));
+    }
+}
 
 fn names() -> Vec<&'static str> {
     GROUPS.iter().map(|g| g.name.as_str()).collect()
@@ -55,39 +73,40 @@ fn relation_variants(schema: &mut Value) -> Option<&mut Vec<Value>> {
     schema["properties"]["edit"]["oneOf"][0]["properties"]["relation"]["oneOf"].as_array_mut()
 }
 
+/// The relations `constrain` takes, `None` while it is reserved.
+fn relations() -> Option<Vec<Value>> {
+    let mut constraint = action_schema(SKETCH, CONSTRAIN)?;
+    let variants = relation_variants(&mut constraint)?.iter();
+    let kinds = variants.map(|r| r["properties"]["kind"]["const"].clone());
+    Some(kinds.collect())
+}
+
 pub fn schema() -> Tool {
-    let groups = names();
-    let mut constraint = action_schema(SKETCH, CONSTRAIN).expect("the sketch editor has constrain");
-    let kinds = relation_variants(&mut constraint)
-        .expect("constrain lists the supported relations")
-        .iter()
-        .map(|r| &r["properties"]["kind"]["const"])
-        .collect::<Vec<_>>();
-    let input = json!({
-        "type":"object", "additionalProperties": false,
-        "properties":{
-            "group":{"type":"string","enum":groups},
-            "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
-            "guide":{"type":"string","enum":groups},
-            "action":{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":64},
-            "relation":{"type":"string","enum":kinds},
-            "tool":{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":64}
-        },
-        "oneOf":[
-            {"maxProperties":0},
-            {"required":["group"],"propertyNames":{"enum":["group","offset"]}},
-            {"required":["guide"],"maxProperties":1},
-            {"required":["guide","action"],"maxProperties":2},
-            {"required":["guide","action","relation"],"maxProperties":3,
-                "properties":{"guide":{"const":SKETCH},"action":{"const":CONSTRAIN}}},
-            {"required":["tool"],"maxProperties":1}
-        ]
-    });
+    let relations = relations();
+    let input = query::input(&names(), relations.as_deref());
+    let constraint = if relations.is_some() {
+        untranslated(
+            r#"For one constraint use {"guide":"sketch","action":"constrain","relation":"tangent"}. "#,
+        )
+    } else {
+        ""
+    };
+    let queries = untranslated("Static help. Use {} for groups, group with optional offset for actions and gaps, guide for steps and schemas, guide with action for one edit schema, or tool for its schema.");
+    let access = untranslated("Call status for current access.");
     Tool::new(
         NAME,
-        untranslated(r#"Static help. Use {} for groups, group with optional offset for actions and gaps, guide for steps and schemas, guide with action for one edit schema, or tool for its schema. For one constraint use {"guide":"sketch","action":"constrain","relation":"tangent"}. Call status for current access."#),
-        input.as_object().expect("the input schema is an object").clone(),
-    ).with_annotations(ToolAnnotations::new().read_only(true).destructive(false).open_world(false))
+        format!("{queries} {constraint}{access}"),
+        input
+            .as_object()
+            .expect("the input schema is an object")
+            .clone(),
+    )
+    .with_annotations(
+        ToolAnnotations::new()
+            .read_only(true)
+            .destructive(false)
+            .open_world(false),
+    )
 }
 
 fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {

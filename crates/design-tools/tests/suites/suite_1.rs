@@ -13,6 +13,8 @@ mod drawing_assembly;
 mod drawing_edit;
 #[path = "../drawing_layout.rs"]
 mod drawing_layout;
+#[path = "../effect_ids.rs"]
+mod effect_ids;
 #[path = "../part_patterns.rs"]
 mod part_patterns;
 #[path = "../part_solid_inputs.rs"]

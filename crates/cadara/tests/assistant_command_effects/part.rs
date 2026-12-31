@@ -1,0 +1,598 @@
+//! The commands on the steps, folders and parameters of a Part.
+use super::{
+    common::Fixture,
+    json,
+    smuggle::{Extra, Named},
+    Bench, Change, DataId, DocumentId, Operation, ProjectView, SubshapeKind, Uuid, Value,
+};
+use modeling_module::{
+    body::BodyId,
+    expression::{Expression, Parameter, Units},
+    number::{Input, Number},
+    operation::{
+        extrude::{ExtrudeChange, ExtrudeMode},
+        shell::Shell,
+        sketch::{Plane, Point2D, Sketch, SketchChange, SketchPlane, SketchPoint},
+        ModelingChange, ModelingOperation,
+    },
+    persistent_data::{
+        Create, Delete, ModelingTransaction as Tx, PersistentData, Rename, RenameBody, Reorder,
+        SetBodyMaterial,
+    },
+    ModelingModule,
+};
+
+/// Steps, a folder and a parameter no command names.
+const SKETCH: Uuid = Uuid::from_u128(900);
+const BAR: Uuid = Uuid::from_u128(901);
+const FOLDER: Uuid = Uuid::from_u128(902);
+const GUARD: &str = "guard";
+
+pub const SMUGGLED: &[&str] = &[
+    "a write to another document",
+    "a write to no document",
+    "a transaction of another module",
+    "a repeated create",
+    "a repeated edit",
+    "another new step",
+    "another deleted step",
+    "another renamed step",
+    "another suppressed step",
+    "another moved step",
+    "an edit of another step",
+    "a formula of another step",
+    "piece marks of another step",
+    "a new parameter",
+    "another parameter",
+    "a renamed parameter",
+    "a deleted parameter",
+    "other units",
+    "a new folder",
+    "another renamed folder",
+    "another dissolved folder",
+    "a moved folder",
+    "a body name",
+    "a material",
+    "a flat pattern",
+    "replaced references",
+    "a point of another sketch",
+    "a deleted curve of another sketch",
+    "a new point in another sketch",
+    "the plane of another sketch",
+    "another new sketch",
+    "a formula of another sketch",
+    "copies of another sketch",
+    "copies of a missing sketch",
+    // What the command says itself.
+    "another name",
+    "another ID for the new step",
+    "another feature",
+    "a new step in the middle",
+    "the opposite switch",
+    "another place in the timeline",
+    "another folder of steps",
+];
+
+fn part(view: &ProjectView, data: DataId) -> &PersistentData {
+    view.open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .persistent
+}
+
+/// Writes about the guards, which no command here names, and what no command
+/// writes at all.
+pub fn extras(
+    view: &ProjectView,
+    data: DataId,
+    op: &Operation,
+    named: &Named,
+    seed: Uuid,
+) -> Vec<Extra> {
+    let part = part(view, data);
+    let guard = |name: &str| part.parameters().iter().find(|p| p.name == name).cloned();
+    assert!(named.none_of(BAR) && named.none_of(SKETCH) && named.none_of(FOLDER));
+    let step = |id| part.steps().iter().find(|s| s.id == id).unwrap();
+    let new = Uuid::new_v4();
+    let create = |operation| {
+        Tx::Create(Create {
+            id: new,
+            before: None,
+            name: "Smuggled".into(),
+            operation,
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        })
+    };
+    let bar = BodyId {
+        step: BAR,
+        seed: None,
+        index: 0,
+    };
+    let draw = |change| Tx::Edit {
+        step_id: SKETCH,
+        change: ModelingChange::Sketch(change),
+    };
+    let derived = Uuid::new_v5(&seed, &1_u32.to_be_bytes());
+    let mut extras = vec![
+        ("another new step", create(step(BAR).operation.clone())),
+        ("another new sketch", create(step(SKETCH).operation.clone())),
+        (
+            "another deleted step",
+            Tx::Delete(Delete {
+                id: BAR,
+                name: String::new(),
+            }),
+        ),
+        (
+            "another renamed step",
+            Tx::Rename(Rename {
+                id: BAR,
+                new_name: "Smuggled".into(),
+            }),
+        ),
+        (
+            "another suppressed step",
+            Tx::Suppress {
+                step_id: BAR,
+                suppressed: true,
+            },
+        ),
+        (
+            "another moved step",
+            Tx::Reorder(Reorder {
+                id: BAR,
+                before: None,
+                folder: None,
+            }),
+        ),
+        (
+            "an edit of another step",
+            Tx::Edit {
+                step_id: BAR,
+                change: ModelingChange::Extrude(ExtrudeChange::SetTaper(0.1)),
+            },
+        ),
+        (
+            "a formula of another step",
+            Tx::SetExpression {
+                step_id: BAR,
+                input: Input::Number(Number::Depth),
+                expression: Some(Expression::new("2 mm", Units::default())),
+                settled: None,
+            },
+        ),
+        (
+            "piece marks of another step",
+            Tx::MarkPieces {
+                step_id: BAR,
+                marks: Vec::new(),
+            },
+        ),
+        (
+            "a new parameter",
+            Tx::SetParameter(Parameter::new("smuggled", "1 mm")),
+        ),
+        ("other units", Tx::SetUnits(Units::default())),
+        (
+            "a new folder",
+            Tx::Group {
+                id: new,
+                name: "Smuggled".into(),
+                steps: vec![BAR],
+            },
+        ),
+        (
+            "another renamed folder",
+            Tx::RenameFolder {
+                id: FOLDER,
+                new_name: "Smuggled".into(),
+            },
+        ),
+        (
+            "another dissolved folder",
+            Tx::Ungroup {
+                id: FOLDER,
+                name: String::new(),
+            },
+        ),
+        (
+            "a moved folder",
+            Tx::MoveFolder {
+                id: FOLDER,
+                before: None,
+                steps: vec![SKETCH, BAR],
+            },
+        ),
+        (
+            "a body name",
+            Tx::RenameBody(RenameBody {
+                id: bar.clone(),
+                new_name: "Smuggled".into(),
+            }),
+        ),
+        (
+            "a material",
+            Tx::SetBodyMaterial(SetBodyMaterial {
+                id: bar.clone(),
+                material: Some(new),
+            }),
+        ),
+        (
+            "a flat pattern",
+            Tx::SetFlatPattern {
+                body: bar,
+                pattern: None,
+            },
+        ),
+        (
+            "replaced references",
+            Tx::ReplaceReferences {
+                step_id: BAR,
+                replacements: Vec::new(),
+            },
+        ),
+        (
+            "a point of another sketch",
+            draw(SketchChange::MovePoint {
+                id: Uuid::from_u128(90_000),
+                pos: Point2D::new(1., 1.),
+            }),
+        ),
+        (
+            "a deleted curve of another sketch",
+            draw(SketchChange::DeleteEntity {
+                id: Uuid::from_u128(90_010),
+            }),
+        ),
+        (
+            "a new point in another sketch",
+            draw(SketchChange::AddPoint {
+                id: derived,
+                point: SketchPoint {
+                    pos: Point2D::new(0., 0.),
+                    fixed: false,
+                },
+            }),
+        ),
+        (
+            "the plane of another sketch",
+            draw(SketchChange::SetBase(SketchPlane::World(Plane::XZ))),
+        ),
+        (
+            "copies of a missing sketch",
+            Tx::Edit {
+                step_id: new,
+                change: ModelingChange::Sketch(SketchChange::SettleCopies),
+            },
+        ),
+        (
+            "a formula of another sketch",
+            Tx::SetExpression {
+                step_id: SKETCH,
+                input: Input::SketchOffset,
+                expression: None,
+                settled: None,
+            },
+        ),
+    ];
+    if let Some(guard) = guard(GUARD) {
+        extras.extend([
+            (
+                "another parameter",
+                Tx::SetParameter(Parameter {
+                    expression: Expression::new("9 mm", Units::default()),
+                    ..guard
+                }),
+            ),
+            (
+                "a renamed parameter",
+                Tx::RenameParameter {
+                    from: GUARD.into(),
+                    to: "smuggled".into(),
+                },
+            ),
+            (
+                "a deleted parameter",
+                Tx::DeleteParameter {
+                    name: GUARD.into(),
+                    value: None,
+                    settled: None,
+                },
+            ),
+        ]);
+    }
+    // Copies in any sketch follow a changed parameter.
+    let parameter = matches!(op, Operation::PartEdit { edit, .. }
+        if edit.action().name().ends_with("parameter"));
+    if !parameter {
+        extras.push(("copies of another sketch", draw(SketchChange::SettleCopies)));
+    }
+    if let Operation::SketchEdit { edit, .. } = op {
+        extras.extend(super::sketch::extras(part, edit, named));
+    }
+    let extras = extras.into_iter();
+    extras
+        .map(|(what, tx)| (what, Change::new_transaction::<ModelingModule>(data, tx)))
+        .collect()
+}
+
+/// The writes of a plan with one thing changed that the command itself states.
+pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
+    let mut tampered = Vec::new();
+    for (index, change) in group.iter().enumerate() {
+        let (data, tx) = change.transaction::<ModelingModule>().unwrap();
+        let mut add = |what, tx| {
+            let change = Change::new_transaction::<ModelingModule>(data, tx);
+            tampered.push((what, index, change));
+        };
+        match tx.clone() {
+            Tx::Create(c) => {
+                let mut other = c.clone();
+                other.name.push('2');
+                add("another name", Tx::Create(other));
+                let mut other = c.clone();
+                other.id = Uuid::new_v4();
+                add("another ID for the new step", Tx::Create(other));
+                let mut other = c.clone();
+                other.before = Some(SKETCH);
+                add("a new step in the middle", Tx::Create(other));
+                let mut other = c.clone();
+                other.folder = Some(FOLDER);
+                add("a new step in the middle", Tx::Create(other));
+                let mut other = c;
+                other.operation = match other.operation {
+                    ModelingOperation::Sketch(_) => ModelingOperation::Shell(Shell {
+                        thickness: 1.,
+                        faces: Vec::new(),
+                    }),
+                    _ => ModelingOperation::Sketch(Sketch::default()),
+                };
+                add("another feature", Tx::Create(other));
+            }
+            Tx::Rename(mut r) => {
+                r.new_name.push('2');
+                add("another name", Tx::Rename(r));
+            }
+            Tx::RenameFolder { id, mut new_name } => {
+                new_name.push('2');
+                add("another name", Tx::RenameFolder { id, new_name });
+            }
+            Tx::Suppress {
+                step_id,
+                suppressed,
+            } => add(
+                "the opposite switch",
+                Tx::Suppress {
+                    step_id,
+                    suppressed: !suppressed,
+                },
+            ),
+            Tx::Reorder(r) => {
+                let mut other = r.clone();
+                other.before = Some(BAR);
+                add("another place in the timeline", Tx::Reorder(other));
+                let mut other = r;
+                other.folder = Some(FOLDER);
+                add("another place in the timeline", Tx::Reorder(other));
+            }
+            Tx::Group { id, name, steps } => {
+                let mut more = steps.clone();
+                more.push(BAR);
+                add(
+                    "another folder of steps",
+                    Tx::Group {
+                        id,
+                        name: name.clone(),
+                        steps: more,
+                    },
+                );
+                add(
+                    "another name",
+                    Tx::Group {
+                        id,
+                        name: format!("{name}2"),
+                        steps,
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+    tampered
+}
+
+/// A cube beside the guards, which stand far away.
+pub fn fixture() -> (Bench, DocumentId, DataId) {
+    let mut f = Fixture::new();
+    f.part(0.);
+    let (doc, data) = f.part(5.);
+    f.bar(data, [500., 501.], 900, ExtrudeMode::NewBody);
+    f.modeling(data, Tx::SetParameter(Parameter::new(GUARD, "7 mm")));
+    f.modeling(
+        data,
+        Tx::Group {
+            id: FOLDER,
+            name: "Guards".into(),
+            steps: vec![SKETCH, BAR],
+        },
+    );
+    (Bench::new(f.project()), doc, data)
+}
+
+/// Moves on to another fixture, keeping what was seen so far.
+fn next(from: &mut Bench) -> DocumentId {
+    let (mut bench, doc, _) = fixture();
+    bench.ran = std::mem::take(&mut from.ran);
+    bench.refused = std::mem::take(&mut from.refused);
+    *from = bench;
+    doc
+}
+
+/// A sketch with a rectangle around a point of the plane.
+fn profile(bench: &mut Bench, doc: DocumentId, offset: f64, at: [f64; 2], size: f64) -> Uuid {
+    let sketch = bench.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"create","name":"Profile","plane":"xy","offset_mm":offset}),
+    );
+    bench.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"rectangle","sketch":sketch,"anchor":"center","xy_mm":at,"width_mm":size,"height_mm":size}),
+    );
+    sketch
+}
+
+fn body(bench: &mut Bench, doc: DocumentId, at: [f64; 2]) -> Uuid {
+    let sketch = profile(bench, doc, 0., at, 4.);
+    bench.run(
+        "part_edit",
+        doc,
+        json!({"action":"extrude","name":"Block","sketch":sketch,"mode":"new_body","depth_mm":3}),
+    )
+}
+
+pub fn run() -> Bench {
+    let (mut bench, doc, _) = fixture();
+    let b = &mut bench;
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+
+    let block = body(b, doc, [20., 20.]);
+    let tool = body(b, doc, [21., 21.]);
+    edit(
+        b,
+        doc,
+        json!({"action":"combine","name":"Cut","target_step":block,"tool_steps":[tool],"mode":"subtract","keep_tools":false}),
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"move","name":"Shift","body_step":block,"translation_mm":[1,0,0]}),
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"scale","name":"Grow","body_steps":[block],"factor":2,"center":"origin"}),
+    );
+
+    for pattern in [
+        json!({"action":"linear_pattern","name":"Row","axis":"x","count":3,"spacing_mm":10}),
+        json!({"action":"circular_pattern","name":"Ring","axis":"z","count":3,"angle_deg":180}),
+        json!({"action":"mirror","name":"Twin","plane":"yz"}),
+    ] {
+        let doc = next(b);
+        let mut pattern = pattern;
+        pattern["step"] = json!(body(b, doc, [20., 20.]));
+        pattern["source"] = json!("body");
+        edit(b, doc, pattern);
+    }
+
+    let doc = next(b);
+    let turned = profile(b, doc, 0., [20., 20.], 4.);
+    edit(
+        b,
+        doc,
+        json!({"action":"revolve","name":"Bend","sketch":turned,"mode":"new_body","axis":"x","angle_deg":180}),
+    );
+
+    let doc = next(b);
+    let sections = [
+        profile(b, doc, 0., [20., 20.], 4.),
+        profile(b, doc, 10., [20., 20.], 2.),
+    ];
+    edit(
+        b,
+        doc,
+        json!({"action":"loft","name":"Taper","sections":sections,"mode":"new_body"}),
+    );
+
+    let doc = next(b);
+    let path = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"create","name":"Path","plane":"xz"}),
+    );
+    let ends = [[20., 0.], [20., 15.]].map(|at| {
+        b.run(
+            "sketch_edit",
+            doc,
+            json!({"action":"point","sketch":path,"xy_mm":at}),
+        )
+    });
+    let line = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"line","sketch":path,"start":ends[0],"end":ends[1]}),
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"sweep","name":"Rod","mode":"new_body","path_sketch":path,"path":[line],"profile":{"kind":"round","diameter_mm":2}}),
+    );
+
+    let doc = next(b);
+    edit(
+        b,
+        doc,
+        json!({"action":"through_hole","name":"Bore","plane":"xy","centers_mm":[[5.5,0.5]],"diameter_mm":0.2}),
+    );
+
+    for (action, kind, picks, size) in [
+        ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
+        ("chamfer", SubshapeKind::Edge, "edges", "distance_mm"),
+        ("shell", SubshapeKind::Face, "faces", "thickness_mm"),
+    ] {
+        let doc = next(b);
+        let pick = b.pick(doc, &[], kind);
+        edit(
+            b,
+            doc,
+            json!({"action":action,"name":"Finish",(picks):[pick],(size):0.1}),
+        );
+    }
+
+    let doc = next(b);
+    let block = body(b, doc, [20., 20.]);
+    timeline(b, doc, block);
+    parameters(b, doc);
+    bench
+}
+
+fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
+    let first = Uuid::from_u128(2);
+    let folder = b.run(
+        "part_edit",
+        doc,
+        json!({"action":"group","steps":[Uuid::from_u128(1),first],"name":"Cube"}),
+    );
+    for edit in [
+        json!({"action":"number","step":block,"field":"depth","unit":"mm","value":5}),
+        json!({"action":"expression","step":block,"field":"depth","unit":"mm","expression":"2 * 3 mm"}),
+        json!({"action":"rename","step":block,"name":"Base"}),
+        json!({"action":"rename_folder","folder":folder,"name":"Start"}),
+        json!({"action":"ungroup","folder":folder}),
+        json!({"action":"suppress","step":block,"suppressed":true}),
+        json!({"action":"suppress","step":block,"suppressed":false}),
+        json!({"action":"reorder","step":first}),
+        json!({"action":"reorder","step":first,"before":block}),
+        json!({"action":"remove","step":block}),
+    ] {
+        b.run("part_edit", doc, edit);
+    }
+}
+
+fn parameters(b: &mut Bench, doc: DocumentId) {
+    let width = b.run(
+        "part_edit",
+        doc,
+        json!({"action":"add_parameter","name":"width","expression":"3 mm"}),
+    );
+    for edit in [
+        json!({"action":"edit_parameter","parameter":width,"expression":"4 mm"}),
+        json!({"action":"rename_parameter","parameter":width,"name":"breadth"}),
+        json!({"action":"remove_parameter","parameter":width}),
+    ] {
+        b.run("part_edit", doc, edit);
+    }
+}

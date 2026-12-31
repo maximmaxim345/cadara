@@ -142,7 +142,7 @@ fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Vec<Tx
     Ok(new.changes(sheet.id, &old, drawing))
 }
 
-const fn title_field(field: input::Field) -> TitleField {
+pub(crate) const fn title_field(field: input::Field) -> TitleField {
     match field {
         input::Field::Title => TitleField::Title,
         input::Field::Number => TitleField::Number,
