@@ -344,6 +344,48 @@ fn undo_and_redo_in_three_histories(setup: Setup) -> (usize, usize) {
     (whole, project.whole_replays())
 }
 
+/// Switching to and fro between branches goes on from the view each had last, over what was
+/// written on the others meanwhile, and shows what a replay from the start does.
+#[test]
+fn switching_back_to_a_branch_goes_on_from_its_last_view() {
+    let Setup {
+        reg, project, data, ..
+    } = setup();
+    let mut project = project.fork_replica(UserId::local());
+    let main = project.current_branch();
+    let variant = BranchId::new();
+    project.merge_branch(main, variant);
+    let check = |project: &Project| {
+        let from_start = project.fork_replica(UserId::local());
+        assert_eq!(
+            serde_json::to_value(project.create_view(&reg).unwrap()).unwrap(),
+            serde_json::to_value(from_start.create_view(&reg).unwrap()).unwrap()
+        );
+    };
+    for branch in [variant, main] {
+        project.switch_branch(branch);
+        check(&project);
+    }
+    let whole = project.whole_replays();
+    for round in 0..10 {
+        for (branch, num) in [(variant, 100), (main, 200)] {
+            project.switch_branch(branch);
+            check(&project);
+            edit(&mut project, &reg, data, num + round);
+            edit_user(&mut project, &reg, data, num + round);
+            check(&project);
+            project.undo();
+            check(&project);
+        }
+    }
+    assert_eq!(project.whole_replays(), whole);
+
+    // An import brings entries from before the last view of its target.
+    project.merge_branch(variant, main);
+    check(&project);
+    assert!(project.whole_replays() > whole);
+}
+
 /// By the rules of version 2 the views of Undos and Redos in the order of the changes go over
 /// the whole log once, across two data, user state, a new change and the changes of a peer.
 #[test]

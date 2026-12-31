@@ -632,7 +632,11 @@ impl Replay {
                 // all its entries, and no other session or import reads its walk while that entry
                 // is no import.
                 if !own {
-                    return false;
+                    if !(self.by_rules && self.turn_elsewhere(log, at)) {
+                        return false;
+                    }
+                    self.push(at, entry, None);
+                    return true;
                 }
                 let undo = matches!(entry.payload, LogPayload::Undo);
                 if let Some(reached) = self.walk(log, entry.session).push(at, entry) {
@@ -687,6 +691,34 @@ impl Replay {
         for at in reached + 1..self.plan.knew.len() {
             self.plan.knew[at] &= at >= passed && self.plan.marks[at].is_none();
         }
+    }
+
+    /// Marks what the Undo or Redo at `at` in the log, written on another branch, reaches, by the
+    /// rules of version 2. What this branch took from that session stays as it was then, so the
+    /// entry only goes from or comes back to those applied to project wide data. `false` where that
+    /// changes what the branch shows: the entry writes such data or is an import.
+    fn turn_elsewhere(&mut self, log: &[LogEntry], at: usize) -> bool {
+        let entry = &log[at];
+        let Some(reached) = self.walk(log, entry.session).push(at, entry) else {
+            return true;
+        };
+        let LogPayload::Changes(changes) = &log[self.order[reached]].payload else {
+            return false;
+        };
+        let mut targets = changes.iter().filter_map(rules::target);
+        if targets.any(|id| self.plan.wide.contains(&id)) {
+            return false;
+        }
+        let (clock, session) = self.plan.keys[reached];
+        let bits = self.plan.marks[reached].map_or(clock | BY_RULES, |mark| mark.0);
+        let bits = match entry.payload {
+            LogPayload::Undo => bits & !APPLIES_WIDE,
+            _ => bits | APPLIES_WIDE,
+        };
+        let applies = bits & (APPLIES_OTHER | APPLIES_WIDE) != 0;
+        self.plan.marks[reached] = applies.then_some((bits, session));
+        self.changed |= reached < self.len;
+        true
     }
 
     /// The mark of the entry at `key`, written by a session of the branch, when it applies.
