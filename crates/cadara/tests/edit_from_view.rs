@@ -134,15 +134,23 @@ fn paced(shell: &mut ShellHarness, presses: [[Event; 2]; 2], at: Point) {
         let now = start + step * std::time::Duration::from_millis(60);
         shell.view_event_at(event, at, now);
     }
-    shell.settle_page();
 }
 
 fn double_click_view(shell: &mut ShellHarness, at: Point) {
+    double_click_says(shell, at);
+}
+
+/// Double clicks in the view and returns the notice it brings, read before the lamp settles, which
+/// takes a busy machine longer than a notice stays.
+fn double_click_says(shell: &mut ShellHarness, at: Point) -> Option<String> {
     let moved = Event::Mouse(mouse::Event::CursorMoved { position: at });
     shell.view_event(&moved, at);
     let click = [mouse::Event::ButtonPressed, mouse::Event::ButtonReleased]
         .map(|event| Event::Mouse(event(Button::Left)));
     paced(shell, [click.clone(), click], at);
+    let says = shell.notice();
+    shell.settle_page();
+    says
 }
 
 fn double_tap_view(shell: &mut ShellHarness, at: Point) {
@@ -154,6 +162,7 @@ fn double_tap_view(shell: &mut ShellHarness, at: Point) {
         ]
     };
     paced(shell, [tap(at), tap(at + Vector::new(1.0, 2.0))], at);
+    shell.settle_page();
 }
 
 /// Lets the time of a long press pass while something is pressed.
@@ -739,10 +748,9 @@ fn a_part_of_a_copy_of_the_pedestal_edits_the_part_of_the_original() {
     right_click(&mut shell, at);
     assert!(shell.shows_text("Edits the original, Plinth in Pedestal"));
     shell.ui_key("Escape");
-    double_click_view(&mut shell, at);
+    let notice = double_click_says(&mut shell, at).expect("it says which part is edited");
     let place = shell.in_place().expect("the original is edited in place");
     assert_eq!((place.way.len(), place.way[0]), (2, original));
-    let notice = shell.notice().expect("it says which part is edited");
     assert!(
         notice.contains("Plinth in Pedestal #2 is a copy")
             && notice.contains("the original, Plinth in Pedestal."),

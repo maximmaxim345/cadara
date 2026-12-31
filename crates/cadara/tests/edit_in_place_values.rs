@@ -311,12 +311,13 @@ fn removing_an_inline_part_s_placement_ends_editing_in_place_and_keeps_its_draft
         assembly,
         assembly_module::assembly::AssemblyTransaction::RemoveInstance(ids[PLATE_2]),
     );
-    shell.settle();
-    assert_eq!(shell.in_place(), None);
+    // Read at once, as a notice stays for a moment only.
     assert_eq!(
         shell.notice().as_deref(),
         Some("Part 1 (2) was removed, so editing in place ended.")
     );
+    shell.settle();
+    assert_eq!(shell.in_place(), None);
     assert!(
         has(&shell, "debug dump kept draft: Part 1 under Part 1"),
         "{:#?}",

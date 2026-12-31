@@ -110,6 +110,15 @@ impl Lamp {
         self.shell.change_assembly(assembly, change);
         self.shell.settle();
     }
+
+    /// Checks that editing in place ended with the notice `says`, right after the change that
+    /// ended it, as a busy machine can settle the lamp for longer than a notice stays.
+    fn ended(&mut self, says: &str) {
+        assert_eq!(self.shell.notice().as_deref(), Some(says));
+        self.shell.settle();
+        assert_eq!(self.shell.tab_data(), Some(self.lamp));
+        assert_eq!(self.shell.in_place(), None);
+    }
 }
 
 fn close(a: iced::Point, b: iced::Point) -> bool {
@@ -194,11 +203,9 @@ fn removing_the_plinth_or_the_pedestal_ends_editing_and_keeps_the_draft() {
         } else {
             (lamp.pedestal.1, lamp.plinth.0, "Plinth")
         };
-        lamp.change(assembly, AssemblyTransaction::RemoveInstance(id));
-        assert_eq!(lamp.shell.tab_data(), Some(lamp.lamp));
-        assert_eq!(lamp.shell.in_place(), None);
-        let says = format!("{name} was removed, so editing in place ended.");
-        assert_eq!(lamp.shell.notice(), Some(says));
+        let change = AssemblyTransaction::RemoveInstance(id);
+        lamp.shell.change_assembly(assembly, change);
+        lamp.ended(&format!("{name} was removed, so editing in place ended."));
         assert!(lamp.draft_of_the_plinth(), "the draft waits in the Plinth");
     }
 }
@@ -233,10 +240,7 @@ fn another_assembly_in_place_of_the_pedestal_ends_editing_though_it_places_the_p
         let other = Instance { source, ..pedestal };
         table.apply_persistent(AssemblyTransaction::AddInstance(other), cb);
     });
-    lamp.shell.settle();
-    assert_eq!(lamp.shell.in_place(), None);
-    let says = "Pedestal was replaced, so editing in place ended.";
-    assert_eq!(lamp.shell.notice().as_deref(), Some(says));
+    lamp.ended("Pedestal was replaced, so editing in place ended.");
 }
 
 #[test]
@@ -250,10 +254,7 @@ fn deleting_the_pedestal_s_document_ends_editing_and_names_it() {
         let document = view.open_document(document).expect("it is there");
         document.delete(cb);
     });
-    lamp.shell.settle();
-    assert_eq!(lamp.shell.tab_data(), Some(lamp.lamp));
-    let says = "Pedestal was deleted, so editing in place ended.";
-    assert_eq!(lamp.shell.notice().as_deref(), Some(says));
+    lamp.ended("Pedestal was deleted, so editing in place ended.");
 }
 
 #[test]
