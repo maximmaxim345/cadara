@@ -254,7 +254,8 @@ only navigate once a pen was seen".
   and edges count only where the view shows them (a depth grid of the view
   taken when the box starts), and what the box takes draws hovered while
   it drags. With sections shown, a face or edge counts by the part the
-  sections keep. Edges behind a cap still count as shown.
+  sections keep. Edges behind a cap still count as shown. A box inside
+  a hole misses the surrounding sketch region unless it touches the rim.
 - The release selects what the box takes and replaces the selection. With
   Shift held it adds.
 - A box needs travel. A mouse press released within the slop is a click

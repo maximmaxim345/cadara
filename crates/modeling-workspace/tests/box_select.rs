@@ -268,6 +268,75 @@ fn counts(state: &ModelingViewportState) -> (usize, usize) {
 }
 
 #[test]
+fn a_crossing_box_inside_a_hole_takes_only_the_disk() {
+    use modeling_module::operation::sketch::ResolvedFrame;
+    use modeling_module::profile::build_profile;
+    use modeling_workspace::viewport::box_select::{BoxDrag, BoxMode};
+    use modeling_workspace::viewport::sketch_picks::VisibleSketch;
+
+    let ModelingOperation::Sketch(mut sketch) = slab().steps()[0].operation.clone() else {
+        panic!("the slab starts with its sketch")
+    };
+    let center = Uuid::from_u128(5);
+    sketch.points.push((
+        center,
+        SketchPoint {
+            pos: Point2D::new(0.5, 0.5),
+            fixed: false,
+        },
+    ));
+    sketch.entities.push((
+        Uuid::from_u128(15),
+        SketchEntity::Circle {
+            center,
+            radius: 0.25,
+        },
+    ));
+    let step_id = Uuid::from_u128(100);
+    let shown = VisibleSketch {
+        step_id,
+        profile: Arc::new(build_profile(step_id, &sketch)),
+        sketch,
+        files: Default::default(),
+        frame: ResolvedFrame::world(Plane::XY),
+    };
+    let view = View::new();
+    let crossing = |x| {
+        let at = view.screen(Vec3::new(x, 0.5, 0.0));
+        let offset = iced::Vector::new(5.0, -5.0);
+        let mut drag = BoxDrag::new(
+            at + offset,
+            BoxMode::Field(PickMode::Regions),
+            &view.state(),
+            &view.mesh,
+            std::slice::from_ref(&shown),
+            None,
+            BOUNDS,
+        );
+        drag.move_to(at - offset);
+        drag.picks.regions
+    };
+    let disk = shown
+        .profile
+        .regions
+        .iter()
+        .find(|r| r.holes.is_empty())
+        .unwrap();
+    let ring = shown
+        .profile
+        .regions
+        .iter()
+        .find(|r| !r.holes.is_empty())
+        .unwrap();
+    for (x, region) in [(0.5, disk), (0.9, ring)] {
+        let picks = crossing(x);
+        assert_eq!(picks.len(), 1);
+        assert_eq!(picks[0].1.key, region.key);
+    }
+    assert_eq!(crossing(0.75).len(), 2);
+}
+
+#[test]
 fn a_box_dragged_right_takes_only_the_faces_and_edges_the_view_shows() {
     let view = View::new();
     let (from, to) = view.around(20.0);

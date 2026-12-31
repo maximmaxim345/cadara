@@ -325,7 +325,7 @@ impl BoxDrag {
                         .faces
                         .iter()
                         .any(|f| crossed.get(*f as usize) == Some(&true))
-                    || (item.outline.len() > 2 && polygon_contains(&item.outline, center)));
+                    || item.contains(center));
             if !(window || crossed) {
                 continue;
             }
@@ -430,18 +430,27 @@ struct Item {
     shown: Vec<Vec2>,
     /// Its faces, whose shown cells a crossing box takes it by.
     faces: Vec<u32>,
-    /// Its outline, which a crossing box lying inside it takes it by.
-    outline: Vec<Vec2>,
+    /// A sketch region's outer loop followed by its holes.
+    loops: Vec<Vec<Vec2>>,
 }
 
 impl Item {
+    /// A crossing box can lie entirely inside a region without touching its boundary.
+    fn contains(&self, point: Vec2) -> bool {
+        let Some((outer, holes)) = self.loops.split_first() else {
+            return false;
+        };
+        let inside = |points: &[Vec2]| points.len() > 2 && polygon_contains(points, point);
+        inside(outer) && !holes.iter().any(|hole| inside(hole))
+    }
+
     const fn new(target: Target) -> Self {
         Self {
             target,
             span: None,
             shown: Vec::new(),
             faces: Vec::new(),
-            outline: Vec::new(),
+            loops: Vec::new(),
         }
     }
 }
@@ -869,7 +878,7 @@ fn sketch_items(
     }
 }
 
-/// The regions of a shown sketch, outlined by their outer loop, and its texts, each as one.
+/// The regions of a shown sketch, including their holes, and its texts, each as one.
 fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) {
     for text in &shown.profile.texts {
         let Some(first) = text.letters.regions.first() else {
@@ -896,17 +905,23 @@ fn region_items(items: &mut Vec<Item>, view: &Projector, shown: &VisibleSketch) 
         items.push(item);
     }
     for region in &shown.profile.regions {
-        let world: Vec<Vec3> = outline(&shown.profile, &region.outer)
-            .into_iter()
-            .map(|p| lift(&shown.frame, p))
-            .collect();
         let mut item = Item::new(Target::Region(
             shown.step_id,
             shown.profile.pick(region, region.probe),
         ));
-        item.span = span_of(view, world.iter().copied());
-        item.shown = samples(view, &world).map(|(_, at, _)| at).collect();
-        item.outline = world.iter().filter_map(|p| view.screen(*p)).collect();
+        for boundary in std::iter::once(&region.outer).chain(&region.holes) {
+            let world: Vec<Vec3> = outline(&shown.profile, boundary)
+                .into_iter()
+                .map(|p| lift(&shown.frame, p))
+                .collect();
+            if item.loops.is_empty() {
+                item.span = span_of(view, world.iter().copied());
+            }
+            item.shown
+                .extend(samples(view, &world).map(|(_, at, _)| at));
+            item.loops
+                .push(world.iter().filter_map(|p| view.screen(*p)).collect());
+        }
         items.push(item);
     }
 }
