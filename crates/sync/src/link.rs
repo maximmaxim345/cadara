@@ -138,7 +138,7 @@ pub struct Link {
     pub gone: BTreeSet<LogKey>,
 
     /// Entries received and not yet handed to the project, since a file of the first is missing,
-    /// with their share of the bytes they came in.
+    /// with what each takes: its share of the bytes of JSON they came in or its size in memory.
     pub queue: VecDeque<(LogEntry, usize)>,
     pub queue_bytes: usize,
     /// Entries handed to the project the other peer has not been told of.
@@ -222,13 +222,15 @@ impl Link {
     }
 
     /// Whether this peer keeps more for the other one than any app makes it keep: entries refused
-    /// and sessions met on this connection, or word of entries the other peer does not read.
+    /// and sessions met on this connection, by its host or its project, or word of entries the
+    /// other peer does not read.
     ///
     /// Everything else kept for a connection is bounded where it grows. A list that repeating a
     /// message makes longer is a set, so sending something again costs this peer nothing.
     pub fn is_overrun(&self) -> bool {
         let unread = self.fresh.len() + self.status.denied.len() + self.status.gone.len();
-        self.judged.remembered().max(unread) > MAX_REMEMBERED
+        let refused = self.judged.remembered().max(self.told_refused.runs());
+        refused.max(unread) > MAX_REMEMBERED
     }
 
     /// Follows the log, from which entries left: `before` is the key at each position before,

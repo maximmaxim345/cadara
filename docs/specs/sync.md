@@ -243,7 +243,7 @@ others may send:
 | The welcome, and a message naming one file | 1 KiB |
 | One unsaved value | 4 MiB |
 | Any other message, as JSON | 32 MiB, checked while it is inflated |
-| Entries sent and not yet answered | 4 MiB of JSON, or one entry above it |
+| Entries sent and not yet answered | 4 MiB of JSON, or one entry above it. Together 36 MiB at the receiver, each at its share of the JSON or its size in memory, whichever is more |
 | Runs of clocks in what one peer says it stored, holds and refused, together | 1,048,576 |
 | Entries it may say it let go | those this device's log holds |
 | Reasons for refusals kept | those of the host, for this device's own entries |
@@ -533,7 +533,8 @@ With several peers in memory, natively and on the web
     can't fit at all takes nobody's place, and the host isn't told.
 17. A viewer who reads nothing sends one entry over and over, refused or known,
     or makes the host ask for a file again and again (`memory.rs`): the host
-    grows by nothing. One who sends ever new entries is let go.
+    grows by nothing. One who sends ever new entries is let go, and so is one
+    whose small changes would wait behind a file that never comes.
 18. A host writes in the name of its guest and names a file of theirs, leaves
     that entry out of its summary, or waits until the guest hosts the project
     or a copy of it: nobody gets the file (`other_projects.rs`).

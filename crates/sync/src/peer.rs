@@ -614,7 +614,11 @@ impl Peer {
                 if entries.is_empty() {
                     return Err(LinkError::Broken("it sent a message of no changes"));
                 }
-                if link.queue_bytes + bytes > WINDOW + MAX_JSON {
+                // Small changes take more memory than their JSON.
+                let share = bytes / entries.len();
+                let sizes = entries.iter().map(|entry| share.max(entry.size()));
+                let sizes: Vec<usize> = sizes.collect();
+                if link.queue_bytes + sizes.iter().sum::<usize>() > WINDOW + MAX_JSON {
                     return Err(LinkError::Broken("it does not wait for an answer"));
                 }
                 self.note_said(entries.iter().any(|entry| {
@@ -622,12 +626,11 @@ impl Peer {
                     matches!(entry.payload(), LogPayload::NewSession { user, .. } if self.users.contains(user))
                         || self.is_own(entry.key().session)
                 }));
-                let share = bytes / entries.len();
                 let keys = entries.iter().map(LogEntry::key).collect();
                 link.theirs.stored.extend(keys)?;
-                for entry in entries {
-                    link.queue_bytes += share;
-                    link.queue.push_back((entry, share));
+                for (entry, size) in entries.into_iter().zip(sizes) {
+                    link.queue_bytes += size;
+                    link.queue.push_back((entry, size));
                 }
             }
             Message::Status(status) => {

@@ -232,3 +232,46 @@ fn requests_a_guest_does_not_read_take_no_memory_of_the_host() {
         assert!(grown < 32 << 10, "the host grew by {grown} bytes");
     }
 }
+
+/// The first change waits for a file that never comes, and the next ones for the first. Small
+/// changes take several times the bytes of memory that they take on the wire.
+#[test]
+fn changes_that_wait_for_a_file_take_bounded_memory_of_the_host() {
+    let _turn = TURN.lock();
+    let file = json!({ "AddAttachment": AttachmentId::of(b"x") });
+    for change in [
+        json!({ "CreateFolder": "/a" }),
+        json!({ "CreateFolder": "/a/b/c/d" }),
+        file,
+        json!({ "DeleteDocument": Uuid::nil() }),
+    ] {
+        let change = change.to_string();
+        let mut world = hosted(Access::Edit);
+        let entries = world.naming(1, &[AttachmentId::of(b"never sent")]);
+        world.put(0, 0, frames(ENTRIES, &json!(entries)));
+        world.pump(0, 0);
+        let before = HELD.load(Ordering::Relaxed);
+        for size in [31 * MIB, 4 * MIB] {
+            let mut entry = serde_json::to_value(&entries[1]).unwrap();
+            entry["lamport"] = (1_000_000 + size).into();
+            entry["payload"] = json!({ "Changes": "HERE" });
+            let list = vec![change.as_str(); size / (change.len() + 1)].join(",");
+            let entry = entry.to_string().replace("\"HERE\"", &format!("[{list}]"));
+            let sent = split(&packed(ENTRIES, format!("[{entry}]").as_bytes())[1..]);
+            drop((list, entry));
+            world.put(0, 0, sent);
+            while world.cables[0].errors[0].is_none()
+                && !world.cables[0].wire.borrow().to[0].is_empty()
+            {
+                world.pump(0, 0);
+            }
+        }
+        world.cables[0].wire.borrow_mut().to = Default::default();
+        let grown = HELD.load(Ordering::Relaxed).saturating_sub(before);
+        assert!(
+            grown < 80 * MIB,
+            "the host grew by {} MiB with {change}",
+            grown / MIB
+        );
+    }
+}
