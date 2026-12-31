@@ -38,7 +38,7 @@ use modeling_module::tool::sweep::SweepInput;
 const NONE: RegionSelection = RegionSelection::Regions(Vec::new());
 
 /// Every kind with nothing picked, with how many inputs it has and what it asks for first.
-fn new_steps() -> Vec<(Op, usize, Option<&'static str>)> {
+pub fn new_steps() -> Vec<(Op, usize, Option<&'static str>)> {
     let extrude = Extrude {
         regions: NONE,
         ..Extrude::default()

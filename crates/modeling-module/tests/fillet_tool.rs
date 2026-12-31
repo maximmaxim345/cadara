@@ -104,3 +104,49 @@ fn a_new_fillet_starts_with_the_last_radius_else_one_that_suits_the_part() {
     assert_eq!(started(None, Some(40.0)), 2.0);
     assert_eq!(started(None, None), 1.0);
 }
+
+#[test]
+fn a_changing_radius_follows_its_edges_and_starts_at_the_other_end() {
+    let part = cube();
+    let model = part.build();
+    let [front, back] = [[FRONT], [BACK]].map(|at| picked(&part, &at));
+    let mut held = Fillet::default();
+    fillet::take_edges(&mut held, FilletInput::Edges, front.clone());
+    let ends = model.radius_ends(&front).expect("one edge has two ends");
+    held.end = fillet::changing_end(&held, 0, ends[0].clone());
+    let end = held.end.clone().expect("it changes now");
+    assert_eq!((end.radius, &end.start), (held.radius, &ends[0]));
+    assert_eq!(
+        fillet::changing_end(&held, 0, ends[0].clone()),
+        None,
+        "it changes already"
+    );
+
+    let swapped = fillet::swapped_end(&held, 0, ends.clone(), &model).expect("it changes");
+    assert_eq!(swapped.start, ends[1]);
+    held.end = Some(swapped);
+    let back_again = fillet::swapped_end(&held, 0, ends.clone(), &model);
+    assert_eq!(back_again.expect("it changes").start, ends[0]);
+
+    let before = held.clone();
+    fillet::follow_ends(&mut held, &before, &model);
+    assert_eq!(held, before, "the edges are the same");
+    fillet::take_edges(&mut held, FilletInput::Edges, back.clone());
+    fillet::follow_ends(&mut held, &before, &model);
+    let start = held.end.expect("it still changes").start;
+    assert_eq!(model.radius_end_at(&back, &start), Some(0));
+    assert_eq!(model.radius_end_at(&front, &start), None);
+}
+
+#[test]
+fn a_new_radius_fits_beside_its_edges() {
+    let part = cube();
+    let model = part.build();
+    let mut new = Fillet::default();
+    let millimeters = Rounding::Millimeters;
+    fillet::take_edges(&mut new, FilletInput::Edges, picked(&part, &[FRONT]));
+    fillet::size_to_edges(&mut new, &model, Some(3.0), millimeters);
+    assert_eq!(new.radius, 3.0, "the last radius fits");
+    fillet::size_to_edges(&mut new, &model, Some(300.0), millimeters);
+    assert!(new.radius < 10.0, "{} on a cube of 10 mm", new.radius);
+}

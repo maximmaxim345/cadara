@@ -5,10 +5,12 @@ use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind, HoleTip};
 use modeling_module::operation::hole_size::{HoleFit, HoleSize, HoleStandard};
 use modeling_module::operation::on_cylinder::{AxisEnd, OnCylinder};
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::tool::hole::{self, ExtentChoice, ExtentKind, HoleType};
 use modeling_module::tool::sizes::Rounding;
+use uuid::Uuid;
 
 const TOP: [f64; 3] = [5.0, 5.0, 10.0];
 
@@ -179,4 +181,25 @@ fn a_pocket_lines_up_with_the_face_it_lands_on() {
     let round = shape(&dialog, HoleType::Simple);
     assert!(edit(&mut dialog, round));
     assert_eq!(drafted(&dialog).along, None);
+}
+
+#[test]
+fn a_hole_drills_at_one_kind_of_place_at_a_time() {
+    let part = cube();
+    let sketch = Uuid::from_u128(1);
+    let mut hole = on_top(&part, [3.0, 4.0, 10.0]);
+    hole::take_sketch_points(&mut hole, sketch, vec![Uuid::from_u128(100)]);
+    assert!(hole.centers.is_empty() && hole.is_placed());
+    assert_eq!(hole.plane, SketchPlane::default());
+
+    let plane = SketchPlane::World(Plane::XZ);
+    let centers = vec![Point2D::new(1.0, 2.0), Point2D::new(3.0, 4.0)];
+    hole::drill_through(&mut hole, plane.clone(), centers.clone());
+    assert_eq!((&hole.plane, &hole.centers), (&plane, &centers));
+    assert_eq!((hole.points.as_ref(), hole.drill), (None, None));
+    assert_eq!(hole.extent, ExtrudeExtent::ThroughAll);
+
+    hole::unplace(&mut hole);
+    assert!(!hole.is_placed());
+    assert_eq!(hole.plane, plane, "its plane stays for the next click");
 }

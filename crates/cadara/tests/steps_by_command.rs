@@ -13,6 +13,7 @@ use design_tools::part_edit;
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::RegionSelection;
 use modeling_module::operation::pattern::PatternSource;
+use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Step};
 use modeling_module::tool::inputs::StepInput;
@@ -195,7 +196,7 @@ fn a_shell_of_picked_faces_is_the_same() {
     part.click_world([15.0, 12.0, 20.0]);
     let (step, commanded) = both_picked(
         &mut part,
-        &["add:shell", "value:-3"],
+        &["add:shell", "value:3"],
         |faces| json!({"action": "shell", "faces": faces, "thickness_mm": 3}),
     );
     assert_eq!(step, commanded);
@@ -221,6 +222,108 @@ fn two_plates() -> WorkspaceHarness {
         }
     }
     part
+}
+
+/// A 60 x 40 x 20 mm block with a 10 x 10 mm rectangle under it on XY.
+fn block_over_a_sketch() -> WorkspaceHarness {
+    let mut part = fillets::block();
+    for message in ["add:sketch", "plane:xy", "tool:rect"] {
+        part.msg(message);
+    }
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(20.0, 20.0);
+    part.msg("finish");
+    part
+}
+
+#[test]
+fn an_extrude_is_the_same_in_every_mode() {
+    for (mode, wire) in [
+        ("emode:add", "add"),
+        ("emode:subtract", "subtract"),
+        ("emode:newbody", "new_body"),
+    ] {
+        let mut part = block_over_a_sketch();
+        let dialog = ["add:extrude", mode, "value:30", "value:taper_angle=4"];
+        let (step, commanded) = both(&mut part, &dialog, |part| {
+            json!({"action": "extrude", "sketch": part.steps()[2].id, "mode": wire,
+                "depth_mm": 30, "taper_deg": 4})
+        });
+        assert_eq!(picking_all(step), commanded, "{mode}");
+    }
+}
+
+/// The dialog drills into the face that was clicked, a command from a plane of the origin to both
+/// sides, so it needs no drill tip.
+#[test]
+fn a_through_hole_is_the_same_but_for_where_it_sits() {
+    let mut part = fillets::block();
+    part.click_world([15.0, 12.0, 20.0]);
+    let dialog = ["add:hole", "hextent:all", "value:diameter=8"];
+    let (mut step, commanded) = both(&mut part, &dialog, |_| {
+        json!({"action": "through_hole", "plane": "xy", "centers_mm": [[15, 12], [30, 12]],
+            "diameter_mm": 8})
+    });
+    let (ModelingOperation::Hole(hole), ModelingOperation::Hole(command)) =
+        (&mut step.operation, &commanded.operation)
+    else {
+        panic!("two holes");
+    };
+    assert!(matches!(hole.plane, SketchPlane::Face { .. }));
+    assert!(hole.drill.is_some() && command.drill.is_none());
+    assert_eq!((hole.centers.len(), command.centers.len()), (1, 2));
+    hole.plane = SketchPlane::World(Plane::XY);
+    hole.drill = None;
+    hole.centers.clone_from(&command.centers);
+    assert_eq!(step, commanded);
+}
+
+/// A small block inside two squares one above the other, 20 mm apart.
+fn block_between_squares() -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    let square = |part: &mut WorkspaceHarness, half: f64| {
+        part.msg("tool:rect");
+        part.click_sketch(-half, -half);
+        part.click_sketch(half, half);
+        part.msg("finish");
+    };
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    square(&mut part, 5.0);
+    for message in ["add:extrude", "value:10", "accept"] {
+        part.msg(message);
+    }
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    square(&mut part, 20.0);
+    for message in ["add:datum", "plane:xy", "value:20", "accept", "row:3"] {
+        part.msg(message);
+    }
+    part.msg("add:sketch");
+    square(&mut part, 19.0);
+    for message in ["view:iso", "fit", "escape"] {
+        part.msg(message);
+    }
+    part
+}
+
+#[test]
+fn a_loft_is_the_same_in_every_mode() {
+    for (mode, wire) in [
+        ("emode:add", "add"),
+        ("emode:subtract", "subtract"),
+        ("emode:newbody", "new_body"),
+    ] {
+        let mut part = block_between_squares();
+        part.msg("add:loft");
+        part.click_world([19.5, 0.0, 0.0]);
+        part.click_world([18.5, 0.0, 20.0]);
+        let (step, commanded) = both(&mut part, &[mode], |part| {
+            let [below, above] = [2, 4].map(|at| part.steps()[at].id);
+            json!({"action": "loft", "sections": [below, above], "mode": wire})
+        });
+        assert_eq!(step, commanded, "{mode}");
+    }
 }
 
 #[test]
