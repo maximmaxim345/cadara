@@ -321,17 +321,28 @@ thumbnail and an export, and also for a file the app wrote itself.
   `Stop` of a build leaves the step out at once, but its child reads on until it
   is done or its time is up, since another part may wait for the same file.
 - A file can give numbers no shape can have, such as after a number too large to
-  hold, or ones above 1e10 (in mm), with which a build can take all memory or
-  crash. The child looks at every number a solid holds: its points, curves and
-  surfaces of every kind, curves on surfaces, triangles and placements. A part of
-  the file with such a number is damaged. It comes in without its shape, and the
-  other parts as usual. The import and the step say which: "Damaged parts of the
-  file come in without a shape: Wheel, Axle. Export the file again from the
-  program it comes from." In an Assembly the damaged part is a Part document whose
-  step says that the file is damaged. A part placed nowhere, since a number of its
-  placement is such a one, is left out and named too. When every part is damaged,
-  the file is. The kernel's own check of a shape (`BRepCheck`) refuses no part,
-  since shapes that work well can fail it.
+  hold, or ones above 1e11 (in mm, which is 100,000 km), with which a build can
+  take all memory or crash. The largest map coordinates, those with the zone
+  number in front, reach 6.1e10. The limit is part of what saved projects rely
+  on (`saved-format.md` section 11). The child looks at every number a solid
+  holds: its points, curves and surfaces of every kind, curves on surfaces,
+  triangles and placements. A part of the file with such a number is damaged. It
+  comes in without its shape, and the other parts as usual. The import and the
+  step say which: "Parts of the file come in without a shape, as a number in
+  them is broken or beyond 100,000 km: Wheel, Axle. Move them closer to the
+  origin or export the file again in the program it comes from." In an Assembly
+  the damaged part is a Part document whose step fails with "Nothing can be
+  imported, as a number in the shape is broken or beyond 100,000 km. …". So does
+  the import of a file all of whose parts are damaged. The kernel's own check of
+  a shape (`BRepCheck`) refuses no part, since shapes that work well can fail
+  it.
+- A part or assembly whose placement holds such a number lies at the origin of
+  the assembly that places it, not turned, mirrored or scaled. The import and a
+  step for the whole file say so: "Parts of the file lie at the origin of their
+  assembly, as a number in their placement is broken or beyond 100,000 km:
+  Wheel. …". A step for that part alone never uses the placement. Placements
+  that only together lead beyond the limit leave the part without a shape in a
+  step for the whole file.
 - Up to four files are read at once, as long as together they need no more than a
   quarter of the memory of the computer, counting 64 MB and 12 times its size for
   each file, or what its last read took since the app started. One that needs more is
@@ -593,6 +604,13 @@ row menu in the Design tree. It asks for a STEP file, reads it like Part 2 with
   kept. Accept stays on, and nearly every pick of the part asks again.
 - A file that can't be read or holds no solids says so in the dialog, which goes
   on with the old file.
+- A part that was damaged in the old file ("A damaged file" in Part 2) keeps no
+  new file out. It has no faces to compare, so the dialog says "Damaged in the
+  file before, so not compared: Wheel. Steps and joints that use their faces or
+  edges say so and need a new pick." The body stays the same one when its part
+  name pairs it (below).
+- When the part is damaged in the new file, that one "can't be used", with the
+  reason.
 - When someone else replaces the file while the dialog is open, it compares
   again with what they left.
 - Two people replacing at once: the later change wins as a whole
@@ -620,8 +638,11 @@ part are compared once, when the file is replaced, and saved
   one from 2^31 on, above every position, drawn again while they would meet
   one the step has.
 - Bodies pair by the most kept faces, then by a part name only one of each file
-  has. A body keeps its `BodyId`, and with it its name and part number, also when
-  the face it was known by is gone (`BodyNames::seed`).
+  has. A body keeps its `BodyId`, and with it its name and part number, also
+  when the face it was known by is gone (`BodyNames::seed`). So a body that was
+  damaged in the old file is itself again in the repaired one. When several
+  bodies left over have the same part name, as those of one part do, or none,
+  nothing tells which is which, and they are new bodies.
 - A pick whose name is gone is repaired by its neighbors or its place with a
   warning and `Looks right`, else it asks for `Pick again` (`naming.md`).
 
@@ -672,6 +693,9 @@ the new file like Part 2, compares every part and shows:
   (`model_io::step_import::replace::Plan`). A paired part takes the new file as
   its own `Replace file…` would, also one whose file was replaced alone. A
   renamed part is one gone and one new.
+- Parts damaged in the old file or in the new one don't keep the others from
+  taking it. The dialog names both kinds. A file all of whose parts are damaged
+  is refused.
 - A part the user gave a file that names it differently keeps that file. The
   dialog lists it, "Plate keeps plate_v2.step", with a box to take the new file
   instead, off by default. When that part can't be compared, the box can be
