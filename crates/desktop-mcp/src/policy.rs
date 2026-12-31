@@ -176,6 +176,7 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
         sketch: Option<Uuid>,
+        step: Option<Uuid>,
         first: Option<Selection>,
         second: Option<Selection>,
     },

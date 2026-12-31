@@ -409,9 +409,13 @@ fn geometry_queries_require_consistent_units_of_selection_and_paging() {
         assert!(parse(json!({"query":query,"snapshot":snapshot,"offset":32})).is_ok());
     }
     assert!(parse(json!({"query":"regions","sketch":Uuid::new_v4()})).is_ok());
+    assert!(parse(json!({"query":"dependents","step":Uuid::new_v4()})).is_ok());
     assert!(parse(json!({"query":"measure","snapshot":snapshot,"first":pick})).is_ok());
     for bad in [
         json!({"query":"regions"}),
+        json!({"query":"dependents"}),
+        json!({"query":"dependents","step":Uuid::nil()}),
+        json!({"query":"dependencies","step":Uuid::new_v4()}),
         json!({"query":"edges","offset":32}),
         json!({"query":"measure","first":pick}),
         json!({"query":"properties","snapshot":snapshot,"first":pick}),

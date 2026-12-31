@@ -13,6 +13,8 @@ pub enum GeometryQuery {
     Regions,
     Lost,
     Dependencies,
+    /// The steps that build on one step, which goes wrong without it.
+    Dependents,
     Diagnostics,
     Measure,
     Properties,
@@ -26,6 +28,7 @@ pub(super) fn valid(tool: &Tool) -> bool {
         query,
         offset,
         sketch,
+        step,
         first,
         second,
     } = tool
@@ -54,6 +57,8 @@ pub(super) fn valid(tool: &Tool) -> bool {
         || !valid_path(path)
         || sketch.is_some_and(|id| id.is_nil())
         || (*query == GeometryQuery::Regions) != sketch.is_some()
+        || step.is_some_and(|id| id.is_nil())
+        || (*query == GeometryQuery::Dependents) != step.is_some()
     {
         return false;
     }

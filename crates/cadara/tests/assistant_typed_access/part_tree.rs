@@ -288,3 +288,40 @@ fn the_user_lays_another_body_flat_and_keeps_that() {
     part.window.undo_batch(key).unwrap();
     assert_eq!(sheets(&part), [(steps[3], 0.3, false)]);
 }
+
+#[test]
+fn an_assistant_reads_what_builds_on_a_step_before_it_is_removed() {
+    let mut f = common::Fixture::new();
+    let (doc, data) = f.part(0.);
+    // A bar of its own, then one that joins the cube.
+    f.bar(data, [10., 11.], 20, ExtrudeMode::NewBody);
+    f.bar(data, [0.5, 2.], 30, ExtrudeMode::Add);
+    let mut part = Part::new(&f, (doc, data));
+    let tree = part.part();
+    let id = |n: usize| tree.steps()[n].id;
+    let mut dependents = |step: Uuid| -> Vec<(Value, Value)> {
+        let read = json!({"document":doc,"query":"dependents","step":step});
+        let read = part.window.call("geometry", read).unwrap()["result"].clone();
+        assert!(read["next_offset"].is_null());
+        let items = read["items"].as_array().unwrap().iter();
+        items
+            .map(|item| (item["step"].clone(), item["direct"].clone()))
+            .collect()
+    };
+    // The last bar still has a body to add to without the cube.
+    assert_eq!(dependents(id(0)), [(json!(id(1)), json!(true))]);
+    assert!(dependents(id(5)).is_empty());
+    assert_eq!(dependents(id(4)), [(json!(id(5)), json!(true))]);
+    // It lists exactly the steps the question of the Design tree names.
+    for step in tree.steps() {
+        let named: Vec<_> = tree
+            .dependents(&[step.id])
+            .into_iter()
+            .map(|id| json!(id))
+            .collect();
+        let read: Vec<_> = dependents(step.id).into_iter().map(|(id, _)| id).collect();
+        assert_eq!(read, named, "{}", step.name);
+    }
+    let read = json!({"document":doc,"query":"dependents","step":Uuid::new_v4()});
+    assert_eq!(part.window.call("geometry", read), Err(Error::Stale));
+}

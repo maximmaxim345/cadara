@@ -23,6 +23,7 @@ struct Page {
     path: Box<[Uuid]>,
     query: GeometryQuery,
     sketch: Option<Uuid>,
+    step: Option<Uuid>,
     offset: usize,
 }
 
@@ -33,6 +34,7 @@ impl Page {
             path,
             query,
             sketch,
+            step,
             offset,
             ..
         } = tool
@@ -44,6 +46,7 @@ impl Page {
             path: path.clone().into_boxed_slice(),
             query: *query,
             sketch: *sketch,
+            step: *step,
             offset: *offset,
         })
     }
@@ -256,6 +259,7 @@ impl Geometry {
             GeometryQuery::Measure
                 | GeometryQuery::Properties
                 | GeometryQuery::Dependencies
+                | GeometryQuery::Dependents
                 | GeometryQuery::Diagnostics
         ) {
             return if keys.is_empty() {

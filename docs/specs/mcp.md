@@ -513,6 +513,9 @@ Use the returned `snapshot` for the next page of the same query, passing
 - List `bodies`, `faces`, `edges`, `vertices` or `datums`. Use `regions` with
   the `sketch` step ID to find closed profiles. Use `dependencies`, `lost`
   and `diagnostics` to investigate broken references and build failures.
+  Before you `remove` a step, read `dependents` with its `step` ID. It lists
+  the active steps that build on it, `direct` for those that read it
+  themselves. Suppressed steps are not listed.
   Each region has an interior point in sketch coordinates
   (`probe_sketch_mm`) and a count of `holes`. The point can be off center.
   Match these against the sketch before choosing an area.

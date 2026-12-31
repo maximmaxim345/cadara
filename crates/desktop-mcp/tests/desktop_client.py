@@ -659,6 +659,8 @@ async def part_tree_workflow(call, doc):
     before = await steps()
     ids = [row["step"] for row in before["result"]["items"]]
     sketch, solid = ids[:2]
+    dependents = await call("geometry", document=doc, query="dependents", step=sketch)
+    assert {"step": solid, "direct": True}.items() <= dependents["result"]["items"][0].items()
 
     # Two guide sketches make a folder that can move without breaking a feature.
     first, second = [op("sketch", doc, "create", name, name=name, plane="xy") for name in ("Low", "High")]
