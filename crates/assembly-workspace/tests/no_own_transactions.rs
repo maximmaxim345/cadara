@@ -3,7 +3,7 @@
 //! assembly or of a part named there.
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The changes the log keeps.
 const CHANGES: [&str; 7] = [
@@ -72,17 +72,25 @@ fn changes_in(code: &str) -> usize {
     names(code).iter().map(named).sum()
 }
 
+/// The files in `folder` and in the folders within it.
+fn files(folder: &Path) -> Vec<PathBuf> {
+    let listed = std::fs::read_dir(folder).expect("a folder of sources can be listed");
+    let paths = listed.map(|file| file.expect("a source can be listed").path());
+    let within = paths.flat_map(|path| {
+        if path.is_dir() {
+            files(&path)
+        } else {
+            vec![path]
+        }
+    });
+    within.collect()
+}
+
 #[test]
 fn no_change_is_built_outside_a_tool() {
     let sources = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let files = std::fs::read_dir(&sources).expect("the crate has sources");
     let mut found = BTreeSet::new();
-    for file in files {
-        let path = file.expect("a source can be listed").path();
-        assert!(
-            path.is_file(),
-            "{path:?} is a folder, which this test does not read"
-        );
+    for path in files(&sources) {
         let name = path.file_name().expect("a file has a name");
         let source = std::fs::read_to_string(&path).expect("a source can be read");
         let code = code(&source);

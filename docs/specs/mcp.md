@@ -733,7 +733,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane or a datum plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
 | `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or move, turn or scale bodies, change picked faces, add ribs, coils, threads, gears, lids and sheet metal, make patterns, place datum planes, axes and points and the person's reference images, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
-| `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
+| `assembly` | `assembly_edit` | Place whole documents, make Parts in the Assembly and place them again, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
 To model a part that an Assembly models itself, give `sketch_edit` and
@@ -758,6 +758,24 @@ part only, and one of a material everywhere.
 - Read picks with `geometry` and the `inline_part`. An edit of the Assembly
   earlier in the same batch puts them out of date, as the part can read what
   it changed. Read them again after it for the next batch.
+
+`create_inline` makes such a part, as `New part` in the panel does. It starts
+without a step and is placed once, at the `translation_mm` and `rotation_deg`
+given. The `id` of the result is its `inline_part` ID, and `instance` is the
+ID of that placement.
+
+- An alias on the command stands for the part. Later operations of the same
+  batch can pass it as `inline_part`, also to `place_inline` and
+  `rename_inline`, so one batch can make, model and place a part. A joint on
+  the first placement goes into a later batch, with the ID from the result.
+- While it has no body, the part is listed under `diagnostics` as the note
+  `empty_part`, not as an error. It can be placed again once it has one.
+- An Assembly takes 256 parts of its own this way.
+- Revert takes the part and its placement away. It is refused once anything
+  was modeled in the part, or a placement, a view in a Drawing or a comment
+  uses it, also when that was taken back since and Redo could bring it again.
+  Work on the part in a branch that isn't merged yet doesn't stop Revert and is
+  missing after the merge, as when the part is deleted in the app.
 
 A `datum` makes a plane, an axis or a point from the ordered `inputs` of its
 `kind`. An input is an origin plane or axis, an earlier datum, a line or
@@ -802,7 +820,9 @@ stands in for it, as the Flat pattern dialog says too.
 
 `rename_body` names one body. `set_material` gives 1 to 16 bodies a material
 the project has, and `remove_material` leaves them without one on purpose, also
-a body cut off or copied from one that has a material. Revert puts back what a
+a body cut off or copied from one that has a material. When only a merge brought
+the material, `set_material` also adds it to the project again as it is, so it
+stays with the bodies when that merge is undone. Revert puts back what a
 body had, also when it had no name or material of its own.
 
 Four commands change the materials all documents of the branch share, through
@@ -977,8 +997,8 @@ constrained, only a copy brings those of its original along and names them.
 - `text` writes letters along a line, an arc or a spline, and `edit_text`
   changes its fields. A new text starts at the left and is not turned.
   `notice` names letters the font lacks, or says that they were not checked
-  because the font is a file of the project. A turn or scale of such a text
-  needs `about`.
+  because the font file is missing or cannot be read. A turn or scale of such
+  a text needs `about`.
 
 For three holes in a row and a rounded corner:
 

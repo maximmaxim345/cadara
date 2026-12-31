@@ -211,7 +211,7 @@ pub fn plan_in(
     if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
         let library = materials::library_in(view).and_then(|id| materials::library(view, id));
         let made = bodies::assign(part, &model, library, edit)?;
-        return checked((part, &inputs.outer), &model, made);
+        return checked((part, &inputs.outer), &model, &inputs, made);
     }
     let new = New {
         part,
@@ -309,18 +309,18 @@ pub fn plan_selected(
             Edit::EditDatum { step, .. } => found_by(view, cache, data, id(step)?)?,
             _ => None,
         };
-        let inputs = datum::Inputs {
+        let read = datum::Inputs {
             model: earlier.as_ref().map_or(shown, Inspection::model),
             shown,
             pick: &pick,
         };
-        let made = datum::plan(part, &inputs, edit, seed)?;
-        return checked((part, new.outer), shown, made);
+        let made = datum::plan(part, &read, edit, seed)?;
+        return checked((part, new.outer), shown, new.inputs, made);
     }
     if let Edit::EditReferenceImage { step, .. } = edit {
         let earlier = found_by(view, cache, data, id(step)?)?;
         let made = image::plan(new, earlier.as_ref().map(Inspection::model), edit)?;
-        return checked((part, &inputs.outer), inspection.model(), made);
+        return checked((part, &inputs.outer), inspection.model(), &inputs, made);
     }
     match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. } => {

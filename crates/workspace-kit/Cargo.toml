@@ -38,6 +38,7 @@ view-lines.workspace = true
 scene.workspace = true
 occara.workspace = true
 project.workspace = true
+joining.workspace = true
 project-info.workspace = true
 storage.workspace = true
 texts.workspace = true

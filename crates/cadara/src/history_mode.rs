@@ -7,6 +7,7 @@
 
 mod branch_rows;
 mod follow;
+mod reading;
 mod review;
 mod timeline;
 
@@ -20,14 +21,19 @@ use crate::{home, App, Message};
 pub use branch_rows::ROWS_ID as BRANCH_ROWS;
 pub use branch_rows::{Shape, BUTTON as BRANCH_BUTTON};
 use follow::{Follow, Landing};
-use icara::theme::{ACCENT, DIMMED_INK, INK, TEXT_ROW, TEXT_SMALL};
+use icara::theme::{ACCENT_INK, DIMMED_INK, INK, TEXT_ROW, TEXT_SMALL};
+use iced::time::Duration;
 use iced::widget::{column, container, row, space, text};
 use iced::Length::Fill;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{
-    BranchId, Change, DataId, DocumentId, EntryDescription, EntryKind, History, LinePoint, LogKey,
-    ModuleRegistry, PointKind, Project, ProjectView, Relation, UserStateAt,
+    BranchId, Change, DataId, DocumentId, EntryDescription, EntryKind, History, LinePoint,
+    LogEntry, LogKey, ModuleRegistry, PointKind, Project, ProjectView, Relation, UserStateAt,
 };
+#[cfg(debug_driver)]
+pub use reading::Broken;
+pub use reading::Manner;
+use reading::{Read, Reading};
 pub use review::{MergeReview, ReviewMessage, KEY as REVIEW_KEY};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -58,14 +64,14 @@ const LEAVE: f32 = 126.0;
 const TAG_ROOM: f32 = 160.0;
 
 /// Time without a change after which the line breaks: work paused.
-const PAUSE: iced::time::Duration = iced::time::Duration::from_mins(30);
+const PAUSE: Duration = Duration::from_mins(30);
 /// How long one frame looks up what changes did before it stops after the one at hand.
-const WORDS_TIME: iced::time::Duration = iced::time::Duration::from_millis(4);
+const WORDS_TIME: Duration = Duration::from_millis(4);
 /// Marks on either side of the selected one whose words are looked up before it moves there.
 const NEAR: usize = 8;
 
 /// How long a drag rests on a point whose model is not kept before it builds.
-pub const REST: iced::time::Duration = iced::time::Duration::from_millis(120);
+pub const REST: Duration = Duration::from_millis(120);
 
 /// A copy of the project at a point with its view and its log's length before it took over what
 /// the last copy kept for the user.
@@ -86,6 +92,9 @@ pub enum HistoryMessage {
     /// Goes to the point of this index, for the debug driver.
     #[cfg(debug_driver)]
     Point(usize),
+    /// Keeps what is read of the history from landing, for the debug driver.
+    #[cfg(debug_driver)]
+    Hold(bool),
     /// Opens the gallery of the tools History allows, on Phone.
     Tools,
     /// Shows the line of this branch at its newest point.
@@ -149,7 +158,6 @@ pub struct Row {
 /// What the timeline shows of the log.
 struct Marks {
     list: project::BranchList,
-    entries: Arc<History>,
     points: Vec<Point>,
     rows: Vec<Row>,
 }
@@ -195,9 +203,16 @@ pub struct HistoryMode {
     since: usize,
     /// The tab's own workspace and viewport while the copy's show.
     present: Option<Present>,
-    /// Length of the project's log the points were made from.
+    /// The mark of the project's log the points were made from.
     log_mark: (u64, usize),
-    entries: Arc<History>,
+    /// What was read of that log. `None` until the first list is there: the present is the only
+    /// point then, on the row of the open branch.
+    read: Option<Arc<Read>>,
+    /// The list being read. The next one starts once it is there, where the log grew meanwhile.
+    reading: Option<Reading>,
+    /// How many items the open branch has left to review, by the list. None once some were settled,
+    /// until the next one counts them.
+    left: usize,
     /// The branch the project has open.
     open: BranchId,
     /// Includes the names of deleted branches whose marks survive on another row.
@@ -227,8 +242,6 @@ pub struct HistoryMode {
     back: Option<viewport::Viewport>,
     /// The picked branch has changes the open one lacks, for a merge to bring.
     unmerged: bool,
-    /// How many items the open branch has left to review.
-    left: usize,
     /// The open review of a merge, whose states show in place of the selected point.
     review: Option<Box<MergeReview>>,
     /// Whether the assistants' batch looked at last leaves something to revert.
@@ -253,7 +266,7 @@ impl HistoryMode {
     #[cfg(not(target_arch = "wasm32"))]
     fn assistant_change(&self) -> Option<LogKey> {
         let point = &self.points[self.selected];
-        let entry = self.entries.entry(point.position)?;
+        let entry = self.read.as_ref()?.entries.entry(point.position)?;
         (entry.user.is_some_and(crate::assistants::is_batch)
             && entry.branch == Some(self.open)
             && self.row().branch == self.open
@@ -275,6 +288,20 @@ impl HistoryMode {
         let back = crate::assistants::takes_back(&self.project, &reg, self.open, key);
         self.revertible.set(Some((key, back)));
         back
+    }
+
+    /// No list of the changes is there yet.
+    const fn waits(&self) -> bool {
+        self.read.is_none()
+    }
+
+    /// Says that the changes are being read, where the list on screen lacks some.
+    fn reading_text(&self) -> Option<&'static str> {
+        if self.waits() {
+            return Some(words::history_reading());
+        }
+        let slow = self.reading.as_ref().is_some_and(Reading::is_slow);
+        slow.then(words::history_reading_new)
     }
 
     /// The branch the selected point's row shows.
@@ -580,12 +607,8 @@ impl<'a> Names<'a> {
 
     /// The timeline of the tab: for each branch it shows the marks at which its data exists,
     /// then `Present` where the branch's newest change has no mark. Their words are pending.
-    /// `known` is the history of the project while its log is the same, as reading it takes long.
-    fn marks(self, branches: &[project::Branch], known: Option<Arc<History>>) -> Option<Marks> {
-        let entries = match known {
-            Some(entries) => entries,
-            None => Arc::new(self.show.project.history(self.show.reg).ok()?),
-        };
+    fn marks(self, branches: &[project::Branch], read: &Read) -> Option<Marks> {
+        let entries = &read.entries;
         let mut shown: Vec<_> = branches.iter().map(|branch| branch.id).collect();
         // Keep the open branch first even if another branch has the latest change.
         shown.sort_by_key(|branch| *branch != self.show.project.current_branch());
@@ -593,18 +616,21 @@ impl<'a> Names<'a> {
         let lines: Vec<_> = shown
             .iter()
             .zip(0..)
-            .map(|(branch, row)| rows_along(entries.line(self.show.data, *branch), row, &row_of))
+            .map(|(branch, row)| {
+                let line = read.lines.get(branch).cloned().unwrap_or_default();
+                rows_along(line, row, &row_of)
+            })
             .collect();
         let mut points: Vec<Point> = Vec::new();
         for (row, (branch, line)) in shown.iter().zip(&lines).enumerate() {
             let own = line.iter().filter(|(_, on)| *on == row);
-            points.extend(own.filter_map(|(at, _)| self.point(&entries, *at, row)));
+            points.extend(own.filter_map(|(at, _)| self.point(read, *at, row)));
             let last = line.last().map(|(at, _)| at);
             let newest = entries
                 .newest_on(*branch)
                 .unwrap_or_else(|| entries.entries().len().saturating_sub(1));
             if last.is_none_or(|last| last.position != newest) {
-                points.push(self.present(&entries, last, newest, *branch, row)?);
+                points.push(self.present(read, last, newest, *branch, row)?);
             }
         }
         points.sort_by_key(|point| (point.position, point.row));
@@ -635,14 +661,13 @@ impl<'a> Names<'a> {
             .collect();
         Some(Marks {
             list: self.list,
-            entries,
             points,
             rows,
         })
     }
 
-    fn point(&self, entries: &History, at: LinePoint, row: usize) -> Option<Point> {
-        let entry = entries.entry(at.position)?;
+    fn point(&self, read: &Read, at: LinePoint, row: usize) -> Option<Point> {
+        let entry = read.entries.entry(at.position)?;
         let kind = match at.kind {
             PointKind::Fork => timeline::Kind::Fork,
             PointKind::Merge(relation) => timeline::Kind::Merge {
@@ -658,7 +683,7 @@ impl<'a> Names<'a> {
             exists: true,
             position: at.position,
             kind,
-            words: self.words(entries, entry, kind, &[self.show.view], None),
+            words: self.words(read, entry, kind, &[self.show.view], None),
             pending: true,
             time: Some(entry.time),
             others_changed: false,
@@ -669,14 +694,15 @@ impl<'a> Names<'a> {
     /// the `last` change.
     fn present(
         &self,
-        entries: &History,
+        read: &Read,
         last: Option<&LinePoint>,
         newest: usize,
         branch: BranchId,
         row: usize,
     ) -> Option<Point> {
+        let entries = &read.entries;
         let words = last
-            .and_then(|last| self.point(entries, *last, row))
+            .and_then(|last| self.point(read, *last, row))
             .map_or_else(
                 || Words {
                     label: words::history_empty().into(),
@@ -704,9 +730,10 @@ impl<'a> Names<'a> {
         })
     }
 
-    /// What the change of `point` among `entries` did, by the names things had then and with the
+    /// What the change of `point` in what was `read` did, by the names things had then and with the
     /// numbers it set.
-    fn look_up(&self, entries: &History, point: &Point, last: &mut LastView) -> Option<Words> {
+    fn look_up(&self, read: &Read, point: &Point, last: &mut LastView) -> Option<Words> {
+        let entries = &read.entries;
         let entry = entries.entry(point.position)?;
         let mut right_after =
             |key| last.right_after(self.show.project, self.show.reg, point.branch, key);
@@ -727,16 +754,17 @@ impl<'a> Names<'a> {
             .chain(&before)
             .chain([self.show.view])
             .collect();
-        Some(self.words(entries, entry, point.kind, &views, numbers))
+        Some(self.words(read, entry, point.kind, &views, numbers))
     }
 
     /// What a start of a branch, a merge or an Undo or Redo of one did, `None` for other entries.
     fn branch_words(
         &self,
-        entries: &History,
+        read: &Read,
         entry: &EntryDescription,
         views: &[&Arc<ProjectView>],
     ) -> Option<Words> {
+        let entries = &read.entries;
         let (merge, verb) = match entry.kind {
             EntryKind::Merge { .. } => (entry, ""),
             EntryKind::Undo { target } => (entries.entry(target?)?, "Undo "),
@@ -761,7 +789,7 @@ impl<'a> Names<'a> {
         } else {
             format!("{verb}merge of {from}")
         };
-        let shown = entries.marks_on(self.show.data, into);
+        let shown = read.marks_on(self.show.data, into);
         let brought: Vec<_> = shown
             .iter()
             .filter(|mark| entries.brought(position).contains(&mark.position))
@@ -775,7 +803,7 @@ impl<'a> Names<'a> {
                     timeline::Kind::Used
                 };
                 let edit = entries.entry(one.position)?;
-                let what = self.words(entries, edit, kind, views, None);
+                let what = self.words(read, edit, kind, views, None);
                 format!("{short} · {}", what.label)
             }
             _ => format!("{short} · {} changes", brought.len()),
@@ -787,13 +815,14 @@ impl<'a> Names<'a> {
     /// `views` that holds them.
     fn words(
         &self,
-        entries: &History,
+        read: &Read,
         entry: &EntryDescription,
         kind: timeline::Kind,
         views: &[&Arc<ProjectView>],
         numbers: Option<NumbersSet>,
     ) -> Words {
-        if let Some(words) = self.branch_words(entries, entry, views) {
+        let entries = &read.entries;
+        if let Some(words) = self.branch_words(read, entry, views) {
             return words;
         }
         let lead = lead(entry, changed_by(entries, entry), kind, views);
@@ -1004,7 +1033,7 @@ fn rows_along(
 }
 
 /// The marks of the timeline as drawn.
-fn dots(entries: &History, points: &[Point]) -> Vec<timeline::Dot> {
+fn dots(read: Option<&Read>, points: &[Point]) -> Vec<timeline::Dot> {
     let mut before: Option<(SystemTime, Local)> = None;
     let mut pauses = 0;
     points
@@ -1029,24 +1058,24 @@ fn dots(entries: &History, points: &[Point]) -> Vec<timeline::Dot> {
                 new_day,
                 pending: point.pending,
                 row: point.row,
-                joins: joins(entries, points, point),
+                joins: read.and_then(|read| joins(read, points, point)),
             }
         })
         .collect()
 }
 
 /// The last of `points` on another row the merge at `point` took of its source.
-fn joins(entries: &History, points: &[Point], point: &Point) -> Option<usize> {
+fn joins(read: &Read, points: &[Point], point: &Point) -> Option<usize> {
     if !matches!(point.kind, timeline::Kind::Merge { .. }) {
         return None;
     }
-    let EntryKind::Merge { from, .. } = entries.entry(point.position)?.kind else {
+    let EntryKind::Merge { from, .. } = read.entries.entry(point.position)?.kind else {
         return None;
     };
-    let taken = entries.merge_history(point.position)?;
-    points.iter().rposition(|source| {
-        source.row != point.row && source.branch == from && taken.contains(&source.key)
-    })
+    let source = *read.joins.get(&point.position)?;
+    points
+        .iter()
+        .rposition(|of| of.row != point.row && of.branch == from && of.position == source)
 }
 
 /// A copy of `project` at `point`, taking over what `from` kept for the user past its first
@@ -1323,6 +1352,8 @@ impl App {
             }
             #[cfg(debug_driver)]
             HistoryMessage::Point(point) => self.pick_mark(index, point, false),
+            #[cfg(debug_driver)]
+            HistoryMessage::Hold(held) => self.history_manner.held = held,
             HistoryMessage::Timeline(timeline::Event::Scaled(scale)) => {
                 if let Some(history) = &mut self.tabs[index].history {
                     history.scale = scale;
@@ -1367,11 +1398,9 @@ impl App {
         if let Some(names) = Names::new(self, index) {
             let history = &mut *history;
             while let Some(at) = history.wanted() {
-                let words = names.look_up(
-                    &history.entries,
-                    &history.points[at],
-                    &mut history.last_view,
-                );
+                let words = history.read.as_ref().and_then(|read| {
+                    names.look_up(read, &history.points[at], &mut history.last_view)
+                });
                 history.put_words(at, words);
                 if iced::time::Instant::now() >= until {
                     break;
@@ -1399,35 +1428,29 @@ impl App {
         let data = self.tabs[index].data;
         let open = self.project.current_branch();
         let branches = self.project.branches(&self.reg).unwrap_or_default();
-        let Some(Marks {
-            list,
-            entries,
-            points,
-            rows,
-        }) = Names::new(self, index).and_then(|names| names.marks(&branches, None))
-        else {
+        let Some(reading) = self.start_reading(data, branches.clone()) else {
+            self.show_notice(words::history_unreadable().into());
             return;
         };
-        let Some(row) = rows.first().filter(|row| row.branch == open) else {
+        let Some(Names { list, .. }) = Names::new(self, index) else {
             return;
         };
-        let selected = present_of(row);
-        let Some((project, view, since)) =
-            copy_at(&self.project, &self.reg, &points[selected], None)
-        else {
+        let copy = self.project.read_only_at(&self.reg, None, USER_STATE);
+        let copy = copy.ok().and_then(|copy| taken_over(copy, &self.reg, None));
+        let Some((project, view, since)) = copy else {
             return;
         };
         let Some((workspace, viewport)) = read_only(&view, &self.model_cache, data) else {
             return;
         };
-        let dots = dots(&entries, &points);
+        let Some((row, present)) = self.present_alone(&list) else {
+            return;
+        };
         let scale = timeline::Scale {
             width: line_width(self.page()),
             ..timeline::Scale::default()
-        }
-        .reveal(selected, &dots);
+        };
         self.keep_export(index, true);
-        let left = self.items_left();
         let log_mark = self.log_mark();
         let tab = &mut self.tabs[index];
         tab.menu = None;
@@ -1435,7 +1458,7 @@ impl App {
         tab.viewport
             .state
             .with_plugin_state_mut(ModelingViewportState::release_pointer);
-        let present = Present {
+        let before = Present {
             document: tab.document,
             data: tab.data,
             workspace: std::mem::replace(&mut tab.workspace, workspace),
@@ -1444,28 +1467,29 @@ impl App {
         tab.history = Some(Box::new(HistoryMode {
             project,
             view,
-            taken: selected,
+            taken: 0,
             since,
-            present: Some(present),
+            present: Some(before),
             log_mark,
-            entries,
+            read: None,
+            reading: Some(reading),
+            left: 0,
             open,
             branches,
             list,
             route: 0,
-            rows,
-            points,
-            dots,
+            rows: vec![row],
+            dots: dots(None, std::slice::from_ref(&present)),
+            points: vec![present],
             found: HashMap::new(),
             last_view: LastView::default(),
             hovered: None,
-            selected,
-            follow: Follow::new(selected),
+            selected: 0,
+            follow: Follow::new(0),
             passing: None,
             carry: true,
             back: None,
             unmerged: false,
-            left,
             review: None,
             #[cfg(not(target_arch = "wasm32"))]
             revertible: std::cell::Cell::default(),
@@ -1478,6 +1502,7 @@ impl App {
         self.gallery = None;
         self.tool_search = None;
         self.with_workspace(WorkspaceState::enter);
+        self.land_list(index, self.history_manner.open);
     }
 
     /// Returns the tab at `index` to the present, its own workspace and viewport as History
@@ -1596,6 +1621,9 @@ impl App {
         if point == history.selected {
             return None;
         }
+        if let Some(reading) = &mut history.reading {
+            reading.at_present = false;
+        }
         let target = &history.points[point];
         let copy = if target.exists {
             Some(copy_at(
@@ -1654,11 +1682,17 @@ impl App {
         if self.active_doc != Some(index) {
             return;
         }
-        let changed = |history: &HistoryMode| history.log_mark != self.log_mark();
-        if !reviewing && self.tabs[index].history.as_deref().is_some_and(changed) {
-            self.show_lines(index, false);
-        }
         if !reviewing {
+            let behind = self.tabs[index].history.as_deref().is_some_and(|history| {
+                history.reading.is_some() || history.log_mark != self.log_mark()
+            });
+            if behind {
+                self.show_lines(index, false);
+            }
+            // The list can be one no timeline shows, which leaves History.
+            if self.tabs[index].history.is_none() {
+                return;
+            }
             self.look_up_words(index);
         }
         let width = line_width(self.page());
@@ -1718,34 +1752,209 @@ impl App {
         }
     }
 
-    /// How many items the open branch has left to review.
-    fn items_left(&self) -> usize {
+    /// The row of the open branch with nothing but the present, for a timeline whose changes are
+    /// not read yet.
+    fn present_alone(&self, list: &project::BranchList) -> Option<(Row, Point)> {
         let open = self.project.current_branch();
-        let items = self.project.review_items(&self.reg, open);
-        items.map_or(0, |items| items.len())
+        let present = Point {
+            key: self.project.log().iter().map(LogEntry::key).max()?,
+            branch: open,
+            row: 0,
+            exists: true,
+            position: self.project.log_len() - 1,
+            kind: timeline::Kind::Present,
+            words: Words {
+                label: words::history_present().into(),
+                short: words::history_present().into(),
+            },
+            pending: false,
+            time: None,
+            others_changed: false,
+        };
+        let row = Row {
+            branch: open,
+            name: list
+                .name(open)
+                .unwrap_or_else(|| words::history_deleted())
+                .into(),
+            marks: timeline::Row {
+                line: vec![0],
+                from: None,
+            },
+        };
+        Some((row, present))
     }
 
-    /// Rebuilds the timeline after a log change, keeping the route where it still exists.
-    /// After settling an item at the open branch's present, follow that present. A new
-    /// choice can move it past the fork, off the route we took to get there.
+    /// Shows the present as it is now in the tab at `index`, whose changes are not read yet.
+    fn show_present_alone(&mut self, index: usize) {
+        let list = self.project.branch_list(&self.reg).ok().flatten();
+        let alone = self.present_alone(&list.unwrap_or_default());
+        let of = self.list_of();
+        let Some(history) = self.tabs[index].history.as_deref_mut() else {
+            return;
+        };
+        let copy = self.project.read_only_at(&self.reg, None, USER_STATE);
+        let from = Some((&history.project, history.since));
+        let copy = copy.ok().and_then(|copy| taken_over(copy, &self.reg, from));
+        let Some((copy, (row, present))) = copy.zip(alone) else {
+            return;
+        };
+        (history.log_mark, history.open) = of;
+        history.rows = vec![row];
+        history.points = vec![present];
+        self.take_copy(index, 0, copy);
+    }
+
+    /// Starts to read what the timeline of `data` shows of the project as it is now.
+    /// `None` where the project can't be copied.
+    fn start_reading(&self, data: DataId, branches: Vec<project::Branch>) -> Option<Reading> {
+        #[cfg(debug_driver)]
+        if self.history_manner.broken == Some(Broken::Start) {
+            return None;
+        }
+        let copy = self.project.read_only_at(&self.reg, None, USER_STATE);
+        Some(Reading::start(
+            copy.ok()?,
+            &self.reg,
+            self.list_of(),
+            data,
+            branches,
+            self.history_manner,
+        ))
+    }
+
+    /// What a list of the project as it is now is of.
+    const fn list_of(&self) -> reading::Of {
+        (self.log_mark(), self.project.current_branch())
+    }
+
+    /// Goes on to the timeline of the log as it is now in the tab at `index`. The list on screen
+    /// stays whole until the next one is read, and one being read is finished and shows before the
+    /// next starts, or changes that keep coming would leave no time for any. After settling an item
+    /// at the open branch's present, follow that present: a new choice can move it past the fork,
+    /// off the route we took to get there.
     fn show_lines(&mut self, index: usize, at_present: bool) {
-        let log_mark = self.log_mark();
-        let open = self.project.current_branch();
+        let of = self.list_of();
+        let Some(history) = self.tabs[index].history.as_deref_mut() else {
+            return;
+        };
+        history.reading.take_if(|reading| !reading.is_part_of(of));
+        if let Some(reading) = &mut history.reading {
+            reading.at_present |= at_present;
+            if history.waits() && history.log_mark != of.0 {
+                self.show_present_alone(index);
+            }
+            self.land_list(index, Duration::ZERO);
+        } else if (history.log_mark, history.open) != of {
+            self.read_on(index, at_present, None);
+        } else if let Some(read) = history.read.clone() {
+            let branches = history.branches.clone();
+            self.take_list(index, read, branches, of, at_present);
+        }
+    }
+
+    /// Reads the log as it is now for the tab at `index`, after `earlier` where that lacks some of
+    /// it.
+    fn read_on(&mut self, index: usize, at_present: bool, earlier: Option<&Reading>) {
+        let home = self.tabs[index].history.as_deref();
+        let home = home.and_then(HistoryMode::home);
+        let data = home.map_or(self.tabs[index].data, |(_, data)| data);
         let branches = self.project.branches(&self.reg).unwrap_or_default();
-        let known = self.tabs[index].history.as_deref();
-        let known = known.filter(|history| history.log_mark == log_mark && history.open == open);
-        let left = known.map_or_else(|| self.items_left(), |history| history.left);
-        let known = known.map(|history| Arc::clone(&history.entries));
-        let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, known));
+        let Some(mut reading) = self.start_reading(data, branches) else {
+            self.leave_unreadable(index);
+            return;
+        };
+        reading.at_present = at_present;
+        if let Some(earlier) = earlier {
+            reading.go_on_from(earlier);
+        }
+        if let Some(history) = self.tabs[index].history.as_deref_mut() {
+            history.reading = Some(reading);
+            if history.waits() {
+                self.show_present_alone(index);
+            }
+        }
+        self.land_list(index, self.history_manner.at_change());
+    }
+
+    /// Goes on with the list being read for the tab at `index`, waiting at most `time` for it.
+    fn land_list(&mut self, index: usize, time: Duration) {
+        #[cfg(debug_driver)]
+        if self.history_manner.held {
+            return;
+        }
+        let Some(history) = self.tabs[index].history.as_deref_mut() else {
+            return;
+        };
+        let waited = history.waits();
+        let Some(outcome) = history
+            .reading
+            .as_mut()
+            .and_then(|reading| reading.land(time))
+        else {
+            return;
+        };
+        #[cfg(debug_driver)]
+        let broken = self.history_manner.broken.is_some();
+        #[cfg(debug_driver)]
+        let outcome = outcome.and_then(|read| (!broken).then_some(read).ok_or(reading::Unreadable));
+        let mut reading = history.reading.take().expect("it just landed");
+        if let Ok(read) = outcome {
+            let branches = std::mem::take(&mut reading.branches);
+            self.take_list(
+                index,
+                Arc::new(read),
+                branches,
+                reading.of,
+                reading.at_present,
+            );
+        } else {
+            self.leave_unreadable(index);
+            return;
+        }
+        // The list can be one no timeline shows.
+        let waits = |history: &HistoryMode| history.waits();
+        if self.tabs[index].history.as_deref().is_some_and(waits) {
+            self.leave_unreadable(index);
+        } else if reading.of != self.list_of() {
+            self.read_on(index, reading.at_present || waited, Some(&reading));
+        }
+    }
+
+    /// Leaves History in the tab at `index`, whose changes can't be read. A list from before would
+    /// pass for the newest.
+    fn leave_unreadable(&mut self, index: usize) {
+        self.leave_history(index);
+        self.show_notice(words::history_unreadable().into());
+    }
+
+    /// Whether the timeline of the tab on screen waits for its list.
+    pub(crate) fn reads_history(&self) -> bool {
+        self.shown_history()
+            .is_some_and(|history| history.review.is_none() && history.reading.is_some())
+    }
+
+    /// Shows what was `read` of the project at the state `of`, when it had `branches`, in the
+    /// timeline of the tab at `index`, keeping the route where it still exists.
+    fn take_list(
+        &mut self,
+        index: usize,
+        read: Arc<Read>,
+        branches: Vec<project::Branch>,
+        of: reading::Of,
+        at_present: bool,
+    ) {
+        let (log_mark, open) = of;
+        let fresh = Names::new(self, index).and_then(|names| names.marks(&branches, &read));
         let width = line_width(self.page());
         let Some(history) = self.tabs[index].history.as_deref_mut() else {
             return;
         };
         history.log_mark = log_mark;
-        history.left = left;
+        history.left = read.left;
+        let waited = history.waits();
         let Some(Marks {
             list,
-            entries,
             points: mut fresh,
             rows,
         }) = fresh
@@ -1762,6 +1971,9 @@ impl App {
         let route = route.unwrap_or(0);
         let line = &rows[route].marks.line;
         let find = |old: &Point| {
+            if waited {
+                return present_of(first);
+            }
             let same = |point: &Point| point.key == old.key && point.branch == old.branch;
             // A change of a deleted branch can show on several rows.
             let picked = line.iter().rfind(|point| same(&fresh[**point])).copied();
@@ -1772,25 +1984,26 @@ impl App {
             })
         };
         let was = history.points[history.selected].clone();
-        let selected = if at_present || deleted {
+        let selected = if at_present || deleted || waited {
             present_of(first)
         } else {
             find(&was)
         };
         let on_screen = find(&history.points[history.follow.on_screen]);
         // The same change moves along the log when another window's earlier changes join it.
-        let moved =
-            fresh[selected].position != was.position || fresh[selected].branch != was.branch;
+        // What waited for the list showed the same present.
+        let moved = !waited
+            && (fresh[selected].position != was.position || fresh[selected].branch != was.branch);
         for (point, _) in &mut history.follow.asked {
             *point = find(&history.points[*point]);
         }
         history.taken = find(&history.points[history.taken]);
         history.selected = selected;
         history.follow.on_screen = on_screen;
-        history.dots = dots(&entries, &fresh);
+        history.dots = dots(Some(&read), &fresh);
         history.scale.width = width;
         history.scale = history.scale.clamped(&history.dots);
-        if moved {
+        if moved || waited {
             history.scale = history.scale.reveal(selected, &history.dots);
         }
         history.points = fresh;
@@ -1804,7 +2017,7 @@ impl App {
         history.check_merge(&self.project, &self.reg, history.points[selected].row);
         history.branches = branches;
         history.list = list;
-        history.entries = entries;
+        history.read = Some(read);
         history.last_view = LastView::default();
         history.hovered = None;
         if !history.points[selected].exists {
@@ -1931,11 +2144,15 @@ impl App {
             || point.words.label.clone(),
             |row| format!("{} · {}", row.name, point.words.label),
         );
+        // While there is no list yet, its place says that it is read.
+        let new = history.reading_text().filter(|_| !history.waits());
+        place.extend(new.map(Into::into));
         // At the present what the row names is on screen, so this says what History is for instead.
         // The end of another branch is not what closing History leads to.
         let present = history.selected == history.present() && history.preview().is_none();
-        let place = if whole && !sideways(page) && present {
-            place[0] = if history.place() == 0 {
+        let hints = !sideways(page) || history.waits();
+        let place = if whole && hints && present {
+            place[0] = if history.place() == 0 && !history.waits() {
                 words::history_first()
             } else if room < PURPOSE {
                 words::history_hint()
@@ -1999,7 +2216,10 @@ impl App {
         } else {
             line
         };
-        let line: iced::Element<'_, Message> = if page.branches.scrolls(page) {
+        let line: iced::Element<'_, Message> = if history.waits() {
+            let text = text(words::history_reading()).size(TEXT_SMALL);
+            container(text.color(DIMMED_INK)).center(Fill).into()
+        } else if page.branches.scrolls(page) {
             let align = |content: iced::Element<'a, Message>| row![space().width(names), content];
             let rows = container(branch_rows::scrolled(line)).height(Fill);
             column![]
@@ -2027,7 +2247,7 @@ impl App {
     ) -> Option<iced::Element<'_, Message>> {
         let history = self.shown_history()?;
         // Blue like the selected mark while an earlier state shows.
-        let clock = if history.in_past() { ACCENT } else { INK };
+        let clock = if history.in_past() { ACCENT_INK } else { INK };
         let tag = icara::shield(
             container(
                 row![
@@ -2108,6 +2328,10 @@ impl App {
 
 /// Whether `message` only means something while the tab is in History.
 const fn message_needs_history(message: &HistoryMessage) -> bool {
+    #[cfg(debug_driver)]
+    if matches!(message, HistoryMessage::Hold(_)) {
+        return false;
+    }
     !matches!(message, HistoryMessage::Open)
 }
 
@@ -2169,6 +2393,7 @@ impl App {
                 let review = self.shown_history()?.review()?;
                 return review.debug_message(head, arg).map(Message::Review);
             }
+            "historyhold" => HistoryMessage::Hold(arg == "on"),
             "historyrest" => HistoryMessage::Timeline(timeline::Event::Rest),
             "historyzoom" => {
                 let history = self.shown_history()?;
@@ -2229,8 +2454,9 @@ impl App {
             let point = &history.points[history.change_at(point)];
             let words = names
                 .as_ref()
+                .zip(history.read.as_ref())
                 .filter(|_| point.pending)
-                .and_then(|names| names.look_up(&history.entries, point, &mut last));
+                .and_then(|(names, read)| names.look_up(read, point, &mut last));
             words.unwrap_or_else(|| point.words.clone()).label
         };
         let selected = &history.points[history.selected];
@@ -2279,6 +2505,9 @@ impl App {
                 label(index),
             )
         }));
+        if let Some(text) = history.reading_text() {
+            lines.push(format!("debug dump history: {text}"));
+        }
         if history.left > 0 {
             let left = review::counted(history.left);
             lines.push(format!("debug dump history: {left} left to review"));

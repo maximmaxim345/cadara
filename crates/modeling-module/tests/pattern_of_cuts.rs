@@ -475,7 +475,7 @@ fn copy_slot(pd: &mut PersistentData, from: (f64, f64), to: (f64, f64)) -> (f64,
 }
 
 /// For each face the pattern named, the copy it belongs to and the step of what it copies, or 0 and the first
-/// step it is named after for one named by its neighbors.
+/// step it is named after for one named by its neighbors. A face with no parent has step 0.
 fn named_by_pattern(built: &BuiltModel) -> Vec<(u32, u128)> {
     let mut found: Vec<(u32, u128)> = built
         .shape
@@ -486,7 +486,11 @@ fn named_by_pattern(built: &BuiltModel) -> Vec<(u32, u128)> {
                 NameTag::PatternInstance { index } => index,
                 _ => 0,
             };
-            (name.step == id(PATTERN)).then(|| (copy, name.parents[0].step.as_u128()))
+            let parent = name
+                .parents
+                .first()
+                .map_or(0, |parent| parent.step.as_u128());
+            (name.step == id(PATTERN)).then_some((copy, parent))
         })
         .collect();
     found.sort_unstable();
@@ -803,8 +807,8 @@ fn grip(scale: f64) -> PersistentData {
 }
 
 /// A ring of `count` scoops with rounded rims in the grip has to be as many times the one it copies.
-fn ring_of_rounded_scoops(radius: f64, count: u32) {
-    let mut pd = grip(1.0);
+fn ring_of_rounded_scoops(radius: f64, count: u32, scale: f64) {
+    let mut pd = grip(scale);
     let whole = volume(&pd.build());
     let circle = circles(Plane::XY, 7.0, &[(25.0, 0.0)]);
     add(&mut pd, CIRCLES, ModelingOperation::Sketch(circle));
@@ -830,6 +834,11 @@ fn ring_of_rounded_scoops(radius: f64, count: u32) {
     assert!(built.warnings.is_empty(), "{:?}", built.warnings);
     assert!(built.shape.is_valid());
     assert_eq!(built.shape.solids().len(), 1);
+    let names = named_by_pattern(&built);
+    assert!(
+        names.contains(&(1, CUT)),
+        "copied scoop wall missing from {names:?}"
+    );
     let (made, wanted) = (volume(&built), f64::from(count).mul_add(one - whole, whole));
     // The kernel measures a freeform body to about 1e-5 of its volume.
     assert!((made - wanted).abs() < 0.2, "{made} vs {wanted}");
@@ -837,22 +846,31 @@ fn ring_of_rounded_scoops(radius: f64, count: u32) {
 
 #[test]
 fn two_scoops_rounded_by_0_1_mm_match() {
-    ring_of_rounded_scoops(0.1, 2);
+    ring_of_rounded_scoops(0.1, 2, 1.0);
+}
+
+#[test]
+fn a_rounded_scoop_copies_when_the_grip_rounds_either_way() {
+    // At this radius the kernel can find the right volume for the scoop
+    // and still leave a broken face on it. Which way it rounds varies by platform.
+    for scale in [1.0_f64.next_up(), 1.0_f64.next_down()] {
+        ring_of_rounded_scoops(0.1, 2, scale);
+    }
 }
 
 #[test]
 fn two_scoops_rounded_by_0_3_mm_match() {
-    ring_of_rounded_scoops(0.3, 2);
+    ring_of_rounded_scoops(0.3, 2, 1.0);
 }
 
 #[test]
 fn two_scoops_rounded_by_0_8_mm_match() {
-    ring_of_rounded_scoops(0.8, 2);
+    ring_of_rounded_scoops(0.8, 2, 1.0);
 }
 
 #[test]
 fn six_scoops_rounded_by_0_8_mm_match() {
-    ring_of_rounded_scoops(0.8, 6);
+    ring_of_rounded_scoops(0.8, 6, 1.0);
 }
 
 /// Rounds the rim of one of two scoops in a grip by 0.1 mm and copies that onto the other.

@@ -81,6 +81,8 @@ fn a_restart_between_a_file_and_its_entry_does_not_fetch_the_file_again() {
         world.pump(first, 1);
     }
     let entries = world.devices[1].stored;
+    // The list of given files is written before the log.
+    world.devices[1].disk.given = world.devices[1].project().given_files();
     world.restart(1);
     assert_eq!(world.devices[1].project().log_len(), entries);
     let second = world.connect(0, 1);
@@ -409,6 +411,7 @@ fn a_file_arrives_beside_any_number_nobody_has() {
         device.save(&reg);
     }
     world.devices[0].disk.files.insert(real, b"real".to_vec());
+    world.devices[0].part.project.note_given([real]);
     let cable = world.connect(0, 1);
     world.pump(cable, 1);
     let first = world.devices[1].disk.reads;

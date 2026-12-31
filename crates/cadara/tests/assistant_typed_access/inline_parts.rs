@@ -33,12 +33,12 @@ fn ops(p: &Parameters, edits: &[(&str, Value)]) -> Vec<Value> {
     ops.collect()
 }
 
-fn on_assembly(p: &Parameters, edit: &Value) -> Value {
+pub(super) fn on_assembly(p: &Parameters, edit: &Value) -> Value {
     json!({"op":"assembly_edit","document":p.document,"edit":edit})
 }
 
 /// Runs `ops` as one request, which stays known after reopening.
-fn deliver(p: &mut Parameters, ops: &[Value]) -> (Value, LogKey) {
+pub(super) fn deliver(p: &mut Parameters, ops: &[Value]) -> (Value, LogKey) {
     let request = Uuid::new_v4();
     let answer = p.w.batch(p.document.uuid(), &json!(ops), false, request);
     let answer = answer.unwrap_or_else(|e| panic!("{ops:?}: {e:?}"));
@@ -68,7 +68,7 @@ fn reverted(p: &mut Parameters, edits: &[(&str, Value)]) -> PersistentData {
 }
 
 /// Why `ops` are refused, which write nothing.
-fn refused(p: &mut Parameters, ops: &[Value]) -> Error {
+pub(super) fn refused(p: &mut Parameters, ops: &[Value]) -> Error {
     let before = p.w.project.log_len();
     let refused =
         p.w.batch(p.document.uuid(), &json!(ops), false, Uuid::new_v4());
@@ -168,6 +168,57 @@ fn commands_model_a_part_inside_like_a_part() {
     let edge = pick(&mut p, "edges", json!({"inline_part":inside}));
     let made = reverted(&mut p, &[fillet(&edge)]);
     assert_eq!(made.steps().len(), 3);
+}
+
+/// The names of an Assembly reach its parts, and those of a part stay in it.
+#[test]
+fn a_part_inside_goes_by_a_name_of_its_assembly() {
+    let mut p = parameters();
+    let (part, around) = (p.part(), assembly(&p.w, p.data));
+    let named = |name: &str, edit: &(&str, Value)| {
+        json!({"op":edit.0,"document":p.document,"inline_part":{"ref":name},"edit":edit.1,
+            "as":"deeper"})
+    };
+    let rename = on_assembly(
+        &p,
+        &json!({"action":"rename_inline","inline_part":p.inside,"name":"Stand"}),
+    );
+    let with = |name: &str, mut op: Value| {
+        op["as"] = json!(name);
+        op
+    };
+    let again = |name: &str| {
+        let edit = json!({"action":"rename_inline","inline_part":{"ref":name},"name":"Foot"});
+        on_assembly(&p, &edit)
+    };
+    let first = with("stand", rename);
+    let good = [first.clone(), named("stand", &depth("gap")), again("stand")];
+    let moved = json!({"action":"rename_instance","instance":LEG,"name":"Leg 1"});
+    let placement = with("leg", on_assembly(&p, &moved));
+    let of_part = [
+        first.clone(),
+        named("stand", &depth("gap")),
+        again("deeper"),
+    ];
+    let own_name = [first.clone(), named("stand", &depth("gap")), {
+        let mut late = named("deeper", &depth("gap * 2"));
+        late["as"] = json!("later");
+        late
+    }];
+    let unknown = [first, named("nothing", &depth("gap"))];
+    let wrong_kind = [placement, named("leg", &depth("gap"))];
+    let (_, key) = deliver(&mut p, &good);
+    assert_eq!(texts(&p.part()), ["gap / 4", "gap"]);
+    assert_eq!(assembly(&p.w, p.data).parts()[0].name, "Foot");
+    p.w.undo_batch(key).unwrap();
+    assert_eq!(p.part(), part);
+    assert_eq!(assembly(&p.w, p.data), around);
+    refused(&mut p, &of_part);
+    refused(&mut p, &wrong_kind);
+    for ops in [own_name.as_slice(), &unknown] {
+        let said = refused(&mut p, ops).to_string();
+        assert!(said.contains("no earlier operation"), "{said}");
+    }
 }
 
 /// An edit of the Assembly and one of its part are two operations of a batch, and Revert takes
@@ -721,7 +772,7 @@ fn a_forged_plan_never_reaches_an_assembly_and_its_part() {
 }
 
 /// Whether History takes `writes` for those of a request, and what Revert says to them.
-fn marked(p: &Parameters, writes: &[Change]) -> (bool, Result<(), Error>) {
+pub(super) fn marked(p: &Parameters, writes: &[Change]) -> (bool, Result<(), Error>) {
     let request = Uuid::new_v4();
     let project = &p.w.project;
     let author = revert::typed_author(project.uuid(), project.current_branch(), request);

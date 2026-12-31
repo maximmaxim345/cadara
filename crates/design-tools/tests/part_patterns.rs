@@ -1,8 +1,12 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/budget.rs"]
+mod budget;
+
+use budget::{check_budget, check_budget_with_host};
 use design_tools::{
     commands::part_edit::{Edit, MAX_PATTERN_COUNT},
-    part_edit::{check_budget, check_budget_with_host, check_result, plan},
+    part_edit::{check_result, plan},
     sketch_edit, PlanError,
 };
 use modeling_module::{
@@ -314,7 +318,9 @@ fn a_missing_suppressed_consumed_or_recursive_feature_cannot_be_picked() {
     assert!(!incomplete.errors.is_empty());
     assert_eq!(
         reject(&failed, &incomplete, &mirror(hole, "feature")),
-        PlanError::Failed
+        PlanError::Design(
+            "\"Block\": The sketch of this extrude was deleted. Pick other profiles.".into()
+        )
     );
     let at = part.build();
     let why = |part, model, step| reject(part, model, &mirror(step, "feature")).to_string();

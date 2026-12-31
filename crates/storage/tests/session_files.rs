@@ -47,7 +47,7 @@ fn a_session_key_stays_beside_the_log_and_out_of_the_export() {
     let mut opened = deserialize_project(&exported.project_file, &registry).unwrap();
     opened.set_user(user, None);
     assert!(opened.viewer_to_bytes(&registry).unwrap().is_none());
-    beside::read(&folder, &mut opened, &registry);
+    beside::read(&folder, &folder, &mut opened, &registry);
     assert_eq!(opened.access(), Access::View);
     let before = opened.beside_mark();
     opened.set_grant(grant);

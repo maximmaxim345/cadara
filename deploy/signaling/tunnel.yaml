@@ -12,6 +12,7 @@ services:
     memswap_limit: 256m
     ulimits:
       core: 0
+      nofile: 8192
     logging:
       driver: none
     depends_on: [proxy]

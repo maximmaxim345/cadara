@@ -319,9 +319,11 @@ pub(super) fn plans(
 
 /// Plans that write an Assembly and model in one of its parts, or model in two parts.
 fn beside(view: &project::ProjectView, group: &[Change]) -> Vec<(String, Vec<Change>)> {
-    let Change::Transaction { id: own, .. } = &group[0] else {
-        panic!("a command edits something that is there");
-    };
+    let own = group.iter().find_map(|change| match change {
+        Change::Transaction { id, .. } => Some(id),
+        _ => None,
+    });
+    let own = own.expect("a command writes into data");
     let mut extra = Vec::new();
     for part in view.open_data_by_type::<ModelingModule>() {
         let step = &part.persistent.steps()[0];
@@ -429,6 +431,10 @@ fn restated(tx: &A) -> Vec<A> {
         A::AddInstance(mut item) => {
             item.placement.translation[0] += 1.;
             vec![A::AddInstance(item)]
+        }
+        A::AddInlinePart(mut part) => {
+            part.name.push('x');
+            vec![A::AddInlinePart(part)]
         }
         A::SetParameter(mut parameter) => {
             parameter.expression.text += " + 1";

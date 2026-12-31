@@ -150,6 +150,16 @@ impl SheetDialog {
         self.choices.step(redo)
     }
 
+    /// The new name, empty while it is the one it has.
+    pub fn typed_name(&self) -> String {
+        let Steps { now, opened, .. } = &self.choices;
+        if now.name == opened.name {
+            String::new()
+        } else {
+            now.name.clone()
+        }
+    }
+
     /// What Accept writes with `tool`.
     pub fn changes(&self, tool: DrawingTool<'_>) -> Result<Writes, Refusal> {
         let Steps { now, opened, .. } = &self.choices;

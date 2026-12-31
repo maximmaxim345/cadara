@@ -5,6 +5,9 @@ or closing, a sketch, a typed value) and the free area it frames into.
 Gestures, the view cube and its menu are in `ux-core.md` sections 1 and 4,
 the saved view in `saved-format.md` section 6.
 
+Where this file says animated, the camera jumps instead for a user who asked
+their system for less motion (`ux-core.md` 6.8).
+
 ## The free area
 
 - Framing fits what the view draws into the area the floating panels

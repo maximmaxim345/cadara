@@ -16,6 +16,7 @@ pub mod building;
 pub mod files;
 pub mod fs;
 pub mod layout;
+pub mod named;
 pub mod recovery;
 mod save;
 pub mod shared_json;

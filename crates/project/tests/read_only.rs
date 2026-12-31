@@ -166,6 +166,32 @@ fn a_view_right_after_a_change_holds_nothing_later() {
 }
 
 #[test]
+fn going_on_along_the_history_replays_only_what_lies_between() {
+    let (mut project, data, reg) = setup();
+    for num in 1..=20 {
+        edit(&mut project, &reg, data, num);
+    }
+    let branch = project.current_branch();
+    let num_at = |num: i32| {
+        let point = key_of(&project, &reg, &format!("Set num to {num}"));
+        let view = project.view_right_after(&reg, branch, point).unwrap();
+        let read = view.open_data_by_id::<MinimalTestModule>(data).unwrap();
+        read.persistent.num
+    };
+    let whole = project.whole_replays();
+    assert_eq!(num_at(2), 2);
+    assert_eq!(project.whole_replays(), whole + 1);
+    for num in 3..=20 {
+        assert_eq!(num_at(num), num);
+    }
+    let copy = project.read_only_at(&reg, None, UserStateAt::Present);
+    assert_eq!(read(&copy.unwrap(), &reg, data).0, 20);
+    assert_eq!(project.whole_replays(), whole + 1);
+    assert_eq!(num_at(4), 4, "a point before starts over");
+    assert_eq!(project.whole_replays(), whole + 2);
+}
+
+#[test]
 fn an_edit_undone_later_shows_at_its_point() {
     let (mut project, data, reg) = setup();
     edit(&mut project, &reg, data, 3);

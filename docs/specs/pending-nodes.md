@@ -241,7 +241,8 @@ What the user sees:
   `ModelCache::stop`), and says on a second line what
   Stop does: "Stop leaves this step out until it or a step before it
   changes.", or outside a walk "Stop shows the model from before this
-  change." In History it says "Stop keeps the point on screen.", in the
+  change.", or while the first model of the document builds "Stop leaves the view
+  empty until the next change." In History it says "Stop keeps the point on screen.", in the
   review of a merge "Stop keeps the model on screen."
 - Another notice, such as "Press Cancel to discard the changes", shows
   above the build notice for its time (`App::notice`).

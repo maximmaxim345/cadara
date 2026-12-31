@@ -65,6 +65,29 @@ fn part_with_a_draft() -> ShellHarness {
 }
 
 #[test]
+fn the_keyboard_reaches_the_button_that_leaves_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("history");
+    let named = |shell: &mut ShellHarness| shell.ui_ring().as_deref() == Some("Close History");
+    let reached = (0..12).any(|_| {
+        shell.ui_key("Tab");
+        (0..12).any(|_| {
+            let there = named(&mut shell);
+            if !there {
+                shell.ui_key("ArrowRight");
+            }
+            there
+        })
+    });
+    assert!(reached, "the ring never comes to the button");
+    shell.ui_key("Enter");
+    assert!(shell.text_bounds("Close History").is_none());
+}
+
+#[test]
 fn history_writes_no_entry_not_even_the_camera_or_a_section() {
     let _serial = serial();
     let mut shell = part_with_a_draft();
@@ -1009,6 +1032,24 @@ fn an_empty_part_offers_no_planes_in_history() {
     shell.settle_view();
     assert!(shell.offers_planes());
     assert!(shell.shows_text(hint));
+}
+
+#[test]
+fn an_assembly_parts_list_in_a_closed_drawer_leaves_escape_to_history() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(390.0, 844.0);
+    shell.msg("newproject:History test");
+    shell.msg("newassembly");
+    shell.msg("history");
+    shell.msg("drawer");
+    shell.click_text("Parts list");
+    assert!(shell.shows_text("No parts placed yet."));
+    shell.msg("drawer");
+    assert!(!shell.shows_text("No parts placed yet."));
+    assert!(!shell.history_dump().is_empty());
+    shell.msg("escape");
+    assert!(shell.history_dump().is_empty());
 }
 
 #[test]

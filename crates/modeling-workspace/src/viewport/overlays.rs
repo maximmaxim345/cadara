@@ -16,7 +16,7 @@
 //! the sketch and idle strokes, the camera's right vector, which handles and snap markers face,
 //! and its yaw, pitch and roll, which turn the view cube.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -277,7 +277,7 @@ impl Highlights {
         let lit_as_body = |edge: &PickableEdge| {
             let least = edge.adjacency.len().clamp(1, 2);
             let own_of =
-                |own: &HashSet<_>| edge.adjacency.iter().filter(|f| own.contains(f)).count();
+                |own: &HashSet<_>| edge.adjacency.iter().filter(|f| own.contains(&**f)).count();
             let body = lit_bodies.iter().find(|(own, _)| own_of(own) >= least);
             body.map(|(_, look)| *look)
         };
@@ -319,10 +319,7 @@ impl Highlights {
                 } else if state.is_selected(&edge.name, &edge.fingerprint, edge_model)
                     || placed_part(&edge.name).is_some_and(|part| selected_parts.contains(&part))
                     || inside(&edge.name, &state.view.selected_inside)
-                    || edge
-                        .adjacency
-                        .iter()
-                        .any(|face| state.inbox.picked_body_faces.contains(face))
+                    || bounds(edge, &state.inbox.picked_body_faces)
                     || state.holds(&edge.name, &edge.fingerprint, edge_model)
                 {
                     EdgeLook::Selected
@@ -335,10 +332,7 @@ impl Highlights {
                 } else if is_hovered(&edge.name, &edge.fingerprint)
                     || (hovered_part.is_some() && placed_part(&edge.name) == hovered_part)
                     || inside(&edge.name, state.view.hovered_inside.as_slice())
-                    || edge
-                        .adjacency
-                        .iter()
-                        .any(|face| state.view.hovered_body_faces.contains(face))
+                    || bounds(edge, &state.view.hovered_body_faces)
                     || boxed.is_some_and(|b| b.takes(&edge.name, &edge.fingerprint))
                 {
                     EdgeLook::Hovered
@@ -389,6 +383,11 @@ impl Highlights {
             .filter(|_| self.before_draft)
             .unwrap_or(&content.mesh)
     }
+}
+
+/// Whether one of `faces` is around `edge`.
+fn bounds(edge: &PickableEdge, faces: &BTreeSet<TopoName>) -> bool {
+    !faces.is_empty() && edge.adjacency.iter().any(|face| faces.contains(&*face))
 }
 
 /// The face whose hover and selection light `face`, the strip that stands for it on a thread picked as a whole.

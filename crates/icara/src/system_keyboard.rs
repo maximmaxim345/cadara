@@ -48,8 +48,14 @@ pub trait Keyboard {
     fn show(&self, bounds: Rectangle);
     /// Gives the keyboard the field's `value` and `selection`, as byte offsets.
     fn sync(&self, value: &str, selection: Range<usize>);
+    /// Like [`Self::sync`] for a password. Only keyboards that keep it private receive it.
+    fn sync_password(&self, _value: &str, _selection: Range<usize>) {}
     /// Closes the keyboard, dropping the edits it made.
     fn hide(&self);
+    /// Drops a password field, even when it opened and closed in one event.
+    fn hide_password(&self) {
+        self.hide();
+    }
     /// The edit the keyboard made since the last call.
     fn take(&self) -> Option<Edit>;
     /// The keyboard for a field of several lines, on which Enter starts a new line, where that
@@ -129,6 +135,18 @@ pub fn system_keyboard<'a, Message: 'a>(
     }))
 }
 
+/// Like [`system_keyboard`] for a masked field. Never gives its contents to [`Keyboard::sync`].
+pub fn password<'a, Message: 'a>(
+    input: impl Into<Element<'a, Message>>,
+    value: &str,
+) -> Element<'a, Message> {
+    crate::hit_area(Element::new(SystemKeyboard {
+        content: input.into(),
+        value: one_line(value).into_owned(),
+        field: Field::Password,
+    }))
+}
+
 /// Like [`system_keyboard`] for the `editor` of `paragraph`, whose edits by the keyboard go
 /// through `on_edit`.
 pub(crate) fn paragraph_keyboard<'a, Message: 'a>(
@@ -187,6 +205,7 @@ struct SystemKeyboard<'a, Message> {
 enum Field<'a, Message> {
     /// A text input, which holds its own caret and selection.
     Line,
+    Password,
     /// A text editor of one paragraph, whose text, caret and `selection` the app holds.
     Paragraph {
         selection: Range<usize>,
@@ -212,12 +231,26 @@ struct State {
     tap: crate::tap_outside::Tap,
     /// The field has several lines.
     lines: bool,
+    password: bool,
+}
+
+impl State {
+    fn hide(&mut self) {
+        with_keyboard(self.lines, |k| {
+            if self.password {
+                k.hide_password();
+            } else {
+                k.hide();
+            }
+        });
+        self.shown = None;
+    }
 }
 
 impl Drop for State {
     fn drop(&mut self) {
         if self.shown.is_some() {
-            with_keyboard(self.lines, |k| k.hide());
+            self.hide();
         }
     }
 }
@@ -290,12 +323,20 @@ pub(crate) fn select(input: &mut InputState, value: &str, selection: &Range<usiz
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_, Message> {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State>()
+        // Reusing a text field's tree for a password (or back) must drop
+        // the previous keyboard state even when both hold the same value.
+        struct Password;
+        if matches!(self.field, Field::Password) {
+            tree::Tag::of::<Password>()
+        } else {
+            tree::Tag::of::<State>()
+        }
     }
 
     fn state(&self) -> tree::State {
         let mut state = State::default();
         state.lines = matches!(self.field, Field::Lines { .. });
+        state.password = matches!(self.field, Field::Password);
         tree::State::new(state)
     }
 
@@ -406,7 +447,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                 let was_focused = focused(&mut tree.children[0]);
                 let button = mouse::Button::Left;
                 let (mut replay, cursor) = match self.field {
-                    Field::Line => (
+                    Field::Line | Field::Password => (
                         vec![Event::Touch(touch::Event::FingerPressed {
                             id: finger,
                             position,
@@ -506,8 +547,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                     opened = true;
                 }
                 (Some(_), false) => {
-                    with_keyboard(lines, |k| k.hide());
-                    state.shown = None;
+                    state.hide();
                     return;
                 }
                 (None, false) => {
@@ -584,7 +624,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
             Field::Paragraph { selection, .. } | Field::Lines { selection, .. } => {
                 selection.clone()
             }
-            Field::Line => {
+            Field::Line | Field::Password => {
                 let Some(input) = input_state(&mut tree.children[0]) else {
                     return;
                 };
@@ -594,7 +634,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         let synced = (self.value.clone(), selected);
         let state = tree.state.downcast_mut::<State>();
         if opened || state.shown.as_ref() != Some(&synced) {
-            with_keyboard(lines, |k| k.sync(&synced.0, synced.1.clone()));
+            with_keyboard(lines, |k| {
+                if matches!(self.field, Field::Password) {
+                    k.sync_password(&synced.0, synced.1.clone());
+                } else {
+                    k.sync(&synced.0, synced.1.clone());
+                }
+            });
             state.shown = Some(synced);
         }
     }

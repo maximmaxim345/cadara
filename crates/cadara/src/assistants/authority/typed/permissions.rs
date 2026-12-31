@@ -22,9 +22,15 @@ pub(in super::super) use receipts::allowed_steps;
 pub(super) use receipts::{check_replacements, only_materials};
 #[path = "views.rs"]
 mod views;
+use assembly_module::{
+    assembly::{Instance, InstanceTarget},
+    number::Expressions,
+};
 use design_tools::{part_edit::plan_library, BranchLibrary, LibraryWrite};
 use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
 use effects::Declared;
+use modeling_module::expression::ParameterOverrides;
+use project::{DataId, ModuleId};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -128,6 +134,8 @@ fn permitted(change: &Change) -> bool {
                     | Assembly::EditPattern { .. }
                     | Assembly::RemovePattern(_)
                     | Assembly::RenameInlinePart { .. }
+                    // Only right after the data of the part, see `parts_come_whole`.
+                    | Assembly::AddInlinePart(_)
             );
     }
     change
@@ -135,13 +143,84 @@ fn permitted(change: &Change) -> bool {
         .is_some_and(|(_, tx)| views::permitted(tx))
 }
 
+/// A part a command makes in an Assembly.
+struct NewPart {
+    id: DataId,
+    host: DataId,
+    owner: DocumentId,
+}
+
+impl NewPart {
+    /// Reads the three writes a new part comes with: its data, its entry in the list of the
+    /// Assembly and its one placement there, which has nothing of its own but where it stands.
+    fn first_of(changes: &[Change]) -> Option<Self> {
+        let [Change::CreateData {
+            id,
+            module,
+            owner: Some(owner),
+        }, listed @ Change::Transaction { .. }, placed @ Change::Transaction { .. }, ..] = changes
+        else {
+            return None;
+        };
+        let (host, Assembly::AddInlinePart(part)) = listed.transaction::<AssemblyModule>()? else {
+            return None;
+        };
+        let (on, Assembly::AddInstance(item)) = placed.transaction::<AssemblyModule>()? else {
+            return None;
+        };
+        let bare = Instance {
+            id: item.id,
+            source: *id,
+            target: InstanceTarget::Whole,
+            name: String::new(),
+            number: 1,
+            placement: item.placement,
+            grounded: item.grounded,
+            expressions: Expressions::default(),
+            overrides: ParameterOverrides::default(),
+            origin: None,
+            flexible: None,
+        };
+        (*module == ModuleId::from_module::<ModelingModule>()
+            && !id.uuid().is_nil()
+            && !item.id.is_nil()
+            && !part.name.trim().is_empty()
+            && part.data == *id
+            && on == host
+            && *item == bare)
+            .then_some(Self {
+                id: *id,
+                host,
+                owner: *owner,
+            })
+    }
+}
+
+/// Whether new data is only a part that its Assembly lists and places right away, and an Assembly
+/// lists no other data.
+fn parts_come_whole(changes: &[Change]) -> bool {
+    changes.iter().enumerate().all(|(index, change)| {
+        if matches!(change, Change::CreateData { .. }) {
+            return NewPart::first_of(&changes[index..]).is_some();
+        }
+        let Some((_, Assembly::AddInlinePart(part))) = change.transaction::<AssemblyModule>()
+        else {
+            return true;
+        };
+        let made = index.checked_sub(1).map(|before| &changes[before]);
+        matches!(made, Some(Change::CreateData { id, .. }) if *id == part.data)
+    })
+}
+
 pub(in super::super) fn allowed(library: BranchLibrary, changes: &[Change]) -> bool {
     let fits = |change: &Change| match library.write(change) {
         Some(LibraryWrite::Create) => true,
         Some(LibraryWrite::Change(change)) => change.check().is_ok(),
-        None => permitted(change),
+        None => matches!(change, Change::CreateData { .. }) || permitted(change),
     };
-    (1..=MAX_WRITES).contains(&changes.len()) && changes.iter().all(fits)
+    (1..=MAX_WRITES).contains(&changes.len())
+        && changes.iter().all(fits)
+        && parts_come_whole(changes)
 }
 
 // Beyond the declared parameter: its expression as older steps read it and
@@ -151,7 +230,7 @@ pub(in super::super) fn allowed(library: BranchLibrary, changes: &[Change]) -> b
 // a parameter edit general permission to write sketches.
 fn matches_parameter(
     view: &ProjectView,
-    data: project::DataId,
+    data: DataId,
     edit: &PartEdit,
     seed: Uuid,
     group: &[Change],
@@ -239,7 +318,7 @@ pub(super) struct Before<'a> {
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 fn proven(
     before: &Before<'_>,
-    (document, data): (DocumentId, project::DataId),
+    (document, data): (DocumentId, DataId),
     op: &Operation,
     seed: Uuid,
     group: &Declared,
@@ -269,7 +348,6 @@ fn proven(
             | PartEdit::EditReferenceImage { .. }
             | PartEdit::SetFlatPattern { .. }
             | PartEdit::RenameBody { .. }
-            | PartEdit::SetMaterial { .. }
             | PartEdit::RemoveMaterial { .. }
             | PartEdit::Hole { .. }
             | PartEdit::DeleteFace { .. }
@@ -289,6 +367,13 @@ fn proven(
             | PartEdit::Fillet { .. }
             | PartEdit::Chamfer { .. }
             | PartEdit::Shell { .. } => modeling::matches(view, cache, data, op, seed, group, keys),
+            // The declaration lets it add only the material as it is.
+            PartEdit::SetMaterial { .. } => {
+                let library = BranchLibrary::of(before.project);
+                let part = group.iter().filter(|write| library.write(write).is_none());
+                let part: Vec<Change> = part.cloned().collect();
+                modeling::matches(view, cache, data, op, seed, &part, keys)
+            }
             PartEdit::AddMaterial { .. }
             | PartEdit::UseMaterial { .. }
             | PartEdit::EditMaterial { .. }

@@ -1,6 +1,6 @@
 //! A labelled line of text in a dialog.
 
-use crate::theme::{DISABLED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_SMALL};
+use crate::theme::{DIMMED_INK, INK, OUTLINE, PANEL, RADIUS_SM, TEXT_SMALL};
 use iced::widget::{container, row, text, text_input, Id};
 use iced::{Background, Border, Element, Length};
 
@@ -64,7 +64,7 @@ impl<'a, Message: Clone + 'a> From<TextField<'a, Message>> for Element<'a, Messa
                 background: Background::Color(iced::Color::TRANSPARENT),
                 border: Border::default(),
                 icon: INK,
-                placeholder: DISABLED_INK,
+                placeholder: DIMMED_INK,
                 value: INK,
                 selection: crate::theme::ACCENT,
             });

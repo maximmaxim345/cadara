@@ -55,6 +55,8 @@ export function sketch(at, room, seen, overlay) {
     const asks = ramp(at, 4.62, 4.66) - ramp(at, 4.8, 4.84);
     const view = seen.views[0];
     if (asks > 0 && view) {
+      // Hidden it has no height.
+      fade(tags.check, asks);
       const edge = at3(view, apply(view.stand, [0, -0.76 * view.wide, 1 - 60 * view.deep]));
       const below = Math.min(edge[1] + 54, room.y + room.h / 2 - tags.check.offsetHeight);
       tag("check", asks, [edge[0], below], [0.5, 0]);

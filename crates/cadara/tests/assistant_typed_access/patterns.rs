@@ -3,8 +3,8 @@
 mod receipts;
 
 use super::{
-    common::Fixture, revert, AssemblyModule, Error, ModelingModule, ModelingTransaction, Rename,
-    UserId, Window,
+    common::Fixture, imported, revert, AssemblyModule, Error, ModelingModule, ModelingTransaction,
+    Rename, UserId, Window,
 };
 use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
 use modeling_module::{
@@ -16,8 +16,9 @@ use modeling_module::{
     },
     persistent_data::Create,
 };
-use project::{DataId, ProjectSource};
-use serde_json::json;
+use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectSource};
+use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 fn row(f: &mut Fixture, data: DataId, count: u32, expression: &str) {
@@ -486,4 +487,104 @@ fn an_exact_desktop_placement_can_return_even_when_its_override_was_edited() {
             .unwrap()
             .persistent
     );
+}
+
+/// A Part that starts with an imported plate, whose file the project may lack.
+fn plate(there: bool) -> (Fixture, DocumentId, DataId) {
+    let mut f = Fixture::new();
+    let (doc, data) = f.document::<ModelingModule>();
+    let file = Attachment::new(include_bytes!("../../../occara/tests/data/plate.step").to_vec());
+    let file = if there {
+        f.attach(Arc::new(file))
+    } else {
+        AttachmentId::of(b"never arrived")
+    };
+    f.step(data, 1, imported(file));
+    (f, doc, data)
+}
+
+/// A row of three plates.
+fn plates(doc: DocumentId) -> Value {
+    json!([{"op":"part_edit","document":doc,"as":"row","edit":{"action":"linear_pattern",
+        "name":"Row","source":"body","step":Uuid::from_u128(1),"axis":"x","count":3,
+        "spacing_mm":400}}])
+}
+
+#[test]
+fn an_imported_body_repeats_and_comes_back_after_suppressing() {
+    let (f, doc, data) = plate(true);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let part = |w: &Window| {
+        let view = w.view();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        part.persistent.clone()
+    };
+    let bodies = |w: &mut Window| {
+        let read = json!({"document":doc,"query":"bodies"});
+        let page = w.call("geometry", read).unwrap();
+        page["result"]["items"].as_array().unwrap().len()
+    };
+    let repeat = |w: &mut Window| {
+        let made = w.batch(doc.uuid(), &plates(doc), false, Uuid::new_v4());
+        let made = made.unwrap();
+        assert_eq!(bodies(w), 3);
+        made["result"]["aliases"]["row"]["id"].clone()
+    };
+    let before = part(&w);
+    repeat(&mut w);
+    let key = w.project.log().last().unwrap().key();
+    w.undo_batch(key).unwrap();
+    assert_eq!(part(&w), before);
+
+    let row = repeat(&mut w);
+    let repeated = part(&w);
+    for (suppressed, left) in [(true, 1), (false, 3)] {
+        let edit = json!([{"op":"part_edit","document":doc,
+            "edit":{"action":"suppress","step":row,"suppressed":suppressed}}]);
+        w.batch(doc.uuid(), &edit, false, Uuid::new_v4()).unwrap();
+        assert_eq!(bodies(&mut w), left);
+    }
+    assert_eq!(part(&w), repeated);
+}
+
+#[test]
+fn a_row_of_an_imported_body_keeps_to_the_limit() {
+    let (mut f, doc, data) = plate(true);
+    let copies = Parameter::new("copies", "3");
+    f.part_change(data, ModelingTransaction::SetParameter(copies.clone()));
+    let (parent, assembly) = f.document::<AssemblyModule>();
+    f.place(assembly, 10, data, 0.);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let made = w
+        .batch(doc.uuid(), &plates(doc), false, Uuid::new_v4())
+        .unwrap();
+    let formula = json!([{"op":"part_edit","document":doc,"edit":{"action":"expression",
+        "step":made["result"]["aliases"]["row"]["id"],"field":"count","unit":"count",
+        "expression":"copies"}}]);
+    w.batch(doc.uuid(), &formula, false, Uuid::new_v4())
+        .unwrap();
+    let mut grow = |wanted: &str| {
+        let edit = json!([{"op":"assembly_edit","document":parent,"edit":{
+            "action":"set_override","instance":Uuid::from_u128(10),"parameter":copies.id,
+            "expression":wanted}}]);
+        let len = w.project.log_len();
+        let reply = w.batch(parent.uuid(), &edit, false, Uuid::new_v4());
+        assert_eq!(reply.is_ok(), w.project.log_len() > len);
+        reply.map(|_| ())
+    };
+    assert_eq!(grow("40"), Err(Error::TooLarge.at(0)));
+    assert_eq!(grow("4"), Ok(()));
+}
+
+#[test]
+fn a_row_of_an_import_without_its_file_says_what_is_missing() {
+    let (f, doc, _) = plate(false);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let len = w.project.log_len();
+    let missing = "\"Step 1\": The imported file is missing from this project.";
+    assert_eq!(
+        w.batch(doc.uuid(), &plates(doc), false, Uuid::new_v4()),
+        Err(Error::Design(missing.into()).at(0))
+    );
+    assert_eq!(w.project.log_len(), len);
 }

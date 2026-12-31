@@ -10,6 +10,9 @@ pub struct Raw {
     pub guest: Guest,
     socket: Socket,
     pub connection: Option<Connection>,
+    pub hold_confirmation: bool,
+    /// Whether the connection to the service ended.
+    pub is_cut_off: bool,
 }
 
 impl Raw {
@@ -19,6 +22,8 @@ impl Raw {
             guest: Guest::new(way, person),
             socket: Socket::new(network, service),
             connection: None,
+            hold_confirmation: false,
+            is_cut_off: false,
         }
     }
 
@@ -34,14 +39,21 @@ impl Raw {
                     ConnectionEvent::Control(message) => self.guest.control(&message),
                     ConnectionEvent::Closed => self.guest.disconnected(),
                 }
-            } else if let Ok(Some(message)) = self.socket.receive() {
-                self.guest.service(message)
             } else {
-                return done;
+                match self.socket.receive() {
+                    Ok(Some(message)) => self.guest.service(message),
+                    Ok(None) => return done,
+                    Err(_) => {
+                        self.is_cut_off = true;
+                        return done;
+                    }
+                }
             };
             for step in steps {
                 match &step {
-                    GuestStep::Service(message) => self.socket.send(message.clone()),
+                    GuestStep::Service(message)
+                    | GuestStep::Confirm(message)
+                    | GuestStep::Identify(message) => self.socket.send(message.clone()),
                     GuestStep::MakeOffer => {
                         let offer = Connection::offer(&self.network, Ice::default());
                         self.connection = Some(offer);
@@ -49,7 +61,7 @@ impl Raw {
                     GuestStep::Connect(answer) => {
                         self.connection.as_mut().unwrap().accept(answer.clone());
                     }
-                    GuestStep::Control(message) => {
+                    GuestStep::Control(message) if !self.hold_confirmation => {
                         self.connection.as_ref().unwrap().send_control(message);
                     }
                     _ => {}

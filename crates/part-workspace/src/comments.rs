@@ -101,7 +101,7 @@ fn not_taken(cx: &ViewCx<'_>, pin: &Pin, there: &str, why: NoCounterpart) -> Str
         _ => "face",
     };
     let assembly = cx.in_place.map_or_else(String::new, |in_place| {
-        workspace_kit::documents::source_name(cx.view, in_place.host)
+        workspace_kit::documents::source_name(cx.view, in_place.around)
     });
     let why = match why {
         NoCounterpart::Missing => format!("This {kind} is only in {there}."),

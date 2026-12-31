@@ -117,6 +117,16 @@ impl Project {
         self.private.material_library = matches!(self.private.access, Access::OwnBranch(_));
     }
 
+    /// Whether this project may write the material library, on a branch it may write at all.
+    #[must_use]
+    pub const fn writes_material_library(&self) -> bool {
+        match self.private.access {
+            Access::Edit => true,
+            Access::View => false,
+            Access::OwnBranch(_) => self.private.material_library,
+        }
+    }
+
     /// Whether this project, which may only write its own branch, refuses `change` as one of
     /// data the branches share.
     pub(crate) fn refuses_shared(&self, change: &Change, reg: &ModuleRegistry) -> bool {

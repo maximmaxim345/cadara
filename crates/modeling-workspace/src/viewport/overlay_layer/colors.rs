@@ -34,16 +34,16 @@ const REGION_FILL_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.25];
 /// Regions of the selected sketch that are neither hovered nor picked.
 const SHOWN_REGION_COLOR: [f32; 4] = [0.4, 0.6, 0.9, 0.2];
 /// The hovered region of the selected sketch, `ACCENT`.
-const HOVERED_SHOWN_REGION_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.6];
+const HOVERED_SHOWN_REGION_COLOR: [f32; 4] = [0.26, 0.52, 0.87, 0.6];
 const SKETCH_LINE_COLOR: [f32; 4] = [0.10, 0.10, 0.12, 1.0];
 /// Sketch curves that can still move, `ACCENT`.
-const FREE_LINE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
+const FREE_LINE_COLOR: [f32; 4] = [0.26, 0.52, 0.87, 1.0];
 /// Projected model geometry, magenta as in Fusion 360.
 const PROJECTED_LINE_COLOR: [f32; 4] = [0.66, 0.22, 0.72, 1.0];
 /// Measurements not yet made dimensions, `DISABLED_INK`.
 const RULER_LINE_COLOR: [f32; 4] = [0.58, 0.58, 0.56, 1.0];
 /// Sketch curves of contradicting constraints, `DANGER`.
-const CONFLICT_LINE_COLOR: [f32; 4] = [0.80, 0.20, 0.20, 1.0];
+const CONFLICT_LINE_COLOR: [f32; 4] = [0.74, 0.15, 0.15, 1.0];
 const DIM_COLOR: [f32; 4] = [0.08, 0.08, 0.1, 0.35];
 const PICKED_REGION_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.45];
 /// Pending-step preview tints (mockups: green adds, red subtracts).
@@ -66,13 +66,13 @@ const IDLE_SKETCH_COLOR: [f32; 4] = [0.20, 0.28, 0.45, 1.0];
 const DATUM_FILL_COLOR: [f32; 4] = [0.45, 0.55, 0.70, 0.12];
 const DATUM_EDGE_COLOR: [f32; 4] = [0.315, 0.405, 0.54, 1.0];
 /// Origin planes offered while choosing a sketch plane, `ACCENT` tints.
-const PLANE_FILL_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.15];
-const PLANE_HOVER_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.30];
+const PLANE_FILL_COLOR: [f32; 4] = [0.26, 0.52, 0.87, 0.15];
+const PLANE_HOVER_COLOR: [f32; 4] = [0.26, 0.52, 0.87, 0.30];
 const PLANE_EDGE_COLOR: [f32; 4] = [0.27, 0.495, 0.81, 1.0];
 /// The plane a plane field holds, `SELECTED_COLOR` tint.
 const PLANE_PICKED_COLOR: [f32; 4] = [0.95, 0.60, 0.15, 0.30];
 /// The plane the open step keeps, `ACCENT` too, over an outline that sets it off from the offered ones.
-const PLANE_KEPT_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 0.35];
+const PLANE_KEPT_COLOR: [f32; 4] = [0.26, 0.52, 0.87, 0.35];
 /// Ground grid lines and the colored world axes on it.
 pub(super) const GRID_MINOR_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 0.10];
 pub(super) const GRID_MAJOR_COLOR: [f32; 4] = [0.25, 0.25, 0.28, 0.25];
@@ -83,7 +83,7 @@ pub(super) const Z_AXIS_COLOR: [f32; 4] = [0.22, 0.42, 0.85, 0.9];
 pub const AXIS_COLORS: [[f32; 4]; 3] = [X_AXIS_COLOR, Y_AXIS_COLOR, Z_AXIS_COLOR];
 pub(super) const MANIPULATOR_ACTIVE_COLOR: [f32; 4] = [0.98, 0.78, 0.15, 1.0];
 /// Drag handles on a draft's numbers, `ACCENT`.
-pub(super) const VALUE_HANDLE_COLOR: [f32; 4] = [0.30, 0.55, 0.90, 1.0];
+pub(super) const VALUE_HANDLE_COLOR: [f32; 4] = [0.26, 0.52, 0.87, 1.0];
 pub(super) const MANIPULATOR_CENTER_COLOR: [f32; 4] = [0.30, 0.30, 0.33, 1.0];
 /// View cube faces in the panel paper, the hovered region tinted with `ACCENT`.
 pub(super) const VIEW_CUBE_FACE_COLOR: [f32; 4] = [0.937, 0.933, 0.922, 1.0];

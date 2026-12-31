@@ -6,6 +6,7 @@ use super::{
     data, Assembly, AssemblyModule, Change, DataId, Drawing, DrawingModule, Error, ModelingModule,
     PersistentData, ProjectView, Transaction, A, D, P,
 };
+use annotations::{AnnotationsChange, AnnotationsModule, Pin, Target as PinTarget};
 use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::joint::{JointChange, Snap};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
@@ -23,6 +24,7 @@ use modeling_module::operation::{
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{BodyEntry, Step};
+use modeling_module::topo::name::TopoName;
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
@@ -51,6 +53,9 @@ pub(in super::super) struct Later {
     changed_motion: BTreeSet<(DataId, Uuid)>,
     added_explosions: BTreeSet<(DataId, Uuid)>,
     render_sources: BTreeMap<DataId, DataId>,
+    /// The parts the batch made in its Assemblies.
+    created: BTreeSet<DataId>,
+    created_placements: BTreeSet<Uuid>,
     /// What the batch changed in the material library, as the changes that take it back.
     library: Option<(BranchLibrary, Vec<LibraryChange>)>,
 }
@@ -61,7 +66,10 @@ impl Later {
         before: &ProjectView,
         edits: &[Change],
     ) -> Self {
-        let mut later = Self::default();
+        let mut later = Self {
+            created: super::super::created(edits),
+            ..Self::default()
+        };
         for (data, tx) in edits
             .iter()
             .filter_map(Change::transaction::<ModelingModule>)
@@ -77,6 +85,9 @@ impl Later {
             match tx {
                 A::AddInstance(i) => {
                     later.added_placements.insert(i.id);
+                    if later.created.contains(&i.source) {
+                        later.created_placements.insert(i.id);
+                    }
                 }
                 A::EditExplosion {
                     id,
@@ -130,11 +141,72 @@ impl Later {
         Ok(())
     }
 
+    // A part the batch made goes with it, so it keeps whatever was built on it since: what was
+    // modeled in it, another placement, a view in a Drawing or a comment, also one that only a
+    // Redo would bring back.
+    fn protect_created(&self, change: &Change) -> Result<(), Error> {
+        if self.created.is_empty() {
+            return Ok(());
+        }
+        let new = |id: &DataId| self.created.contains(id);
+        let shown = |view: &drawing_module::View| match &view.shows {
+            Shows::Model { source, .. } => new(source),
+            _ => false,
+        };
+        let written = match change {
+            Change::Transaction { id, .. }
+            | Change::Resolve { id: Some(id), .. }
+            | Change::CreateData { id, .. }
+            | Change::EnsureData { id, .. }
+            | Change::MoveData { id, .. }
+            | Change::DeleteData(id) => new(id),
+            _ => false,
+        };
+        let placed = change
+            .transaction::<AssemblyModule>()
+            .is_some_and(|(_, tx)| matches!(tx, A::AddInstance(item) if new(&item.source)));
+        let drawn = change
+            .transaction::<DrawingModule>()
+            .is_some_and(|(_, tx)| match tx {
+                D::AddSheet(sheet) => sheet.views().iter().any(shown),
+                D::AddView { view, .. } => shown(view),
+                D::EditView {
+                    change: ViewChange::SetSource(source),
+                    ..
+                } => new(source),
+                _ => false,
+            });
+        let there = |id: &Uuid| self.created_placements.contains(id);
+        let on_new = |pin: &Pin| {
+            new(&pin.data)
+                || match &pin.on {
+                    PinTarget::Whole => false,
+                    PinTarget::Placement(id) => there(id),
+                    // A pin of an outer assembly has the placements further in only in the name.
+                    PinTarget::Item { instance, on, .. } => {
+                        instance.as_ref().is_some_and(there) || names(&on.name, &there)
+                    }
+                }
+        };
+        let pinned = change
+            .transaction::<AnnotationsModule>()
+            .is_some_and(|(_, tx)| match tx {
+                AnnotationsChange::AddThread { pin, .. }
+                | AnnotationsChange::SetPin { pin, .. } => on_new(pin),
+                _ => false,
+            });
+        if written || placed || drawn || pinned {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     // Both Drawings and named Assembly views can link to an explosion. A later
     // clear or Undo can hide that link from the current rebuild, but the
     // designer must still be able to undo the clear or redo the association.
     pub(in super::super) fn protect_links(&self, change: &Change) -> Result<(), Error> {
         self.protect_library(change)?;
+        self.protect_created(change)?;
         if self.added_explosions.is_empty() && self.added_placements.is_empty() {
             return Ok(());
         }
@@ -830,6 +902,10 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
         A::RemovePattern(_) => {
             old.patterns() == written.patterns() && old.joints() == written.joints()
         }
+        A::AddInlinePart(part) => {
+            let has = |assembly: &Assembly| assembly.parts().iter().any(|p| p.data == part.data);
+            !has(old) && !has(written)
+        }
         A::RenameInlinePart { data, .. } => {
             let name = |assembly: &Assembly| {
                 let mut parts = assembly.parts().iter();
@@ -931,4 +1007,9 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
             old.dimension(*id) == written.dimension(*id)
         }
     }
+}
+
+/// Whether `name` or one it comes from is of a step or placement that `is` accepts.
+fn names(name: &TopoName, is: &impl Fn(&Uuid) -> bool) -> bool {
+    is(&name.step) || name.parents.iter().any(|parent| names(parent, is))
 }

@@ -24,7 +24,8 @@ use assembly_module::{
 };
 use design_commands::{
     assembly_edit::{
-        first_explosion_step, Field, MAX_COPIES, MAX_PATTERN_ITEMS, MAX_STEP_INSTANCES,
+        first_explosion_step, first_placement, Field, MAX_COPIES, MAX_PATTERN_ITEMS,
+        MAX_STEP_INSTANCES,
     },
     text,
 };
@@ -360,10 +361,14 @@ pub(super) fn inputs(
             row["copy_ids"] = json!(copies.collect::<Vec<_>>());
             ("pattern", row)
         }
-        Edit::RenameInline { .. } => {
+        Edit::CreateInline { .. } | Edit::RenameInline { .. } => {
             let mut parts = assembly.parts().iter();
             let part = parts.find(|part| part.data.uuid() == id)?;
-            ("inline_part", inline_state(part, assembly))
+            let mut row = inline_state(part, assembly);
+            if matches!(edit, Edit::CreateInline { .. }) {
+                row["instance"] = json!(first_placement(id));
+            }
+            ("inline_part", row)
         }
         Edit::SetFlexible { .. } => {
             let instance = assembly.instance(id)?;

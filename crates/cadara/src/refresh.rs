@@ -32,11 +32,13 @@ impl App {
         self.let_hidden_scenes_go(iced::time::Instant::now());
         self.sync_scroll_input();
         self.sync_touch();
+        self.sync_motion();
         self.drop_expired_notice();
         self.notice_failed_build();
         self.undo_for_tap();
         // The workspace on screen retains the cache itself, between its syncs.
         let refreshed = self.with_workspace(WorkspaceState::refresh);
+        self.drop_stale_names();
         self.poll_export();
         self.sync_lesson();
         self.sync_goal();
@@ -47,6 +49,7 @@ impl App {
         };
         self.poll_history();
         self.show_kept_view();
+        self.select_opened();
         self.frame_import();
         self.sync_retained_images();
         self.start_waiting_thumbnails();
@@ -89,6 +92,23 @@ impl App {
         }
     }
 
+    /// Tells the view on screen whether its camera jumps, as the system asks for less motion.
+    fn sync_motion(&mut self) {
+        let still = self.motion.reduced();
+        let Some(tab) = self.tab() else {
+            return;
+        };
+        let state = &tab.viewport.state;
+        if state
+            .plugin_state::<ModelingViewportState>()
+            .is_some_and(|s| s.inbox.reduced_motion != still)
+        {
+            state.with_plugin_state_mut(|s: &mut ModelingViewportState| {
+                s.inbox.reduced_motion = still;
+            });
+        }
+    }
+
     /// Applies the Scroll input setting, the touchpad guess and the scale factor to the tab on
     /// screen.
     fn sync_scroll_input(&mut self) {
@@ -97,12 +117,14 @@ impl App {
         };
         let (input, touchpad_seen, scale_factor) =
             (self.scroll_input, self.touchpad_seen, self.scale_factor);
+        let interface_scale = self.interface_scale;
         let seen = tab.workspace.pointer(&tab.viewport, |pointer| {
             let recognizer = pointer.recognizer;
             recognizer.set_scroll_input(input, touchpad_seen);
             if let Some(scale_factor) = scale_factor {
                 recognizer.set_scale_factor(scale_factor);
             }
+            recognizer.set_interface_scale(interface_scale);
             recognizer.touchpad_seen()
         });
         if let Some(seen) = seen {
@@ -131,7 +153,8 @@ impl App {
             return;
         };
         let pixels = (1.0 + magnification).max(0.1).ln() / gesture::PIXEL_ZOOM
-            * self.scale_factor.unwrap_or(1.0);
+            * self.scale_factor.unwrap_or(1.0)
+            / self.interface_scale;
         for event in [
             iced::Event::Keyboard(Event::ModifiersChanged(modifiers | Modifiers::CTRL)),
             iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
@@ -159,6 +182,7 @@ impl App {
             || self.others_drafts.waits()
             || self.passes_point()
             || self.lacks_words()
+            || self.reads_history()
             || self.reviews_on_time()
             || storage::fs::store().busy()
             || self

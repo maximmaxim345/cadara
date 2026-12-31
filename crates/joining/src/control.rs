@@ -2,6 +2,7 @@
 //! pass through the service before.
 
 use crate::code::{Pass, Secret};
+use crate::proof::HostIdentity;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use signaling::Sealed;
@@ -26,6 +27,15 @@ pub struct BadName;
 #[serde(try_from = "String")]
 pub struct Name(String);
 
+/// Whether `c` can't stand in a name inside a sentence: it is a control character, breaks the line
+/// or turns the direction of the text after it.
+#[must_use]
+pub const fn unfit(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}')
+        || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 impl Name {
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -37,10 +47,6 @@ impl TryFrom<String> for Name {
     type Error = BadName;
 
     fn try_from(text: String) -> Result<Self, BadName> {
-        let turns = |c| {
-            matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}')
-                || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        };
         // Blank, though `char::is_whitespace` does not count them.
         let blank = |c| {
             matches!(
@@ -53,7 +59,7 @@ impl TryFrom<String> for Name {
         let name = text.trim();
         let shows = name.chars().any(|c| !c.is_whitespace() && !blank(c));
         let long = name.chars().nth(MAX_NAME).is_some();
-        if !shows || long || name.chars().any(|c| c.is_control() || turns(c)) {
+        if !shows || long || name.contains(unfit) {
             return Err(BadName);
         }
         Ok(Self(name.to_owned()))
@@ -85,57 +91,82 @@ pub struct Description(pub String);
 
 hidden!(Control, Description);
 
-/// From the guest on the control channel.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToHost {
-    /// Asks to be let in, with its nonce for the request code (`proof`).
-    Ask { nonce: Secret, person: Person },
-    /// Comes back. The exchange over its room already proved it.
-    Back { person: Person },
+/// At most 160 pairs of a clock and a session id, even with 20 digit clocks and
+/// a full name, fit in one sealed message. A longer list needs another link.
+pub const MAX_RECEIPTS: usize = 160;
+
+/// Keys of the guest's own entries, in the order to answer them.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inquiry(pub Vec<(u64, Uuid)>);
+
+hidden!(Inquiry);
+
+/// One status per key. All have the same size so the service cannot tell the answer by length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Receipt {
+    #[serde(rename = "s")]
+    Stored,
+    #[serde(rename = "h")]
+    Held,
+    #[serde(rename = "r")]
+    Refused,
 }
 
-/// From the host on the control channel.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// From the guest over the sealed signaling link.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Request {
+    Ask { nonce: Secret, person: Person },
+    Back { person: Person },
+    Receipts { person: Person, keys: Inquiry },
+}
+
+/// From the host over the same link. Only the answer contains addresses.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    Commit { hash: Secret, host: Name },
+    Identify,
+    Reveal { nonce: Secret },
+    Approved,
+    Receipts(Vec<Receipt>),
+    Answer(Description),
+    Ended,
+    Busy,
+    Declined,
+    Removed,
+}
+
+/// From the guest over the direct connection. Its identity is already fixed.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToHost {
+    Connected,
+}
+
+/// From the host over the direct connection.
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToGuest {
-    /// The hash of its nonce for the request code, and its user's name. The first message to a guest
-    /// with a code.
-    Commit {
-        hash: Secret,
-        host: Name,
-    },
-    /// The nonce. The request is on the host's screen.
-    Reveal {
-        nonce: Secret,
-    },
-    /// The host's user let the guest in, who comes back with `pass`. Only from here on it knows how
-    /// the project is called.
     Admitted {
         pass: Pass,
         project: Name,
+        /// Hosts of earlier builds have none, and guests of those skip it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<HostIdentity>,
     },
-    /// The guest is known and may go on.
     Welcome {
         host: Name,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<HostIdentity>,
+        /// What the guest called themselves when they were let in, under which they write. As new
+        /// as `identity`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<Name>,
     },
-    Declined,
     Removed,
     Ended,
-    /// The same guest connected again, and this connection is the older one.
     Elsewhere,
-}
-
-/// What a host seals for a guest that proved itself over the service.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Reply {
-    /// The description of the host's side of the connection.
-    Answer(Description),
-    /// The code was replaced or the session ended.
-    Ended,
-    /// Too many ask at once.
-    Busy,
 }
 
 /// Reads a message of the other side, or `None` when this version does not have it.

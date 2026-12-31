@@ -20,7 +20,7 @@ fn editor_schemas_are_closed_and_tagged() {
         ("sketch_edit", schema::sketch(), 37),
         ("part_edit", schema::part(), 57),
         ("drawing_edit", schema::drawing(), 23),
-        ("assembly_edit", schema::assembly(), 58),
+        ("assembly_edit", schema::assembly(), 59),
     ] {
         assert_eq!(schema["properties"]["op"]["const"], op);
         assert_eq!(schema["additionalProperties"], false);
@@ -105,7 +105,15 @@ fn only_commands_on_a_part_name_one_modeled_in_an_assembly() {
         check_operation(&command, true);
         command["inline_part"] = json!(Uuid::new_v4());
         check_operation(&command, takes);
-        for wrong in [json!(null), json!(Uuid::nil()), json!("Leg"), json!([id])] {
+        command["inline_part"] = json!({"ref":"leg"});
+        check_operation(&command, takes);
+        for wrong in [
+            json!(null),
+            json!(Uuid::nil()),
+            json!("Leg"),
+            json!([id]),
+            json!({"ref":"no name"}),
+        ] {
             command["inline_part"] = wrong;
             check_operation(&command, false);
         }
