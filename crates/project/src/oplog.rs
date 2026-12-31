@@ -133,6 +133,12 @@ impl LogEntry {
         &self.payload
     }
 
+    /// The changes it groups, none for an undo, a redo or a merge.
+    #[must_use]
+    pub fn changes(&self) -> &[Change] {
+        crate::receive::changes(self)
+    }
+
     /// The data whose undo history holds it, `None` for the project's own.
     #[must_use]
     pub const fn scope(&self) -> Option<DataId> {
