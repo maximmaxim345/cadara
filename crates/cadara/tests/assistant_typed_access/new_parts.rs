@@ -3,6 +3,7 @@
 use super::{
     assembly::{assembly, forged, parameters, texts, typed_by_hand, Parameters, LEG, PLATE},
     common::{instance, Fixture},
+    explosion_history::content,
     inline_parts::{deliver, marked, on_assembly, refused},
     AssemblyModule, DrawingModule, Error, ModelingModule, Role, UserId, Window,
 };
@@ -15,6 +16,7 @@ use modeling_module::{
     persistent_data::{ModelingTransaction as Part, PersistentData},
     placement::Placement,
 };
+use module::Module;
 use project::{Change, ChangeBuilder, DataId, DocumentId, LogKey, ModuleId};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -181,6 +183,197 @@ fn a_part_starts_empty() {
     assert_eq!(p.w.view().module_of(peg), None);
 }
 
+/// The operations that draw a round outline in the part `peg` and extrude it, both by the name of
+/// the sketch.
+fn modeled_later(p: &Parameters, peg: DataId, sketch: &Value) -> [Value; 3] {
+    let on = |op: &str, edit: Value| json!({"op":op,"document":p.document,"inline_part":peg,"edit":edit});
+    let mut outline = on(
+        "sketch_edit",
+        json!({"action":"create","name":"Outline","plane":"xy"}),
+    );
+    outline["as"] = json!("outline");
+    [
+        outline,
+        on(
+            "sketch_edit",
+            json!({"action":"round_profile","sketch":{"ref":"outline"},"x_mm":0,"y_mm":0,
+            "radius_mm":3}),
+        ),
+        on(
+            "part_edit",
+            json!({"action":"extrude","name":"Body","sketch":sketch,"mode":"new_body",
+            "depth_mm":5}),
+        ),
+    ]
+}
+
+/// Revert of the request that gave an empty part its first body leaves it empty again, however
+/// the part came and wherever its sketch was drawn.
+#[test]
+fn revert_takes_the_first_body_of_a_part_back() {
+    for by_hand in [false, true] {
+        let mut p = parameters();
+        let peg = if by_hand {
+            let view = p.w.view();
+            let mut cb = ChangeBuilder::from(&view);
+            let at = Placement::default();
+            let made = assembly_module::new_inline_part(&view, &mut cb, p.data, at).unwrap();
+            p.w.project.apply_changes(cb, &modules::registry()).unwrap();
+            made
+        } else {
+            empty(&mut p).0
+        };
+        let around = assembly(&p.w, p.data);
+        let steps = |p: &Parameters| part(&p.w, peg).unwrap().steps().len();
+
+        // The sketch and the body in one request.
+        let ops = modeled_later(&p, peg, &json!({"ref":"outline"}));
+        let (_, both) = deliver(&mut p, &ops);
+        assert_eq!(steps(&p), 2);
+        p.w.undo_batch(both).unwrap();
+        assert_eq!(part(&p.w, peg), Some(PersistentData::default()));
+
+        // The sketch first and the body in a request of its own.
+        let (answer, _) = deliver(&mut p, &ops[..2]);
+        let drawn = part(&p.w, peg);
+        let sketch = &answer["aliases"]["outline"]["id"];
+        let ops = modeled_later(&p, peg, sketch);
+        let (_, body) = deliver(&mut p, &ops[2..]);
+        assert_eq!(steps(&p), 2);
+        p.w.undo_batch(body).unwrap();
+        assert_eq!(steps(&p), 1);
+        assert_eq!(part(&p.w, peg), drawn);
+        assert_eq!(assembly(&p.w, p.data), around);
+    }
+}
+
+/// Reverts the batch that gave an empty part its first body, after `later` was done to that part.
+/// `extra` are more operations of that batch.
+fn first_body(later: Later, extra: &[(&str, Value)]) -> (Parameters, DataId, Result<(), Error>) {
+    let mut p = parameters();
+    let (peg, _) = empty(&mut p);
+    let mut ops = modeled_later(&p, peg, &json!({"ref":"outline"})).to_vec();
+    ops.extend(extra.iter().map(|(op, edit)| match *op {
+        "assembly_edit" => on_assembly(&p, edit),
+        op => json!({"op":op,"document":p.document,"inline_part":peg,"edit":edit}),
+    }));
+    let (_, key) = deliver(&mut p, &ops);
+    later(&mut p, peg);
+    let before = p.w.project.log_len();
+    let reverted = p.w.undo_batch(key).map(|_| ());
+    assert_eq!(reverted.is_err(), p.w.project.log_len() == before);
+    (p, peg, reverted)
+}
+
+/// Draws the round edge of the body of `peg` in a sketch above it.
+fn project_body(p: &mut Parameters, peg: DataId) {
+    let on = json!({"op":"sketch_edit","document":p.document,"inline_part":peg});
+    let sketch = |edit: Value| {
+        let mut op = on.clone();
+        op["edit"] = edit;
+        op
+    };
+    let mut above = sketch(json!({"action":"create","name":"Above","plane":"xy","offset_mm":5}));
+    above["as"] = json!("above");
+    let (answer, _) = deliver(p, &[above]);
+    let page = json!({"query":"edges","document":p.document,"inline_part":peg});
+    let page = p.w.call("geometry", page).unwrap();
+    let mut edges = page["result"]["items"].as_array().unwrap().iter();
+    // The way around, not the seam that stands on the plane.
+    let round = edges.find(|edge| edge["length_mm"].as_f64() > Some(10.));
+    let project = json!({"action":"project","sketch":answer["aliases"]["above"]["id"],
+        "picks":[round.unwrap()["selection"]]});
+    deliver(p, &[sketch(project)]);
+}
+
+/// What needs the first body of a part keeps it, also when it came after that body.
+#[test]
+fn revert_keeps_the_first_body_that_something_later_needs() {
+    let edits: &[(&str, Later)] = &[
+        ("another placement", |p, peg| {
+            p.around(Tx::AddInstance(second(peg)));
+        }),
+        ("a drawing of the part", |p, peg| draw(p, peg)),
+        ("a joint on its placement", |p, peg| {
+            let peg = first_placement(peg.uuid());
+            let joint = json!({"action":"create_joint","first":peg,"second":LEG,"kind":"rigid",
+                "axis":"z","flip":false});
+            let joint = on_assembly(p, &joint);
+            deliver(p, &[joint]);
+        }),
+        ("its assembly in another one", |p, _| {
+            outer(p, "/outer", p.data);
+        }),
+        ("a sketch that projects it", project_body),
+    ];
+    for (what, edit) in edits {
+        let (p, peg, reverted) = first_body(*edit, &[]);
+        assert!(reverted.is_err(), "{what}");
+        assert!(part(&p.w, peg).unwrap().steps().len() >= 2, "{what}");
+    }
+}
+
+/// So does a formula that reads a parameter of the same request, in that part or in another.
+#[test]
+fn revert_keeps_the_first_body_with_a_parameter_that_a_later_formula_reads() {
+    let width = json!({"action":"add_parameter","name":"width","expression":"3 mm"});
+    let edits: &[(&str, &str, Later)] = &[
+        ("in the part", "part_edit", |p, peg| {
+            let late = Parameter::new("late", "width * 2");
+            typed_by_hand(&mut p.w, peg, [Part::SetParameter(late)]);
+        }),
+        ("in another part", "assembly_edit", |p, _| {
+            let late = Parameter::new("late", "width * 2");
+            typed_by_hand(&mut p.w, p.inside, [Part::SetParameter(late)]);
+        }),
+    ];
+    for (what, op, edit) in edits {
+        let extra = [(*op, width.clone())];
+        let (p, peg, reverted) = first_body(*edit, &extra);
+        assert!(reverted.is_err(), "{what}");
+        assert_eq!(part(&p.w, peg).unwrap().steps().len(), 2, "{what}");
+        let (_, _, alone) = first_body(|_, _| {}, &extra);
+        alone.unwrap_or_else(|e| panic!("{what}, not read: {e:?}"));
+    }
+}
+
+/// What has no use for the first body of a part does not hold it, though it is newer than the body.
+#[test]
+fn revert_takes_the_first_body_back_after_something_else() {
+    let edits: &[(&str, Later)] = &[
+        ("a comment on the assembly", |p, _| {
+            comment(p, p.data, annotations::Target::Whole);
+        }),
+        ("a comment on another placement", |p, _| {
+            comment(p, p.data, annotations::Target::Placement(LEG));
+        }),
+        ("a named view", |p, _| {
+            let shown = content(&p.w, p.data, None);
+            let reg = modules::registry();
+            let (doc, data) = (p.document, p.data);
+            render_setup::save_view(&mut p.w.project, &reg, doc, data, shown).unwrap();
+        }),
+        ("a new part", |p, _| add_document::<ModelingModule>(p)),
+        ("a new assembly", |p, _| add_document::<AssemblyModule>(p)),
+        ("a drawing of another part", |p, _| draw(p, p.inside)),
+        ("another empty part", |p, _| {
+            empty(p);
+        }),
+    ];
+    for (what, edit) in edits {
+        let (p, peg, reverted) = first_body(*edit, &[]);
+        reverted.unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert_eq!(part(&p.w, peg), Some(PersistentData::default()), "{what}");
+    }
+}
+
+fn add_document<M: Module>(p: &mut Parameters) {
+    let view = p.w.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let _ = view.create_document::<M>(&mut cb, "/later".try_into().unwrap());
+    p.w.project.apply_changes(cb, &modules::registry()).unwrap();
+}
+
 /// The first thing in an Assembly stays where it is, as in the panel.
 #[test]
 fn the_first_part_of_an_assembly_is_grounded() {
@@ -236,6 +429,20 @@ fn draw(p: &mut Parameters, source: DataId) {
         let stored = view.open_data_by_id::<DrawingModule>(drawing).unwrap();
         p.w.manual(&stored, change);
     }
+}
+
+/// A new Assembly that places `source` 200 mm further along x.
+fn outer(p: &mut Parameters, path: &str, source: DataId) -> (DocumentId, DataId) {
+    let view = p.w.view();
+    let mut cb = ChangeBuilder::from(&view);
+    let made = view.create_document::<AssemblyModule>(&mut cb, path.try_into().unwrap());
+    let made = (made.id, made.primary);
+    p.w.project.apply_changes(cb, &modules::registry()).unwrap();
+    let view = p.w.view();
+    let stored = view.open_data_by_id::<AssemblyModule>(made.1).unwrap();
+    let place = Tx::AddInstance(instance(700, source, 200.));
+    p.w.manual(&stored, place);
+    made
 }
 
 /// A placement of `peg` as it comes, but for its ID.

@@ -609,7 +609,25 @@ pub fn dependents(
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
-    compare(cache, before, after, Check::Strict)
+    compare(cache, before, after, None, Check::Strict)
+}
+
+/// Check `reverted`, which takes a change back from `current`, like [`dependents`], but against
+/// `start`, the project right before that change. What failed there already may fail again.
+///
+/// This looks only at the data that builds differently than in `current`. All else builds as it
+/// does now, also what is newer than `start` and has nothing there to compare with.
+///
+/// # Errors
+/// Rejects a missing owner, an unavailable build, a new failure, or too many diagnostics.
+pub fn reverted(
+    cache: &ModelCache,
+    start: &Arc<ProjectView>,
+    current: &ProjectView,
+    reverted: &Arc<ProjectView>,
+) -> Result<(), DependencyError> {
+    let touched = reverted.outdated_since(current);
+    compare(cache, start, reverted, Some(&touched), Check::Strict).map(|_| ())
 }
 
 /// Compare a trial view without changing either project. Unlike [`dependents`],
@@ -627,6 +645,7 @@ pub fn report(
         cache,
         before,
         after,
+        None,
         Check::Trial {
             introduced: &mut introduced,
         },
@@ -671,10 +690,12 @@ fn view_count(view: &ProjectView, data: DataId) -> usize {
         })
 }
 
+/// Compares the data that differs between the two views, or only what is `among` the given data.
 fn compare(
     cache: &ModelCache,
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
+    among: Option<&BTreeSet<DataId>>,
     mut check: Check<'_>,
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
     let mut affected = BTreeSet::new();
@@ -684,6 +705,7 @@ fn compare(
     let mut layout = LayoutWarnings::new(cache, after);
     // A failure in an edited Part explains those of its readers, so it is the one to report.
     let mut outdated: Vec<_> = after.outdated_since(before).into_iter().collect();
+    outdated.retain(|data| among.is_none_or(|among| among.contains(data)));
     outdated.sort_by_key(|&data| !edits_part(after, before, data));
     for data in outdated {
         if let Some(library) = BranchLibrary::at(after, data) {

@@ -16,7 +16,7 @@ use permissions::{check_group, Before};
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
-use design_tools::{commands::Exposure, BranchLibrary};
+use design_tools::{commands::Exposure, dependencies, BranchLibrary};
 use desktop_mcp::policy::Operation;
 use drawing_module::DrawingModule;
 use materials::MaterialsModule;
@@ -432,6 +432,11 @@ pub(super) fn compensate(
     let restored = Arc::new(trial.create_view(reg).map_err(|_| Error::Failed)?);
     permissions::check_restored_budget(&before, &current, &restored, &preserve.pending_overrides)?;
     permissions::check_final(&restored, cache, &undo, &preserve.pending_removals)?;
-    batch::dependents(cache, &current, &restored)?;
+    if let Err(error) = batch::dependents(cache, &current, &restored) {
+        // What failed before the batch, such as the placement of a part without a body, may fail
+        // again.
+        let start = Arc::new(before);
+        dependencies::reverted(cache, &start, &current, &restored).map_err(|_| error)?;
+    }
     Ok(trial.log()[start..].to_vec())
 }
