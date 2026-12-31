@@ -36,7 +36,7 @@ use modeling_module::operation::{
     scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
     split::Split,
-    sweep::{PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart},
+    sweep::{PathEnd, Sweep, SweepOrientation},
     thread_step::{ThreadKind, ThreadStep},
     ModelingOperation,
 };
@@ -50,6 +50,7 @@ use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
+use modeling_module::tool::sweep::{self, BuiltPath};
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -73,30 +74,6 @@ pub struct ValueDragStart {
 pub enum CoilSizeKind {
     Pitch,
     Height,
-}
-
-/// How much of its path a sweep runs along.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SweepExtentKind {
-    WholePath,
-    Distance,
-    Share,
-}
-
-impl SweepExtentKind {
-    pub(crate) const fn of(sweep: &Sweep) -> Self {
-        match sweep.part {
-            None => Self::WholePath,
-            Some(SweepPart {
-                length: PartLength::Distance(_),
-                ..
-            }) => Self::Distance,
-            Some(SweepPart {
-                length: PartLength::Share(_),
-                ..
-            }) => Self::Share,
-        }
-    }
 }
 
 /// What the datum dialog can make.
@@ -337,7 +314,7 @@ pub enum DraftMessage {
     /// The sweep's Profile: regions of a sketch, or a round one.
     SetSweepRound(bool),
     ToggleSweepHollow,
-    SetSweepExtent(SweepExtentKind),
+    SetSweepExtent(sweep::ExtentKind),
     /// Measures the sweep's part from the other end of its path.
     FlipSweep,
     /// The sweep's Type: along the path alone, or with a guide rail.
@@ -566,19 +543,13 @@ impl PartWorkspace {
             }),
             DraftMessage::SetSweepRound(round) => self.set_sweep_round(cx, *round),
             DraftMessage::ToggleSweepHollow => {
-                let wall = Self::drafted_operation_before(&cx.read(), |op| match op {
+                let wall = Self::tool(&cx.read()).drafted_before(|op| match op {
                     ModelingOperation::Sweep(s) => s.round?.wall,
                     _ => None,
                 });
                 self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Sweep(Sweep {
-                        round: Some(round), ..
-                    }) = op
-                    {
-                        round.wall = match round.wall {
-                            Some(_) => None,
-                            None => Some(wall.unwrap_or_else(|| round.default_wall())),
-                        };
+                    if let ModelingOperation::Sweep(s) = op {
+                        sweep::toggle_hollow(s, wall);
                     }
                 });
                 self.load_numbers();
@@ -601,9 +572,7 @@ impl PartWorkspace {
             DraftMessage::SetSweepGuided(guided) => {
                 self.edit_draft(cx, |op| {
                     if let ModelingOperation::Sweep(s) = op {
-                        if s.guide.is_some() != *guided {
-                            s.guide = guided.then(SweepGuide::default);
-                        }
+                        sweep::set_guided(s, *guided);
                     }
                 });
                 if *guided {
@@ -805,24 +774,16 @@ impl PartWorkspace {
         }
     }
 
-    /// The newest value `read` takes from the open draft's earlier states, so a choice switched away and back keeps what was typed.
-    fn drafted_operation_before<T>(
-        cx: &ViewCx<'_>,
-        read: impl Fn(&ModelingOperation) -> Option<T>,
-    ) -> Option<T> {
-        Self::tool(cx).drafted_before(read)
-    }
-
     /// Gives the drafted sweep a round profile or the regions of a sketch, and picks what it then misses.
     fn set_sweep_round(&mut self, cx: &mut Cx<'_>, round: bool) {
-        let before = Self::drafted_operation_before(&cx.read(), |op| match op {
+        let before = Self::tool(&cx.read()).drafted_before(|op| match op {
             ModelingOperation::Sweep(s) => s.round,
             _ => None,
-        })
-        .unwrap_or_else(|| Self::new_round_profile(&cx.read()));
+        });
+        let start = before.unwrap_or_else(|| Self::new_round_profile(&cx.read()));
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Sweep(s) = op {
-                s.round = round.then(|| s.round.unwrap_or(before));
+                sweep::set_round(s, round, start);
             }
         });
         self.load_numbers();
@@ -854,63 +815,31 @@ impl PartWorkspace {
     }
 
     /// Switches how much of its path the drafted sweep runs along. Between a distance and a share it ends where it did.
-    fn set_sweep_extent(&mut self, cx: &mut Cx<'_>, kind: SweepExtentKind) {
+    fn set_sweep_extent(&mut self, cx: &mut Cx<'_>, kind: sweep::ExtentKind) {
         let Some(ModelingOperation::Sweep(sweep)) = Self::resolved_draft(&cx.read()) else {
             return;
         };
-        if SweepExtentKind::of(&sweep) == kind {
+        if sweep::ExtentKind::of(&sweep) == kind {
             return;
         }
-        let path = Self::drafted_path_length(&cx.read());
-        let end = sweep
-            .part
-            .zip(path)
-            .map(|(part, path)| (part.length.of(path).min(path), path));
-        let before = |fits: fn(&PartLength) -> bool| {
-            Self::drafted_operation_before(&cx.read(), |op| match op {
-                ModelingOperation::Sweep(s) => s.part.map(|part| part.length).filter(fits),
-                _ => None,
-            })
+        let part = {
+            let read = cx.read();
+            let path = BuiltPath {
+                length: Self::drafted_path_length(&read),
+                start: Self::drafted_path_start(&read),
+            };
+            Self::tool(&read).sweep_part(&sweep, kind, path, Self::rounding(&read))
         };
-        let hundredths = |value: f64| (value * 100.0).round() / 100.0;
-        let length = match (kind, end) {
-            (SweepExtentKind::WholePath, _) => None,
-            (SweepExtentKind::Distance, Some((end, path))) => {
-                Some(PartLength::Distance(hundredths(end).min(path)))
-            }
-            (SweepExtentKind::Share, Some((end, path))) => {
-                Some(PartLength::Share(hundredths(end / path * 100.0)))
-            }
-            (SweepExtentKind::Distance, None) => {
-                let half = path.map_or(10.0, |path| Self::rounding(&cx.read()).nice(path / 2.0));
-                let typed = before(|length| matches!(length, PartLength::Distance(_)));
-                Some(typed.unwrap_or(PartLength::Distance(half)))
-            }
-            (SweepExtentKind::Share, None) => {
-                let typed = before(|length| matches!(length, PartLength::Share(_)));
-                Some(typed.unwrap_or(PartLength::Share(50.0)))
-            }
-        };
-        let before = Self::drafted_operation_before(&cx.read(), |op| match op {
-            ModelingOperation::Sweep(s) => s.part,
-            _ => None,
-        });
-        let shown = Self::drafted_path_start(&cx.read());
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Sweep(s) = op {
-                let part = s.part.or(before);
-                s.part = length.map(|length| SweepPart {
-                    length,
-                    flipped: part.is_some_and(|part| part.flipped),
-                    start: part.and_then(|part| part.start).or(shown),
-                });
+                s.part = part;
             }
         });
         self.load_numbers();
         self.number_target = match kind {
-            SweepExtentKind::WholePath => None,
-            SweepExtentKind::Distance => Some(Number::Distance),
-            SweepExtentKind::Share => Some(Number::Share),
+            sweep::ExtentKind::WholePath => None,
+            sweep::ExtentKind::Distance => Some(Number::Distance),
+            sweep::ExtentKind::Share => Some(Number::Share),
         };
     }
 

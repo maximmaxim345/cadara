@@ -8,7 +8,6 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    extrude::RegionSelection,
     hole::HoleChange,
     sketch::SketchPlane,
     sweep::{RoundProfile, Sweep},
@@ -344,14 +343,9 @@ impl PartWorkspace {
         filled
     }
 
-    /// Binds a new step to the latest unsuppressed sketch before the rollback bar and sizes it from the last accepted step or the scene.
+    /// Starts a new step from the steps before the rollback bar, the sizes accepted last and the scene.
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         let built = Self::tool(cx).built_steps();
-        let last_sketch = built
-            .iter()
-            .rev()
-            .find(|s| !s.suppressed && matches!(s.operation, ModelingOperation::Sketch(_)))
-            .map(|s| s.id);
         let sizes = Self::start_sizes(cx);
         let size = |fraction| sizes.fraction(fraction);
         let StartSizes { last, rounding, .. } = sizes;
@@ -372,10 +366,7 @@ impl PartWorkspace {
                 modeling_module::tool::revolve::start(revolve, built);
             }
             ModelingOperation::Sweep(sweep) => {
-                if let Some(sketch) = last_sketch {
-                    sweep.profile_sketch = sketch;
-                }
-                sweep.regions = RegionSelection::Regions(vec![]);
+                modeling_module::tool::sweep::start(sweep, built);
             }
             ModelingOperation::Fillet(fillet) => {
                 modeling_module::tool::fillet::start(fillet, &sizes);
@@ -436,13 +427,7 @@ impl PartWorkspace {
 
     /// The round profile a sweep starts with, as wide as suits the scene.
     pub(crate) fn new_round_profile(cx: &ViewCx<'_>) -> RoundProfile {
-        let default = RoundProfile::default();
-        RoundProfile {
-            diameter: Self::start_sizes(cx)
-                .fraction(0.1)
-                .unwrap_or(default.diameter),
-            ..default
-        }
+        modeling_module::tool::sweep::round_profile(&Self::start_sizes(cx))
     }
 
     /// Opens `step` like a new one, picking into the field a new one would pick into.

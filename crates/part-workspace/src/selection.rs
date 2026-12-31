@@ -52,6 +52,7 @@ use modeling_module::tool::{
     inputs::{in_held_order, repicked_axis, StepInput},
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
+    sweep::{self, SweepInput},
     StepTool,
 };
 use modeling_module::topo::name::{
@@ -141,7 +142,8 @@ impl PickField {
     pub const fn of(input: StepInput) -> Self {
         match input {
             StepInput::Extrude(ExtrudeInput::Profiles)
-            | StepInput::Revolve(RevolveInput::Profiles) => Self::Profiles,
+            | StepInput::Revolve(RevolveInput::Profiles)
+            | StepInput::Sweep(SweepInput::Profiles) => Self::Profiles,
             StepInput::Extrude(ExtrudeInput::EndFace) | StepInput::Hole(HoleInput::EndFace) => {
                 Self::EndFace
             }
@@ -164,6 +166,8 @@ impl PickField {
             StepInput::Shell => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies) => Self::Bodies,
+            StepInput::Sweep(SweepInput::Path) => Self::Path,
+            StepInput::Sweep(SweepInput::GuideRail) => Self::GuideRail,
         }
     }
 
@@ -737,7 +741,7 @@ impl PickField {
         match self {
             Self::Profiles => match operation {
                 ModelingOperation::Coil(_) => "Pick the profile for the coil.",
-                _ => "Pick the regions to sweep.",
+                _ => "",
             },
             Self::Edges | Self::SetEdges(_) => match operation {
                 ModelingOperation::Flange(_) => {
@@ -749,8 +753,6 @@ impl PickField {
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Center => "Pick a flat face, round edge or sketch point for the gear.",
-            Self::Path => "Pick the path to sweep along.",
-            Self::GuideRail => "Pick the guide rail.",
             Self::Centerline => "Pick a centerline for the loft to follow.",
             Self::Sections if matches!(operation, ModelingOperation::Loft(l) if l.closes_too_few()) => {
                 "Pick at least three sections for a closed loft, a region per sketch in their order around the ring."
@@ -857,11 +859,6 @@ impl PickField {
             }
             ModelingOperation::Coil(_) => vec![Self::Axis],
             ModelingOperation::Gear(_) => vec![Self::Center],
-            ModelingOperation::Sweep(s) if s.round.is_some() => vec![Self::Path],
-            ModelingOperation::Sweep(s) if s.guide.is_some() => {
-                vec![Self::Profiles, Self::Path, Self::GuideRail]
-            }
-            ModelingOperation::Sweep(_) => vec![Self::Profiles, Self::Path],
             ModelingOperation::Loft(_) => vec![Self::Sections, Self::Centerline],
             ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::DeleteFace(_)
@@ -1107,15 +1104,6 @@ impl PickField {
             (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Profiles, ModelingOperation::Coil(c)) => c.profile = None,
             (Self::Center, ModelingOperation::Gear(g)) => g.center = GearCenter::Origin,
-            (Self::Profiles, ModelingOperation::Sweep(s)) => {
-                s.regions = RegionSelection::Regions(vec![]);
-            }
-            (Self::Path, ModelingOperation::Sweep(s)) => s.set_path_curves(Vec::new()),
-            (Self::GuideRail, ModelingOperation::Sweep(s)) => {
-                if let Some(guide) = &mut s.guide {
-                    guide.rail.curves.clear();
-                }
-            }
             (Self::Sections, ModelingOperation::Loft(l)) => {
                 l.sections.clear();
                 l.points.clear();
@@ -1670,8 +1658,9 @@ impl PickField {
                 read_axis(self, operation, state, context);
             }
             (Self::Profiles, ModelingOperation::Sweep(s)) => {
-                (s.profile_sketch, s.regions) =
+                let (sketch_id, regions) =
                     read_profiles(state, s.profile_sketch, &s.regions, context);
+                sweep::take_regions(s, sketch_id, regions);
             }
             (Self::Profiles, ModelingOperation::Coil(c)) => {
                 let (sketch_id, held) = c.profile.clone().map_or_else(

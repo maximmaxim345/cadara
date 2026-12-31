@@ -7,7 +7,8 @@ use super::fillet::FilletInput;
 use super::hole::HoleInput;
 use super::pattern::PatternInput;
 use super::revolve::RevolveInput;
-use super::{chamfer, datum, extrude, fillet, hole, pattern, revolve, StepDialog};
+use super::sweep::SweepInput;
+use super::{chamfer, datum, extrude, fillet, hole, pattern, revolve, sweep, StepDialog};
 use crate::body::Body;
 use crate::built_model::BuiltModel;
 use crate::operation::pattern::{Axis, AxisRef};
@@ -28,6 +29,7 @@ pub enum StepInput {
     Shell,
     Hole(HoleInput),
     Pattern(PatternInput),
+    Sweep(SweepInput),
     Datum(DatumInput),
 }
 
@@ -47,6 +49,7 @@ impl StepInput {
             ModelingOperation::Fillet(f) => all(&fillet::inputs(f), Self::Fillet),
             ModelingOperation::Hole(h) => all(&hole::inputs(h, end_face_pending), Self::Hole),
             ModelingOperation::Pattern(p) => all(&pattern::inputs(p), Self::Pattern),
+            ModelingOperation::Sweep(s) => all(sweep::inputs(s), Self::Sweep),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -63,6 +66,7 @@ impl StepInput {
             (Self::Revolve(input), _) => input.hint(),
             (Self::Hole(input), _) => input.hint(),
             (Self::Pattern(input), _) => input.hint(),
+            (Self::Sweep(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -89,6 +93,9 @@ impl StepInput {
             }
             (Self::Pattern(input), ModelingOperation::Pattern(p)) => {
                 pattern::clear(p, input);
+            }
+            (Self::Sweep(input), ModelingOperation::Sweep(s)) => {
+                sweep::clear(s, input);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
@@ -197,6 +204,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
             hole::missing(h, dialog.end_face_pending).map(StepInput::Hole)
         }
         ModelingOperation::Pattern(p) => pattern::missing(p).map(StepInput::Pattern),
+        ModelingOperation::Sweep(s) => sweep::missing(s).map(StepInput::Sweep),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

@@ -47,6 +47,7 @@ pub mod pattern;
 pub mod revolve;
 pub mod shell;
 pub mod sizes;
+pub mod sweep;
 
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};

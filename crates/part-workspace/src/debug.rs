@@ -5,7 +5,7 @@ use crate::design_panel::StepMessage;
 use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
-use crate::params::{CoilSizeKind, DraftMessage, ExtentKind, SweepExtentKind};
+use crate::params::{CoilSizeKind, DraftMessage, ExtentKind};
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
 use crate::selection::PickField;
@@ -36,6 +36,7 @@ use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
+use modeling_module::tool::sweep;
 use modeling_module::tool::{chamfer, revolve};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
@@ -1703,9 +1704,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "sweepextent" => Message::Draft(DraftMessage::SetSweepExtent(match arg {
-                "whole" => SweepExtentKind::WholePath,
-                "distance" => SweepExtentKind::Distance,
-                "share" => SweepExtentKind::Share,
+                "whole" => sweep::ExtentKind::WholePath,
+                "distance" => sweep::ExtentKind::Distance,
+                "share" => sweep::ExtentKind::Share,
                 _ => return None,
             })),
             "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),

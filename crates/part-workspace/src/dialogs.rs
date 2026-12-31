@@ -8,7 +8,7 @@ use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
-use crate::params::{CoilSizeKind, DatumGroup, DatumType, ExtentKind, SweepExtentKind};
+use crate::params::{CoilSizeKind, DatumGroup, DatumType, ExtentKind};
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -21,7 +21,7 @@ use modeling_module::operation::{
     datum::DatumKind,
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
-    extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
+    extrude::{ExtrudeExtent, ExtrudeMode},
     flange::{Flange, FlangePosition, Relief},
     gear::{Gear, GearCenter, GearType},
     hole::{Hole, HoleKind, HoleTip},
@@ -40,6 +40,7 @@ use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
+use modeling_module::tool::sweep;
 use modeling_module::tool::{inputs, revolve};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -1370,7 +1371,7 @@ impl PartWorkspace {
         sweep: &Sweep,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
-        let current = SweepExtentKind::of(sweep);
+        let current = sweep::ExtentKind::of(sweep);
         let extent = |label, kind| {
             icara::segment_button(
                 label,
@@ -1379,19 +1380,19 @@ impl PartWorkspace {
             )
         };
         let length = match current {
-            SweepExtentKind::WholePath => {
+            sweep::ExtentKind::WholePath => {
                 icara::value_field::<Message>(Number::Distance.label(), "Whole path", "").into()
             }
-            SweepExtentKind::Distance => self.step_number_field(cx, operation, Number::Distance),
-            SweepExtentKind::Share => self.step_number_field(cx, operation, Number::Share),
+            sweep::ExtentKind::Distance => self.step_number_field(cx, operation, Number::Distance),
+            sweep::ExtentKind::Share => self.step_number_field(cx, operation, Number::Share),
         };
         column![
             caption(
                 "Extent",
                 row![
-                    extent("Whole path", SweepExtentKind::WholePath),
-                    extent("Distance", SweepExtentKind::Distance),
-                    extent("Percent", SweepExtentKind::Share),
+                    extent("Whole path", sweep::ExtentKind::WholePath),
+                    extent("Distance", sweep::ExtentKind::Distance),
+                    extent("Percent", sweep::ExtentKind::Share),
                 ],
             ),
             row![
@@ -1900,23 +1901,8 @@ impl PartWorkspace {
         if let Some(input) = inputs::missing(operation, &self.dialog) {
             return Some(PickField::of(input));
         }
-        let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
         match operation {
             ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::Sweep(sw) if sw.round.is_some() => {
-                (sw.path_len() == 0).then_some(PickField::Path)
-            }
-            ModelingOperation::Sweep(sw) => {
-                if no_regions(&sw.regions) {
-                    Some(PickField::Profiles)
-                } else if sw.path_len() == 0 {
-                    Some(PickField::Path)
-                } else if sw.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty()) {
-                    Some(PickField::GuideRail)
-                } else {
-                    None
-                }
-            }
             ModelingOperation::Loft(l)
                 if l.sections.len() < 2 || l.region_count() == 0 || l.closes_too_few() =>
             {
