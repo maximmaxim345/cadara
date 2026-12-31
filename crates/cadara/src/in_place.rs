@@ -298,7 +298,12 @@ impl App {
         let (gone, how) = match Place::of(view, host.at.around, &host.at.way) {
             // Another assembly in its place may hold an instance with the id of the next one.
             Ok(place) => (place.replaced(&host.sources)?, "replaced"),
-            Err(Gone::Instance(at)) => (at, "removed"),
+            // What took the place of an assembly on the way may lack the next instance.
+            Err(Gone::Instance(at)) => {
+                let before = Place::of(view, host.at.around, &host.at.way[..at]).ok();
+                let replaced = before.and_then(|before| before.replaced(&host.sources));
+                replaced.map_or((at, "removed"), |at| (at, "replaced"))
+            }
             Err(Gone::Assembly(at)) => (at, "deleted"),
         };
         let name = placed.get(gone).or_else(|| placed.last())?;

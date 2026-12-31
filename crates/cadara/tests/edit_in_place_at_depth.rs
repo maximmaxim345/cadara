@@ -215,36 +215,43 @@ fn removing_the_plinth_or_the_pedestal_ends_editing_and_keeps_the_draft() {
 }
 
 #[test]
-fn another_assembly_in_place_of_the_pedestal_ends_editing_though_it_places_the_plinth_too() {
+fn another_assembly_in_place_of_the_pedestal_ends_editing_whatever_it_places() {
     let _serial = serial();
-    let mut lamp = Lamp::new();
-    lamp.enter();
     let find = |lamp: &Lamp, within, id| {
         let mut placed = instances(&lamp.shell, within).into_iter();
         placed.find(|i| i.id == id).expect("it is placed")
     };
-    let pedestal = find(&lamp, lamp.lamp, lamp.pedestal.0);
-    let plinth = find(&lamp, lamp.pedestal.1, lamp.plinth.0);
-    let mut stand = None;
-    lamp.shell.change_project(|view, cb| {
-        let path = "/Stand".try_into().expect("a path");
-        stand = Some(view.create_document::<AssemblyModule>(cb, path).primary);
-    });
-    let source = stand.expect("just made");
-    lamp.change(source, AssemblyTransaction::AddInstance(plinth));
-    assert!(
-        lamp.shell.in_place().is_some(),
-        "nothing it hangs on changed"
-    );
-    let table = lamp.lamp;
-    lamp.shell.change_project(|view, cb| {
-        let table = view.open_data_by_id::<AssemblyModule>(table);
-        let table = table.expect("the lamp is there");
-        table.apply_persistent(AssemblyTransaction::RemoveInstance(pedestal.id), cb);
-        let other = Instance { source, ..pedestal };
-        table.apply_persistent(AssemblyTransaction::AddInstance(other), cb);
-    });
-    lamp.ended("Pedestal was replaced, so editing in place ended.");
+    // The Plinth under the same id, nothing at all and the Plinth under another id.
+    for places in [Some(None), None, Some(Some(Uuid::from_u128(1)))] {
+        let mut lamp = Lamp::new();
+        lamp.enter();
+        let pedestal = find(&lamp, lamp.lamp, lamp.pedestal.0);
+        let plinth = find(&lamp, lamp.pedestal.1, lamp.plinth.0);
+        let mut stand = None;
+        lamp.shell.change_project(|view, cb| {
+            let path = "/Stand".try_into().expect("a path");
+            stand = Some(view.create_document::<AssemblyModule>(cb, path).primary);
+        });
+        let source = stand.expect("just made");
+        if let Some(other) = places {
+            let id = other.unwrap_or(plinth.id);
+            let placed = Instance { id, ..plinth };
+            lamp.change(source, AssemblyTransaction::AddInstance(placed));
+        }
+        assert!(
+            lamp.shell.in_place().is_some(),
+            "nothing it hangs on changed"
+        );
+        let table = lamp.lamp;
+        lamp.shell.change_project(|view, cb| {
+            let table = view.open_data_by_id::<AssemblyModule>(table);
+            let table = table.expect("the lamp is there");
+            table.apply_persistent(AssemblyTransaction::RemoveInstance(pedestal.id), cb);
+            let other = Instance { source, ..pedestal };
+            table.apply_persistent(AssemblyTransaction::AddInstance(other), cb);
+        });
+        lamp.ended("Pedestal was replaced, so editing in place ended.");
+    }
 }
 
 #[test]
