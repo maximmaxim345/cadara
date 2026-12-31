@@ -3,12 +3,16 @@
 use super::super::inspection::{GeometryKey, Inspection, Source};
 use super::super::wire::{part_edit::ChamferSecond, Selection};
 use super::{
-    bodies, checked, create_feature, datum, dialog::Picks, flat, id, input,
-    pattern_changes::Inputs, plan_with, profiles, step, wire, BuiltModel, Edit, Error,
-    ModelingOperation, PersistentData, Sketch, Tx,
+    bodies, checked, create_feature, datum,
+    dialog::{New, Picks},
+    flat, id, input,
+    pattern_changes::Inputs,
+    plan_with, profiles, step, wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData,
+    Sketch, Tx,
 };
 use model_cache::{ModelCache, PartStep};
 use modeling_module::{
+    expression::Parameter,
     inputs::{Halt, ProjectInputs, WalkedStep},
     number::Number,
     operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
@@ -31,7 +35,10 @@ use uuid::Uuid;
 
 // Check the source before building profiles for either live picks or History.
 // A stored selection must be reproducible without the host's session keys.
-fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
+fn region_source(
+    (part, outer): (&PersistentData, &[Parameter]),
+    id: Uuid,
+) -> Result<Sketch, Error> {
     let source = step(part, id)?;
     if source.suppressed {
         return Err(input(untranslated(
@@ -39,7 +46,7 @@ fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
         )));
     }
     let mut remaining = profiles::MAX_PROFILE_WORK;
-    let sketch = profiles::resolved(part, source, &[], &mut remaining)?;
+    let sketch = profiles::resolved(part, source, outer, &mut remaining)?;
     if too_busy_for_regions(&sketch) {
         return Err(Error::TooLarge);
     }
@@ -54,14 +61,14 @@ fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
 /// # Errors
 /// Rejects unsupported sketches and missing, ambiguous, repeated or altered picks.
 pub fn check_region_picks(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     id: Uuid,
     picks: &[RegionRef],
 ) -> Result<(), Error> {
     if !(1..=wire::MAX_PICKS).contains(&picks.len()) || id.is_nil() {
         return Err(Error::Invalid);
     }
-    let sketch = region_source(part, id)?;
+    let sketch = region_source((part, outer), id)?;
     let profile = build_profile(id, &sketch);
     if profile.too_large {
         return Err(Error::TooLarge);
@@ -126,6 +133,7 @@ pub fn picked<'a, 'b>(
 struct Around<'a> {
     view: &'a ProjectView,
     part: DataId,
+    outer: Vec<Parameter>,
     halts: HashMap<PartStep, Halt>,
 }
 
@@ -137,6 +145,10 @@ impl ProjectInputs for Around<'_> {
     fn halted(&self, step: WalkedStep) -> Option<Halt> {
         let part = self.part;
         self.halts.get(&PartStep { part, step }).copied()
+    }
+
+    fn outer_parameters(&self, _: &[String]) -> Vec<Parameter> {
+        self.outer.clone()
     }
 }
 
@@ -155,7 +167,12 @@ fn found_by<'a>(
         return Ok(None);
     }
     let halts = cache.halt_snapshot();
-    let around = Around { view, part, halts };
+    let around = Around {
+        view,
+        part,
+        outer: model_cache::outer_parameters(view, part),
+        halts,
+    };
     let earlier = Inspection::open(view, cache, document, Source::Definition(part))
         .and_then(|end| end.before(step, &around));
     earlier.map(Some).map_err(|_| Error::Stale)
@@ -184,13 +201,21 @@ pub fn plan_in(
         .ok_or_else(|| input(crate::commands::NO_PART))?
         .persistent;
     let model = crate::inspection::build(cache, view, data)?;
+    let inputs = Inputs::of(view, data, &model);
     if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
         let library = materials::library_in(view).and_then(|id| materials::library(view, id));
-        return checked(part, &model, bodies::assign(part, &model, library, edit)?);
+        let made = bodies::assign(part, &model, library, edit)?;
+        return checked((part, &inputs.outer), &model, made);
     }
-    let inputs = Inputs::of(view, data, &model);
-    let all = RegionSelection::All;
-    plan_with(part, &model, edit, seed, all, (Picks::default(), &inputs))
+    let new = New {
+        part,
+        model: &model,
+        id: seed,
+        picks: Picks::default(),
+        inputs: &inputs,
+        outer: &inputs.outer,
+    };
+    plan_with(new, edit, RegionSelection::All)
 }
 
 /// Prepare a new feature from handles bound to this grant by the host.
@@ -220,6 +245,14 @@ pub fn plan_selected(
     }
     let picks = Picks::new(&inspection, keys);
     let inputs = Inputs::of(view, data, inspection.model());
+    let new = New {
+        part,
+        model: inspection.model(),
+        id: seed,
+        picks,
+        inputs: &inputs,
+        outer: &inputs.outer,
+    };
     if let Edit::Extrude {
         sketch,
         regions: Some(regions),
@@ -233,18 +266,11 @@ pub fn plan_selected(
     {
         // The regions are the first of the picks.
         let sketch = id(sketch)?;
-        let source = region_source(part, sketch)?;
+        let source = region_source((part, &inputs.outer), sketch)?;
         let refs = inspection
             .pick_regions(sketch, &source, &found[..regions.len()])
             .map_err(|_| Error::Stale)?;
-        return plan_with(
-            part,
-            inspection.model(),
-            edit,
-            seed,
-            RegionSelection::Regions(refs),
-            (picks, &inputs),
-        );
+        return plan_with(new, edit, RegionSelection::Regions(refs));
     }
     if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &found[..]) {
         let mut base = inspection
@@ -272,7 +298,7 @@ pub fn plan_selected(
             pick: &pick,
         };
         let made = datum::plan(part, &inputs, edit, seed)?;
-        return checked(part, shown, made);
+        return checked((part, new.outer), shown, made);
     }
     match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. } => {
@@ -280,14 +306,7 @@ pub fn plan_selected(
             let writes = create_feature(part, seed, name, operation)?;
             Ok((writes, seed, json!({"object":seed})))
         }
-        _ => plan_with(
-            part,
-            inspection.model(),
-            edit,
-            seed,
-            RegionSelection::All,
-            (picks, &inputs),
-        ),
+        _ => plan_with(new, edit, RegionSelection::All),
     }
 }
 

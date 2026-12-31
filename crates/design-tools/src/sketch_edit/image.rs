@@ -59,7 +59,8 @@ pub fn prepare(
     if step.suppressed {
         return Err(problem(untranslated("The sketch is suppressed.")));
     }
-    check_edit_input(part.persistent, step, stored)?;
+    let outer = model_cache::outer_parameters(view, data);
+    check_edit_input((part.persistent, &outer), step, stored)?;
     if stored
         .entities
         .iter()
@@ -123,7 +124,7 @@ pub fn prepare(
 // Bound the saved step before cloning it or running a build. A small input
 // can still evaluate to an oversized dimension or pattern.
 pub(super) fn check_edit_input(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     step: &Step,
     stored: &Sketch,
 ) -> Result<(), Error> {
@@ -165,7 +166,7 @@ pub(super) fn check_edit_input(
                 .ok_or(Error::TooLarge)?;
         }
         let resolved = part
-            .resolve(step, &[])
+            .resolve(step, outer)
             .map_err(|_| problem(untranslated("A sketch expression could not be evaluated.")))?;
         check(sketch(&resolved)?)?;
     }

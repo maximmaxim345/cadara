@@ -815,7 +815,7 @@ pub(super) fn check(
                     sketch(part, id)?;
                 }
                 RegionSelection::Regions(picks) => {
-                    design_tools::part_edit::check_region_picks(part, id, picks).ok()?;
+                    design_tools::part_edit::check_region_picks((part, &[]), id, picks).ok()?;
                 }
             }
         }

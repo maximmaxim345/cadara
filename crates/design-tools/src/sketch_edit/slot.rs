@@ -1,8 +1,8 @@
 //! A slot with editable center spacing and width, two walls and equal semicircular caps.
 use super::{
     input, length, problem, profile::Center, solve_sketch, wire, Change, Constraint,
-    ConstraintState, Edit, Entity, Error, Expression, Input, PersistentData, Point2D, Profile,
-    Sketch, SketchPoint,
+    ConstraintState, Edit, Entity, Error, Expression, Input, Parameter, Point2D, Profile, Sketch,
+    SketchPoint,
 };
 use modeling_module::operation::{sketch::DistanceAxis, Operation};
 use serde_json::{json, Value};
@@ -80,7 +80,7 @@ pub(super) fn check_slot(changes: &[Change]) -> Result<(), Error> {
 impl Profile {
     pub(super) fn slot(
         &self,
-        part: &PersistentData,
+        scope: &[Parameter],
         edit: &Edit,
         expressions: &mut Vec<(Input, Option<Expression>)>,
     ) -> Result<(Vec<Change>, Value), Error> {
@@ -95,9 +95,9 @@ impl Profile {
         else {
             return Err(Error::Invalid);
         };
-        let center = Center::new(part, x_mm, y_mm)?;
-        let (spacing, spacing_formula) = length(part, spacing_mm)?;
-        let (width, width_formula) = length(part, width_mm)?;
+        let center = Center::new(scope, x_mm, y_mm)?;
+        let (spacing, spacing_formula) = length(scope, spacing_mm)?;
+        let (width, width_formula) = length(scope, width_mm)?;
         let radius = width / 2.;
         let Point2D { x, y } = center.pos;
         // Bound both walls and the two outer tips, including when reconstructing

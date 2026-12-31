@@ -125,9 +125,9 @@ fn the_selected_ring_stays_hollow_after_reopen_and_omitting_regions_still_fills_
             RegionSelection::Regions(refs) => {
                 assert!(selected);
                 assert_eq!(refs.len(), 1);
-                part_edit::check_region_picks(part, SKETCH, refs).unwrap();
+                part_edit::check_region_picks((part, &[]), SKETCH, refs).unwrap();
                 refs[0].probe.x += 0.1;
-                assert!(part_edit::check_region_picks(part, SKETCH, refs).is_err());
+                assert!(part_edit::check_region_picks((part, &[]), SKETCH, refs).is_err());
             }
         }
         let model = part.build();

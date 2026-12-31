@@ -11,6 +11,7 @@ use super::{
     PersistentData, Tx,
 };
 use modeling_module::{
+    expression::Parameter,
     inputs::{NoProject, ProjectInputs},
     number::Number,
     operation::{
@@ -92,6 +93,8 @@ pub(super) struct New<'a> {
     pub(super) picks: Picks<'a>,
     /// What building the part reads of its project.
     pub(super) inputs: &'a dyn ProjectInputs,
+    /// The parameters of the assembly around it, which its formulas read too.
+    pub(super) outer: &'a [Parameter],
 }
 
 impl<'a> New<'a> {
@@ -105,7 +108,7 @@ impl<'a> New<'a> {
     ) -> Result<NewDraft<'a>, Error> {
         let session = SessionData::default();
         let last = Sizes::default();
-        let sheet = StepTool::new(self.part, &session).last_sheet(None, &[]);
+        let sheet = StepTool::new(self.part, &session).last_sheet(None, self.outer);
         let bounds = self.model.bounds();
         let sides = bounds.map(|(min, max)| [0, 1, 2].map(|i| max[i] - min[i]));
         let sides = sides.into_iter().flatten().filter(|side| *side > 0.0);

@@ -441,9 +441,6 @@ pub(super) fn matches(
     group: &[Change],
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
-    let Some(part) = view.open_data_by_id::<ModelingModule>(data) else {
-        return false;
-    };
     let view = Arc::new(view.clone());
     let expected = match op {
         // Recreate even the omitted selection. No other command may turn
@@ -453,14 +450,8 @@ pub(super) fn matches(
         Operation::PartEdit { edit, .. } => {
             design_tools::part_edit::plan_in(&view, cache, data, edit, seed, keys)
         }
-        Operation::SketchEdit { edit, .. } if !edit.selections().is_empty() => {
-            design_tools::sketch_edit::plan_selected(&view, cache, data, edit, seed, keys)
-        }
         Operation::SketchEdit { edit, .. } => {
-            let Ok(model) = cache.built(&view, data) else {
-                return false;
-            };
-            design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
+            design_tools::sketch_edit::plan_in(&view, cache, data, edit, seed, keys)
         }
         _ => return false,
     };

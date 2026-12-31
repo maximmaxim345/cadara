@@ -8,6 +8,7 @@ use crate::{inspection::GeometryKey, part_edit};
 use design_commands::SelectionKind;
 use model_cache::ModelCache;
 use modeling_module::{
+    expression::Parameter,
     operation::sketch::{projected_point_ids, projection_points, Sketch},
     persistent_data::BuiltModel,
     tool::sketch_projection,
@@ -68,8 +69,8 @@ pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
 ///
 /// # Errors
 /// Rejects missing, stale or repeated picks, those of another document and what the edit refuses.
-pub fn plan_selected(
-    view: &Arc<ProjectView>,
+pub(super) fn plan_selected(
+    (view, outer): (&Arc<ProjectView>, &[Parameter]),
     cache: &ModelCache,
     data: DataId,
     edit: &Edit,
@@ -104,11 +105,14 @@ pub fn plan_selected(
         placed.push((kind, shape));
     }
     let model = found.inspection.model();
-    plan_projection(found.part, model, id(sketch)?, &placed, seed)
+    projection((found.part, outer), model, id(sketch)?, &placed, seed)
 }
 
 /// Plans the edges `picks` name, and those around the faces they name, as projections in `sketch`
 /// that follow the model. Each pick is from `model`, this build of the whole part.
+///
+/// Reads nothing outside `part`. For one of a project use [`super::plan_in`], as a part modeled in
+/// an assembly also reads the parameters around it.
 ///
 /// # Errors
 /// Refuses an edge that is made after the sketch, lies on it already or has no projection there.
@@ -119,10 +123,20 @@ pub fn plan_projection(
     picks: &[(SubshapeKind, TopoRef)],
     seed: Uuid,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    projection((part, &[]), model, sketch, picks, seed)
+}
+
+fn projection(
+    (part, outer): (&PersistentData, &[Parameter]),
+    model: &BuiltModel,
+    sketch: Uuid,
+    picks: &[(SubshapeKind, TopoRef)],
+    seed: Uuid,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || reserved(seed) || !(1..=wire::MAX_PICKS).contains(&picks.len()) {
         return Err(Error::Invalid);
     }
-    let editor = editor(part, model, sketch, seed, true)?;
+    let editor = editor((part, outer), model, sketch, seed, true)?;
     let planned = editor.projection(part, picks)?;
     editor.finish(part, None, false, planned)
 }

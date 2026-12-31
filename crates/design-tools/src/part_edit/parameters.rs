@@ -104,7 +104,7 @@ pub fn check_values(
 }
 
 pub(super) fn edit(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     edit: &Edit,
     seed: Uuid,
 ) -> Result<(Uuid, Vec<Tx>, Value), Error> {
@@ -124,7 +124,7 @@ pub(super) fn edit(
         name: name.to_owned(),
         expression: Expression::new(expression, Units::default()),
     };
-    let tool = ParameterTool::new(part, &[], None);
+    let tool = ParameterTool::new(part, outer, None);
     let mut given = None;
     let mut save = |parameter: Parameter| {
         given = Some(parameter.clone());
@@ -157,7 +157,7 @@ pub(super) fn edit(
             let p = get(parameter)?;
             // The dialog leaves the uses of a parameter without a value unresolved, a command
             // breaks no formula.
-            parameter_literal(&p.name, params).ok_or_else(|| {
+            parameter_literal(&p.name, &params.scoped(outer)).ok_or_else(|| {
                 input(untranslated("This parameter has no value to leave in the formulas that use it. Fix it with edit_parameter first."))
             })?;
             let writes = tool.delete(&p.name).map_err(|_| Error::TooLarge)?;
@@ -166,7 +166,9 @@ pub(super) fn edit(
         _ => return Err(Error::Invalid),
     };
     let writes = writes
-        .map_err(|refusal| Error::Input(super::Names::of_part(part).says(&refusal.to_string())))?
+        .map_err(|refusal| {
+            Error::Input(super::Names::of_part(part, outer).says(&refusal.to_string()))
+        })?
         .into_persistent();
     // What a command may do is narrower than in the panel: no parameter changes what it measures
     // and none that has a value loses it.
@@ -180,6 +182,11 @@ pub(super) fn edit(
         reported(&given, tool.fitted(&given), &mut result);
         typed.set(given);
     }
-    check_values(params, next.parameters(), &typed, id)?;
+    check_values(
+        &params.scoped(outer),
+        &next.parameters().scoped(outer),
+        &typed.scoped(outer),
+        id,
+    )?;
     Ok((id, writes, result))
 }

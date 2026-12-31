@@ -1,9 +1,12 @@
 //! Plan persistent sketch changes using only the committed Part and its matching build.
 use super::wire::sketch_edit::{self as wire, Edit, Target};
 use crate::input;
+use crate::inspection::GeometryKey;
 use crate::PlanError as Error;
+use ::project::{DataId, ProjectView};
+use model_cache::ModelCache;
 use modeling_module::{
-    expression::{Expression, Units},
+    expression::{Expression, Parameter, Units},
     number::{Input, Unit},
     operation::{
         sketch::{
@@ -24,10 +27,12 @@ use modeling_module::{
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData, Step},
     tool::{self, sketch_curves::set_construction},
     topo::name::{SubshapeKind, TopoRef},
+    ModelingModule,
 };
 use module::DataSection;
 use serde_json::{json, Value};
 use sketch_solver::{ConstraintState, SolveStatus};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -47,7 +52,7 @@ mod spline;
 pub(crate) mod text;
 pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
-pub use project::{plan_projection, plan_selected};
+pub use project::plan_projection;
 pub use read::inspect;
 pub(crate) use size::check_counts;
 pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
@@ -153,26 +158,26 @@ struct Editor<'a> {
     stored: &'a Sketch,
     shown: &'a Sketch,
     seed: Uuid,
+    /// The parameters of the assembly around the Part.
+    outer: &'a [Parameter],
+    /// All parameters a formula can name, the Part's own first.
+    scope: Cow<'a, [Parameter]>,
 }
 
-fn formula(part: &PersistentData, text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
+fn formula(scope: &[Parameter], text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
     let expression = Expression::new(text, Units::default());
-    let value = expression
-        .evaluate(unit, part.parameters())
-        .map_err(|error| {
-            let parameters = part.parameters();
-            let refusal =
-                crate::formula::refusal(&expression, Some(unit), parameters, parameters, &error);
-            Error::Design(refusal)
-        })?;
+    let value = expression.evaluate(unit, scope).map_err(|error| {
+        let refusal = crate::formula::refusal(&expression, Some(unit), scope, scope, &error);
+        Error::Design(refusal)
+    })?;
     Ok((value, expression))
 }
 
-fn length(part: &PersistentData, size: &wire::Length) -> Result<(f64, Option<Expression>), Error> {
+fn length(scope: &[Parameter], size: &wire::Length) -> Result<(f64, Option<Expression>), Error> {
     match size {
         wire::Length::Millimeters(value) => Ok((*value, None)),
         wire::Length::Expression(text) => {
-            let (value, expression) = formula(part, text, Unit::Millimeter)?;
+            let (value, expression) = formula(scope, text, Unit::Millimeter)?;
             if !wire::length(value) {
                 return Err(input(untranslated(
                     "The expression gives a length outside of 0.001 to 1000000 mm.",
@@ -472,7 +477,6 @@ impl Editor<'_> {
 
     fn rectangle(
         &self,
-        part: &PersistentData,
         anchor: wire::Anchor,
         [x, y]: [f64; 2],
         [width, height]: [&wire::Length; 2],
@@ -482,8 +486,8 @@ impl Editor<'_> {
             wire::Anchor::Corner => Anchor::Corner,
             wire::Anchor::Center => Anchor::Center,
         };
-        let (width, width_formula) = length(part, width)?;
-        let (height, height_formula) = length(part, height)?;
+        let (width, width_formula) = length(&self.scope, width)?;
+        let (height, height_formula) = length(&self.scope, height)?;
         let shape = dimensioned(
             anchor,
             (self.seed, Point2D::new(x, y)),
@@ -577,7 +581,7 @@ impl Editor<'_> {
                 "Nothing changed, the sketch already is as asked.",
             )));
         }
-        let resolved = next.resolve(updated, &[]).map_err(|_| {
+        let resolved = next.resolve(updated, self.outer).map_err(|_| {
             problem(texts::untranslated(
                 "The new sketch inputs could not be evaluated.",
             ))
@@ -616,7 +620,7 @@ impl Editor<'_> {
             modified(edit, sketches, &solution, object, &mut result)?;
         }
         // A changed contour can also multiply the work of a later pattern or sweep.
-        super::part_edit::check_budget(part, &next)?;
+        super::part_edit::check_budget_with_host(part, &next, self.outer)?;
         result["sketch"] = json!(target);
         result["object"] = json!(object);
         result["solver"] = report;
@@ -636,13 +640,8 @@ impl Editor<'_> {
                 height_mm,
                 ..
             } => {
-                let shape = self.rectangle(
-                    part,
-                    *anchor,
-                    *xy_mm,
-                    [width_mm, height_mm],
-                    &mut expressions,
-                )?;
+                let shape =
+                    self.rectangle(*anchor, *xy_mm, [width_mm, height_mm], &mut expressions)?;
                 result = json!({
                     "width_constraint":shape.width_constraint, "height_constraint":shape.height_constraint,
                     "corners":shape.rectangle.corners, "lines":shape.rectangle.lines,
@@ -656,19 +655,19 @@ impl Editor<'_> {
                 ..
             } => {
                 let (changes, profile) =
-                    self.round_profile(part, [x_mm, y_mm], radius_mm, &mut expressions)?;
+                    self.round_profile([x_mm, y_mm], radius_mm, &mut expressions)?;
                 result = profile;
                 (self.seed, changes)
             }
             Edit::RegularPolygon { .. } => {
                 let (changes, polygon) =
                     self.profile()
-                        .regular_polygon(part, edit, &mut expressions)?;
+                        .regular_polygon(&self.scope, edit, &mut expressions)?;
                 result = polygon;
                 (self.seed, changes)
             }
             Edit::Slot { .. } => {
-                let (changes, slot) = self.profile().slot(part, edit, &mut expressions)?;
+                let (changes, slot) = self.profile().slot(&self.scope, edit, &mut expressions)?;
                 slot::check_slot(&changes)?;
                 result = slot;
                 (self.seed, changes)
@@ -678,13 +677,9 @@ impl Editor<'_> {
                 offset_mm,
                 replace_expression,
                 ..
-            } => self.set_coordinate(
-                part,
-                constraint,
-                offset_mm,
-                *replace_expression,
-                &mut expressions,
-            )?,
+            } => {
+                self.set_coordinate(constraint, offset_mm, *replace_expression, &mut expressions)?
+            }
             Edit::Dimension {
                 constraint,
                 value,
@@ -708,8 +703,9 @@ impl Editor<'_> {
                 ..
             } => {
                 let input = Input::Dimension(id(constraint)?);
-                let (value, formula) = formula(part, expression, input.unit(&self.step.operation))?;
-                if self.holds(part, input, &formula) && !self.shown.is_driven(id(constraint)?) {
+                let (value, formula) =
+                    formula(&self.scope, expression, input.unit(&self.step.operation))?;
+                if self.holds(input, &formula) && !self.shown.is_driven(id(constraint)?) {
                     return Err(problem(super::part_edit::STORED));
                 }
                 expressions.push((input, Some(formula)));
@@ -761,12 +757,10 @@ impl Editor<'_> {
     }
 
     /// Whether `input` reads `formula` already.
-    fn holds(&self, part: &PersistentData, input: Input, formula: &Expression) -> bool {
+    fn holds(&self, input: Input, formula: &Expression) -> bool {
         let unit = input.unit(&self.step.operation);
         let stored = self.step.formula(&input);
-        stored.is_some_and(|stored| {
-            tool::expressions::is_shown(stored, formula, unit, part.parameters())
-        })
+        stored.is_some_and(|stored| tool::expressions::is_shown(stored, formula, unit, &self.scope))
     }
 
     fn transactions(
@@ -795,7 +789,7 @@ impl Editor<'_> {
 }
 
 fn editor<'a>(
-    part: &'a PersistentData,
+    (part, outer): (&'a PersistentData, &'a [Parameter]),
     model: &'a BuiltModel,
     target: Uuid,
     seed: Uuid,
@@ -821,7 +815,7 @@ fn editor<'a>(
     if new_profile {
         // Bound existing patterns and check their references before solve_edit
         // regenerates copies or follows projected geometry.
-        image::check_edit_input(part, step, stored)?;
+        image::check_edit_input((part, outer), step, stored)?;
         image::check_solver_input(shown)?;
     }
     Ok(Editor {
@@ -831,6 +825,8 @@ fn editor<'a>(
         stored,
         shown,
         seed,
+        outer,
+        scope: part.parameters().scoped(outer),
     })
 }
 
@@ -862,6 +858,9 @@ fn modified(
 
 /// Derive the writes again on the host from the same committed build and operation seed.
 ///
+/// Reads nothing outside `part`. For one of a project use [`plan_in`], as a part modeled in an
+/// assembly also reads the parameters around it.
+///
 /// Constraints may reference the origin and axes returned by [`inspect`].
 /// The origin is a point, and each axis is an infinite line without a length
 /// or midpoint. Geometry edits and Fix still require stored items.
@@ -870,6 +869,40 @@ fn modified(
 /// Reject stale or ambiguous inputs and edits that the current sketch cannot solve.
 pub fn plan(
     part: &PersistentData,
+    model: &BuiltModel,
+    edit: &Edit,
+    seed: Uuid,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    plan_with((part, &[]), model, edit, seed)
+}
+
+/// Like [`plan`] for the Part `data` as it stands in `view`, whose formulas also read the
+/// parameters of the assembly around it. `keys` holds the handles the host bound to its picks.
+///
+/// # Errors
+/// Like [`plan`], and rejects missing, stale or repeated picks and those of another document.
+pub fn plan_in(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    data: DataId,
+    edit: &Edit,
+    seed: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let outer = model_cache::outer_parameters(view, data);
+    if !edit.selections().is_empty() {
+        return project::plan_selected((view, &outer), cache, data, edit, seed, keys);
+    }
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    let model = crate::inspection::build(cache, view, data)?;
+    plan_with((part, &outer), &model, edit, seed)
+}
+
+fn plan_with(
+    (part, outer): (&PersistentData, &[Parameter]),
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
@@ -927,14 +960,14 @@ pub fn plan(
         | Edit::DrivenDimension { sketch, .. }
         | Edit::Text { sketch, .. }
         | Edit::EditText { sketch, .. } => id(sketch)?,
-        // Its picks need the handles of the connection, see `plan_selected`.
+        // Its picks need the handles of the connection, see `plan_in`.
         Edit::Project { .. } => return Err(Error::Invalid),
     };
     let new_profile = matches!(
         edit,
         Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
     );
-    let editor = editor(part, model, target, seed, new_profile)?;
+    let editor = editor((part, outer), model, target, seed, new_profile)?;
     let planned = editor.writes(part, edit)?;
     editor.finish(part, Some(edit), new_profile, planned)
 }

@@ -2,7 +2,7 @@
 use super::{ModelingOperation, PersistentData};
 use assembly_module::AssemblyModule;
 use design_commands::{quoted, sentence, text};
-use modeling_module::{operation::sketch::SketchEntity, ModelingModule};
+use modeling_module::{expression::Parameter, operation::sketch::SketchEntity, ModelingModule};
 use project::{DataId, ProjectView};
 use serde_json::Value;
 use uuid::Uuid;
@@ -14,15 +14,16 @@ use uuid::Uuid;
 pub struct Names(Vec<String>);
 
 impl Names {
-    /// Those of `data`: the names it lists, every other text it saves that is no plain word, and
-    /// what the files it imports name.
+    /// Those of `data`: the names it lists, every other text it saves that is no plain word, what
+    /// the files it imports name and what the parameters around a part modeled in an assembly say.
     ///
     /// A text saved in `data` is here without being listed. One that comes from anywhere else and
     /// that a message of the model repeats has to be added here.
     #[must_use]
     pub fn of(view: &ProjectView, data: DataId) -> Self {
         if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
-            let mut names = Self::of_part(part.persistent);
+            let outer = model_cache::outer_parameters(view, data);
+            let mut names = Self::of_part(part.persistent, &outer);
             names.add_files(view, part.persistent);
             return names;
         }
@@ -36,8 +37,9 @@ impl Names {
     }
 
     /// [`Self::of`] without the files, which only the build of a Part reads.
-    pub(super) fn of_part(part: &PersistentData) -> Self {
+    pub(super) fn of_part(part: &PersistentData, outer: &[Parameter]) -> Self {
         let mut names = Self(Vec::new());
+        names.add_saved(serde_json::to_value(outer).unwrap_or_default());
         for step in part.steps() {
             names.add(&step.name);
             let ModelingOperation::Sketch(sketch) = &step.operation else {

@@ -50,8 +50,8 @@ use super::wire::{
     sketch_edit::Target,
 };
 use modeling_module::{
-    expression::{AngleUnit, Expression, LengthUnit, Units},
-    inputs::{NoProject, ProjectInputs},
+    expression::{AngleUnit, Expression, LengthUnit, Parameter, Units},
+    inputs::NoProject,
     number::{Input, Number, Unit},
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -416,7 +416,7 @@ fn taken_fields(operation: &ModelingOperation) -> String {
 }
 
 fn numeric(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     target: &Target,
     input: Field,
     expected: wire::Unit,
@@ -463,18 +463,18 @@ fn numeric(
         _ => return Err(Error::Invalid),
     };
     if expression.is_some()
-        && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), &[])
+        && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), outer)
     {
         return Err(problem(STORED));
     }
-    let value = tool.evaluate(n, &text, &[]).map_err(|hint| {
+    let value = tool.evaluate(n, &text, outer).map_err(|hint| {
+        let parameters = part.parameters().scoped(outer);
         let error = expression.as_ref().and_then(|expression| {
-            let error = expression.evaluate(n.unit(), part.parameters()).err()?;
+            let error = expression.evaluate(n.unit(), &parameters).err()?;
             Some((expression, error))
         });
         Error::Design(error.map_or(hint, |(expression, error)| {
-            let parameters = part.parameters();
-            formula::refusal(expression, Some(n.unit()), parameters, parameters, &error)
+            formula::refusal(expression, Some(n.unit()), &parameters, &parameters, &error)
         }))
     })?;
     let operation = tool.with_number(n, value).ok_or(Error::Invalid)?;
@@ -499,7 +499,7 @@ fn numeric(
         next.apply(tx.clone());
     }
     let resolved = next
-        .resolve(step(&next, s.id)?, &[])
+        .resolve(step(&next, s.id)?, outer)
         .map_err(|_| Error::Invalid)?;
     let actual = n.get(&resolved.operation).ok_or(Error::Invalid)?;
     if (actual - value).abs() > 1e-9 * value.abs().max(1.) || !actual.is_finite() {
@@ -625,7 +625,9 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
 }
 
 /// The batch executor validates the final rebuilt Part and all its dependents.
-/// Reads nothing outside `part`. For one of a project use [`plan_in`].
+///
+/// Reads nothing outside `part`. For one of a project use [`plan_in`], as a part modeled in an
+/// assembly also reads the parameters around it.
 ///
 /// # Errors
 /// Reject stale or ambiguous targets, malformed units, invalid changes and no-ops.
@@ -640,19 +642,20 @@ pub fn plan(
     if !edit.selections().is_empty() {
         return Err(Error::Invalid);
     }
-    plan_with(
+    let new = New {
         part,
         model,
-        edit,
-        seed,
-        RegionSelection::All,
-        (Picks::default(), &NoProject),
-    )
+        id: seed,
+        picks: Picks::default(),
+        inputs: &NoProject,
+        outer: &[],
+    };
+    plan_with(new, edit, RegionSelection::All)
 }
 
 /// The writes of one edit with its object and reply, once they keep to what a Part may hold.
 fn checked(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     model: &BuiltModel,
     (id, writes, result): (Uuid, Vec<Tx>, Value),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
@@ -660,7 +663,7 @@ fn checked(
     for tx in &writes {
         next.apply(tx.clone());
     }
-    placements::check(part, &next, &[], Some(model))?;
+    placements::check(part, &next, outer, Some(model))?;
     if next == *part {
         return Err(input(untranslated(
             "Nothing changed, the Part already has these values.",
@@ -670,24 +673,21 @@ fn checked(
 }
 
 fn plan_with(
-    part: &PersistentData,
-    model: &BuiltModel,
+    new: New,
     edit: &Edit,
-    seed: Uuid,
     regions: RegionSelection,
-    (picks, inputs): (Picks, &dyn ProjectInputs),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let New {
+        part,
+        model,
+        id: seed,
+        outer,
+        ..
+    } = new;
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
     let mut report = None;
-    let new = New {
-        part,
-        model,
-        id: seed,
-        picks,
-        inputs,
-    };
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(new, edit, regions)?)
@@ -719,12 +719,12 @@ fn plan_with(
         }
         | Edit::Expression {
             step, field, unit, ..
-        } => numeric(part, step, *field, *unit, edit)?,
+        } => numeric((part, outer), step, *field, *unit, edit)?,
         Edit::AddParameter { .. }
         | Edit::EditParameter { .. }
         | Edit::RenameParameter { .. }
         | Edit::RemoveParameter { .. } => {
-            let (id, writes, result) = parameters::edit(part, edit, seed)?;
+            let (id, writes, result) = parameters::edit((part, outer), edit, seed)?;
             report = Some(result);
             (id, writes)
         }
@@ -767,5 +767,5 @@ fn plan_with(
         });
         result["steps"] = json!(steps.collect::<Vec<_>>());
     }
-    checked(part, model, (id, writes, result))
+    checked((part, outer), model, (id, writes, result))
 }
