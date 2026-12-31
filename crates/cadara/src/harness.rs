@@ -5026,6 +5026,28 @@ impl ShellHarness {
         })
     }
 
+    /// Whether the layout stays as it is within the three redraws the app tries before it draws,
+    /// with the pointer where it rests.
+    pub fn layout_rests(&mut self) -> bool {
+        (0..3).any(|_| {
+            let now = iced::time::Instant::now();
+            let event = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+            let cursor = iced::mouse::Cursor::Available(self.ui.cursor);
+            self.with_page(|ui, renderer, messages| {
+                let clipboard = &mut iced::advanced::clipboard::Null;
+                let (state, _) = ui.update(&[event], cursor, renderer, clipboard, messages);
+                let changed = matches!(
+                    state,
+                    iced_runtime::user_interface::State::Updated {
+                        has_layout_changed: true,
+                        ..
+                    }
+                );
+                !changed
+            })
+        })
+    }
+
     /// Lets the time of the notices run out, unless something keeps them.
     pub fn pass_notice_time(&mut self) {
         self.app.pass_notice_time();

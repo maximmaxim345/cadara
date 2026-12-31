@@ -63,3 +63,26 @@ fn the_tip_of_a_row_opens_above_it_on_a_phone() {
     assert!(tip.y + tip.height <= row.y, "{tip:?} covers {row:?}");
     assert!(tip.x >= 0.0 && tip.x + tip.width <= 390.0, "{tip:?}");
 }
+
+/// The tools are drawn grey while the layout changes on every redraw.
+#[test]
+fn the_window_comes_to_rest_on_a_row_after_a_press() {
+    use iced::mouse::{Button, Event};
+    let _serial = serial();
+    let mut shell = open(1, (1440.0, 900.0));
+    let free = shell.text_bounds("free").expect("Leg 2 is free");
+    let position = iced::Point::new(free.x - 60.0, free.center_y());
+    shell.page_event(&iced::Event::Mouse(Event::CursorMoved { position }));
+    assert!(shell.layout_rests(), "under the mouse");
+    for button in [Button::Left, Button::Right] {
+        for event in [Event::ButtonPressed(button), Event::ButtonReleased(button)] {
+            shell.page_event(&iced::Event::Mouse(event));
+        }
+        if button == Button::Right {
+            assert!(shell.shows_text("Rename"), "{:?}", shell.texts());
+            shell.key("Escape");
+            assert!(!shell.shows_text("Rename"), "{:?}", shell.texts());
+        }
+        assert!(shell.layout_rests(), "after {button:?}");
+    }
+}
