@@ -92,7 +92,11 @@ pub(super) fn edit(
             expression,
         } => {
             let p = get(parameter)?;
-            (p.id, save(set(p.id, &p.name, expression)))
+            let typed = set(p.id, &p.name, expression);
+            if tool.holds(&typed) {
+                return Err(problem(super::STORED));
+            }
+            (p.id, save(typed))
         }
         Edit::RenameParameter { parameter, name } => {
             let p = get(parameter)?;

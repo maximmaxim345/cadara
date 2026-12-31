@@ -1186,12 +1186,12 @@ rename and delete, with the refusals of a name or value, which the panel of
 an Assembly asks too) and `units.rs`. The Part workspace and the planners of
 `design-tools` both call them and build no transaction of their own for
 these edits, like the assistants' `change_parameter` in
-`crates/cadara/src/assistants/design/edit.rs`.
-What differs on purpose is an argument or stays with the
-caller: the workspace trims a typed name (`tool::typed_name`), fits a typed
-value and asks before it deletes a step others use, a command stores names
-and formulas as given, in millimeters and degrees, and refuses what its host
-could not check. Tests: `tests/part_tools.rs`,
+`crates/cadara/src/assistants/design/edit.rs`. The tool stores a parameter
+as older steps read it and writes no expression that is stored already. What differs on purpose is an argument or
+stays with the caller: the workspace trims a typed name (`tool::typed_name`)
+and asks before it deletes a step others use, a command writes names as given
+and formulas in millimeters and degrees, and refuses what its host could not
+check. Tests: `tests/part_tools.rs`,
 `crates/cadara/tests/part_commands.rs`, which makes each edit both ways and
 compares the transactions, and
 `crates/part-workspace/tests/transactions.rs`, which fails when the

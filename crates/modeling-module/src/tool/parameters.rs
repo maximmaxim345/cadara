@@ -173,10 +173,22 @@ impl<'a> ParameterTool<'a> {
         self.data.fitting(parameter, self.outer, self.draft)
     }
 
+    /// Whether the row of `parameter` shows its expression already, also stored in other units.
+    #[must_use]
+    pub fn holds(&self, parameter: &Parameter) -> bool {
+        let same = |p: &&Parameter| p.id == parameter.id && p.name == parameter.name;
+        self.data.parameters().iter().find(same).is_some_and(|p| {
+            let reads = self.data.parameter_reads(self.outer, self.draft);
+            let shown = reads.shown_in(parameter.expression.units).text(p);
+            shown == parameter.expression.text
+        })
+    }
+
     /// Adds or changes the parameter `set` as typed, then renames the parameter `renamed.0` to
     /// `renamed.1`, with what the sketches reading them settle on.
     ///
-    /// The value is stored as older steps read it ([`Self::fitted`]). Whether it is a good one is
+    /// The value is stored as older steps read it ([`Self::fitted`]), and not again when its row
+    /// shows it already ([`Self::holds`]). Whether it is a good one is
     /// up to the caller, who asks [`value_refusal`] about a typed one.
     ///
     /// # Errors
@@ -193,11 +205,13 @@ impl<'a> ParameterTool<'a> {
             if let Some(refusal) = name_refusal(own, None, &set.name).filter(|_| !known) {
                 return Err(refusal);
             }
-            let expression = self.fitted(&set).expression;
-            changes.push(ModelingTransaction::SetParameter(Parameter {
-                expression,
-                ..set
-            }));
+            if !self.holds(&set) {
+                let expression = self.fitted(&set).expression;
+                changes.push(ModelingTransaction::SetParameter(Parameter {
+                    expression,
+                    ..set
+                }));
+            }
         }
         if let Some((from, to)) = renamed {
             // The name it has already is taken, as one of any other parameter.

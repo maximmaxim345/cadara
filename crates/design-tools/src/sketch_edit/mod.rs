@@ -433,6 +433,7 @@ impl Editor<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     fn writes(&self, part: &PersistentData, edit: &Edit) -> Result<(Uuid, Vec<Tx>, Value), Error> {
         let mut expressions = Vec::new();
         let mut result = json!({});
@@ -517,6 +518,9 @@ impl Editor<'_> {
             } => {
                 let input = Input::Dimension(id(constraint)?);
                 let (value, formula) = formula(part, expression, input.unit(&self.step.operation))?;
+                if self.holds(part, input, &formula) && !self.shown.is_driven(id(constraint)?) {
+                    return Err(problem(super::part_edit::STORED));
+                }
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?
             }
@@ -534,6 +538,15 @@ impl Editor<'_> {
         }
         let writes = self.transactions(part, changes, expressions)?;
         Ok((target, writes, result))
+    }
+
+    /// Whether `input` reads `formula` already.
+    fn holds(&self, part: &PersistentData, input: Input, formula: &Expression) -> bool {
+        let unit = input.unit(&self.step.operation);
+        let stored = self.step.formula(&input);
+        stored.is_some_and(|stored| {
+            tool::expressions::is_shown(stored, formula, unit, part.parameters())
+        })
     }
 
     fn transactions(

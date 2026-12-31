@@ -103,6 +103,10 @@ pub(super) fn create(
     Ok(writes)
 }
 
+/// Why a command that types a formula an input holds already is refused.
+pub(super) const STORED: &str =
+    texts::untranslated("This expression is stored already. Nothing was changed.");
+
 fn problem(message: &'static str) -> Error {
     Error::Design(message.into())
 }
@@ -308,6 +312,11 @@ fn numeric(
         }
         _ => return Err(Error::Invalid),
     };
+    if expression.is_some()
+        && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), &[])
+    {
+        return Err(problem(STORED));
+    }
     let value = tool.evaluate(n, &text, &[]).map_err(|_| {
         problem(texts::untranslated(
             "Check the field range, expression and units.",

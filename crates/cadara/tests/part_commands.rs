@@ -443,3 +443,55 @@ fn a_plain_number_gets_the_unit_older_steps_do_not_read() {
         "nothing to say"
     );
 }
+
+#[test]
+fn typing_what_is_stored_already_changes_nothing() {
+    let mut part = parametric();
+    part.msg("select:1");
+    part.msg("value:wall / 2");
+    part.msg("accept");
+    part.msg("addparam:gap=wall * 2");
+    let expression = |expression: &str| {
+        json!({
+            "action": "expression", "step": step(&part, 1), "field": "depth", "unit": "mm",
+            "expression": expression,
+        })
+    };
+    let edits = [
+        expression("wall / 2"),
+        json!({
+            "action": "edit_parameter", "parameter": parameter(&part, "gap"),
+            "expression": "wall * 2",
+        }),
+    ];
+    let stored = |part: &WorkspaceHarness, edit: &Value| match planned(part, edit.clone(), NEW) {
+        Err(PlanError::Design(why)) => assert!(why.contains("stored already"), "{why}"),
+        other => panic!("{edit}: {other:?}"),
+    };
+    for units in ["in", "mm"] {
+        part.msg(&format!("units:{units}"));
+        for edit in &edits {
+            stored(&part, edit);
+        }
+        let before = data(&part);
+        part.msg("select:1");
+        part.msg("value:wall / 2");
+        part.msg("accept");
+        part.msg("editparamvalue:gap");
+        part.msg("paramexpr:wall * 3");
+        part.msg("paramexpr:wall * 2");
+        part.msg("paramcommit");
+        assert_eq!(data(&part), before);
+    }
+    let (sketch, input) = (step(&part, 0), data(&part).steps()[0].expressions[0].0);
+    let modeling_module::number::Input::Dimension(constraint) = input else {
+        panic!("the width reads the parameter: {input:?}");
+    };
+    let edit = json!({
+        "action": "expression", "sketch": sketch, "constraint": constraint,
+        "expression": "wall", "unit": "mm",
+    });
+    let edit: sketch_edit::Edit = serde_json::from_value(edit).unwrap();
+    let planned = sketch_planner::plan(&data(&part), &part.built(), &edit, NEW);
+    assert!(matches!(planned, Err(PlanError::Design(_))), "{planned:?}");
+}
