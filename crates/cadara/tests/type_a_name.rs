@@ -342,3 +342,23 @@ fn a_number_typed_with_the_tab_before_it_goes_into_the_next_size() {
     let sizes = line(&part, "debug dump drawsize:");
     assert!(sizes.contains("target=0"), "it stays on the first: {sizes}");
 }
+
+#[test]
+fn shift_tab_in_the_first_size_leaves_the_caret_and_the_selection() {
+    let primary = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    for (key, modifiers, text) in [("ArrowLeft", vec![], "705"), ("a", vec![primary], "0")] {
+        let mut part = drawing("rect");
+        part.ui_type("75");
+        part.ui_key_with(key, &modifiers);
+        part.ui_key_with("Tab", &["shift"]);
+        part.ui_type("0");
+
+        let sizes = line(&part, "debug dump drawsize:");
+        let typed = format!("target=0 text=Some(\"{text}\")");
+        assert!(sizes.contains(&typed), "after {key}: {sizes}");
+    }
+}

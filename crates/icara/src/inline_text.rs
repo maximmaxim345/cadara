@@ -1,5 +1,6 @@
 //! In-place text editing.
 
+use crate::focus::Direction;
 use crate::theme::{OUTLINE, PANEL, RADIUS_SM, TEXT_ROW};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{operation::focusable, tree, Operation, Tree};
@@ -81,7 +82,7 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
         content: content.into(),
         outside: Outside::Mouse(on_commit.clone()),
         on_cancel: Some(on_cancel),
-        tab_leaves: false,
+        tab_leaves: &[],
     });
     crate::tap_outside::finger_tap_outside(editor, on_commit)
 }
@@ -96,20 +97,22 @@ pub fn on_escape<'a, Message: Clone + 'a>(
         content: content.into(),
         outside: Outside::None,
         on_cancel: Some(on_escape),
-        tab_leaves: false,
+        tab_leaves: &[],
     })
 }
 
-/// Wraps `content` so Tab takes the focus from the field in it at once. The app hears of the key
-/// only after every other one of the same frame, which the field would take as well.
+/// Wraps `content` so Tab in one of `directions` takes the focus from the field in it at once. The
+/// app hears of the key only after every other one of the same frame, which the field would take
+/// as well.
 pub(crate) fn leave_on_tab<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
+    directions: &'static [Direction],
 ) -> Element<'a, Message> {
     Element::new(CommitOutside {
         content: content.into(),
         outside: Outside::None,
         on_cancel: None,
-        tab_leaves: true,
+        tab_leaves: directions,
     })
 }
 
@@ -122,7 +125,7 @@ pub fn press_outside<'a, Message: Clone + 'a>(
         content: content.into(),
         outside: Outside::Press(Box::new(on_press)),
         on_cancel: None,
-        tab_leaves: false,
+        tab_leaves: &[],
     })
 }
 
@@ -136,8 +139,8 @@ struct CommitOutside<'a, Message> {
     content: Element<'a, Message>,
     outside: Outside<'a, Message>,
     on_cancel: Option<Message>,
-    /// Tab takes the focus from the fields of `content`.
-    tab_leaves: bool,
+    /// The directions in which Tab takes the focus from the fields of `content`.
+    tab_leaves: &'static [Direction],
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOutside<'_, Message> {
@@ -230,7 +233,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
             ..
         }) = event
         {
-            if self.tab_leaves && crate::modifiers::tab_direction(*modifiers).is_some() {
+            if crate::modifiers::tab_direction(*modifiers)
+                .is_some_and(|direction| self.tab_leaves.contains(&direction))
+            {
                 self.content.as_widget_mut().operate(
                     tree,
                     layout,
