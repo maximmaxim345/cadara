@@ -3215,9 +3215,16 @@ These descriptions never read a project or identify a connection. Only
    each planned transaction with what `design_tools::effects::of` declares
    for the command: the document, data, item, field and, where the command
    states it, the value. The planner has no part in that comparison and a
-   transaction nobody declared is refused. What a declaration cannot prove
-   stays beside it: solved positions, numbers and picks are planned again
-   and compared, and names, overrides and exploded steps are rebuilt.
+   transaction nobody declared is refused. The checks after it take only
+   the `Declared` group it hands out. They plan sketch commands, most solid
+   steps, parameters, new sheets and edited views again and compare every
+   write. They compare the size and the count of picks of a fillet, chamfer
+   or shell, rebuild overrides and exploded steps, and look up the picks
+   of joints. Three things stay the planner's word: the positions and joint
+   values an assembly solve writes, the plane and size of `through_hole`,
+   and the places, numbers and measures in a drawing outside new sheets and
+   edited views. For those the window only proves which items and fields
+   are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
    and IDs. A batch of literal Extrude changes keeps its separate
@@ -4255,7 +4262,8 @@ does not compile before it states its exposure in `design-commands`, its
 effects in `design-tools/src/effects` and, in `proven` of
 `typed/permissions.rs`, what the window has to compute again.
 `cadara/tests/assistant_command_effects.rs` runs each command once and
-smuggles undeclared writes into its plan.
+smuggles undeclared writes into its plan, and
+`assistant_typed_access/undeclared.rs` sends one through the window.
 Register the schema in `server/tools.rs`, update the area's actions and
 guide, and record each limitation and its client test. Keep an explicit
 gap for a desktop command until the whole operation is available.
