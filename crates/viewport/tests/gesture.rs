@@ -463,21 +463,24 @@ fn two_fingers_lifting_soon_without_orbit_or_zoom_tap() {
     let two_down = [finger(1, 100.0, 100.0, down), finger(2, 200.0, 100.0, down)];
     let mut r = Recognizer::default();
     feed(&mut r, now, &two_down);
-    let lifted = feed(
+    let first = [finger(1, 100.0, 100.0, up)];
+    let last = [finger(2, 200.0, 100.0, up)];
+    assert!(feed(&mut r, soon, &first).is_empty());
+    assert_eq!(feed(&mut r, soon, &last), [GestureKind::TwoFingerTap]);
+
+    feed(&mut r, now, &two_down);
+    assert!(feed(&mut r, soon, &first).is_empty());
+    assert!(feed(&mut r, now + Duration::from_millis(600), &last).is_empty());
+
+    feed(&mut r, now, &two_down);
+    feed(&mut r, soon, &first);
+    assert!(feed(
         &mut r,
         soon,
-        &[finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)],
-    );
-    assert_eq!(lifted, vec![GestureKind::TwoFingerTap]);
-
-    let mut r = Recognizer::default();
-    feed(&mut r, now, &two_down);
-    let held = feed(
-        &mut r,
-        now + Duration::from_millis(600),
-        &[finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)],
-    );
-    assert!(!held.contains(&GestureKind::TwoFingerTap));
+        &[finger(3, 100.0, 100.0, down), finger(3, 100.0, 100.0, up)]
+    )
+    .is_empty());
+    assert!(feed(&mut r, soon, &last).is_empty());
 
     let mut r = Recognizer::default();
     feed(&mut r, now, &two_down);

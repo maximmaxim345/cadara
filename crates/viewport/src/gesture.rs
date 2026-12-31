@@ -194,6 +194,8 @@ pub struct Recognizer {
     press: Option<Press>,
     fingers: Vec<(touch::Finger, Point)>,
     two: Option<TwoFingers>,
+    /// Start and midpoint of a possible tap while the last finger is still down.
+    pending_tap: Option<(Instant, Point)>,
     /// The fingers gave up their gesture and are ignored until all lift.
     lost: bool,
     last_tap: Option<(Instant, Point)>,
@@ -267,6 +269,7 @@ impl Recognizer {
     pub fn reset(&mut self) {
         self.press = None;
         self.fingers.clear();
+        self.pending_tap = None;
         self.two = None;
         self.lost = false;
     }
@@ -493,6 +496,7 @@ impl Recognizer {
     fn touch(&mut self, event: &touch::Event, now: Instant, out: &mut Vec<Gesture>) {
         match *event {
             touch::Event::FingerPressed { id, position } => {
+                self.pending_tap = None;
                 self.fingers.retain(|(f, _)| *f != id);
                 self.fingers.push((id, position));
                 self.finger_down(id, position, now, out);
@@ -531,24 +535,25 @@ impl Recognizer {
                                 two.mid,
                                 PointerKind::Touch,
                             ));
-                        } else if two
-                            .tap_since
-                            .is_some_and(|since| now.duration_since(since) < LONG_PRESS)
-                        {
-                            out.push(self.gesture(
-                                GestureKind::TwoFingerTap,
-                                two.mid,
-                                PointerKind::Touch,
-                            ));
+                        } else {
+                            self.pending_tap = two.tap_since.map(|since| (since, two.mid));
                         }
                         self.lost = true;
                     }
                 }
                 if self.fingers.is_empty() {
+                    if let Some((_, mid)) = self
+                        .pending_tap
+                        .take()
+                        .filter(|(since, _)| now.duration_since(*since) < LONG_PRESS)
+                    {
+                        out.push(self.gesture(GestureKind::TwoFingerTap, mid, PointerKind::Touch));
+                    }
                     self.lost = false;
                 }
             }
             touch::Event::FingerLost { id, position } => {
+                self.pending_tap = None;
                 self.fingers.retain(|(f, _)| *f != id);
                 if self.press.is_some_and(|p| p.finger == Some(id)) || self.two.is_some() {
                     self.press = None;
