@@ -107,6 +107,7 @@ impl App {
             && home.confirm_delete.is_none()
             && home.confirm_delete_project.is_none()
             && home.confirm_delete_collection.is_none()
+            && self.copy_dialog.is_none()
             && home.search.text.is_empty()
             && !home.recent_open
             && !self.tab_strip.switcher

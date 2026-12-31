@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../copy_to_project.rs"]
+mod copy_to_project;
 #[path = "../driver_shot.rs"]
 mod driver_shot;
 #[path = "../driver_wait.rs"]

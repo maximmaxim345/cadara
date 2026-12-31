@@ -1,5 +1,6 @@
 //! Debug driver command handling.
 
+use crate::copy_to_project::CopyMessage;
 use crate::debug_driver;
 use crate::explorer::ExplorerMessage;
 use crate::home::HomeMessage;
@@ -886,9 +887,13 @@ impl App {
         );
     }
 
-    /// Logs [`App::document_dump`].
+    /// Logs [`App::document_dump`] and [`App::copy_dialog_dump`].
     fn debug_dump_document(&self) {
-        if let Some(line) = self.document_dump() {
+        for line in self
+            .document_dump()
+            .into_iter()
+            .chain(self.copy_dialog_dump())
+        {
             log::error!("{line}");
         }
     }
@@ -1257,12 +1262,23 @@ impl App {
         Some(self.home_listing.projects.get(index)?.path.clone())
     }
 
-    /// Maps the debug commands of Duplicate, the document row menu and the filter to their
+    /// Maps the debug commands of Duplicate, Copy to project, the document row menu and the filter to their
     /// message.
     fn debug_row_message(&self, head: &str, arg: &str) -> Option<Message> {
         Some(match head {
             "duplicate" => Message::Title(TitleMessage::Duplicate),
             "duplicaterow" => explorer(ExplorerMessage::Duplicate(self.debug_document(arg)?)),
+            "copyto" if arg.is_empty() => Message::CopyDocument(CopyMessage::FromTab),
+            "copyto" => Message::CopyDocument(CopyMessage::FromPage(self.debug_document(arg)?)),
+            "copydialog" => Message::CopyDocument(match arg.split_once('=').unwrap_or((arg, "")) {
+                ("project", name) => {
+                    CopyMessage::Choose(self.debug_copy_target(&name.replace('_', " "))?)
+                }
+                ("filter", filter) => CopyMessage::Filter(filter.replace('_', " ")),
+                ("accept", _) => CopyMessage::Accept,
+                ("cancel", _) => CopyMessage::Cancel,
+                _ => return None,
+            }),
             "docmenu" => Message::Home(HomeMessage::OpenMenu(crate::home::MenuTarget::Item(
                 crate::explorer::Item::Document(self.debug_document(arg)?),
             ))),

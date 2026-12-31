@@ -219,6 +219,7 @@ mod native {
                 || home.drag.is_some()
                 || home.project_drag.is_some()
                 || self.shown_step_import().is_some()
+                || self.copy_dialog.is_some()
         }
 
         pub(crate) fn cancel_archive_read(&mut self, id: Uuid) {

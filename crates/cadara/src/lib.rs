@@ -14,6 +14,7 @@ mod branch_switch;
 mod build_notice;
 mod builds;
 mod card_facts;
+mod copy_to_project;
 #[cfg(debug_driver)]
 mod debug_commands;
 #[cfg(debug_driver)]
@@ -213,6 +214,8 @@ struct App {
     tool_search: Option<tool_search::ToolSearch>,
     /// What History asks before it starts, renames, switches to or deletes a branch.
     branch_dialog: Option<branch_dialog::BranchDialog>,
+    /// The question into which project a document is copied.
+    copy_dialog: Option<copy_to_project::CopyDialog>,
     /// The branch row History scrolled into view last.
     shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
@@ -369,6 +372,7 @@ enum Message {
     #[cfg_attr(not(debug_driver), allow(dead_code))]
     Branch(branch_switch::BranchMessage),
     BranchDialog(branch_dialog::DialogMessage),
+    CopyDocument(copy_to_project::CopyMessage),
     Session(sessions::SessionMessage),
     /// Hides the draft of somebody else in the tab on screen, or shows it again.
     ToggleOthersDraft(uuid::Uuid),
@@ -530,6 +534,7 @@ impl App {
             gallery: None,
             tool_search: None,
             branch_dialog: None,
+            copy_dialog: None,
             shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
             #[cfg(target_os = "linux")]
@@ -605,6 +610,7 @@ impl App {
         viewport::frame_timing::note_view(|| self.debug_timed_document());
         self.drop_stale_tool_search();
         self.drop_stale_branch_dialog();
+        self.drop_stale_copy_dialog();
         #[cfg(target_arch = "wasm32")]
         web::forward_arrows(self.tool_search.is_some());
         let on_screen = self.on_screen();
@@ -797,6 +803,7 @@ impl App {
             Message::File(message) => self.update_files(&message),
             Message::Branch(message) => self.update_branches(&message),
             Message::BranchDialog(message) => return self.update_branch_dialog(message),
+            Message::CopyDocument(message) => return self.update_copy_dialog(message),
             Message::Session(message) => return self.update_sessions(message),
             Message::ToggleOthersDraft(id) => self.toggle_others_draft(id),
             Message::SessionBox(message) => return self.update_session_boxes(message),

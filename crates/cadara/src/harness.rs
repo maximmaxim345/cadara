@@ -2895,6 +2895,12 @@ impl ShellHarness {
         self.app.document_dump().unwrap_or_default()
     }
 
+    /// What the dialog of Copy to project says, `None` while it is closed.
+    #[must_use]
+    pub fn copy_dialog(&self) -> Option<String> {
+        self.app.copy_dialog_dump()
+    }
+
     /// What the window says at the bottom: the error banner, else the notice of the page or of
     /// the tab on screen.
     #[must_use]

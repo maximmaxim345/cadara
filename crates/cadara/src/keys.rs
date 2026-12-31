@@ -9,7 +9,7 @@ use iced::keyboard::{key::Named, Key, Modifiers};
 use workspace_kit::kinds::WorkspaceState;
 
 impl App {
-    /// Esc: closes a branch dialog, drops a row dragged from Projects, closes the gallery, the switcher, the tab bar's menu or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
+    /// Esc: closes a branch dialog or the dialog of a copy, drops a row dragged from Projects, closes the gallery, the switcher, the tab bar's menu or a dialog chip's popover, a row menu in the drawer before the drawer, ends the title rename or closes the title or toolbar menu, else backs out of the workspace one level.
     pub(crate) fn escape_key(&mut self) -> iced::Task<Message> {
         // The Projects tab handles its own Esc.
         if self.active_tab != home::ActiveTab::Document {
@@ -21,6 +21,7 @@ impl App {
             || self.gallery.take().is_some()
             || std::mem::take(&mut self.tab_strip.switcher)
             || self.cancel_shown_step_import()
+            || self.copy_dialog.take().is_some()
             || std::mem::take(&mut self.sheet.chip_open)
         {
             return iced::Task::none();
@@ -77,6 +78,13 @@ impl App {
                 Key::Named(Named::Enter) => {
                     self.handle(Message::StepImport(StepImportMessage::Accept))
                 }
+                Key::Named(Named::Escape) => self.escape_key(),
+                _ => iced::Task::none(),
+            };
+        }
+        if self.active_tab == home::ActiveTab::Document && self.copy_dialog.is_some() {
+            // Enter is up to `home_key`, which hears of every key too.
+            return match key {
                 Key::Named(Named::Escape) => self.escape_key(),
                 _ => iced::Task::none(),
             };
