@@ -434,26 +434,47 @@ fn a_part_dragged_while_entries_arrive_lands_where_it_does_alone() {
 fn a_drag_let_go_as_a_replay_lands_is_written_on_what_the_window_showed() {
     let (mut shell, part) = assembly();
     let before = placed(&shell, Assembly::clone);
+    let assembly = shell.tab_data().unwrap();
+    shell.change_part(
+        part,
+        ModelingTransaction::SetParameter(Parameter::new("local".to_owned(), "1")),
+    );
+    shell.settle_builds();
     let mut other = Other::joins(&shell, part);
+    let mine = shell.project().current_session().unwrap();
+    let mut prior = None;
     let mut steps = 0;
     turn(&mut shell, |shell| {
         steps += 1;
         if steps == 8 {
+            prior = Some(shell.project().log().last().unwrap().key());
+            let ready = shell.next_replay_ready();
             other.writes(shell);
-            // The release is then the first the shell hears after the replay ended.
-            std::thread::sleep(Duration::from_millis(300));
+            ready
+                .recv_timeout(Duration::from_secs(30))
+                .expect("the replay sent its result");
+            assert_eq!(other.shown(shell), 0, "the release sees the old view");
         }
     });
+    let prior = prior.unwrap();
+    assert_eq!(prior.session, mine);
     assert_ne!(placed(&shell, Assembly::clone), before);
     assert_eq!(other.shown(&shell), 1);
-    let theirs = other.project.current_session();
-    let mine = shell.project().current_session();
-    let log = shell.project().log();
-    let turned = log.iter().rfind(|entry| Some(entry.key().session) == mine);
-    let seen = turned
-        .and_then(LogEntry::seen)
+    let turned = shell
+        .project()
+        .log()
+        .iter()
+        .rfind(|entry| {
+            entry.key().session == mine
+                && entry.scope() == Some(assembly)
+                && entry.changes_the_design()
+        })
         .expect("the drag is written");
-    assert!(seen.iter().all(|key| Some(key.session) != theirs));
+    assert!(turned.key().lamport > prior.lamport);
+    let seen = turned.seen().unwrap();
+    assert!(seen.contains(&prior), "{seen:?}");
+    let theirs = other.project.current_session().unwrap();
+    assert!(seen.iter().all(|key| key.session != theirs), "{seen:?}");
 }
 
 #[test]

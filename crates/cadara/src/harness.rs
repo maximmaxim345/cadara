@@ -5437,6 +5437,15 @@ impl ShellHarness {
         project.map_or(&[], |(project, _)| project.log())
     }
 
+    /// Signals once the next replay of the shown project has sent its result to the window.
+    #[must_use]
+    pub fn next_replay_ready(&mut self) -> std::sync::mpsc::Receiver<()> {
+        let path = self.project_folder().to_path_buf();
+        let (ready, wait) = std::sync::mpsc::channel();
+        self.app.arrivals.entry(path).or_default().ready = Some(ready);
+        wait
+    }
+
     /// Hands the project on screen the `entries` another person wrote, as a session does. They
     /// show once a replay on another thread landed.
     pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
