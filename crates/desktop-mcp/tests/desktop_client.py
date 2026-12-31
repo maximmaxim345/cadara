@@ -649,12 +649,33 @@ async def part_commands(call, doc):
 
 
 async def part_tree_workflow(call, doc):
-    """Change the units of the Bracket and put them back."""
+    """Sort steps of the Bracket into a folder and change its units, then put all of it back."""
     def part(action, alias=None, **fields):
         return op("part", doc, action, alias, **fields)
 
     async def steps():
         return await call("inspect", document=doc, section="steps")
+
+    before = await steps()
+    ids = [row["step"] for row in before["result"]["items"]]
+    sketch = ids[0]
+
+    # Two guide sketches make a folder that can move without breaking a feature.
+    first, second = [op("sketch", doc, "create", name, name=name, plane="xy") for name in ("Low", "High")]
+    result = await apply_edits(
+        call, before, first, second,
+        part("group", "folder", steps=[{"ref": "Low"}], name="Guides"),
+        part("join_folder", step={"ref": "High"}, folder={"ref": "folder"}),
+        part("move_folder", folder={"ref": "folder"}, before=sketch))
+    low, high, folder = [result["aliases"][name]["id"] for name in ("Low", "High", "folder")]
+    moved = (await steps())["result"]["items"]
+    assert [row["step"] for row in moved] == [low, high, *ids]
+    assert all(row["folder"]["id"] == folder for row in moved[:2])
+    await apply_edits(call, await steps(), part("leave_folder", step=high))
+    left = (await steps())["result"]["items"]
+    assert [bool(row.get("folder")) for row in left[:2]] == [True, False]
+    await apply_edits(call, await steps(), part("remove", step=low), part("remove", step=high))
+    assert [row["step"] for row in (await steps())["result"]["items"]] == ids
 
     for length, angle in [("in", "rad"), ("mm", "deg")]:
         result = await apply_edits(call, await steps(), part("set_units", length=length, angle=angle))
@@ -662,7 +683,7 @@ async def part_tree_workflow(call, doc):
         shown = await call("inspect", document=doc, section="parameters")
         assert shown["result"]["shown_units"] == {"length": length, "angle": angle}
 
-    print("part_tree_workflow passed. Changed the units.")
+    print("part_tree_workflow passed. Sorted steps into a folder and changed the units.")
 
 
 async def sketch_workflow(call, doc):

@@ -25,6 +25,60 @@ pub struct RowMove {
     pub folder: Option<Uuid>,
 }
 
+impl RowMove {
+    /// The step the row lands before, `None` at the end of the tree. `None` when the part holds
+    /// no such row.
+    #[must_use]
+    pub fn before(self, data: &PersistentData) -> Option<Option<Uuid>> {
+        let places = row_places(data, self.row)?;
+        // A step that only changes its folder goes before the one after it.
+        let to = if stays(&places, self.to) {
+            places.end
+        } else {
+            self.to
+        };
+        Some(data.steps().get(to).map(|s| s.id))
+    }
+}
+
+/// Whether a row at `places` that drops into the gap `to` keeps its place.
+fn stays(places: &Range<usize>, to: usize) -> bool {
+    (places.start..=places.end).contains(&to)
+}
+
+/// The move that puts the step `step` into `folder`, at the end it comes from. `None` when it is
+/// in there or the part holds no such step or folder with steps.
+#[must_use]
+pub fn joining(data: &PersistentData, step: Uuid, folder: Uuid) -> Option<RowMove> {
+    let at = data.steps().iter().position(|s| s.id == step)?;
+    let held = data.folder_places(folder)?;
+    if held.contains(&at) {
+        return None;
+    }
+    Some(RowMove {
+        row: step,
+        to: if at < held.start {
+            held.start
+        } else {
+            held.end
+        },
+        folder: Some(folder),
+    })
+}
+
+/// The move that takes the step `step` out of its folder: its first step stays above it, any
+/// other goes below. `None` for a step in no folder.
+#[must_use]
+pub fn leaving(data: &PersistentData, step: Uuid) -> Option<RowMove> {
+    let at = data.steps().iter().position(|s| s.id == step)?;
+    let held = data.folder_places(data.folder_of(step)?.id)?;
+    Some(RowMove {
+        row: step,
+        to: if at == held.start { at } else { held.end },
+        folder: None,
+    })
+}
+
 /// Why a row can't go where it moves.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum MoveRefusal {
@@ -206,15 +260,13 @@ pub fn move_row(
         return Ok(writes);
     };
     let steps = data.steps();
-    let stays = (places.start..=places.end).contains(&moved.to);
+    let stays = stays(&places, moved.to);
     let folder = data.folder(moved.row);
     let same_folder = folder.is_some() || data.folder_of(moved.row).map(|f| f.id) == moved.folder;
     if stays && same_folder {
         return Ok(writes);
     }
-    // A step that only changes its folder goes before the one after it.
-    let to = if stays { places.end } else { moved.to };
-    let before = steps.get(to).map(|s| s.id);
+    let before = moved.before(data).flatten();
     writes.persistent(folder.map_or_else(
         || {
             ModelingTransaction::Reorder(Reorder {

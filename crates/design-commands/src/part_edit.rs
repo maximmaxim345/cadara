@@ -364,6 +364,24 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
+    /// Puts one step into a folder, first when it comes from above and last
+    /// when it comes from below. It leaves the folder it was in.
+    JoinFolder {
+        step: Target,
+        folder: Target,
+    },
+    /// Takes one step out of its folder. The first step stays above the
+    /// folder, any other goes below it.
+    LeaveFolder {
+        step: Target,
+    },
+    /// Moves a folder with all its steps before a step outside of it. Omit
+    /// before for the end.
+    MoveFolder {
+        folder: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        before: Option<Target>,
+    },
     AddParameter {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
@@ -422,6 +440,9 @@ impl Action {
             | Self::Group
             | Self::Ungroup
             | Self::RenameFolder
+            | Self::JoinFolder
+            | Self::LeaveFolder
+            | Self::MoveFolder
             | Self::AddParameter
             | Self::EditParameter
             | Self::RenameParameter
@@ -636,8 +657,14 @@ impl Edit {
             Self::Suppress { step, .. }
             | Self::Remove { step }
             | Self::Ungroup { folder: step }
+            | Self::LeaveFolder { step }
             | Self::RemoveParameter { parameter: step } => visit(step),
-            Self::Reorder { step, before } => visit(step) && before.as_mut().is_none_or(visit),
+            Self::Reorder { step, before }
+            | Self::MoveFolder {
+                folder: step,
+                before,
+            } => visit(step) && before.as_mut().is_none_or(visit),
+            Self::JoinFolder { step, folder } => visit(step) && visit(folder),
             Self::Group { steps, name } => {
                 text(name) && (1..=256).contains(&steps.len()) && steps.iter_mut().all(visit)
             }

@@ -49,10 +49,10 @@ use modeling_module::{
     session_data::SessionData,
     tool::{
         expressions, extrude,
-        folders::{self, RowMove},
+        folders::{self, MoveRefusal, RowMove},
         hole,
         kind::Kind,
-        revolve, steps, units, StepDialog, StepTool,
+        revolve, steps, units, StepDialog, StepTool, Writes,
     },
 };
 use module::{tool::Write, DataSection};
@@ -376,6 +376,20 @@ fn numeric(
     Ok((s.id, writes))
 }
 
+/// Why a row of the Design tree cannot go where a command puts it.
+const ORDER: &str = texts::untranslated("A feature must follow the steps it uses.");
+
+fn move_row(part: &PersistentData, moved: RowMove) -> Result<Writes, Error> {
+    folders::move_row(part, &SessionData::default(), moved).map_err(|refusal| {
+        problem(match refusal {
+            MoveRefusal::Uses { .. } => ORDER,
+            MoveRefusal::FolderInFolder => texts::untranslated(
+                "A folder cannot go into another folder. Name its first step or one outside of it.",
+            ),
+        })
+    })
+}
+
 /// One edit of the Design tree through the tools the Part workspace calls. What a command asks for
 /// besides is narrower: it names each step it groups, none of them in a folder, and never puts a
 /// step before itself. Names are written as given, since the receipt of a command repeats them.
@@ -406,21 +420,49 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
                 Some(before) => position(get(before)?)?,
                 None => part.steps().len(),
             };
-            let refused = || {
-                problem(texts::untranslated(
-                    "A feature must follow the steps it uses.",
-                ))
-            };
             if position(id)? == to {
-                return Err(refused());
+                return Err(problem(ORDER));
             }
             let moved = RowMove {
                 row: id,
                 to,
                 folder: part.folder_around(to, to).map(|f| f.id),
             };
-            let writes = folders::move_row(part, &SessionData::default(), moved);
-            (id, writes.map_err(|_| refused())?)
+            (id, move_row(part, moved)?)
+        }
+        Edit::JoinFolder { step, folder } => {
+            let (step, folder) = (get(step)?, id(folder)?);
+            part.folder(folder).ok_or(Error::Stale)?;
+            let moved = folders::joining(part, step, folder).ok_or_else(|| {
+                problem(texts::untranslated(
+                    "The step is in this folder already, or the folder holds no steps.",
+                ))
+            })?;
+            (step, move_row(part, moved)?)
+        }
+        Edit::LeaveFolder { step } => {
+            let step = get(step)?;
+            let moved = folders::leaving(part, step)
+                .ok_or_else(|| problem(texts::untranslated("The step is in no folder.")))?;
+            (step, move_row(part, moved)?)
+        }
+        Edit::MoveFolder { folder, before } => {
+            let folder = id(folder)?;
+            let to = match before {
+                Some(before) => position(get(before)?)?,
+                None => part.steps().len(),
+            };
+            folders::row_places(part, folder).ok_or(Error::Stale)?;
+            let moved = RowMove {
+                row: folder,
+                to,
+                folder: part.folder_around(to, to).map(|f| f.id),
+            };
+            let writes = move_row(part, moved)?;
+            if writes.iter().next().is_none() {
+                return Err(problem(texts::untranslated("The folder is there already.")));
+            }
+            (folder, writes)
         }
         Edit::Group { steps, name } => {
             let steps = steps.iter().map(get).collect::<Result<Vec<_>, _>>()?;

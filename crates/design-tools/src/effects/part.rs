@@ -8,6 +8,7 @@ use modeling_module::{
         ModelingChange, ModelingOperation as Feature,
     },
     persistent_data::PersistentData,
+    tool::folders::{self, RowMove},
 };
 use uuid::Uuid;
 
@@ -186,6 +187,17 @@ fn order(part: &PersistentData, before: Option<Uuid>) -> Option<Value> {
     })
 }
 
+/// One row of the tree that goes to one place.
+fn row(part: &PersistentData, item: Item, moved: RowMove) -> Option<Allowed> {
+    let place = Value::Order {
+        before: moved.before(part)?,
+        folder: moved.folder,
+    };
+    let write = Allowed::new(Action::Reorder, item, Target::Id(moved.row));
+    Some(write.value(place).once())
+}
+
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<Vec<Allowed>> {
     let create = |kind, name: &str| Some(new_step(kind, name, seed));
     let text = |text: &String| Value::Text(text.clone());
@@ -228,6 +240,29 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             Some(vec![Allowed::new(Action::Reorder, Item::Step, step)
                 .value(order(part, before)?)
                 .once()])
+        }
+        Edit::JoinFolder { step, folder } => {
+            let moved = folders::joining(part, id(step)?, id(folder)?)?;
+            Some(vec![row(part, Item::Step, moved)?])
+        }
+        Edit::LeaveFolder { step } => {
+            let moved = folders::leaving(part, id(step)?)?;
+            Some(vec![row(part, Item::Step, moved)?])
+        }
+        Edit::MoveFolder { folder, before } => {
+            let to = match before {
+                Some(before) => {
+                    let before = id(before)?;
+                    part.steps().iter().position(|s| s.id == before)?
+                }
+                None => part.steps().len(),
+            };
+            let moved = RowMove {
+                row: id(folder)?,
+                to,
+                folder: None,
+            };
+            Some(vec![row(part, Item::Folder, moved)?])
         }
         Edit::Group { steps, name } => Some(vec![Allowed::create(Item::Folder, Target::Id(seed))
             .value(Value::Folder {

@@ -265,6 +265,60 @@ fn renaming_a_folder_and_removing_it() {
 }
 
 #[test]
+fn a_step_joins_a_folder_and_leaves_it() {
+    let mut part = grouped();
+    let into = folder(&part);
+    // Steps 3 and 4 are in the folder, step 5 comes from below and step 2 from above.
+    for (from, message, place) in [(5, "moverow:5:5:f0", 5), (2, "moverow:2:3:f0", 2)] {
+        let id = step(&part, from);
+        let edit = json!({"action": "join_folder", "step": id, "folder": into});
+        same(&mut part, edit.clone(), |part| part.msg(message));
+        assert_eq!(data(&part).folder_of(id).map(|f| f.id), Some(into));
+        assert_eq!(step(&part, place), id);
+        planned(&part, edit, NEW).expect_err("it is in the folder already");
+    }
+    // The first and the last step stay where they are, one between goes below the folder.
+    for (from, message, place) in [
+        (3, "moverow:3:6", 5),
+        (2, "moverow:2:2", 2),
+        (4, "moverow:4:5", 4),
+    ] {
+        let id = step(&part, from);
+        let edit = json!({"action": "leave_folder", "step": id});
+        same(&mut part, edit.clone(), |part| part.msg(message));
+        assert_eq!(data(&part).folder_of(id), None);
+        assert_eq!(step(&part, place), id);
+        planned(&part, edit, NEW).expect_err("it is in no folder");
+    }
+    // Extrude 1 uses Sketch 1, so the sketch goes into no folder below it.
+    let edit = json!({"action": "join_folder", "step": step(&part, 0), "folder": into});
+    refused(&mut part, edit, |part| part.msg("moverow:0:3:f0"));
+}
+
+#[test]
+fn moving_a_folder() {
+    let mut part = grouped();
+    let moved = folder(&part);
+    let edit = json!({"action": "move_folder", "folder": moved, "before": step(&part, 2)});
+    same(&mut part, edit.clone(), |part| part.msg("moverow:f0:2"));
+    // It stands before that step now.
+    refused(&mut part, edit, |part| part.msg("moverow:f0:4"));
+    let edit = json!({"action": "move_folder", "folder": moved});
+    same(&mut part, edit, |part| part.msg("moverow:f0:6"));
+    // The folder is Sketch 3 and Sketch 4 at the end, the new one Sketch 2 and Sketch 5 before it.
+    part.msg("row:2");
+    part.msg("rowsto:3");
+    part.msg("group");
+    part.msg("renamecommit");
+    let edit = json!({"action": "move_folder", "folder": moved, "before": step(&part, 3)});
+    let refusal = planned(&part, edit, NEW);
+    assert!(
+        matches!(&refusal, Err(PlanError::Design(why)) if why.contains("another folder")),
+        "{refusal:?}"
+    );
+}
+
+#[test]
 fn adding_a_parameter() {
     let mut part = part();
     let edit = json!({"action": "add_parameter", "name": "wall", "expression": "3 mm"});

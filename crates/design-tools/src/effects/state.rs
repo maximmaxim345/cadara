@@ -336,8 +336,17 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
         Tx::SetUnits(units) => {
             edit(Item::Part, Field::Units, Uuid::nil()).value(Value::Units(*units))
         }
-        // Names and materials of bodies, repairs, flat patterns,
-        // moves of whole folders and a step put elsewhere have no command.
+        // It takes along other steps only when they are not the ones it holds.
+        Tx::MoveFolder { id, before, steps }
+            if part.folder(*id).is_some_and(|f| f.steps == *steps) =>
+        {
+            write(Action::Reorder, Item::Folder, *id).value(Value::Order {
+                before: *before,
+                folder: None,
+            })
+        }
+        // Names and materials of bodies, repairs, flat patterns and a step
+        // put elsewhere have no command.
         Tx::Create(_)
         | Tx::RenameBody(_)
         | Tx::SetBodyMaterial(_)

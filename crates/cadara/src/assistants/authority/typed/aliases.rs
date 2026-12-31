@@ -49,12 +49,16 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Expression { step, .. }
         | P::Rename { step, .. }
         | P::Suppress { step, .. }
-        | P::Reorder { step, .. } => (step.id()?, Kind::Step),
+        | P::Reorder { step, .. }
+        | P::JoinFolder { step, .. }
+        | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),
         P::AddParameter { .. } => (seed, Kind::Parameter),
         P::Ungroup { folder } => (folder.id()?, Kind::Removed),
-        P::RenameFolder { folder, .. } => (folder.id()?, Kind::Folder),
+        P::RenameFolder { folder, .. } | P::MoveFolder { folder, .. } => {
+            (folder.id()?, Kind::Folder)
+        }
         P::EditParameter { parameter, .. } | P::RenameParameter { parameter, .. } => {
             (parameter.id()?, Kind::Parameter)
         }
@@ -416,6 +420,18 @@ impl Aliases {
                         SweepProfile::Round { .. } => true,
                         SweepProfile::Sketch { sketch } => self.id(sketch, Kind::Step).is_some(),
                     }
+            }
+            // These name a step and a folder.
+            Operation::PartEdit {
+                edit: P::JoinFolder { step, folder },
+                ..
+            } => self.id(step, Kind::Step).is_some() && self.id(folder, Kind::Folder).is_some(),
+            Operation::PartEdit {
+                edit: P::MoveFolder { folder, before },
+                ..
+            } => {
+                let step = |before| self.id(before, Kind::Step).is_some();
+                self.id(folder, Kind::Folder).is_some() && before.as_ref().is_none_or(step)
             }
             Operation::PartEdit { edit, .. } => {
                 let kind = match edit {

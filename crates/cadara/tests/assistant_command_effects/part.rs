@@ -377,6 +377,26 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                 other.folder = Some(FOLDER);
                 add("another place in the timeline", Tx::Reorder(other));
             }
+            Tx::MoveFolder { id, before, steps } => {
+                add(
+                    "another place in the timeline",
+                    Tx::MoveFolder {
+                        id,
+                        before: Some(BAR),
+                        steps: steps.clone(),
+                    },
+                );
+                let mut more = steps;
+                more.push(BAR);
+                add(
+                    "another folder of steps",
+                    Tx::MoveFolder {
+                        id,
+                        before,
+                        steps: more,
+                    },
+                );
+            }
             Tx::Group { id, name, steps } => {
                 let mut more = steps.clone();
                 more.push(BAR);
@@ -579,6 +599,10 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"expression","step":block,"field":"depth","unit":"mm","expression":"2 * 3 mm"}),
         json!({"action":"rename","step":block,"name":"Base"}),
         json!({"action":"rename_folder","folder":folder,"name":"Start"}),
+        json!({"action":"leave_folder","step":first}),
+        json!({"action":"join_folder","step":first,"folder":folder}),
+        json!({"action":"move_folder","folder":folder}),
+        json!({"action":"move_folder","folder":folder,"before":block}),
         json!({"action":"ungroup","folder":folder}),
         json!({"action":"suppress","step":block,"suppressed":true}),
         json!({"action":"suppress","step":block,"suppressed":false}),

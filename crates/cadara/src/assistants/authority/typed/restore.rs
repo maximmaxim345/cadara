@@ -451,6 +451,12 @@ fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
             name: step.name.clone(),
         }));
     }
+    // A step that is put back in its place leaves its folder on the way.
+    let order = |part: &PersistentData, other: &PersistentData| -> Vec<_> {
+        let kept = part.steps().iter().filter(|s| other.steps().contains(s));
+        kept.map(|s| s.id).collect()
+    };
+    folders |= !old.folders().is_empty() && order(old, &trial) != order(&trial, old);
     if folders {
         writes.extend(trial.folders().iter().map(|f| P::Ungroup {
             id: f.id,

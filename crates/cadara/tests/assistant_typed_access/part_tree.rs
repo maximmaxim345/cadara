@@ -3,6 +3,7 @@ use super::{actual, common, Window};
 use desktop_mcp::policy::{Call, Error};
 use modeling_module::{
     expression::{AngleUnit, LengthUnit, Units},
+    operation::extrude::ExtrudeMode,
     persistent_data::{ModelingTransaction as Tx, PersistentData},
     ModelingModule,
 };
@@ -99,4 +100,77 @@ fn units_change_and_revert() {
         ..INCHES
     }));
     assert_eq!(part.window.undo_batch(key), Err(Error::Stale));
+}
+
+/// A cube and two bars, the first bar in a folder.
+fn grouped() -> (Part, [Uuid; 6], Uuid) {
+    let mut f = common::Fixture::new();
+    let (doc, data) = f.part(0.);
+    f.bar(data, [10., 11.], 20, ExtrudeMode::NewBody);
+    f.bar(data, [20., 21.], 30, ExtrudeMode::NewBody);
+    let part = Part::new(&f, (doc, data));
+    let steps: Vec<_> = part.part().steps().iter().map(|s| s.id).collect();
+    let steps: [Uuid; 6] = steps.try_into().unwrap();
+    let mut part = part;
+    let folder = Uuid::from_u128(40);
+    part.by_hand(Tx::Group {
+        id: folder,
+        name: "Bar".into(),
+        steps: vec![steps[2], steps[3]],
+    });
+    (part, steps, folder)
+}
+
+#[test]
+fn steps_join_and_leave_folders_and_folders_move_and_revert() {
+    let (mut part, steps, folder) = grouped();
+    let join = json!({"action":"join_folder","step":steps[4],"folder":folder});
+    let leave = json!({"action":"leave_folder","step":steps[3]});
+    let last = json!({"action":"move_folder","folder":folder});
+    let first = json!({"action":"move_folder","folder":folder,"before":steps[0]});
+    for edits in [
+        vec![join.clone()],
+        vec![leave.clone()],
+        vec![last],
+        vec![first.clone()],
+        vec![join.clone(), leave.clone(), first],
+        // A step moved past the folder comes back without taking the folder apart.
+        vec![json!({"action":"reorder","step":steps[4],"before":steps[2]})],
+    ] {
+        let reply = part.reverts(&edits);
+        let named = |key: &str| edits[0].get(key).cloned();
+        let object = named("step").or_else(|| named("folder")).unwrap();
+        assert_eq!(reply[0], json!({ "object": object }));
+    }
+    // The user took the folder apart since.
+    let (key, _) = part.run(&[join]).unwrap();
+    part.by_hand(Tx::Ungroup {
+        id: folder,
+        name: "Bar".into(),
+    });
+    assert_eq!(part.window.undo_batch(key), Err(Error::Stale));
+    assert!(part.run(&[leave]).is_err(), "the step is in no folder");
+}
+
+#[test]
+fn an_alias_of_a_folder_is_no_step() {
+    let (mut part, steps, folder) = grouped();
+    let id = part.document.uuid();
+    let mut batch = |second: Value| {
+        let ops = json!([
+            {"op":"part_edit","document":id,"as":"new","edit":
+                {"action":"group","steps":[steps[4],steps[5]],"name":"Second"}},
+            {"op":"part_edit","document":id,"edit":second},
+        ]);
+        part.window.batch(id, &ops, true, Uuid::new_v4())
+    };
+    let alias = json!({"ref":"new"});
+    batch(json!({"action":"move_folder","folder":alias,"before":steps[2]})).unwrap();
+    for wrong in [
+        json!({"action":"join_folder","step":alias,"folder":folder}),
+        json!({"action":"move_folder","folder":folder,"before":alias}),
+        json!({"action":"leave_folder","step":alias}),
+    ] {
+        assert!(batch(wrong.clone()).is_err(), "{wrong}");
+    }
 }
