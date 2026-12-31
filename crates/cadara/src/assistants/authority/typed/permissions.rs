@@ -106,10 +106,12 @@ fn permitted(change: &Change) -> bool {
     }
     if let Some((_, tx)) = change.transaction::<AssemblyModule>() {
         return explosions::permitted(tx)
-            || matches!(tx, Assembly::AddInstance(i) if i.overrides.is_empty())
             || matches!(
                 tx,
-                Assembly::EditInstance { .. }
+                // Inputs a new placement comes with are those of one it was
+                // a copy of, as the receipts check.
+                Assembly::AddInstance(_)
+                    | Assembly::EditInstance { .. }
                     | Assembly::RemoveInstance(_)
                     | Assembly::AddJoint(_)
                     | Assembly::EditJoint { .. }
@@ -120,6 +122,9 @@ fn permitted(change: &Change) -> bool {
                     | Assembly::SetParameter(_)
                     | Assembly::RenameParameter { .. }
                     | Assembly::DeleteParameter { .. }
+                    | Assembly::AddPattern(_)
+                    | Assembly::EditPattern { .. }
+                    | Assembly::RemovePattern(_)
             );
     }
     change

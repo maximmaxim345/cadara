@@ -7,6 +7,8 @@ use super::{
     PersistentData, ProjectView, Transaction, A, D, P,
 };
 use assembly_module::explosion::{ExplodeStep, ExplosionChange};
+use assembly_module::joint::{JointChange, Snap};
+use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::view_state::AssemblyViewState;
 use drawing_module::{Dimension, DimensionChange, NoteChange, Shows, ViewChange};
 use modeling_module::body::BodyId;
@@ -647,13 +649,31 @@ pub(super) fn part<'a>(
 
 #[allow(clippy::too_many_lines, reason = "one arm per change of an Assembly")]
 pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
+    // What no placement has the ID of can be a copy, which a pattern places.
+    let same_part = |id: Uuid| {
+        old.instance(id) == written.instance(id)
+            && (old.instance(id).is_some() || old.patterns() == written.patterns())
+    };
+    let same_snap = |snap: &Snap| same_part(snap.instance);
+    let same_kind = |kind: &InstancePatternKind| match kind {
+        InstancePatternKind::Holes { joint } => {
+            joint.is_none_or(|id| old.joint(id) == written.joint(id))
+        }
+        InstancePatternKind::Linear { .. } | InstancePatternKind::Circular { .. } => {
+            kind.axis().and_then(|axis| axis.on).is_none_or(same_part)
+        }
+    };
+    let same_items = |items: &[Uuid]| {
+        let mut items = items.iter();
+        items.all(|id| same_part(*id) && old.pattern(*id) == written.pattern(*id))
+    };
     let unchanged = |steps: &[ExplodeStep]| {
         steps.iter().all(|step| {
             step.instances
                 .iter()
                 .copied()
                 .chain(step.along.of)
-                .all(|id| old.instance(id) == written.instance(id))
+                .all(same_part)
         })
     };
     match tx {
@@ -679,8 +699,12 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
                 && [&joint.first, &joint.second]
                     .into_iter()
                     .flatten()
-                    .all(|snap| old.instance(snap.instance) == written.instance(snap.instance))
+                    .all(|snap| same_snap(snap))
         }
+        A::EditJoint {
+            id,
+            change: JointChange::SetFirst(Some(snap)) | JointChange::SetSecond(Some(snap)),
+        } => old.joint(*id) == written.joint(*id) && same_snap(snap),
         A::EditJoint { id, .. } => old.joint(*id) == written.joint(*id),
         // A removal can drop joints. Reverting an edited motion must not
         // put a removed placement back into its steps, even on Redo.
@@ -730,6 +754,32 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
                 parameters.find(same).cloned()
             };
             lookup(old) == lookup(written)
+        }
+        A::AddPattern(pattern) => {
+            old.pattern(pattern.id) == written.pattern(pattern.id)
+                && same_items(&pattern.parts)
+                && same_kind(&pattern.kind)
+        }
+        A::EditPattern { id, change } => {
+            old.pattern(*id) == written.pattern(*id)
+                && match change {
+                    InstancePatternChange::SetParts(parts) => same_items(parts),
+                    InstancePatternChange::SetKind(kind) => same_kind(kind),
+                    InstancePatternChange::SetAxis(axis) => axis.on.is_none_or(same_part),
+                    InstancePatternChange::SetJoint(joint) => {
+                        joint.is_none_or(|id| old.joint(id) == written.joint(id))
+                    }
+                    InstancePatternChange::Rename(_)
+                    | InstancePatternChange::SetCount(_)
+                    | InstancePatternChange::SetSpacing(_)
+                    | InstancePatternChange::SetAngle(_)
+                    | InstancePatternChange::SetSkipped(..)
+                    | InstancePatternChange::SetExpression(..) => true,
+                }
+        }
+        // It goes out of the patterns copying it, and joints on its copies fail.
+        A::RemovePattern(_) => {
+            old.patterns() == written.patterns() && old.joints() == written.joints()
         }
         A::SetLengthUnit(_) | A::SetAngleUnit(_) | A::RenameInlinePart { .. } => true,
         _ => false,

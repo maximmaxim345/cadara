@@ -750,3 +750,103 @@ fn the_panel_names_the_part_a_command_only_the_placement() {
         }]
     );
 }
+
+/// The hinge with a second placement of its arm lying free, and that placement.
+fn hinge_with_a_loose_arm() -> (WorkspaceHarness, usize) {
+    let mut h = hinge();
+    let (arm, _) = arm_and_stop(&h);
+    let known = assembly(&h);
+    let mut loose = known.instances()[arm].clone();
+    loose.id = Uuid::new_v4();
+    loose.number = known.next_number(loose.source);
+    loose.placement.translation = [0.0, 0.0, 200.0];
+    h.change_assembly(AssemblyTransaction::AddInstance(loose));
+    (h, known.instances().len())
+}
+
+#[test]
+fn making_and_changing_a_pattern() {
+    let (mut h, at) = hinge_with_a_loose_arm();
+    let loose = instance(&h, at);
+    same(
+        &mut h,
+        &[
+            &format!("part:{at}"),
+            "pattern",
+            "paxis:y",
+            "value:count=4",
+            "value:spacing=30",
+            "accept",
+        ],
+        json!({"action":"create_linear_pattern","items":[loose],"axis":"y","count":4,"spacing_mm":30.0}),
+    );
+    let row = assembly(&h).patterns()[0].id;
+    same(
+        &mut h,
+        &["patternrename:0", "renametext:_Row_", "renamecommit"],
+        json!({"action":"rename_pattern","pattern":row,"name":" Row "}),
+    );
+    same(
+        &mut h,
+        &["editpattern:0", "flip", "accept"],
+        json!({"action":"flip_pattern","pattern":row}),
+    );
+    same(
+        &mut h,
+        &[
+            "editpattern:0",
+            "paxis:x",
+            "value:count=3",
+            "value:spacing=25",
+            "accept",
+        ],
+        json!({"action":"edit_pattern","pattern":row,"axis":"x","count":3,"spacing_mm":25.0}),
+    );
+    same(
+        &mut h,
+        &["editpattern:0", "ptype:circular", "accept"],
+        json!({"action":"change_pattern_kind","pattern":row,"kind":"circular"}),
+    );
+    same(
+        &mut h,
+        &["editpattern:0", "value:angle=120", "accept"],
+        json!({"action":"edit_pattern","pattern":row,"angle_deg":120.0}),
+    );
+    same(
+        &mut h,
+        &["delpattern:0"],
+        json!({"action":"remove_pattern","pattern":row}),
+    );
+}
+
+#[test]
+fn what_the_copies_of_a_pattern_can_do() {
+    let (mut h, at) = hinge_with_a_loose_arm();
+    let loose = instance(&h, at);
+    apply(
+        &mut h,
+        json!({"action":"create_linear_pattern","items":[loose],"axis":"y","count":5,"spacing_mm":30.0}),
+    );
+    let row = assembly(&h).patterns()[0].id;
+    let copies = assembly(&h).copies_of(row).expect("a row of parts");
+    same(
+        &mut h,
+        &["copyout:1"],
+        json!({"action":"leave_out_copies","pattern":row,"copies":[copies[1]]}),
+    );
+    same(
+        &mut h,
+        &["editpattern:0", "restoreplaces", "accept"],
+        json!({"action":"restore_copies","pattern":row}),
+    );
+    same(
+        &mut h,
+        &["copytake:0"],
+        json!({"action":"take_out_copy","pattern":row,"copy":copies[0]}),
+    );
+    same(
+        &mut h,
+        &["patternbreak:0"],
+        json!({"action":"break_up_pattern","pattern":row}),
+    );
+}

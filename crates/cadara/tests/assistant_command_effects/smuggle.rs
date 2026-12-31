@@ -46,7 +46,7 @@ pub fn judge(
         }
         Operation::AssemblyEdit { edit, .. } => {
             extras.extend(assembly::extras(view, data, edit, &named));
-            assembly::tampered(group)
+            assembly::tampered(view, data, edit, group)
         }
         Operation::DrawingEdit { edit, .. } => {
             extras.extend(drawing::extras(view, data, edit, &named));
@@ -221,6 +221,7 @@ pub fn creates(change: &Change) -> bool {
                 | Assembly::AddJoint(_)
                 | Assembly::AddMotionLink(_)
                 | Assembly::AddExplosion(_)
+                | Assembly::AddPattern(_)
         );
     }
     change

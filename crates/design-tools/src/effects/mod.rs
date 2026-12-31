@@ -111,6 +111,7 @@ pub enum Item {
     Point,
     Curve,
     Constraint,
+    /// Of a sketch, or of the parts of an Assembly.
     Pattern,
     Polygon,
     Fillet,
@@ -155,7 +156,8 @@ pub enum Field {
     Fixed,
     Radius,
     Construction,
-    /// The definition of a curve, a relation, a pattern, a polygon or a fillet.
+    /// The definition of a curve, a relation, a pattern, a polygon or a fillet. Of a pattern of
+    /// parts its kind and the joint it fills holes by.
     Shape,
     DimensionValue,
     Driven,
@@ -190,6 +192,12 @@ pub enum Field {
     LinkedMotion,
     ExplodeSteps,
     Trails,
+    /// What a pattern copies.
+    CopiedParts,
+    /// The count, spacing and angle of a pattern.
+    PatternNumbers,
+    /// Whether a pattern leaves one of its places out.
+    LeftOut,
     // A Drawing, its sheets and what is on them.
     ProjectionAngle,
     LengthUnit,

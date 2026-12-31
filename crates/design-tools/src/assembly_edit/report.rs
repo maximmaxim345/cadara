@@ -10,16 +10,18 @@ use assembly_module::{
     interference::{compare, Overlap, Piece, CONTACT_TOLERANCE},
     joint::JointAxis,
     number::{Expressions, Number, Numbered},
+    pattern::{InstancePattern, InstancePatternKind, PlacedCopy},
     tool::parameters::ParameterTool,
 };
 use design_commands::{
-    assembly_edit::{first_explosion_step, MAX_STEP_INSTANCES},
+    assembly_edit::{first_explosion_step, MAX_COPIES, MAX_PATTERN_ITEMS, MAX_STEP_INSTANCES},
     text,
 };
 use modeling_module::{
     expression::{is_literal, parameter_literal, Parameter, Values},
     number::Unit,
     occurrence::placement,
+    operation::pattern::{AxisRef, WorldAxis},
 };
 use serde_json::json;
 use std::{cell::LazyCell, collections::BTreeMap};
@@ -202,6 +204,49 @@ pub(super) fn result(
     Ok(result)
 }
 
+const fn kind(kind: &InstancePatternKind) -> &'static str {
+    match kind {
+        InstancePatternKind::Linear { .. } => "linear",
+        InstancePatternKind::Circular { .. } => "circular",
+        InstancePatternKind::Holes { .. } => "holes",
+    }
+}
+
+fn pattern_state(pattern: &InstancePattern, built: &BuiltAssembly) -> Value {
+    let id = pattern.id;
+    let axis = pattern.kind.axis();
+    let line = axis.map(|axis| {
+        let world = match axis.reference {
+            AxisRef::World(WorldAxis::X) => Some("x"),
+            AxisRef::World(WorldAxis::Y) => Some("y"),
+            AxisRef::World(WorldAxis::Z) => Some("z"),
+            _ => None,
+        };
+        json!({"world":world,"instance":axis.on,"flip":axis.flip})
+    });
+    let joint = match pattern.kind {
+        InstancePatternKind::Holes { joint } => joint,
+        InstancePatternKind::Linear { .. } | InstancePatternKind::Circular { .. } => None,
+    };
+    let errors = built.pattern_errors.iter();
+    let mut errors = errors.filter(|(p, _)| *p == id);
+    let error = errors.next_back().map(|(_, e)| e.to_string());
+    let row = json!({"pattern":id,"name":text(&pattern.name),"kind":kind(&pattern.kind),
+        "items":pattern.parts.iter().take(MAX_PATTERN_ITEMS).collect::<Vec<_>>(),
+        "item_count":pattern.parts.len(),"axis":line,"count":pattern.kind.count(),
+        "spacing_mm":pattern.value(Number::Spacing),"angle_deg":pattern.value(Number::Angle),
+        "joint":joint,"copies":built.copies.iter().filter(|copy| copy.pattern == id).count(),
+        "left_out":pattern.skipped.len(),"error":error,
+        "axis_found_by_position":built.pattern_warnings.contains(&id)});
+    with_formulas(row, &pattern.expressions)
+}
+
+/// The parts a build places for the patterns, which no command but those on copies takes.
+fn copy_state(copy: &PlacedCopy, built: &BuiltAssembly) -> Value {
+    json!({"copy":copy.id,"copy_pattern":copy.pattern,"of":copy.of,
+        "solved":built.placement(copy.id).map(pose)})
+}
+
 /// The placements, joints and patterns listed for one parameter at most.
 const MAX_USES: usize = 64;
 
@@ -231,12 +276,12 @@ fn parameter_state(tool: &ParameterTool<'_>, assembly: &Assembly, p: &Parameter)
         "literal":is_literal(&p.expression.text),"used_by":uses,"use_count":count})
 }
 
-/// What a command on a parameter or a formula leaves, `None` for other commands. `before` is the
+/// What a command on a parameter, a formula or a pattern leaves, `None` for other commands. `before` is the
 /// assembly it ran on.
 pub(super) fn inputs(
     view: &project::ProjectView,
     before: &Assembly,
-    assembly: &Assembly,
+    (assembly, built): (&Assembly, &BuiltAssembly),
     edit: &Edit,
     id: Uuid,
 ) -> Option<(&'static str, Value)> {
@@ -256,10 +301,13 @@ pub(super) fn inputs(
         }
         Edit::SetExpression { field, .. } | Edit::ClearExpression { field, .. } => {
             let number = number_of(*field);
-            let (value, formula) = match (assembly.instance(id), assembly.joint(id)) {
-                (Some(i), _) => (i.value(number), i.expressions.get(number)),
-                (None, Some(j)) => (j.value(number), j.expressions.get(number)),
-                (None, None) => return None,
+            let (value, formula) = if let Some(i) = assembly.instance(id) {
+                (i.value(number), i.expressions.get(number))
+            } else if let Some(joint) = assembly.joint(id) {
+                (joint.value(number), joint.expressions.get(number))
+            } else {
+                let pattern = assembly.pattern(id)?;
+                (pattern.value(number), pattern.expressions.get(number))
             };
             let formula = formula.map(|e| text(&e.text));
             (
@@ -267,17 +315,38 @@ pub(super) fn inputs(
                 json!({"field":field,"expression":formula,"value":value}),
             )
         }
+        Edit::CreateLinearPattern { .. }
+        | Edit::CreateCircularPattern { .. }
+        | Edit::FillHoles { .. }
+        | Edit::EditPattern { .. }
+        | Edit::ChangePatternKind { .. }
+        | Edit::FlipPattern { .. }
+        | Edit::RenamePattern { .. }
+        | Edit::LeaveOutCopies { .. }
+        | Edit::RestoreCopies { .. } => {
+            let mut row = pattern_state(assembly.pattern(id)?, built);
+            let copies = built.copies.iter().filter(|copy| copy.pattern == id);
+            let copies = copies.map(|copy| copy.id).take(MAX_COPIES);
+            row["copy_ids"] = json!(copies.collect::<Vec<_>>());
+            ("pattern", row)
+        }
+        Edit::TakeOutCopy { .. } | Edit::BreakUpPattern { .. } => {
+            let own = assembly.instances().iter().map(|i| i.id);
+            let own = own.filter(|id| before.instance(*id).is_none());
+            let joints = assembly.joints().iter().map(|j| j.id);
+            let joints = joints.filter(|id| before.joint(*id).is_none());
+            let (own, joints) = (own.collect::<Vec<_>>(), joints.collect::<Vec<_>>());
+            ("own_parts", json!({"instances":own,"joints":joints}))
+        }
         _ => return None,
     })
 }
 
-/// Lists the formulas of a placement or a joint in its row, which has none of this without them.
+/// Lists the formulas of a placement, a joint or a pattern in its row, which has none of this without them.
 fn with_formulas(mut row: Value, expressions: &Expressions) -> Value {
-    let formulas = expressions.iter().filter_map(|(number, formula)| {
-        Some(
-            json!({"field":field_of(*number)?,"expression":text(&formula.text),
-            "length_unit":formula.units.length.suffix(),"angle_unit":formula.units.angle.suffix()}),
-        )
+    let formulas = expressions.iter().map(|(number, formula)| {
+        json!({"field":field_of(*number),"expression":text(&formula.text),
+            "length_unit":formula.units.length.suffix(),"angle_unit":formula.units.angle.suffix()})
     });
     let formulas = formulas.collect::<Vec<_>>();
     if !formulas.is_empty() {
@@ -400,6 +469,9 @@ pub(super) fn page(
     let tool = ParameterTool::new(view, assembly, None);
     let parameters = assembly.parameters().iter();
     let parameters = parameters.map(|p| parameter_state(&tool, assembly, p));
+    let patterns = assembly.patterns().iter();
+    let patterns = patterns.map(|pattern| pattern_state(pattern, built));
+    let copies = built.copies.iter().map(|copy| copy_state(copy, built));
     let places = LazyCell::new(|| built.places());
     let explosions = assembly.explosions().iter().flat_map(|view| {
         let header = json!({"explosion":view.id, "name":text(&view.name),
@@ -416,6 +488,8 @@ pub(super) fn page(
         .chain(overrides)
         .chain(explosions)
         .chain(parameters)
+        .chain(patterns)
+        .chain(copies)
         .skip(offset)
         .take(PAGE_SIZE + 1)
         .collect::<Vec<_>>();

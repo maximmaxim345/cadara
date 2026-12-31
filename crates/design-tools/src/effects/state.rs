@@ -9,6 +9,7 @@ use assembly_module::{
     explosion::ExplosionChange,
     joint::JointChange,
     motion_link::MotionLinkChange,
+    pattern::InstancePatternChange,
     AssemblyModule,
 };
 use drawing_module::{
@@ -152,6 +153,7 @@ impl State {
                 Item::Joint => assembly.joint(id).is_some(),
                 Item::MotionLink => assembly.motion_link(id).is_some(),
                 Item::ExplodedView => assembly.explosion(id).is_some(),
+                Item::Pattern => assembly.pattern(id).is_some(),
                 Item::Parameter => assembly.parameters().iter().any(|p| p.id == id),
                 _ => false,
             },
@@ -169,9 +171,20 @@ impl State {
         }
     }
 
-    /// Whether anything a new item could be mistaken for has its ID. The copies
-    /// of an Assembly pattern that fills holes are missing, since only a build
-    /// knows them.
+    /// Whether a pattern of the Assembly places a copy under this ID, which only
+    /// a command that makes a part of that copy may use. The copies of a pattern
+    /// that fills holes are missing, since only a build knows them.
+    #[must_use]
+    pub fn copied(&self, id: Uuid) -> bool {
+        let Self::Assembly(assembly) = self else {
+            return false;
+        };
+        let copies = |pattern| assembly.copies_of(pattern).unwrap_or_default();
+        let mut patterns = assembly.patterns().iter();
+        patterns.any(|pattern| copies(pattern.id).contains(&id))
+    }
+
+    /// Whether anything a new item could be mistaken for has its ID.
     #[must_use]
     pub fn taken(&self, write: &Write) -> bool {
         let id = write.id;
@@ -195,8 +208,6 @@ impl State {
                     || write.within.is_some_and(drawn)
             }
             Self::Assembly(assembly) => {
-                let copied =
-                    |pattern| (assembly.copies_of(pattern)).is_some_and(|c| c.contains(&id));
                 let mut exploded = assembly.explosions().iter().flat_map(|e| &e.steps);
                 assembly.instance(id).is_some()
                     || assembly.joint(id).is_some()
@@ -204,7 +215,6 @@ impl State {
                     || assembly.motion_link(id).is_some()
                     || assembly.explosion(id).is_some()
                     || exploded.any(|step| step.id == id)
-                    || assembly.patterns().iter().any(|p| copied(p.id))
                     || assembly.parameters().iter().any(|p| p.id == id)
             }
             Self::Drawing(drawing) => {
@@ -550,20 +560,36 @@ fn assembly_write(assembly: &Assembly, tx: &AssemblyTransaction) -> Option<Write
         Tx::DeleteParameter { name, .. } => {
             write(Action::Remove, Item::Parameter, parameter(name)?)
         }
-        // Parts modeled inside the Assembly, its units, patterns and files
-        // have no command, nor does deleting an exploded view.
+        Tx::AddPattern(p) => write(Action::Create, Item::Pattern, p.id),
+        Tx::EditPattern { id, change } => pattern_write(*id, change),
+        Tx::RemovePattern(id) => write(Action::Remove, Item::Pattern, *id),
+        // Parts modeled inside the Assembly, its units and files have no
+        // command, nor does deleting an exploded view.
         Tx::AddInlinePart(_)
         | Tx::RenameInlinePart { .. }
         | Tx::RemoveInlinePart(_)
         | Tx::SetLengthUnit(_)
         | Tx::SetAngleUnit(_)
-        | Tx::AddPattern(_)
-        | Tx::EditPattern { .. }
-        | Tx::RemovePattern(_)
         | Tx::RemoveExplosion(_)
         | Tx::AddFile(_)
         | Tx::ReplaceFile(_) => return None,
     })
+}
+
+fn pattern_write(id: Uuid, change: &InstancePatternChange) -> Write {
+    use InstancePatternChange as P;
+    let edit = |field| edit(Item::Pattern, field, id);
+    match change {
+        P::Rename(name) => edit(Field::Name).value(Value::Text(name.clone())),
+        P::SetParts(_) => edit(Field::CopiedParts),
+        P::SetKind(_) | P::SetJoint(_) => edit(Field::Shape),
+        P::SetAxis(_) => edit(Field::Axis),
+        P::SetCount(_) | P::SetSpacing(_) | P::SetAngle(_) => edit(Field::PatternNumbers),
+        P::SetSkipped(_, out) => edit(Field::LeftOut).value(flag(*out)),
+        // A plain number is stored in place of its text.
+        P::SetExpression(_, Some(typed)) if typed.is_plain() => edit(Field::PatternNumbers),
+        P::SetExpression(_, formula) => edit(Field::Formula).value(flag(formula.is_some())),
+    }
 }
 
 const fn view_field(change: &ViewChange) -> Field {

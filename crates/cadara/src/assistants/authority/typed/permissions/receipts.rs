@@ -5,6 +5,7 @@ use super::{
     explosions, profiles, Assembly as A, AssemblyModule, Change, ModelingModule, Part, ProjectView,
 };
 use assembly_module::assembly::{Assembly, Instance, InstanceChange};
+use assembly_module::pattern::InstancePatternChange;
 use design_tools::assembly_edit::{check_inline_budget, inline_part};
 use modeling_module::{
     expression::{replace_name, Expression, Parameter, ParameterOverrides, Units},
@@ -343,6 +344,25 @@ impl Following {
     }
 }
 
+/// Copies of a pattern keep the inputs of the placement they copy once they are placements of
+/// their own, which the pattern leaves them to in the `rest` of the changes.
+fn known_inputs(assembly: &Assembly, new: &Instance, data: DataId, rest: &[Change]) -> bool {
+    let mut placed = assembly.instances().iter();
+    placed.any(|i| i.source == new.source && i.overrides == new.overrides)
+        && rest.iter().any(|change| {
+            let left = change.transaction::<AssemblyModule>();
+            let left = left.filter(|(id, _)| *id == data);
+            left.is_some_and(|(_, tx)| match tx {
+                A::EditPattern {
+                    id,
+                    change: InstancePatternChange::SetSkipped(_, true),
+                }
+                | A::RemovePattern(id) => assembly.pattern(*id).is_some(),
+                _ => false,
+            })
+        })
+}
+
 /// Whether `tx` gives a parameter the text that the deletion `following` leaves it with.
 fn leaves_value(following: Option<&Following>, assembly: &Assembly, tx: &A) -> bool {
     let (Some(following), A::SetParameter(next)) = (following, tx) else {
@@ -437,7 +457,12 @@ fn replacements(view: &ProjectView, changes: &[Change], left: &mut Option<usize>
         } else if let Some((data, tx)) = change.transaction::<AssemblyModule>() {
             let initial = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let assembly = assemblies.entry(data).or_insert_with(|| initial.clone());
-            if let Some(edit) = Followed::of(tx)
+            if let A::AddInstance(new) = tx {
+                let rest = &changes[index..];
+                if !new.overrides.is_empty() && !known_inputs(assembly, new, data, rest) {
+                    return None;
+                }
+            } else if let Some(edit) = Followed::of(tx)
                 // The texts a deletion leaves are part of it.
                 .filter(|_| !leaves_value(followed.get(&data), assembly, tx))
             {
@@ -476,9 +501,11 @@ fn needs_replay(changes: &[Change]) -> bool {
                 || matches!(tx, Part::SetExpression { .. })
                 || profiles::correction(tx)
                 || profiles::checks(tx, &changes[i..])
-        }) || c
-            .transaction::<AssemblyModule>()
-            .is_some_and(|(_, tx)| override_edit(tx).is_some() || Followed::of(tx).is_some())
+        }) || c.transaction::<AssemblyModule>().is_some_and(|(_, tx)| {
+            override_edit(tx).is_some()
+                || Followed::of(tx).is_some()
+                || matches!(tx, A::AddInstance(new) if !new.overrides.is_empty())
+        })
     })
 }
 

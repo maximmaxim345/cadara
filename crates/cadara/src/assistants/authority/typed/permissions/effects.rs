@@ -51,6 +51,12 @@ impl Ids {
             && !self.now.taken(write)
     }
 
+    /// A new item gets the ID of a pattern's copy only where a command names it.
+    fn no_copy(&self, write: &Write) -> bool {
+        write.action != Action::Create
+            || !(self.before.copied(write.id) || self.now.copied(write.id))
+    }
+
     fn covers(&self, allowed: &Allowed, write: &Write) -> bool {
         allowed.action == write.action
             && allowed.item == write.item
@@ -59,9 +65,9 @@ impl Ids {
             && match &allowed.target {
                 Target::Id(id) => *id == write.id,
                 Target::OneOf(ids) => ids.contains(&write.id),
-                Target::Derived => self.derived.contains(&write.id),
+                Target::Derived => self.derived.contains(&write.id) && self.no_copy(write),
                 Target::Added => self.added.contains(&write.id),
-                Target::Any => true,
+                Target::Any => self.no_copy(write),
             }
     }
 }

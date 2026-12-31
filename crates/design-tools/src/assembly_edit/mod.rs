@@ -5,6 +5,7 @@ mod explosions;
 mod joints;
 mod overrides;
 mod parameters;
+mod patterns;
 mod picks;
 mod report;
 
@@ -31,6 +32,7 @@ use module::{
 };
 pub use overrides::override_unit_conflict;
 pub use parameters::{check_inline_budget, inline_part, number_of};
+use patterns::pattern_edit;
 use project::{ChangeBuilder, DataId, DataView, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::Value;
 use std::{
@@ -287,8 +289,8 @@ impl Prepared {
             edit,
             &changed_ids,
         )?;
-        if let Some((key, inputs)) = report::inputs(&updated, owner.persistent, assembly, edit, id)
-        {
+        let state = (assembly, &*after);
+        if let Some((key, inputs)) = report::inputs(&updated, owner.persistent, state, edit, id) {
             result[key] = inputs;
         }
         Ok(Plan {
@@ -324,7 +326,11 @@ fn accepted(
         .ok_or(Error::Failed)?;
     let tool = ItemTool::of(&data);
     check_draft(tool, &preview)?;
-    Ok(persistent(tool.accept(Some(&preview))))
+    let mut writes = persistent(tool.accept(Some(&preview)));
+    if let Some(open) = tool.draft() {
+        writes.extend(data.persistent.kept_accepting(&open.draft.item, &preview));
+    }
+    Ok(writes)
 }
 
 fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error> {
@@ -353,7 +359,18 @@ fn check_draft(tool: ItemTool<'_>, preview: &BuiltAssembly) -> Result<(), Error>
             "The motion link cannot hold. Check the selected motions, ratios and joint limits.",
         )));
     }
-    if !status.pattern_errors.is_empty() || tool.joint_blocker(Some(preview)).is_some() {
+    if let Some(error) = status.pattern_errors.first() {
+        return Err(Error::Design(error.to_string()));
+    }
+    if let Some(blocker) = tool.pattern_blocker(Some(preview)) {
+        let message = blocker.message();
+        return Err(problem(if message.is_empty() {
+            untranslated("The pattern cannot place its copies. Inspect its items and its axis.")
+        } else {
+            message
+        }));
+    }
+    if tool.joint_blocker(Some(preview)).is_some() {
         return Err(problem(untranslated(
             "The assembly cannot accept this edit. Check the source, values and constraints.",
         )));
@@ -427,6 +444,26 @@ fn validate(before: &BuiltAssembly, after: &BuiltAssembly) -> Result<(), Error> 
     Ok(())
 }
 
+fn apply_session(session: &mut AssemblySession, writes: Writes) {
+    for write in writes {
+        let Write::Session(change) = write else {
+            unreachable!("only Accept writes to the assembly")
+        };
+        session.apply(change);
+    }
+}
+
+fn edit(
+    session: &mut AssemblySession,
+    assembly: &Assembly,
+    built: &BuiltAssembly,
+    changes: Vec<Tx>,
+) {
+    let tool = ItemTool::new(assembly, session);
+    let writes = tool.edit(&mut Batches::<()>::default(), None, changes, Some(built));
+    apply_session(session, writes);
+}
+
 struct Dialog<'a> {
     assembly: &'a Assembly,
     built: &'a BuiltAssembly,
@@ -442,21 +479,35 @@ impl Dialog<'_> {
     }
 
     fn session(&mut self, writes: Writes) {
-        for write in writes {
-            let Write::Session(change) = write else {
-                unreachable!("only Accept writes to the assembly")
-            };
-            self.session.apply(change);
-        }
+        apply_session(&mut self.session, writes);
     }
 
     fn edit(&mut self, changes: Vec<Tx>) {
-        self.session(self.tool().edit(
-            &mut Batches::<()>::default(),
-            None,
-            changes,
-            Some(self.built),
-        ));
+        edit(&mut self.session, self.assembly, self.built, changes);
+    }
+
+    /// Plans a command on a pattern, whose draft goes on like the one of every dialog.
+    fn change_pattern(
+        &mut self,
+        view: &ProjectView,
+        edit: &Edit,
+        new_id: Uuid,
+    ) -> Result<(Uuid, Vec<Tx>), Error> {
+        if matches!(
+            edit,
+            Edit::CreateLinearPattern { .. }
+                | Edit::CreateCircularPattern { .. }
+                | Edit::FillHoles { .. }
+        ) {
+            self.check_new(new_id)?;
+        }
+        let planned = pattern_edit(view, self.assembly, self.built, edit, new_id)?;
+        let planned = planned.ok_or(Error::Invalid)?;
+        self.session = planned.draft;
+        let drafted = self.session.draft.is_some();
+        // Accept writes a draft once its build is checked.
+        let writes = if drafted { Vec::new() } else { planned.writes };
+        Ok((planned.id, writes))
     }
 
     fn check_new(&self, id: Uuid) -> Result<(), Error> {
@@ -572,6 +623,7 @@ impl Dialog<'_> {
         Ok((id, writes))
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     fn prepare(
         &mut self,
         edit: &Edit,
@@ -632,6 +684,18 @@ impl Dialog<'_> {
             Edit::ClearExpression { item, field } => {
                 return self.change_expression(item, *field, None)
             }
+            Edit::CreateLinearPattern { .. }
+            | Edit::CreateCircularPattern { .. }
+            | Edit::FillHoles { .. }
+            | Edit::EditPattern { .. }
+            | Edit::ChangePatternKind { .. }
+            | Edit::FlipPattern { .. }
+            | Edit::RenamePattern { .. }
+            | Edit::RemovePattern { .. }
+            | Edit::LeaveOutCopies { .. }
+            | Edit::RestoreCopies { .. }
+            | Edit::TakeOutCopy { .. }
+            | Edit::BreakUpPattern { .. } => return self.change_pattern(view, edit, new_id),
             Edit::RenameInstance { instance, name } => {
                 let id = self.instance(instance)?.id;
                 // The source keeps its name, also where this placement alone shows it.
@@ -716,7 +780,8 @@ pub fn sample(
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
 }
 
-/// Page through direct placements, joints, links, overrides, exploded views and parameters.
+/// Page through direct placements, joints, links, overrides, exploded views, parameters and
+/// patterns with their copies.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

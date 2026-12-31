@@ -13,6 +13,13 @@ pub const MAX_EXPLOSION_STEPS: usize = 64;
 /// Total placement references across all steps, including repeated parts.
 pub const MAX_EXPLOSION_REFERENCES: usize = 256;
 
+/// Placements and patterns one pattern copies.
+pub const MAX_PATTERN_ITEMS: usize = 32;
+/// The places of a pattern, the one of the copied parts included.
+pub const MAX_PATTERN_COUNT: u32 = 100;
+/// Copies one command leaves out.
+pub const MAX_COPIES: usize = 64;
+
 /// Creating a view returns its ID. Its initial step needs a second stable ID.
 #[must_use]
 pub fn first_explosion_step(explosion: Uuid) -> Uuid {
@@ -72,7 +79,17 @@ pub enum Field {
     DirectionDeg,
 }
 
-/// A number a formula can give: of a placement or of a joint.
+/// How a pattern lays out its copies.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternKind {
+    Linear,
+    Circular,
+    Holes,
+}
+
+/// A number a formula can give: of a placement, a joint or a pattern.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +106,8 @@ pub enum NumberField {
     SecondAcrossMm,
     TiltDeg,
     DirectionDeg,
+    Count,
+    SpacingMm,
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -329,6 +348,81 @@ pub enum Edit {
         item: Target,
         field: NumberField,
     },
+    CreateLinearPattern {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Vec<Target>,
+        axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = MAX_PATTERN_COUNT)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        spacing_mm: f64,
+    },
+    CreateCircularPattern {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Vec<Target>,
+        axis: Axis,
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = MAX_PATTERN_COUNT)))]
+        count: u32,
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        angle_deg: f64,
+    },
+    FillHoles {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Vec<Target>,
+    },
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pattern))]
+    EditPattern {
+        pattern: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Vec<Target>", default))]
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_PATTERN_ITEMS)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        items: Option<Vec<Target>>,
+        #[cfg_attr(feature = "schema", schemars(with = "Axis", default))]
+        axis: Option<Axis>,
+        #[cfg_attr(feature = "schema", schemars(with = "u32", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = 2, max = MAX_PATTERN_COUNT)))]
+        count: Option<u32>,
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        spacing_mm: Option<f64>,
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        angle_deg: Option<f64>,
+    },
+    ChangePatternKind {
+        pattern: Target,
+        kind: PatternKind,
+    },
+    FlipPattern {
+        pattern: Target,
+    },
+    RenamePattern {
+        pattern: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    RemovePattern {
+        pattern: Target,
+    },
+    LeaveOutCopies {
+        pattern: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = MAX_COPIES)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        copies: Vec<Uuid>,
+    },
+    RestoreCopies {
+        pattern: Target,
+    },
+    TakeOutCopy {
+        pattern: Target,
+        copy: Uuid,
+    },
+    BreakUpPattern {
+        pattern: Target,
+    },
 }
 }
 
@@ -370,7 +464,19 @@ impl Action {
             | Self::RenameParameter
             | Self::RemoveParameter
             | Self::SetExpression
-            | Self::ClearExpression => Exposure::Open,
+            | Self::ClearExpression
+            | Self::CreateLinearPattern
+            | Self::CreateCircularPattern
+            | Self::FillHoles
+            | Self::EditPattern
+            | Self::ChangePatternKind
+            | Self::FlipPattern
+            | Self::RenamePattern
+            | Self::RemovePattern
+            | Self::LeaveOutCopies
+            | Self::RestoreCopies
+            | Self::TakeOutCopy
+            | Self::BreakUpPattern => Exposure::Open,
         }
     }
 }
@@ -379,14 +485,34 @@ const fn size(value: f64) -> bool {
     value.abs() <= 1_000_000.
 }
 
+fn different<T: PartialEq>(items: &[T]) -> bool {
+    let mut numbered = items.iter().enumerate();
+    numbered.all(|(index, item)| !items[..index].contains(item))
+}
+
 // Two different aliases can resolve to the same placement.
 fn step_instances(instances: &mut [Target], visit: impl FnMut(&mut Target) -> bool) -> bool {
     (1..=MAX_STEP_INSTANCES).contains(&instances.len())
         && instances.iter_mut().all(visit)
-        && instances
-            .iter()
-            .enumerate()
-            .all(|(index, item)| !instances[..index].contains(item))
+        && different(instances)
+}
+
+fn pattern_items(items: &mut [Target], visit: impl FnMut(&mut Target) -> bool) -> bool {
+    (1..=MAX_PATTERN_ITEMS).contains(&items.len())
+        && items.iter_mut().all(visit)
+        && different(items)
+}
+
+fn spacing(value: f64) -> bool {
+    super::valid_distance_mm(value.abs())
+}
+
+fn sweep(value: f64) -> bool {
+    (0.001..=360.).contains(&value.abs())
+}
+
+fn places(count: u32) -> bool {
+    (2..=MAX_PATTERN_COUNT).contains(&count)
 }
 
 impl Edit {
@@ -421,6 +547,23 @@ impl Edit {
             | Self::RenameParameter { parameter, .. }
             | Self::RemoveParameter { parameter } => visit(parameter),
             Self::SetExpression { item, .. } | Self::ClearExpression { item, .. } => visit(item),
+            Self::CreateLinearPattern { items, .. }
+            | Self::CreateCircularPattern { items, .. }
+            | Self::FillHoles { items } => pattern_items(items, visit),
+            Self::EditPattern { pattern, items, .. } => {
+                visit(pattern)
+                    && items
+                        .as_mut()
+                        .is_none_or(|items| pattern_items(items, visit))
+            }
+            Self::ChangePatternKind { pattern, .. }
+            | Self::FlipPattern { pattern }
+            | Self::RenamePattern { pattern, .. }
+            | Self::RemovePattern { pattern }
+            | Self::LeaveOutCopies { pattern, .. }
+            | Self::RestoreCopies { pattern }
+            | Self::TakeOutCopy { pattern, .. }
+            | Self::BreakUpPattern { pattern } => visit(pattern),
             Self::CreateLink { sides, .. } => sides.iter_mut().all(|side| visit(&mut side.joint)),
             Self::RenameLink { link, .. }
             | Self::ReverseLink { link }
@@ -458,12 +601,18 @@ impl Edit {
     }
 
     #[must_use]
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     pub fn valid(&self) -> bool {
         // Check the list bound before copying targets for validation.
         if matches!(self,
             Self::CreateExplosion { instances, .. }
             | Self::AddStep { instances, .. }
             | Self::EditStep { instances, .. } if instances.len() > MAX_STEP_INSTANCES
+        ) || matches!(self,
+            Self::CreateLinearPattern { items, .. }
+            | Self::CreateCircularPattern { items, .. }
+            | Self::FillHoles { items }
+            | Self::EditPattern { items: Some(items), .. } if items.len() > MAX_PATTERN_ITEMS
         ) {
             return false;
         }
@@ -501,7 +650,37 @@ impl Edit {
             | Self::RenameJoint { name, .. }
             | Self::RenameExplosion { name, .. }
             | Self::RenameParameter { name, .. }
+            | Self::RenamePattern { name, .. }
             | Self::RenameLink { name, .. } => text(name),
+            Self::CreateLinearPattern {
+                count, spacing_mm, ..
+            } => places(*count) && spacing(*spacing_mm),
+            Self::CreateCircularPattern {
+                count, angle_deg, ..
+            } => places(*count) && sweep(*angle_deg),
+            Self::EditPattern {
+                items,
+                axis,
+                count,
+                spacing_mm,
+                angle_deg,
+                ..
+            } => {
+                (items.is_some()
+                    || axis.is_some()
+                    || count.is_some()
+                    || spacing_mm.is_some()
+                    || angle_deg.is_some())
+                    && count.is_none_or(places)
+                    && spacing_mm.is_none_or(spacing)
+                    && angle_deg.is_none_or(sweep)
+            }
+            Self::LeaveOutCopies { copies, .. } => {
+                (1..=MAX_COPIES).contains(&copies.len())
+                    && copies.iter().all(|id| !id.is_nil())
+                    && different(copies)
+            }
+            Self::TakeOutCopy { copy, .. } => !copy.is_nil(),
             Self::AddParameter { name, expression } => text(name) && text(expression),
             Self::EditParameter { expression, .. } | Self::SetExpression { expression, .. } => {
                 text(expression)

@@ -5,6 +5,7 @@ use assembly_module::{
     assembly::{InstanceChange as I, InstanceTarget},
     joint::{JointChange as J, Snap},
     number::Number,
+    pattern::InstancePatternChange,
 };
 use design_tools::assembly_edit::{number_of, writes};
 use desktop_mcp::policy::{
@@ -218,11 +219,23 @@ pub(super) fn matches(
             | Edit::RenameExplosion { .. }
             | Edit::SetTrails { .. } => super::explosions::matches(before.view, edit, seed, group),
             // These also write what the command does not name: formulas and overrides that read a
-            // parameter.
+            // parameter, and copies with the inputs of their original.
             Edit::AddParameter { .. }
             | Edit::EditParameter { .. }
             | Edit::RenameParameter { .. }
-            | Edit::RemoveParameter { .. } => true,
+            | Edit::RemoveParameter { .. }
+            | Edit::CreateLinearPattern { .. }
+            | Edit::CreateCircularPattern { .. }
+            | Edit::FillHoles { .. }
+            | Edit::EditPattern { .. }
+            | Edit::ChangePatternKind { .. }
+            | Edit::FlipPattern { .. }
+            | Edit::RenamePattern { .. }
+            | Edit::RemovePattern { .. }
+            | Edit::LeaveOutCopies { .. }
+            | Edit::RestoreCopies { .. }
+            | Edit::TakeOutCopy { .. }
+            | Edit::BreakUpPattern { .. } => true,
             _ => stated(before.view, edit, group),
         }
 }
@@ -250,6 +263,10 @@ fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
         }
         | Tx::EditJoint {
             change: J::SetExpression(number, formula),
+            ..
+        }
+        | Tx::EditPattern {
+            change: InstancePatternChange::SetExpression(number, formula),
             ..
         } => formula_matches(edit, *number, formula.as_ref()),
         Tx::AddJoint(j) => matches!(edit, Edit::CreateJoint {first, second, picks, ..}

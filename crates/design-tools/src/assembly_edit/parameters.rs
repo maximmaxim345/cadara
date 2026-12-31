@@ -4,17 +4,20 @@ use super::{
     problem, target, Assembly, DataId, Dialog, DraftItem, Edit, Error, Split, Target, Tx, Uuid,
 };
 use crate::part_edit::{check_budget, check_values, needs_placement_check};
-use crate::wire::assembly_edit::NumberField;
+use crate::wire::assembly_edit::{NumberField, MAX_PATTERN_COUNT};
 use crate::wire::text;
 use assembly_module::{
-    assembly::Instance,
+    assembly::{Instance, InstanceChange},
     freedom::Freedom,
-    joint::Joint,
+    joint::{Joint, JointChange},
     number::{Number, Numbered},
+    pattern::{InstancePattern, InstancePatternChange},
     tool::{
         host::{HostWrite, HostWrites},
-        numbers::{moved_instance, tilt_refusal, with_expression, with_joint_value},
+        joint::edit_joint,
+        numbers::{moved_instance, tilt_refusal, with_joint_value},
         parameters::{ParameterTool, RenameRefusal, Stays},
+        pattern::edit_pattern,
         ItemTool,
     },
 };
@@ -43,13 +46,15 @@ pub const fn number_of(field: NumberField) -> Number {
         NumberField::SecondAcrossMm => Number::Across(1),
         NumberField::TiltDeg => Number::Tilt,
         NumberField::DirectionDeg => Number::Direction,
+        NumberField::Count => Number::Count,
+        NumberField::SpacingMm => Number::Spacing,
     }
 }
 
 /// The field a command names `number` of a placement or a joint by.
 #[must_use]
-pub const fn field_of(number: Number) -> Option<NumberField> {
-    Some(match number {
+pub const fn field_of(number: Number) -> NumberField {
+    match number {
         Number::Position(0) => NumberField::XMm,
         Number::Position(1) => NumberField::YMm,
         Number::Position(_) => NumberField::ZMm,
@@ -62,8 +67,9 @@ pub const fn field_of(number: Number) -> Option<NumberField> {
         Number::Across(_) => NumberField::SecondAcrossMm,
         Number::Tilt => NumberField::TiltDeg,
         Number::Direction => NumberField::DirectionDeg,
-        Number::Count | Number::Spacing => return None,
-    })
+        Number::Count => NumberField::Count,
+        Number::Spacing => NumberField::SpacingMm,
+    }
 }
 
 /// The changes of `writes` to saved data, in their order in each data.
@@ -236,6 +242,27 @@ pub fn check_inline_budget(
     Ok(())
 }
 
+/// Holds a count that a changed parameter raises to what a command may set itself.
+fn check_counts(before: &Assembly, after: &Assembly) -> Result<(), Error> {
+    let count = |assembly: &Assembly, pattern: Uuid| {
+        let formula = assembly.pattern(pattern)?.expressions.get(Number::Count)?;
+        let value = formula.evaluate(Number::Count.unit(), assembly.parameters());
+        value.ok()
+    };
+    let too_many = after.patterns().iter().any(|pattern| {
+        count(after, pattern.id).is_some_and(|now| {
+            now > f64::from(MAX_PATTERN_COUNT)
+                && count(before, pattern.id).is_none_or(|was| now > was)
+        })
+    });
+    if too_many {
+        return Err(problem(untranslated(
+            "A pattern reads this parameter for its count and would get more than 100 places. Choose a smaller value.",
+        )));
+    }
+    Ok(())
+}
+
 /// The part modeled in an Assembly as it is in `view` and after its `writes`.
 #[must_use]
 pub fn inline_part(
@@ -281,6 +308,7 @@ impl Dialog<'_> {
                 "A parameter would have no value, one out of range or another kind of value than before. Check the formula and keep a length, an angle or a plain number what it is.",
             ))
         })?;
+        check_counts(self.assembly, &next)?;
         check_inline_budget(self.assembly, &next, |data| inline_part(view, data, &parts))?;
         self.parts = parts;
         Ok((id, writes))
@@ -300,6 +328,14 @@ impl Dialog<'_> {
             let joint = self.assembly.joint(id).ok_or(Error::Stale)?;
             return self.with_formula(joint, id, number, text);
         }
+        if self.assembly.pattern(id).is_some() {
+            let mut same = self.assembly.patterns().iter().filter(|p| p.id == id);
+            let pattern = same.next().ok_or(Error::Stale)?;
+            if same.next().is_some() {
+                return Err(Error::Invalid);
+            }
+            return self.with_formula(pattern, id, number, text);
+        }
         let id = self.instance(item)?.id;
         let instance = self.assembly.instance(id).ok_or(Error::Stale)?;
         self.with_formula(instance, id, number, text)
@@ -316,8 +352,7 @@ impl Dialog<'_> {
             if item.expressions().get(number).is_none() {
                 return Err(problem(untranslated("This number has no formula.")));
             }
-            let cleared = with_expression(&item.draft(), number, None);
-            return Ok((id, cleared.into_iter().collect()));
+            return Ok((id, vec![item.typed(number, None)]));
         };
         if item.value(number).is_none() || !item.moves(number) {
             return Err(problem(untranslated(
@@ -354,14 +389,14 @@ impl Dialog<'_> {
             )));
         }
         let mut edits = item.set(number, value);
-        edits.extend(with_expression(&item.draft(), number, Some(formula)));
+        edits.push(item.typed(number, Some(formula)));
         self.session(ItemTool::open(item.draft(), false, false));
         self.edit(edits);
         Ok((id, Vec::new()))
     }
 }
 
-/// A placement or a joint, whose numbers can have a formula.
+/// A placement, a joint or a pattern, whose numbers can have a formula.
 trait Formulated: Numbered {
     fn draft(&self) -> DraftItem;
     /// Whether the number moves it, which that of a locked joint does not.
@@ -369,6 +404,7 @@ trait Formulated: Numbered {
     fn free(&self, dialog: &Dialog<'_>) -> bool;
     fn refuses(&self, number: Number, value: f64) -> bool;
     fn set(&self, number: Number, value: f64) -> Vec<Tx>;
+    fn typed(&self, number: Number, formula: Option<Expression>) -> Tx;
 }
 
 impl Formulated for Instance {
@@ -393,6 +429,13 @@ impl Formulated for Instance {
         to.set_value(number, value);
         moved_instance(self, to.placement)
     }
+
+    fn typed(&self, number: Number, formula: Option<Expression>) -> Tx {
+        Tx::EditInstance {
+            id: self.id,
+            change: InstanceChange::SetExpression(number, formula),
+        }
+    }
 }
 
 impl Formulated for Joint {
@@ -414,5 +457,37 @@ impl Formulated for Joint {
 
     fn set(&self, number: Number, value: f64) -> Vec<Tx> {
         with_joint_value(self, number, value)
+    }
+
+    fn typed(&self, number: Number, formula: Option<Expression>) -> Tx {
+        edit_joint(self, JointChange::SetExpression(number, formula))
+    }
+}
+
+impl Formulated for InstancePattern {
+    fn draft(&self) -> DraftItem {
+        DraftItem::Pattern(self.clone())
+    }
+
+    fn moves(&self, _: Number) -> bool {
+        true
+    }
+
+    fn free(&self, _: &Dialog<'_>) -> bool {
+        true
+    }
+
+    fn refuses(&self, number: Number, value: f64) -> bool {
+        self.refusal(number, value).is_some()
+            || number == Number::Count && value > f64::from(MAX_PATTERN_COUNT)
+    }
+
+    // The formula alone, which the assembly evaluates when it stores it.
+    fn set(&self, _: Number, _: f64) -> Vec<Tx> {
+        Vec::new()
+    }
+
+    fn typed(&self, number: Number, formula: Option<Expression>) -> Tx {
+        edit_pattern(self, InstancePatternChange::SetExpression(number, formula))
     }
 }

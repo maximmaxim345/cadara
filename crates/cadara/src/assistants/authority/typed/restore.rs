@@ -184,6 +184,14 @@ fn undo_assembly(old: &Assembly, edit: &A) -> Option<A> {
         A::AddJoint(j) => Some(A::RemoveJoint(j.id)),
         A::AddMotionLink(l) => Some(A::RemoveMotionLink(l.id)),
         A::AddExplosion(e) => Some(A::RemoveExplosion(e.id)),
+        A::AddPattern(p) => Some(A::RemovePattern(p.id)),
+        A::EditPattern {
+            id,
+            change: InstancePatternChange::SetSkipped(key, true),
+        } if old.pattern(*id).is_some_and(|p| !p.skipped.contains(key)) => Some(A::EditPattern {
+            id: *id,
+            change: InstancePatternChange::SetSkipped(key.clone(), false),
+        }),
         _ => None,
     }
 }
@@ -262,6 +270,7 @@ pub(super) fn append(
                 // Removing a newly created view also undoes every step added
                 // to it in this batch. There is no prior field to recover.
                 matches!(tx, A::EditExplosion { id, .. } if a.explosion(*id).is_none())
+                    || matches!(tx, A::EditPattern { id, .. } if a.pattern(*id).is_none())
                     || later::assembly(a, b, tx)
             },
         ) {
@@ -278,6 +287,7 @@ pub(super) fn append(
                             | A::RemoveJoint(_)
                             | A::RemoveMotionLink(_)
                             | A::RemoveExplosion(_)
+                            | A::RemovePattern(_)
                             | A::DeleteParameter { .. }
                     )
                 }),

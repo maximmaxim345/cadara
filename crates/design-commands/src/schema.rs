@@ -312,6 +312,11 @@ pub(super) fn flat_pattern(schema: &mut Schema) {
         json!([{"required":["k_factor"]},{"required":["base"]}]),
     );
 }
+pub(super) fn pattern(schema: &mut Schema) {
+    let fields = ["items", "axis", "count", "spacing_mm", "angle_deg"];
+    let any = fields.map(|field| json!({"required":[field]}));
+    schema.insert("anyOf".into(), json!(any));
+}
 pub(super) fn dimension(schema: &mut Schema) {
     schema.insert(
         "not".into(),

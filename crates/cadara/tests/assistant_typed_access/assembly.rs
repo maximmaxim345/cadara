@@ -6,8 +6,10 @@ use super::{
 };
 use assembly_module::assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange};
 use assembly_module::number::Number as Place;
+use assembly_module::pattern::InstancePatternKind;
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number as PartNumber};
+use modeling_module::operation::extrude::ExtrudeMode;
 use modeling_module::persistent_data::PersistentData;
 use project::{DataId, DocumentId, LogKey};
 use serde_json::{json, Value};
@@ -79,6 +81,202 @@ fn the_override_of_a_lost_parameter_goes_and_comes_back() {
         .view()
         .open_data_by_id::<ModelingModule>(part)
         .is_some_and(|p| p.persistent.parameters().iter().count() == 1));
+}
+
+/// A grounded plate with four holes and a pin in the first one, and a pin that lies free.
+struct Pinned {
+    document: DocumentId,
+    data: DataId,
+    w: Window,
+}
+
+const PIN: Uuid = Uuid::from_u128(21);
+const LOOSE: Uuid = Uuid::from_u128(22);
+const HELD: Uuid = Uuid::from_u128(30);
+
+fn pinned() -> Pinned {
+    let mut f = Fixture::new();
+    let (_, plate) = f.document::<ModelingModule>();
+    f.bar(plate, [0., 10.], 1, ExtrudeMode::Add);
+    f.drill(plate, &[(1., 0.5), (3., 0.5), (5., 0.5), (7., 0.5)], 3);
+    let (_, pin) = f.part(0.);
+    let own = Parameter::new("own", "1 mm");
+    f.modeling(pin, ModelingTransaction::SetParameter(own.clone()));
+    let (document, data) = f.document::<AssemblyModule>();
+    f.place(data, 20, plate, 0.);
+    f.place(data, 21, pin, 30.);
+    f.place(data, 22, pin, 50.);
+    for id in [PIN, LOOSE] {
+        let change = InstanceChange::SetGrounded(false);
+        f.change(data, Tx::EditInstance { id, change });
+    }
+    let set = Expression::new("2 mm", Units::default());
+    let change = InstanceChange::SetOverrides([(own.id, set)].into());
+    f.change(data, Tx::EditInstance { id: LOOSE, change });
+    let joint = f.joined_in_hole(30, 21, (20, plate), [1., 0.5, 1.]);
+    f.change(data, joint);
+    f.change(data, Tx::SetParameter(Parameter::new("many", "5")));
+    Pinned {
+        document,
+        data,
+        w: Window::new(f.project().fork_replica(UserId::new())),
+    }
+}
+
+impl Pinned {
+    fn reverted(&mut self, edit: Value) -> Assembly {
+        reverted(&mut self.w, self.document, self.data, &[edit])
+    }
+
+    fn refused(&mut self, edit: Value) {
+        let ops = json!([{"op":"assembly_edit","document":self.document,"edit":edit}]);
+        let refused = self
+            .w
+            .batch(self.document.uuid(), &ops, false, Uuid::new_v4());
+        assert!(refused.is_err(), "{edit}");
+    }
+
+    /// Leaves a pattern of the free pin in the Assembly and returns its ID and its copies.
+    fn row(&mut self) -> (Uuid, Vec<Uuid>) {
+        let edit = json!({"action":"create_linear_pattern","items":[LOOSE],"axis":"y","count":4,"spacing_mm":5});
+        deliver(&mut self.w, self.document, &[edit]);
+        let made = assembly(&self.w, self.data);
+        let id = made.patterns()[0].id;
+        (id, made.copies_of(id).unwrap())
+    }
+}
+
+#[test]
+fn patterns_and_what_their_copies_become_come_back() {
+    let mut p = pinned();
+    let made = p.reverted(json!({"action":"create_circular_pattern","items":[LOOSE],"axis":"z","count":3,"angle_deg":-90}));
+    let kind = &made.patterns()[0].kind;
+    assert!(
+        matches!(kind, InstancePatternKind::Circular { count: 3, angle_deg, .. } if *angle_deg == -90.)
+    );
+    let made = p.reverted(json!({"action":"fill_holes","items":[PIN]}));
+    let kind = &made.patterns()[0].kind;
+    assert_eq!(*kind, InstancePatternKind::Holes { joint: Some(HELD) });
+    p.refused(json!({"action":"fill_holes","items":[LOOSE]}));
+
+    let (row, copies) = p.row();
+    assert_eq!(copies.len(), 3);
+    let own = |edit: &str| json!({"action":edit,"pattern":row});
+    let made = p.reverted(
+        json!({"action":"edit_pattern","pattern":row,"axis":"x","count":6,"spacing_mm":7,
+        "items":[LOOSE, PIN]}),
+    );
+    let pattern = made.pattern(row).unwrap();
+    assert_eq!(pattern.parts, [LOOSE, PIN]);
+    assert!(
+        matches!(pattern.kind, InstancePatternKind::Linear { count: 6, spacing, .. } if spacing == 7.)
+    );
+    let made = p.reverted(own("flip_pattern"));
+    assert!(made.pattern(row).unwrap().kind.axis().unwrap().flip);
+    p.reverted(json!({"action":"rename_pattern","pattern":row,"name":" Row "}));
+    p.reverted(json!({"action":"change_pattern_kind","pattern":row,"kind":"circular"}));
+    p.reverted(json!({"action":"set_expression","item":row,"field":"count","expression":"many"}));
+    p.reverted(own("remove_pattern"));
+    p.reverted(json!({"action":"leave_out_copies","pattern":row,"copies":[copies[1]]}));
+
+    // The copies take the override of the placement along.
+    let made = p.reverted(json!({"action":"take_out_copy","pattern":row,"copy":copies[0]}));
+    let set = &made.instance(LOOSE).unwrap().overrides;
+    assert_eq!(&made.instance(copies[0]).unwrap().overrides, set);
+    let made = p.reverted(own("break_up_pattern"));
+    assert!(made.patterns().is_empty());
+    assert!(copies.iter().all(|id| made.instance(*id).is_some()));
+
+    p.refused(json!({"action":"leave_out_copies","pattern":row,"copies":copies}));
+    p.refused(json!({"action":"take_out_copy","pattern":row,"copy":PIN}));
+    p.refused(json!({"action":"edit_pattern","pattern":row,"angle_deg":90}));
+    p.refused(json!({"action":"edit_pattern","pattern":row,"items":[row]}));
+    p.refused(json!({"action":"create_linear_pattern","items":[LOOSE],"axis":"x","count":101,"spacing_mm":2}));
+    p.refused(own("restore_copies"));
+    deliver(
+        &mut p.w,
+        p.document,
+        &[json!({"action":"leave_out_copies","pattern":row,"copies":[copies[1]]})],
+    );
+    let made = p.reverted(own("restore_copies"));
+    assert!(made.pattern(row).unwrap().skipped.is_empty());
+}
+
+#[test]
+fn a_pin_taken_out_of_its_hole_keeps_its_joint() {
+    let mut p = pinned();
+    deliver(
+        &mut p.w,
+        p.document,
+        &[json!({"action":"fill_holes","items":[PIN]})],
+    );
+    let row = assembly(&p.w, p.data).patterns()[0].id;
+    let made = p.reverted(json!({"action":"break_up_pattern","pattern":row}));
+    assert_eq!((made.instances().len(), made.joints().len()), (6, 4));
+    let copy = made.instances().last().unwrap().id;
+    let made = p.reverted(json!({"action":"take_out_copy","pattern":row,"copy":copy}));
+    assert_eq!((made.instances().len(), made.joints().len()), (4, 2));
+    assert_eq!(made.pattern(row).unwrap().skipped.len(), 1);
+}
+
+#[test]
+fn one_request_makes_a_pattern_and_goes_on_with_it() {
+    let mut p = pinned();
+    let op = |edit: Value| json!({"op":"assembly_edit","document":p.document.uuid(),"edit":edit});
+    let mut create = op(
+        json!({"action":"create_linear_pattern","items":[LOOSE],"axis":"x","count":3,"spacing_mm":4}),
+    );
+    create["as"] = json!("row");
+    let row = json!({"ref":"row"});
+    let ops = json!([
+        create,
+        op(json!({"action":"edit_pattern","pattern":row,"count":4})),
+        op(
+            json!({"action":"set_expression","item":row,"field":"spacing_mm","expression":"many * 2 mm"})
+        ),
+        op(
+            json!({"action":"create_linear_pattern","items":[row, PIN],"axis":"y","count":2,"spacing_mm":9})
+        ),
+    ]);
+    let before = assembly(&p.w, p.data);
+    let report =
+        p.w.batch(p.document.uuid(), &ops, false, Uuid::new_v4())
+            .unwrap();
+    let results = &report["result"]["operations"];
+    assert_eq!(results[1]["pattern"]["copies"], json!(3));
+    assert_eq!(results[2]["formula"]["value"], json!(10.));
+    // The free pin with its three copies and the pin in the hole.
+    assert_eq!(results[3]["pattern"]["copies"], json!(5));
+    let key = p.w.project.log().last().unwrap().key();
+    p.w.undo_batch(key).unwrap();
+    assert_eq!(assembly(&p.w, p.data), before);
+}
+
+#[test]
+fn revert_keeps_a_pattern_the_designer_goes_on_with() {
+    let edit = json!({"action":"create_linear_pattern","items":[LOOSE],"axis":"y","count":4,"spacing_mm":5});
+    let mut p = pinned();
+    let (_, copies) = p.row();
+    let key = p.w.project.log().last().unwrap().key();
+    // A joint on a copy, which no placement has the ID of.
+    let view = p.w.view();
+    let stored = view.open_data_by_id::<AssemblyModule>(p.data).unwrap();
+    let mut joint = stored.persistent.joint(HELD).unwrap().clone();
+    joint.id = Uuid::new_v4();
+    joint.first.as_mut().unwrap().instance = copies[0];
+    p.w.manual(&stored, Tx::AddJoint(joint));
+    assert_eq!(p.w.undo_batch(key), Err(Error::Stale));
+
+    let mut p = pinned();
+    let key = deliver(&mut p.w, p.document, &[edit]);
+    let mut other = assembly(&p.w, p.data).patterns()[0].clone();
+    other.id = Uuid::new_v4();
+    other.parts = vec![PIN];
+    let view = p.w.view();
+    let stored = view.open_data_by_id::<AssemblyModule>(p.data).unwrap();
+    p.w.manual(&stored, Tx::AddPattern(other.clone()));
+    p.w.undo_batch(key).unwrap();
+    assert_eq!(assembly(&p.w, p.data).patterns(), [other]);
 }
 
 /// A project of a Part placed twice in an Assembly, which has a part of its own reading its

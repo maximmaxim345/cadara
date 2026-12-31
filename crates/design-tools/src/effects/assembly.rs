@@ -1,7 +1,9 @@
 //! What the commands on an Assembly may write. A solve moves other placements
 //! too, but never their sources, inputs or names.
 use super::{id, primary, Allowed, Field, Item, Target, Value};
-use assembly_module::{assembly::Assembly, tool::parameters::ParameterTool};
+use assembly_module::{
+    assembly::Assembly, joint::Joint, pattern::InstancePatternKind, tool::parameters::ParameterTool,
+};
 use design_commands::assembly_edit::{Edit, SnapSide};
 use modeling_module::{
     expression::{names, Expression, Parameter},
@@ -52,6 +54,88 @@ fn on_copies(assembly: &Assembly) -> Target {
         snaps.map(|snap| snap.instance).any(copy)
     });
     Target::OneOf(joints.map(|joint| joint.id).collect())
+}
+
+fn pattern(field: Field, target: &design_commands::sketch_edit::Target) -> Option<Allowed> {
+    let target = Target::Id(id(target)?);
+    Some(Allowed::edit(Item::Pattern, field, target))
+}
+
+/// The numbers of a pattern a command states, each once and without a formula.
+fn pattern_numbers(
+    of: &design_commands::sketch_edit::Target,
+    count: usize,
+) -> Option<Vec<Allowed>> {
+    let numbers = pattern(Field::PatternNumbers, of)?.most(count);
+    Some(if count > 0 { vec![numbers] } else { Vec::new() })
+}
+
+/// Whether a pattern can copy another one. One a merge left out of order copies nothing.
+fn comes_before(assembly: &Assembly, pattern: Uuid, other: Uuid) -> bool {
+    let place = |id| assembly.patterns().iter().position(|p| p.id == id);
+    place(pattern) < place(other)
+}
+
+/// The placements and copies the pattern `id` copies. A pattern of holes has copies only a build
+/// knows, and `None` stands for them.
+fn taken_along(assembly: &Assembly, id: Uuid) -> Option<BTreeSet<Uuid>> {
+    let mut found = BTreeSet::new();
+    for part in &assembly.pattern(id)?.parts {
+        if assembly.pattern(*part).is_some() {
+            if !comes_before(assembly, *part, id) {
+                continue;
+            }
+            found.extend(taken_along(assembly, *part)?);
+            found.extend(assembly.copies_of(*part)?);
+        } else {
+            found.insert(*part);
+        }
+    }
+    Some(found)
+}
+
+/// The models of the placements the pattern `id` copies, also through other patterns.
+fn copied_sources(assembly: &Assembly, id: Uuid) -> Vec<DataId> {
+    let mut sources = Vec::new();
+    for part in assembly.pattern(id).into_iter().flat_map(|p| &p.parts) {
+        let placed = assembly.instance(*part).map(|instance| instance.source);
+        let nested = comes_before(assembly, *part, id).then(|| copied_sources(assembly, *part));
+        for source in placed.into_iter().chain(nested.into_iter().flatten()) {
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+    }
+    sources
+}
+
+/// Copies of the pattern `id` become parts of their own, of the models it copies and under the
+/// IDs they have, with the joints between them.
+fn own_parts(assembly: &Assembly, id: Uuid) -> Option<Vec<Allowed>> {
+    let mut allowed = left_standing();
+    let copies = assembly.copies_of(id).map_or(Target::Any, |copies| {
+        Target::OneOf(copies.into_iter().collect())
+    });
+    let sources = copied_sources(assembly, id).into_iter();
+    allowed.extend(sources.map(|source| {
+        Allowed::create(Item::Instance, copies.clone()).value(Value::Source(source))
+    }));
+    let along = taken_along(assembly, id);
+    let between = |joint: &Joint| {
+        let ends = [&joint.first, &joint.second].map(|snap| snap.as_ref().map(|s| s.instance));
+        along.as_ref().is_none_or(|along| {
+            let mut ends = ends.into_iter();
+            ends.all(|end| end.is_some_and(|part| along.contains(&part)))
+        })
+    };
+    let holes = matches!(
+        assembly.pattern(id)?.kind,
+        InstancePatternKind::Holes { .. }
+    );
+    if holes || assembly.joints().iter().any(between) {
+        allowed.push(Allowed::create(Item::Joint, Target::Any));
+    }
+    Some(allowed)
 }
 
 /// `write` with what a solve moves.
@@ -379,6 +463,13 @@ pub(super) fn effects(
                 let formula = joint(Field::Formula, Target::Id(item)).value(formula);
                 return Some(and_solved(formula));
             }
+            if assembly.pattern(item).is_some() {
+                // Joints on copies that go let their parts stay.
+                let mut allowed = left_standing();
+                let formula = Allowed::edit(Item::Pattern, Field::Formula, Target::Id(item));
+                allowed.push(formula.value(Value::Flag(true)).once());
+                return Some(allowed);
+            }
             let item = Target::Id(item);
             Some(vec![
                 instance(Field::PlacementNumbers, item.clone()),
@@ -391,10 +482,99 @@ pub(super) fn effects(
             let item = id(item)?;
             let cleared = if assembly.joint(item).is_some() {
                 joint(Field::Formula, Target::Id(item))
+            } else if assembly.pattern(item).is_some() {
+                Allowed::edit(Item::Pattern, Field::Formula, Target::Id(item))
             } else {
                 instance(Field::Formula, Target::Id(item))
             };
             Some(vec![cleared.value(Value::Flag(false)).once()])
+        }
+        Edit::CreateLinearPattern { .. }
+        | Edit::CreateCircularPattern { .. }
+        | Edit::FillHoles { .. } => Some(vec![Allowed::create(Item::Pattern, new).once()]),
+        Edit::EditPattern {
+            pattern: of,
+            items,
+            axis,
+            count,
+            spacing_mm,
+            angle_deg,
+        } => {
+            let numbers = [count.is_some(), spacing_mm.is_some(), angle_deg.is_some()];
+            let numbers = numbers.into_iter().filter(|set| *set).count();
+            // Joints on copies that go let their parts stay.
+            let mut allowed = left_standing();
+            allowed.extend(pattern_numbers(of, numbers)?);
+            if axis.is_some() {
+                allowed.push(pattern(Field::Axis, of)?.once());
+            }
+            if items.is_some() {
+                allowed.extend([
+                    pattern(Field::CopiedParts, of)?.once(),
+                    // One that fills holes can need another joint for them.
+                    pattern(Field::Shape, of)?.once(),
+                    pattern(Field::LeftOut, of)?.value(Value::Flag(true)),
+                ]);
+            }
+            Some(allowed)
+        }
+        Edit::ChangePatternKind { pattern: of, .. } => {
+            let mut allowed = left_standing();
+            allowed.extend([
+                pattern(Field::Shape, of)?.most(2),
+                pattern(Field::Axis, of)?.once(),
+                pattern(Field::PatternNumbers, of)?.once(),
+                pattern(Field::Formula, of)?
+                    .value(Value::Flag(false))
+                    .once(),
+                pattern(Field::LeftOut, of)?.value(Value::Flag(true)),
+            ]);
+            Some(allowed)
+        }
+        Edit::FlipPattern { pattern: of } => Some(vec![pattern(Field::Axis, of)?.once()]),
+        Edit::RenamePattern {
+            pattern: of,
+            name: new,
+        } => Some(vec![pattern(Field::Name, of)?.value(name(new)).once()]),
+        Edit::RemovePattern { pattern: of } => {
+            let mut allowed = left_standing();
+            allowed.extend([
+                Allowed::remove(Item::Pattern, Target::Id(id(of)?)).once(),
+                Allowed::remove(Item::Joint, on_copies(assembly)),
+            ]);
+            Some(allowed)
+        }
+        Edit::LeaveOutCopies {
+            pattern: of,
+            copies,
+        } => {
+            let mut allowed = left_standing();
+            let left_out = pattern(Field::LeftOut, of)?.value(Value::Flag(true));
+            allowed.push(left_out.most(copies.len()));
+            Some(allowed)
+        }
+        Edit::RestoreCopies { pattern: of } => {
+            let count = assembly.pattern(id(of)?)?.skipped.len();
+            let filled = pattern(Field::LeftOut, of)?.value(Value::Flag(false));
+            Some(vec![filled.most(count)])
+        }
+        Edit::TakeOutCopy { pattern: of, .. } => {
+            let mut allowed = own_parts(assembly, id(of)?)?;
+            let left_out = pattern(Field::LeftOut, of)?.value(Value::Flag(true));
+            allowed.push(left_out.once());
+            Some(allowed)
+        }
+        Edit::BreakUpPattern { pattern: of } => {
+            let of = id(of)?;
+            let mut allowed = own_parts(assembly, of)?;
+            let copying = assembly.patterns().iter();
+            let copying = copying.filter(|p| p.parts.contains(&of)).map(|p| p.id);
+            let copying = Target::OneOf(copying.collect());
+            allowed.extend([
+                Allowed::remove(Item::Pattern, Target::Id(of)).once(),
+                Allowed::edit(Item::Pattern, Field::CopiedParts, copying),
+            ]);
+            Some(allowed)
         }
     }
 }

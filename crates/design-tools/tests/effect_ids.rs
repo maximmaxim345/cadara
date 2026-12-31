@@ -87,8 +87,12 @@ fn a_new_part_cannot_take_the_id_of_a_copy_or_an_exploded_step() {
     let step = assembly.explosions()[0].steps[0].id;
     let state = State::Assembly(assembly);
     let part = |id| new(Item::Instance, id, None);
-    for id in copies.into_iter().chain([step, pattern, view]) {
+    for id in copies {
+        assert!(state.copied(id), "{id}");
+    }
+    for id in [step, pattern, view] {
         assert!(state.taken(&part(id)), "{id}");
     }
-    assert!(!state.taken(&part(Uuid::from_u128(99))));
+    let free = Uuid::from_u128(99);
+    assert!(!state.taken(&part(free)) && !state.copied(free));
 }

@@ -22,6 +22,7 @@ enum Kind {
     Joint,
     Link,
     Explosion,
+    Pattern,
     Motion(Uuid),
     Sheet,
     View(Uuid),
@@ -77,21 +78,22 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
     })
 }
 
-/// What a number belongs to.
-const fn numbered(field: NumberField) -> Kind {
+/// What a number belongs to, the first when nothing else tells.
+const fn numbered(field: NumberField) -> &'static [Kind] {
     match field {
         NumberField::XMm
         | NumberField::YMm
         | NumberField::ZMm
         | NumberField::RotateXDeg
         | NumberField::RotateYDeg
-        | NumberField::RotateZDeg => Kind::Instance,
-        NumberField::AngleDeg
-        | NumberField::OffsetMm
+        | NumberField::RotateZDeg => &[Kind::Instance],
+        NumberField::AngleDeg => &[Kind::Joint, Kind::Pattern],
+        NumberField::Count | NumberField::SpacingMm => &[Kind::Pattern],
+        NumberField::OffsetMm
         | NumberField::FirstAcrossMm
         | NumberField::SecondAcrossMm
         | NumberField::TiltDeg
-        | NumberField::DirectionDeg => Kind::Joint,
+        | NumberField::DirectionDeg => &[Kind::Joint],
     }
 }
 
@@ -120,7 +122,21 @@ fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
         }
         A::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
         A::SetExpression { item, field, .. } | A::ClearExpression { item, field } => {
-            (item.id()?, numbered(*field))
+            (item.id()?, *numbered(*field).first()?)
+        }
+        A::CreateLinearPattern { .. } | A::CreateCircularPattern { .. } | A::FillHoles { .. } => {
+            (seed, Kind::Pattern)
+        }
+        A::EditPattern { pattern, .. }
+        | A::ChangePatternKind { pattern, .. }
+        | A::FlipPattern { pattern }
+        | A::RenamePattern { pattern, .. }
+        | A::LeaveOutCopies { pattern, .. }
+        | A::RestoreCopies { pattern } => (pattern.id()?, Kind::Pattern),
+        // The copy goes on as a placement under its ID.
+        A::TakeOutCopy { copy, .. } => (*copy, Kind::Instance),
+        A::RemovePattern { pattern } | A::BreakUpPattern { pattern } => {
+            (pattern.id()?, Kind::Removed)
         }
         A::RemoveInstance { instance } => (instance.id()?, Kind::Removed),
         A::RepickSnap { joint, .. }
@@ -354,6 +370,9 @@ impl Aliases {
 
     fn assembly_inputs(&self, edit: &A) -> bool {
         let placement = |t| self.id(t, Kind::Instance).is_some();
+        let copying = |t| self.id(t, Kind::Pattern).is_some();
+        // A pattern copies placements and earlier patterns.
+        let copied = |t| placement(t) || copying(t);
         let explosion = |t| self.id(t, Kind::Explosion);
         let joint = |t| self.id(t, Kind::Joint).is_some();
         let motion = |owner, target| {
@@ -393,8 +412,23 @@ impl Aliases {
             | A::RenameParameter { parameter, .. }
             | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),
             A::SetExpression { item, field, .. } | A::ClearExpression { item, field } => {
-                self.id(item, numbered(*field)).is_some()
+                let mut kinds = numbered(*field).iter();
+                kinds.any(|kind| self.id(item, *kind).is_some())
             }
+            A::CreateLinearPattern { items, .. }
+            | A::CreateCircularPattern { items, .. }
+            | A::FillHoles { items } => items.iter().all(copied),
+            A::EditPattern { pattern, items, .. } => {
+                copying(pattern) && items.iter().flatten().all(copied)
+            }
+            A::ChangePatternKind { pattern, .. }
+            | A::FlipPattern { pattern }
+            | A::RenamePattern { pattern, .. }
+            | A::RemovePattern { pattern }
+            | A::LeaveOutCopies { pattern, .. }
+            | A::RestoreCopies { pattern }
+            | A::TakeOutCopy { pattern, .. }
+            | A::BreakUpPattern { pattern } => copying(pattern),
             A::CreateJoint { first, second, .. } => placement(first) && placement(second),
             A::DriveJoint {
                 joint: owner,
