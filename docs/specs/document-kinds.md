@@ -704,7 +704,8 @@ Projects page:
   placed and joined together", and `Drawing` with "Views of parts on paper".
   The folder and empty-space context menus have
   `New part here`, `New assembly here` and `New drawing here`. The empty
-  project state shows `New part`, `New assembly` and `New drawing` pills.
+  project state shows `New part`, `New assembly` and `New drawing` pills,
+  the last one greyed until there is something to draw (`projects.md`).
 - Document rows show a small kind glyph before the name.
 - An assembly with inline parts gets a chevron, collapsed by default. Inline
   parts are indented under it with thumbnail and name, their menu has

@@ -1047,8 +1047,12 @@ impl App {
                 iced::widget::container(icara::empty_state_with(
                     words::projects_empty(),
                     crate::workspaces::kinds().iter().map(|kind| {
+                        let label = format!("New {}", kind.label().to_lowercase());
+                        if let Some(reason) = crate::home::too_early(view, kind) {
+                            return icara::tooltip(icara::pill_button(label, None), reason);
+                        }
                         writing_pill(
-                            format!("New {}", kind.label().to_lowercase()),
+                            label,
                             explorer(ExplorerMessage::NewDocument(root.clone(), kind)),
                             reads_only.as_ref(),
                         )

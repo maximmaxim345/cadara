@@ -27,6 +27,7 @@ yet" lists the rest.
 - `Drawing` in the `+ New document` menu makes a drawing without a sheet. It
   says "Add a view of a part or an assembly." and offers `Base view`. The
   first view adds the sheet by the same rule, in the same undo entry.
+  It is greyed while the project has no part and no assembly (`projects.md`).
 - An Assembly doesn't offer drawings in its Insert picker.
 
 ## On the Projects page

@@ -2673,6 +2673,14 @@ impl App {
         ]
     }
 
+    /// The project whose page shows.
+    fn page_view(&self) -> Option<&project::ProjectView> {
+        self.home_view
+            .project_path()
+            .and_then(|path| self.project_view_of(path))
+            .map(AsRef::as_ref)
+    }
+
     fn naming(&self) -> bool {
         self.home
             .draft
@@ -2696,11 +2704,12 @@ impl App {
             MenuTarget::Project(path) => self.project_menu(path),
             MenuTarget::Collection(name) => collection_menu(name),
             MenuTarget::NewDocument(folder) => {
-                new_document_menu(&crate::workspaces::kinds(), folder)
+                new_document_menu(&crate::workspaces::kinds(), folder, self.page_view())
             }
             MenuTarget::Page => {
                 let here = self.folder_on_page();
-                let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
+                let mut items =
+                    new_document_items(&crate::workspaces::kinds(), &here, true, self.page_view());
                 items.extend([
                     menu_item(new_folder, explorer(E::StartNewFolder(here.clone()))),
                     import_item(here),
@@ -2712,7 +2721,8 @@ impl App {
             MenuTarget::Item(Item::Folder(folder)) => {
                 let here = project::FolderPath::Path(folder.clone());
                 let item = Item::Folder(folder.clone());
-                let mut items = new_document_items(&crate::workspaces::kinds(), &here, true);
+                let mut items =
+                    new_document_items(&crate::workspaces::kinds(), &here, true, self.page_view());
                 items.extend([
                     menu_item(new_folder, explorer(E::StartNewFolder(here.clone()))),
                     import_item(here),
@@ -2810,18 +2820,34 @@ fn collection_menu(name: &str) -> Vec<icara::MenuItem<Message>> {
     ]
 }
 
+/// Why the project of `view` has no use for a new document of `kind`: a drawing before there is
+/// anything to draw.
+pub fn too_early(
+    view: &project::ProjectView,
+    kind: workspace_kit::kinds::Kind,
+) -> Option<&'static str> {
+    let drawn = || {
+        let mut kinds = (view.documents())
+            .filter_map(|document| document.kind().and_then(crate::workspaces::kind_of));
+        kinds.any(|kind| kind != crate::workspaces::DRAWING)
+    };
+    (kind == crate::workspaces::DRAWING && !drawn()).then(words::projects_nothing_to_draw)
+}
+
 /// The New menu of `folder`: an entry creating a document of each of `kinds`, saying what it
 /// is, the first highlighted.
 fn new_document_menu(
     kinds: &workspace_kit::kinds::Kinds,
     folder: &project::FolderPath,
+    view: Option<&project::ProjectView>,
 ) -> Vec<icara::MenuItem<Message>> {
-    new_document_items(kinds, folder, false)
+    new_document_items(kinds, folder, false, view)
         .into_iter()
         .zip(kinds.iter())
         .enumerate()
         .map(|(index, (item, kind))| {
-            let item = item.detail(kind.detail());
+            let early = view.and_then(|view| too_early(view, kind));
+            let item = item.detail(early.unwrap_or_else(|| kind.detail()));
             if index == 0 {
                 item.highlighted()
             } else {
@@ -2839,11 +2865,13 @@ fn import_item(here: project::FolderPath) -> icara::MenuItem<Message> {
     )
 }
 
-/// Entries creating a document of each of `kinds` in `folder`, labelled `New part here` while `here`.
+/// Entries creating a document of each of `kinds` in `folder` of the project of `view`, labelled
+/// `New part here` while `here`.
 fn new_document_items(
     kinds: &workspace_kit::kinds::Kinds,
     folder: &project::FolderPath,
     here: bool,
+    view: Option<&project::ProjectView>,
 ) -> Vec<icara::MenuItem<Message>> {
     kinds
         .iter()
@@ -2853,6 +2881,9 @@ fn new_document_items(
             } else {
                 kind.label().to_string()
             };
+            if let Some(reason) = view.and_then(|view| too_early(view, kind)) {
+                return icara::menu_item(label, None).detail(reason);
+            }
             icara::menu_item(
                 label,
                 Some(Message::Home(HomeMessage::Explorer(
