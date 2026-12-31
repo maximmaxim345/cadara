@@ -421,13 +421,19 @@ impl PartWorkspace {
             }),
         }
         .unwrap_or(0.0);
-        let units = Self::units(&cx.read());
+        let read = cx.read();
+        let units = Self::units(&read);
         let text = workspace_kit::parameters::value_parameter_text(units, unit, value);
-        let writes = ParameterTool::create(Parameter {
+        let created = Parameter {
             id: Uuid::new_v4(),
             name: name.to_string(),
             expression: Expression::new(text, units),
-        });
+        };
+        let outer = Self::outer_parameters(&read);
+        // The field offers a name only while nothing has it.
+        let Ok(writes) = Self::parameter_tool(&read, &outer).save(Some(created), None) else {
+            return;
+        };
         Self::commit_writes(cx, writes);
     }
 

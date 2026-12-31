@@ -392,3 +392,54 @@ fn typing_a_dimension_of_a_sketch() {
     let typed = Expression::new("wall + 5 mm", data(&part).units());
     assert_eq!(data(&part).steps()[0].expressions, [(wall, typed)]);
 }
+
+#[test]
+fn creating_a_parameter_from_a_number_field() {
+    let mut part = part();
+    part.msg("select:1");
+    part.msg("value:thick");
+    let (before, built) = (data(&part), part.built());
+    let workspace = made(&mut part, |part| part.msg("tabkey"));
+    let edit = json!({"action": "add_parameter", "name": "thick", "expression": "10 mm"});
+    let edit: Edit = serde_json::from_value(edit).unwrap();
+    let command = part_edit::plan(&before, &built, &edit, parameter(&part, "thick"));
+    assert_eq!(workspace, command.expect("the command is planned").0);
+}
+
+/// The width of Sketch 1 was typed in inches, so a plain number needs its unit to stay in mm.
+#[test]
+fn a_plain_number_gets_the_unit_older_steps_do_not_read() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("units:in");
+    part.msg("addparam:wall=2");
+    draw_rectangle(&mut part, 0.0);
+    part.msg("constraint:dimension");
+    part.click_sketch(20.0, 0.0);
+    part.click_sketch(20.0, -10.0);
+    part.msg("dimval:wall");
+    part.msg("dimcommit");
+    part.msg("finish");
+    part.msg("units:mm");
+    let wall = parameter(&part, "wall");
+    let edit = json!({"action": "edit_parameter", "parameter": wall, "expression": "35"});
+    let reply = |part: &WorkspaceHarness, edit: &Value| {
+        let edit: Edit = serde_json::from_value(edit.clone()).unwrap();
+        let planned = part_edit::plan(&data(part), &part.built(), &edit, NEW);
+        planned.expect("the command is planned").2
+    };
+    let answer = reply(&part, &edit);
+    assert_eq!(answer["stored_expression"], "35 mm");
+    assert!(answer["note"].is_string(), "{answer}");
+    let writes = same(&mut part, edit, |part| {
+        part.msg("editparamvalue:wall");
+        part.msg("paramexpr:35");
+        part.msg("paramcommit");
+    });
+    assert!(matches!(&writes[..], [T::SetParameter(set)] if set.expression.text == "35 mm"));
+    let edit = json!({"action": "edit_parameter", "parameter": wall, "expression": "36 mm"});
+    assert_eq!(
+        reply(&part, &edit),
+        json!({"object": wall}),
+        "nothing to say"
+    );
+}

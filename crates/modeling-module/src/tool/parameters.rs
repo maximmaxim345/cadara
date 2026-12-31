@@ -212,15 +212,6 @@ impl<'a> ParameterTool<'a> {
         Ok(self.settled(changes))
     }
 
-    /// Adds the parameter `parameter` from a number field that is about to read it. A sketch that
-    /// read the name before it existed settles nothing here, unlike with [`Self::save`].
-    #[must_use]
-    pub fn create(parameter: Parameter) -> Writes {
-        let mut writes = Writes::new();
-        writes.persistent(ModelingTransaction::SetParameter(parameter));
-        writes
-    }
-
     /// Deletes the parameter `name`, putting its value where it was used, with what the sketches
     /// reading it settle on. One without a value leaves its uses unresolved.
     ///
