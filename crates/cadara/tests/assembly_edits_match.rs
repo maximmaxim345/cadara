@@ -16,6 +16,12 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+#[path = "../../model-cache/tests/common/mod.rs"]
+mod common;
+
+use common::machine::{APART, DOOR, HINGE, LINK, SEAT, STEPS};
+use common::Fixture;
+
 fn data_id(id: &str) -> DataId {
     serde_json::from_value(json!(id)).expect("a data id")
 }
@@ -32,12 +38,24 @@ fn hinge() -> WorkspaceHarness {
         .find(|d| d.name() == "ZHinge")
         .expect("the fixture holds the hinge")
         .primary();
+    opened(log, data)
+}
+
+fn opened(log: &[u8], data: DataId) -> WorkspaceHarness {
     let folder = std::env::temp_dir().join(format!("cadara-edits-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&folder).expect("the temp folder is writable");
     std::fs::write(storage::layout::log_path(&folder), log).expect("the folder is writable");
     let harness = WorkspaceHarness::load(&folder, data);
     std::fs::remove_dir_all(&folder).expect("the folder is this test's");
     harness
+}
+
+/// The Assembly of [`Fixture::machine`], and the part modeled in it.
+fn machine() -> (WorkspaceHarness, DataId) {
+    let mut f = Fixture::new();
+    let machine = f.machine();
+    let log = (f.project().to_bytes(f.registry())).expect("the fixture serializes");
+    (opened(&log, machine.data), machine.leg)
 }
 
 /// An Assembly of one part with the parameter `knob_h`.
@@ -849,4 +867,97 @@ fn what_the_copies_of_a_pattern_can_do() {
         &["patternbreak:0"],
         json!({"action":"break_up_pattern","pattern":row}),
     );
+}
+
+/// The index of the placement `id` in the Parts panel.
+fn row(h: &WorkspaceHarness, id: Uuid) -> usize {
+    let assembly = assembly(h);
+    let mut instances = assembly.instances().iter();
+    instances.position(|i| i.id == id).expect("it is placed")
+}
+
+#[test]
+fn positions_of_a_flexible_part() {
+    let (mut h, _) = machine();
+    let at = row(&h, DOOR);
+    let switch =
+        |flexible: bool| json!({"action":"set_flexible","instance":DOOR,"flexible":flexible});
+    let toggle = format!("partflexible:{at}");
+    same(&mut h, &[&toggle], switch(true));
+    let dialog = format!("partpositions:{at}");
+    same(
+        &mut h,
+        &[&dialog, "position:Revolute_3=75", "accept"],
+        json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"angle_deg","value":75.0}),
+    );
+    same(
+        &mut h,
+        &[&dialog, "positionreset:Revolute_3", "accept"],
+        json!({"action":"reset_position","instance":DOOR,"joint":HINGE,"field":"angle_deg"}),
+    );
+    same(&mut h, &[&toggle], switch(false));
+}
+
+#[test]
+fn linked_gears() {
+    let (mut h, _) = machine();
+    same(
+        &mut h,
+        &["editlink:0", "value:Joint_2_turns=2.5", "accept"],
+        json!({"action":"edit_link","link":LINK,"side":"second","per":2.5}),
+    );
+    same(
+        &mut h,
+        &["editlink:0", "useteeth", "accept"],
+        json!({"action":"use_teeth","link":LINK}),
+    );
+    same(
+        &mut h,
+        &["editlink:0", "interlock", "accept"],
+        json!({"action":"interlock_teeth","link":LINK}),
+    );
+}
+
+#[test]
+fn the_other_face_of_an_edge() {
+    let (mut h, _) = machine();
+    let seat = assembly(&h);
+    let seat = seat.joints().iter().position(|j| j.id == SEAT);
+    let seat = seat.expect("the fixture holds the joint");
+    same(
+        &mut h,
+        &[&format!("editjoint:{seat}"), "jface:first", "accept"],
+        json!({"action":"other_face","joint":SEAT,"side":"first"}),
+    );
+}
+
+#[test]
+fn whole_exploded_views() {
+    let (mut h, _) = machine();
+    same(
+        &mut h,
+        &["explode:0", "stepup:1", "accept"],
+        json!({"action":"reorder_step","explosion":APART,"step":STEPS[1],"before":STEPS[0]}),
+    );
+    same(
+        &mut h,
+        &["explosioncopy:0"],
+        json!({"action":"duplicate_explosion","explosion":APART}),
+    );
+    // The dialog names the view itself and the command as it is told.
+    let views = assembly(&h).explosions().len();
+    let by_command = planned(&h, json!({"action":"suggest_explosion","name":"Suggested"}));
+    let (by_hand, _) = made(&mut h, &["explode", "suggeststeps", "accept"]);
+    let steps = |changes: &[AssemblyTransaction]| {
+        let [AssemblyTransaction::AddExplosion(view)] = changes else {
+            panic!("one new view, not {changes:?}");
+        };
+        let mut steps = view.steps.clone();
+        for step in &mut steps {
+            step.id = Uuid::nil();
+        }
+        (steps, view.trails)
+    };
+    assert_eq!(steps(&by_hand), steps(&by_command));
+    assert_eq!(assembly(&h).explosions().len(), views + 1);
 }

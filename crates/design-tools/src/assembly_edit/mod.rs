@@ -2,6 +2,7 @@
 //! it accepts are returned to the batch. Neither drafts nor visibility travel.
 mod diagnostics;
 mod explosions;
+mod flexible;
 mod joints;
 mod overrides;
 mod parameters;
@@ -19,11 +20,11 @@ use assembly_module::{
     joint::Snap,
     references::insertable,
     session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange},
-    tool::{numbers::moved_instance, ItemId, ItemTool, Writes},
+    tool::{motion_link::LinkTeeth, numbers::moved_instance, ItemId, ItemTool, Writes},
     AssemblyModule,
 };
 pub use diagnostics::Failures;
-pub use explosions::validate_explosion;
+pub use explosions::{duplicated_explosion, suggested_explosion, validate_explosion};
 use model_cache::ModelCache;
 use modeling_module::{persistent_data::ModelingTransaction, placement::Placement, ModelingModule};
 use module::{
@@ -205,6 +206,7 @@ fn prepare(
         built: &before,
         failures: &previous,
         snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
+        shown: (cache, &view),
         parts: Vec::new(),
     };
     if let Edit::DriveJoint {
@@ -267,6 +269,14 @@ impl Prepared {
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(Error::Failed)?
             .persistent;
+        if let Edit::SetPosition { instance, .. } | Edit::ResetPosition { instance, .. } = edit {
+            let id = target(instance)?;
+            let old = (&*self.before, owner.persistent.instance(id));
+            let new = (&*after, assembly.instance(id));
+            if let Some(failure) = flexible::position_failure(&updated, old, new) {
+                return Err(failure);
+            }
+        }
         let failures = Failures::collect(cache, &updated, assembly, &after)?;
         failures.check(&self.previous)?;
         validate(&self.before, &after)?;
@@ -470,6 +480,8 @@ struct Dialog<'a> {
     failures: &'a Failures,
     session: AssemblySession,
     snaps: Vec<Snap>,
+    /// What the parts of the assembly build to, asked for by their data.
+    shown: (&'a ModelCache, &'a Arc<ProjectView>),
     parts: Vec<(DataId, ModelingTransaction)>,
 }
 
@@ -618,6 +630,39 @@ impl Dialog<'_> {
                 self.edit(self.tool().link_reversed(Some(self.built)));
                 Vec::new()
             }
+            Edit::EditLink {
+                side, field, per, ..
+            } => {
+                self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
+                self.edit_link(*side, *field, *per)?;
+                Vec::new()
+            }
+            Edit::UseTeeth { .. } | Edit::InterlockTeeth { .. } => {
+                let pair = self.built.gear_pair(&item.motion).ok_or_else(|| {
+                    problem(untranslated(
+                        "The joints of this link turn no two gears that run with each other.",
+                    ))
+                })?;
+                let used = LinkTeeth::of(&item.motion, self.built);
+                let used = matches!(used, Some(LinkTeeth::Used(_)));
+                self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
+                let changes = if matches!(edit, Edit::UseTeeth { .. }) {
+                    if used {
+                        return Err(problem(untranslated(
+                            "The link already turns by the teeth of its gears.",
+                        )));
+                    }
+                    self.tool().with_teeth_used(Some(self.built))
+                } else if pair.interlocked() == Some(false) {
+                    self.tool().interlocked(Some(self.built))
+                } else {
+                    return Err(problem(untranslated(
+                        "The teeth mesh already, or no turn of the second gear makes them.",
+                    )));
+                };
+                self.edit(changes);
+                Vec::new()
+            }
             _ => return Err(Error::Invalid),
         };
         Ok((id, writes))
@@ -638,7 +683,13 @@ impl Dialog<'_> {
             | Edit::EditStep { .. }
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
+            | Edit::DuplicateExplosion { .. }
+            | Edit::ReorderStep { .. }
+            | Edit::SuggestExplosion { .. }
             | Edit::SetTrails { .. } => return self.prepare_explosion(view, edit, new_id),
+            Edit::SetFlexible { .. } | Edit::SetPosition { .. } | Edit::ResetPosition { .. } => {
+                return self.change_flexible(view, edit)
+            }
             Edit::Insert {
                 source_document,
                 translation_mm,
@@ -737,6 +788,9 @@ impl Dialog<'_> {
             }
             Edit::RenameLink { link, .. }
             | Edit::ReverseLink { link }
+            | Edit::EditLink { link, .. }
+            | Edit::UseTeeth { link }
+            | Edit::InterlockTeeth { link }
             | Edit::RemoveLink { link } => {
                 return self.prepare_link(view, edit, link);
             }
@@ -780,8 +834,8 @@ pub fn sample(
     Ok(serde_json::json!({"document":document,"samples":samples,"continuous":false}))
 }
 
-/// Page through direct placements, joints, links, overrides, exploded views, parameters and
-/// patterns with their copies.
+/// Page through direct placements, joints, links, overrides, exploded views, parameters,
+/// patterns with their copies and the joints inside flexible placements.
 ///
 /// # Errors
 /// Rejects a missing document, a non-assembly or a failed build.

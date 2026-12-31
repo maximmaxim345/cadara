@@ -7,6 +7,7 @@ use super::{
 };
 use assembly_module::assembly::{Assembly, InstanceChange};
 use assembly_module::explosion::ExplosionChange;
+use assembly_module::flexible::Flexible;
 use assembly_module::joint::JointChange;
 use assembly_module::pattern::InstancePatternChange;
 use drawing_module::{Drawing, DrawingTransaction as D};
@@ -38,7 +39,7 @@ fn fields<M: FieldWrites>(
     edits: &[Change],
     old: &M::PersistentData,
     new: &M::PersistentData,
-    direct: impl Fn(&Transaction<M>) -> Option<Transaction<M>>,
+    direct: impl Fn(&Transaction<M>) -> Vec<Transaction<M>>,
     unchanged: impl Fn(&M::PersistentData, &M::PersistentData, &Transaction<M>) -> bool,
 ) -> Option<Vec<Transaction<M>>> {
     let mut trial = new.clone();
@@ -49,10 +50,13 @@ fn fields<M: FieldWrites>(
         if target != id || unchanged(old, new, edit) {
             continue;
         }
-        if let Some(write) = direct(edit) {
+        let undone = direct(edit);
+        let done = !undone.is_empty();
+        for write in undone {
             trial.apply(write.clone());
             writes.push(write);
-        } else {
+        }
+        if !done {
             for field in M::field_writes(edit) {
                 let value = M::field_value(old, &field.target, &field.value)?;
                 let write = M::write_field(&trial, &field.target, &value)?;
@@ -168,6 +172,18 @@ fn skip_part_field(old: &PersistentData, new: &PersistentData, edit: &P) -> bool
     }) || later::part(old, new, edit, std::iter::empty())
 }
 
+/// Makes the placement `id` flexible again, with the positions it had.
+fn flexed(old: &Assembly, id: uuid::Uuid) -> Vec<A> {
+    let Some(flexible) = old.instance(id).and_then(|item| item.flexible.as_ref()) else {
+        return Vec::new();
+    };
+    let positions = Flexible::default().changes_to(flexible);
+    std::iter::once(InstanceChange::SetFlexible(true))
+        .chain(positions)
+        .map(|change| A::EditInstance { id, change })
+        .collect()
+}
+
 fn undo_assembly(old: &Assembly, edit: &A) -> Option<A> {
     match edit {
         A::SetParameter(p) if old.parameters().iter().all(|o| o.id != p.id) => {
@@ -220,6 +236,21 @@ pub(super) fn equal(id: DataId, left: &ProjectView, right: &ProjectView, later: 
         || same::<DrawingModule>(id, views, later, PartialEq::eq)
 }
 
+fn skip_assembly_field(a: &Assembly, b: &Assembly, tx: &A) -> bool {
+    match tx {
+        // Removing a newly created view also undoes every step added
+        // to it in this batch. There is no prior field to recover.
+        A::EditExplosion { id, .. } if a.explosion(*id).is_none() => true,
+        A::EditPattern { id, .. } if a.pattern(*id).is_none() => true,
+        // A placement that was rigid loses its positions with that.
+        A::EditInstance {
+            id,
+            change: InstanceChange::SetPosition(_),
+        } if a.instance(*id).is_some_and(|i| i.flexible.is_none()) => true,
+        _ => later::assembly(a, b, tx),
+    }
+}
+
 // Build the inverse from the batch's own snapshots only. Use later edits
 // to check the replay, never as a source of values for the compensation.
 pub(super) fn append(
@@ -237,7 +268,7 @@ pub(super) fn append(
             edits,
             old,
             new,
-            |edit| undo_part(old, edit),
+            |edit| undo_part(old, edit).into_iter().collect(),
             skip_part_field,
         ) {
             writes
@@ -265,14 +296,14 @@ pub(super) fn append(
             edits,
             old,
             new,
-            |tx| undo_assembly(old, tx),
-            |a, b, tx| {
-                // Removing a newly created view also undoes every step added
-                // to it in this batch. There is no prior field to recover.
-                matches!(tx, A::EditExplosion { id, .. } if a.explosion(*id).is_none())
-                    || matches!(tx, A::EditPattern { id, .. } if a.pattern(*id).is_none())
-                    || later::assembly(a, b, tx)
+            |tx| match tx {
+                A::EditInstance {
+                    id,
+                    change: InstanceChange::SetFlexible(false),
+                } => flexed(old, *id),
+                _ => undo_assembly(old, tx).into_iter().collect(),
             },
+            skip_assembly_field,
         ) {
             writes
         } else {

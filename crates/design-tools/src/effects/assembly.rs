@@ -2,7 +2,10 @@
 //! too, but never their sources, inputs or names.
 use super::{id, primary, Allowed, Field, Item, Target, Value};
 use assembly_module::{
-    assembly::Assembly, joint::Joint, pattern::InstancePatternKind, tool::parameters::ParameterTool,
+    assembly::Assembly,
+    joint::Joint,
+    pattern::InstancePatternKind,
+    tool::{explode::next_explosion_name, parameters::ParameterTool},
 };
 use design_commands::assembly_edit::{Edit, SnapSide};
 use modeling_module::{
@@ -54,6 +57,23 @@ fn on_copies(assembly: &Assembly) -> Target {
         snaps.map(|snap| snap.instance).any(copy)
     });
     Target::OneOf(joints.map(|joint| joint.id).collect())
+}
+
+const fn snap(side: SnapSide) -> Field {
+    match side {
+        SnapSide::First => Field::FirstSnap,
+        SnapSide::Second => Field::SecondSnap,
+    }
+}
+
+/// The joints that hold the placement `id`, or a copy a pattern makes.
+fn joints_on(assembly: &Assembly, id: Uuid) -> Target {
+    let Target::OneOf(mut joints) = on_copies(assembly) else {
+        return Target::Any;
+    };
+    let on = assembly.joints().iter().filter(|joint| joint.uses(id));
+    joints.extend(on.map(|joint| joint.id));
+    Target::OneOf(joints)
 }
 
 fn pattern(field: Field, target: &design_commands::sketch_edit::Target) -> Option<Allowed> {
@@ -340,13 +360,28 @@ pub(super) fn effects(
         )),
         Edit::RepickSnap {
             joint: item, side, ..
-        } => Some(and_solved(own_joint(
-            item,
-            match side {
-                SnapSide::First => Field::FirstSnap,
-                SnapSide::Second => Field::SecondSnap,
-            },
-        )?)),
+        }
+        | Edit::OtherFace { joint: item, side } => Some(and_solved(own_joint(item, snap(*side))?)),
+        Edit::SetFlexible {
+            instance: item,
+            flexible,
+        } => {
+            let item = id(item)?;
+            let mut allowed = and_solved(
+                instance(Field::Flexible, Target::Id(item)).value(Value::Flag(*flexible)),
+            );
+            // Joints on it, or on its copies, keep lying on it as they did.
+            allowed.extend(
+                [Field::FirstSnap, Field::SecondSnap]
+                    .map(|side| joint(side, joints_on(assembly, item))),
+            );
+            Some(allowed)
+        }
+        // The joints of a loop follow, and so do the parts around the placement.
+        Edit::SetPosition { instance: item, .. } | Edit::ResetPosition { instance: item, .. } => {
+            assembly.instance(id(item)?)?;
+            Some(solved())
+        }
         Edit::RenameJoint {
             joint: item,
             name: new,
@@ -384,7 +419,10 @@ pub(super) fn effects(
                 .value(name(new))
                 .once()])
         }
-        Edit::ReverseLink { link } => Some(and_solved(Allowed::edit(
+        Edit::ReverseLink { link }
+        | Edit::EditLink { link, .. }
+        | Edit::UseTeeth { link }
+        | Edit::InterlockTeeth { link } => Some(and_solved(Allowed::edit(
             Item::MotionLink,
             Field::LinkedMotion,
             Target::Id(id(link)?),
@@ -394,14 +432,22 @@ pub(super) fn effects(
             Target::Id(id(link)?),
         )
         .once()]),
-        Edit::CreateExplosion { name: new_name, .. } => {
+        Edit::CreateExplosion { name: new_name, .. }
+        | Edit::SuggestExplosion { name: new_name } => {
             Some(vec![Allowed::create(Item::ExplodedView, new)
                 .value(name(new_name))
+                .once()])
+        }
+        Edit::DuplicateExplosion { explosion } => {
+            assembly.explosion(id(explosion)?)?;
+            Some(vec![Allowed::create(Item::ExplodedView, new)
+                .value(Value::Text(next_explosion_name(assembly)))
                 .once()])
         }
         // The whole list of steps is one field.
         Edit::AddStep { explosion, .. }
         | Edit::EditStep { explosion, .. }
+        | Edit::ReorderStep { explosion, .. }
         | Edit::RemoveStep { explosion, .. } => {
             Some(vec![exploded(explosion, Field::ExplodeSteps)?])
         }

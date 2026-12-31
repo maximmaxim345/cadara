@@ -6,33 +6,21 @@ use crate::dialogs::{evaluate, Batch, Number as Field, FOLLOWED};
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::{Assembly, Instance};
+use assembly_module::assembly::Instance;
 use assembly_module::build::BuiltAssembly;
-use assembly_module::flexible::Flexible;
 use assembly_module::joint::Joint;
 use assembly_module::number::{Number, Numbered};
 use assembly_module::session::DraftItem;
-use assembly_module::tool::positions::{resolved, PlacedBuilds};
+use assembly_module::tool::positions::{moving_joints, PlacedBuilds};
 use assembly_module::AssemblyModule;
 use modeling_module::expression::Units;
 use project::DataId;
-use std::borrow::Cow;
 use std::sync::Arc;
 use uuid::Uuid;
 use workspace_kit::ui::numbers::value_text;
 use workspace_kit::units::with_unit;
 
-pub use assembly_module::tool::positions::PlacedNumber as Position;
-
-/// The numbers of a joint in dialog order.
-const POSITIONS: [Number; 6] = [
-    Number::Across(0),
-    Number::Across(1),
-    Number::Tilt,
-    Number::Direction,
-    Number::Angle,
-    Number::Offset,
-];
+pub use assembly_module::tool::positions::{MovingJoint as Moving, PlacedNumber as Position};
 
 /// What the fields of the Positions dialog send.
 #[derive(Debug, Clone)]
@@ -45,45 +33,10 @@ pub enum PositionMessage {
     Reset(Position),
 }
 
-/// A joint of a placed assembly that can move, as the Positions dialog lists it.
-pub struct Moving {
-    path: Vec<Uuid>,
-    /// The joint with the values of its document.
-    own: Joint,
-    /// The joint with the values of the instance.
-    set: Joint,
-    /// The joint's name, after those of the instances leading to it.
-    pub name: String,
-}
-
-impl Moving {
-    /// The numbers the joint leaves free, the shifts and turns in the order of the joint dialog.
-    pub fn positions(&self) -> impl Iterator<Item = Position> + '_ {
-        POSITIONS
-            .into_iter()
-            .filter(|number| self.own.frees(*number))
-            .map(|number| Position {
-                path: self.path.clone(),
-                joint: self.own.id,
-                number,
-            })
-    }
-
-    /// The value of `number` in the document and for the instance.
-    pub fn values(&self, number: Number) -> [f64; 2] {
-        [&self.own, &self.set].map(|joint| joint.value(number).unwrap_or_default())
-    }
-
-    /// What the joint calls `number`.
-    pub fn label(&self, number: Number) -> &'static str {
-        self.own.label(number)
-    }
-
-    #[allow(clippy::float_cmp, reason = "an equal value builds the same")]
-    fn differs(&self, number: Number) -> bool {
-        let [own, set] = self.values(number);
-        own != set
-    }
+#[allow(clippy::float_cmp, reason = "an equal value builds the same")]
+fn differs(joint: &Moving, number: Number) -> bool {
+    let [own, set] = joint.values(number);
+    own != set
 }
 
 /// What typed text reads as in the field of a joint.
@@ -132,52 +85,6 @@ fn read(units: Units, joint: &Joint, number: Number, text: &str) -> Result<Typed
     })
 }
 
-/// Adds the joints that can move of the assembly `source`, which the instances of `path` place,
-/// with the values its document `own` and the instance `set` give them.
-fn collect(
-    cx: &ViewCx<'_>,
-    source: DataId,
-    [own, set]: [&Flexible; 2],
-    (path, within): (&[Uuid], &str),
-    moving: &mut Vec<Moving>,
-) {
-    let Some(document) = cx.view.open_data_by_id::<AssemblyModule>(source) else {
-        return;
-    };
-    let assembly = document.persistent;
-    let [own, set]: [Cow<'_, Assembly>; 2] = [own, set].map(|values| assembly.flexed(values));
-    for joint in assembly.joints() {
-        let frees = Number::JOINT.into_iter().any(|n| joint.frees(n));
-        let (Some(of_own), Some(of_set)) = (own.joint(joint.id), set.joint(joint.id)) else {
-            continue;
-        };
-        if frees {
-            moving.push(Moving {
-                path: path.to_vec(),
-                own: resolved(&own, of_own),
-                set: resolved(&set, of_set),
-                name: if within.is_empty() {
-                    joint.name.clone()
-                } else {
-                    format!("{within}, {}", joint.name)
-                },
-            });
-        }
-    }
-    for instance in assembly.instances() {
-        let positions = |of: &Assembly| of.instance(instance.id)?.flexible.clone();
-        if let (Some(own), Some(set)) = (positions(&own), positions(&set)) {
-            let path = [path, &[instance.id]].concat();
-            let mut name =
-                workspace_kit::documents::instance_name(cx.view, assembly.instances(), instance.id);
-            if !within.is_empty() {
-                name = format!("{within}, {name}");
-            }
-            collect(cx, instance.source, [&own, &set], (&path, &name), moving);
-        }
-    }
-}
-
 impl AssemblyWorkspace {
     /// Whether `source` is an assembly.
     fn is_assembly(cx: &ViewCx<'_>, source: DataId) -> bool {
@@ -186,17 +93,7 @@ impl AssemblyWorkspace {
 
     /// The joints `instance` moves for itself, or would once it is flexible.
     pub(crate) fn moving_joints(cx: &ViewCx<'_>, instance: &Instance) -> Vec<Moving> {
-        let document = Flexible::default();
-        let set = instance.flexible.as_ref().unwrap_or(&document);
-        let mut moving = Vec::new();
-        collect(
-            cx,
-            instance.source,
-            [&document, set],
-            (&[], ""),
-            &mut moving,
-        );
-        moving
+        moving_joints(cx.view, instance)
     }
 
     /// What the Parts row of a flexible `instance` says, with where its joints stand apart from its document.
@@ -433,7 +330,7 @@ impl AssemblyWorkspace {
         let [own, set] = joint.values(position.number);
         let held = self.built(cx).and_then(|b| b.held_at(instance, position));
         held.map_or_else(
-            || joint.differs(position.number).then_some(set),
+            || differs(joint, position.number).then_some(set),
             |at| ((at - own).abs() > FOLLOWED).then_some(at),
         )
     }

@@ -40,6 +40,13 @@ pub(super) const fn number(field: Field) -> Number {
     }
 }
 
+const fn snap_field(side: SnapSide) -> SnapField {
+    match side {
+        SnapSide::First => SnapField::First,
+        SnapSide::Second => SnapField::Second,
+    }
+}
+
 fn limit(joint: &Joint, field: Field, bound: Bound, value: Option<f64>) -> Result<Vec<Tx>, Error> {
     let n = number(field);
     if !joint.kind.leaves(n) {
@@ -159,6 +166,7 @@ impl Dialog<'_> {
             Edit::RepickSnap { joint, .. }
             | Edit::SetAxis { joint, .. }
             | Edit::FlipJoint { joint }
+            | Edit::OtherFace { joint, .. }
             | Edit::ChangeJointKind { joint, .. }
             | Edit::SetLimit { joint, .. }
             | Edit::ClearLimit { joint, .. }
@@ -172,10 +180,7 @@ impl Dialog<'_> {
                 .ok_or(Error::Stale)?,
         );
         if let Edit::RepickSnap { side, instance, .. } = edit {
-            let field = match side {
-                SnapSide::First => SnapField::First,
-                SnapSide::Second => SnapField::Second,
-            };
+            let field = snap_field(*side);
             // Repicking one side preserves the existing motion settings.
             dialog.axis_chosen = true;
             dialog.flip_chosen = true;
@@ -188,6 +193,15 @@ impl Dialog<'_> {
             Edit::ChangeJointKind { kind: k, .. } => tool.with_kind(kind(*k)),
             Edit::SetAxis { axis: a, .. } => tool.with_axis(&mut dialog, axis(*a)),
             Edit::FlipJoint { .. } => tool.flipped(&mut dialog),
+            Edit::OtherFace { side, .. } => {
+                let changes = tool.on_other_face(snap_field(*side), &self.built.model);
+                if changes.is_empty() {
+                    return Err(problem(texts::untranslated(
+                        "This side of the joint is on no edge with a second face.",
+                    )));
+                }
+                changes
+            }
             Edit::SetLimit {
                 field,
                 bound,
@@ -204,6 +218,31 @@ impl Dialog<'_> {
 }
 
 impl Dialog<'_> {
+    /// Changes the drafted link where the command says so, on the side it names.
+    pub(super) fn edit_link(
+        &mut self,
+        side: SnapSide,
+        field: Option<Field>,
+        per: Option<f64>,
+    ) -> Result<(), Error> {
+        let index = snap_field(side).index();
+        if let Some(field) = field {
+            let linked = self.tool().motion_link().ok_or(Error::Failed)?;
+            let joint = linked.motion.sides[index].and_then(|side| self.assembly.joint(side.joint));
+            let n = number(field);
+            if !joint.is_some_and(|joint| joint.motions().contains(&n)) {
+                return Err(problem(texts::untranslated(
+                    "The joint on this side has no such motion to link.",
+                )));
+            }
+            self.edit(self.tool().with_linked_number(index, n, Some(self.built)));
+        }
+        if let Some(per) = per {
+            self.edit(self.tool().with_per(index, per, Some(self.built)));
+        }
+        Ok(())
+    }
+
     pub(super) fn new_link(
         &mut self,
         id: Uuid,

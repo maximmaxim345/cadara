@@ -1,14 +1,17 @@
 //! An exploded view adds translations to solved placements. It never writes
 //! the placements themselves or changes which view a tab shows.
 use super::{
-    persistent, problem, report::failed_placement, target, Dialog, DraftItem, Edit, Error, ItemId,
-    ItemTool, ProjectView, Target, Tx,
+    persistent, problem, report::failed_placement, target, Assembly, AssemblySession,
+    BuiltAssembly, Dialog, DraftItem, Edit, Error, ItemId, ItemTool, ProjectView, Target, Tx,
 };
-use assembly_module::explosion::{Along, ExplodeStep, Explosion, Places};
+use assembly_module::{
+    explosion::{Along, ExplodeStep, Explosion, Places},
+    tool::explode::StepMove,
+};
 use design_commands::{
     assembly_edit::{
-        explosion_motion, first_explosion_step, MAX_EXPLOSION_REFERENCES, MAX_EXPLOSION_STEPS,
-        MAX_STEP_INSTANCES,
+        explosion_motion, explosion_steps, first_explosion_step, MAX_EXPLOSION_REFERENCES,
+        MAX_EXPLOSION_STEPS, MAX_STEP_INSTANCES,
     },
     valid_distance_mm,
 };
@@ -76,6 +79,45 @@ fn checked_parts(explosion: &Explosion, model: &BuiltModel) -> Result<BTreeSet<U
     Ok(parts)
 }
 
+/// `explosion` under the ID `seed`, with the step IDs that follow from it.
+fn numbered(mut explosion: Explosion, seed: Uuid) -> Explosion {
+    explosion.id = seed;
+    for (step, id) in explosion.steps.iter_mut().zip(explosion_steps(seed)) {
+        step.id = id;
+    }
+    explosion
+}
+
+/// A new exploded view with the steps the Explode dialog suggests, which take the assembly apart.
+/// It has none where there is nothing to take apart.
+#[must_use]
+pub fn suggested_explosion(
+    assembly: &Assembly,
+    built: &BuiltAssembly,
+    name: &str,
+    seed: Uuid,
+) -> Explosion {
+    let session = AssemblySession::default();
+    let explosion = Explosion {
+        id: seed,
+        name: name.trim().to_owned(),
+        steps: ItemTool::new(assembly, &session).suggested_steps(built),
+        trails: true,
+    };
+    numbered(explosion, seed)
+}
+
+/// A copy of the exploded view `id` under the next free name, with IDs that follow from `seed`.
+#[must_use]
+pub fn duplicated_explosion(assembly: &Assembly, id: Uuid, seed: Uuid) -> Option<Explosion> {
+    let session = AssemblySession::default();
+    let writes = persistent(ItemTool::new(assembly, &session).duplicate_explosion(id));
+    writes.into_iter().find_map(|write| match write {
+        Tx::AddExplosion(copy) => Some(numbered(copy, seed)),
+        _ => None,
+    })
+}
+
 impl Dialog<'_> {
     fn require_complete_placement(&self, part: Uuid) -> Result<(), Error> {
         if failed_placement(self.built, self.failures, part) {
@@ -108,6 +150,24 @@ impl Dialog<'_> {
             distance,
             evenly: false,
         })
+    }
+
+    fn check_steps(&self, explosion: &Explosion) -> Result<(), Error> {
+        for step in &explosion.steps {
+            self.check_new(step.id)?;
+        }
+        // A saved assembly names its placements and the copies of a count, not those of holes.
+        let patterns = self.assembly.patterns().iter();
+        let copies = patterns.filter_map(|pattern| self.assembly.copies_of(pattern.id));
+        let copies: BTreeSet<Uuid> = copies.flatten().collect();
+        let named = |id: &Uuid| self.assembly.instance(*id).is_some() || copies.contains(id);
+        let mut steps = explosion.steps.iter();
+        if steps.all(|step| step.instances.iter().chain(&step.along.of).all(named)) {
+            return Ok(());
+        }
+        Err(problem(untranslated(
+            "A step would move a copy that fills a hole. Edit this exploded view in the Explode dialog.",
+        )))
     }
 
     fn new_explosion(
@@ -159,6 +219,7 @@ impl Dialog<'_> {
         Ok(id)
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     pub(super) fn prepare_explosion(
         &mut self,
         view: &ProjectView,
@@ -174,10 +235,27 @@ impl Dialog<'_> {
                 self.new_explosion(new_id, name, instances, *translation_mm)?;
                 return Ok((new_id, Vec::new()));
             }
+            Edit::SuggestExplosion { name } => {
+                self.check_new(new_id)?;
+                let suggested = suggested_explosion(self.assembly, self.built, name, new_id);
+                if suggested.steps.is_empty() {
+                    return Err(problem(untranslated(
+                        "The assembly has no parts to take apart.",
+                    )));
+                }
+                self.check_steps(&suggested)?;
+                for part in checked_parts(&suggested, &self.built.model)? {
+                    self.require_complete_placement(part)?;
+                }
+                self.session(ItemTool::open(DraftItem::Explosion(suggested), true, false));
+                return Ok((new_id, Vec::new()));
+            }
             Edit::AddStep { explosion, .. }
             | Edit::EditStep { explosion, .. }
             | Edit::RemoveStep { explosion, .. }
             | Edit::RenameExplosion { explosion, .. }
+            | Edit::DuplicateExplosion { explosion }
+            | Edit::ReorderStep { explosion, .. }
             | Edit::SetTrails { explosion, .. } => target(explosion)?,
             _ => return Err(Error::Invalid),
         };
@@ -194,6 +272,12 @@ impl Dialog<'_> {
         if let Edit::RenameExplosion { name, .. } = edit {
             let renamed = self.tool().rename(view, ItemId::Explosion(id), name);
             return Ok((id, persistent(renamed)));
+        }
+        if matches!(edit, Edit::DuplicateExplosion { .. }) {
+            self.check_new(new_id)?;
+            let copy = duplicated_explosion(self.assembly, id, new_id).ok_or(Error::Failed)?;
+            self.check_steps(&copy)?;
+            return Ok((new_id, vec![Tx::AddExplosion(copy)]));
         }
         self.session(ItemTool::open(
             DraftItem::Explosion(explosion.clone()),
@@ -221,6 +305,17 @@ impl Dialog<'_> {
                 translation_mm,
                 ..
             } => self.replace_step(target(step)?, instances, *translation_mm)?,
+            Edit::ReorderStep { step, before, .. } => {
+                let step = target(step)?;
+                let before = before.as_ref().map(target).transpose()?;
+                let known = |id: &Uuid| explosion.steps.iter().any(|s| s.id == *id);
+                if !known(&step) || !before.as_ref().is_none_or(known) {
+                    return Err(Error::Stale);
+                }
+                let to = before.map_or(StepMove::Last, StepMove::Before);
+                self.edit(self.tool().move_step(step, to));
+                step
+            }
             Edit::RemoveStep { step, .. } => {
                 let step = target(step)?;
                 if !explosion.steps.iter().any(|s| s.id == step) {

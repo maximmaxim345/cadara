@@ -217,13 +217,19 @@ pub(super) fn matches(
             | Edit::EditStep { .. }
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
-            | Edit::SetTrails { .. } => super::explosions::matches(before.view, edit, seed, group),
+            | Edit::DuplicateExplosion { .. }
+            | Edit::ReorderStep { .. }
+            | Edit::SuggestExplosion { .. }
+            | Edit::SetTrails { .. } => {
+                super::explosions::matches(before.view, before.cache, edit, seed, group)
+            }
             // These also write what the command does not name: formulas and overrides that read a
-            // parameter, and copies with the inputs of their original.
+            // parameter, snaps on a switched part, and copies with the inputs of their original.
             Edit::AddParameter { .. }
             | Edit::EditParameter { .. }
             | Edit::RenameParameter { .. }
             | Edit::RemoveParameter { .. }
+            | Edit::SetFlexible { .. }
             | Edit::CreateLinearPattern { .. }
             | Edit::CreateCircularPattern { .. }
             | Edit::FillHoles { .. }
@@ -273,10 +279,14 @@ fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
             if j.first.as_ref().is_some_and(|s| snap_matches(s, first, picks))
                 && j.second.as_ref().is_some_and(|s| snap_matches(s, second, picks))),
         Tx::EditJoint {
-            change: J::SetFirst(snap) | J::SetSecond(snap),
+            change: J::SetFirst(Some(snap)) | J::SetSecond(Some(snap)),
             ..
-        } => matches!(edit, Edit::RepickSnap {instance, picks, ..}
-            if snap.as_ref().is_some_and(|s| snap_matches(s, instance, picks))),
+        } => match edit {
+            Edit::RepickSnap {
+                instance, picks, ..
+            } => snap_matches(snap, instance, picks),
+            _ => matches!(edit, Edit::OtherFace { .. }),
+        },
         _ => true,
     })
 }

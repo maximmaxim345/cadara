@@ -1,8 +1,11 @@
 //! The commands on what an Assembly holds besides its placements and joints: each passes the
 //! window and reopening, and Revert puts everything back.
 use super::{
-    common::Fixture, revert, AssemblyModule, Error, ModelingModule, ModelingTransaction, UserId,
-    Window,
+    common::{
+        machine::{self, Machine, APART, BLOCK, DOOR, GEARS, HINGE, LINK, SEAT, STEPS, TURNS},
+        Fixture,
+    },
+    revert, AssemblyModule, Error, ModelingModule, ModelingTransaction, UserId, Window,
 };
 use assembly_module::assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange};
 use assembly_module::number::Number as Place;
@@ -511,4 +514,212 @@ fn a_part_of_another_document_keeps_a_parameter_from_changing() {
         assert!(refused.is_err(), "{ops}");
     }
     assert_eq!(w.project.log().len(), before);
+}
+
+struct Moving {
+    machine: Machine,
+    w: Window,
+}
+
+fn moving() -> Moving {
+    let mut f = Fixture::new();
+    let machine = f.machine();
+    let w = Window::new(f.project().fork_replica(UserId::new()));
+    Moving { machine, w }
+}
+
+impl Moving {
+    fn stored(&self) -> Assembly {
+        assembly(&self.w, self.machine.data)
+    }
+
+    fn run(&mut self, edits: &[Value]) -> LogKey {
+        deliver(&mut self.w, self.machine.document, edits)
+    }
+
+    fn reverted(&mut self, edits: &[Value]) -> Assembly {
+        reverted(&mut self.w, self.machine.document, self.machine.data, edits)
+    }
+
+    fn refused(&mut self, edit: Value) {
+        let document = self.machine.document;
+        let ops = json!([{"op":"assembly_edit","document":document,"edit":edit}]);
+        let refused = self.w.batch(document.uuid(), &ops, false, Uuid::new_v4());
+        assert!(refused.is_err(), "{edit}");
+    }
+
+    /// What the only edit of a request answers, taken back again.
+    fn answer(&mut self, edit: &Value) -> Value {
+        let document = self.machine.document;
+        let ops = json!([{"op":"assembly_edit","document":document,"edit":edit}]);
+        let report = self
+            .w
+            .batch(document.uuid(), &ops, false, Uuid::new_v4())
+            .unwrap_or_else(|e| panic!("{edit}: {e:?}"));
+        let key = self.w.project.log().last().unwrap().key();
+        self.w.undo_batch(key).unwrap();
+        report["result"]["operations"][0].clone()
+    }
+}
+
+fn flexible(flexible: bool) -> Value {
+    json!({"action":"set_flexible","instance":DOOR,"flexible":flexible})
+}
+
+fn swung(angle: f64) -> Value {
+    json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"angle_deg","value":angle})
+}
+
+fn positions(assembly: &Assembly) -> Option<Vec<Option<f64>>> {
+    let door = assembly.instance(DOOR).unwrap().flexible.as_ref()?;
+    Some(door.iter().map(|at| at.angle_deg).collect())
+}
+
+#[test]
+fn a_flexible_door_and_where_it_stands_come_back() {
+    let mut m = moving();
+    m.refused(swung(75.));
+    m.refused(json!({"action":"set_flexible","instance":BLOCK,"flexible":true}));
+    let made = m.reverted(&[flexible(true)]);
+    assert_eq!(positions(&made), Some(vec![]));
+    let made = m.reverted(&[flexible(true), swung(75.)]);
+    assert_eq!(positions(&made), Some(vec![Some(75.)]));
+
+    m.run(&[flexible(true), swung(75.)]);
+    let answer = m.answer(&swung(45.));
+    let number = &answer["position"]["numbers"][0];
+    assert_eq!(number["document"], json!(30.));
+    assert_eq!(number["set"], json!(45.));
+    assert!((number["reached"].as_f64().unwrap() - 45.).abs() < 1e-6);
+    let reset =
+        json!({"action":"reset_position","instance":DOOR,"joint":HINGE,"field":"angle_deg"});
+    let made = m.reverted(&[reset]);
+    assert_eq!(positions(&made), Some(vec![]));
+    // The positions go with the switch and come back with it.
+    let made = m.reverted(&[flexible(false)]);
+    assert_eq!(positions(&made), None);
+    assert_eq!(positions(&m.stored()), Some(vec![Some(75.)]));
+    m.refused(json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"offset_mm","value":4}));
+    m.refused(json!({"action":"set_position","instance":DOOR,"path":[DOOR],"joint":HINGE,"field":"angle_deg","value":4}));
+}
+
+#[test]
+fn a_door_inside_a_cabinet_swings_for_one_placement() {
+    let mut f = Fixture::new();
+    let (_, cube) = f.part(0.);
+    let door = f.door(cube);
+    let cabinet = f.assembly();
+    let inner = Uuid::from_u128(7);
+    f.stand(cabinet, inner, door, 0., false);
+    f.make_flexible(cabinet, inner);
+    let (document, data) = f.document::<AssemblyModule>();
+    f.stand(data, DOOR, cabinet, 0., false);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let inside = json!({"action":"set_position","instance":DOOR,"path":[inner],"joint":HINGE,"field":"angle_deg","value":60});
+    let made = reverted(&mut w, document, data, &[flexible(true), inside]);
+    assert_eq!(positions(&made), Some(vec![Some(60.)]));
+    let placed = made.instance(DOOR).unwrap().flexible.clone().unwrap();
+    assert_eq!(placed.iter().next().unwrap().path, [inner]);
+}
+
+#[test]
+fn a_joint_on_a_door_keeps_its_place_through_the_switch() {
+    let mut m = moving();
+    let on_door = json!({"action":"create_joint","first":machine::LEG,"second":DOOR,"kind":"rigid","axis":"z","flip":false});
+    m.run(&[on_door]);
+    m.reverted(&[flexible(true)]);
+    m.run(&[flexible(true), swung(75.)]);
+    m.reverted(&[swung(10.)]);
+    m.reverted(&[flexible(false)]);
+}
+
+#[test]
+fn linked_gears_come_back() {
+    let mut m = moving();
+    let per = |assembly: &Assembly| {
+        let link = assembly.motion_link(LINK).unwrap();
+        link.motion.both().unwrap().map(|side| side.per)
+    };
+    let made = m.reverted(&[json!({"action":"edit_link","link":LINK,"side":"second","per":2.5})]);
+    assert_eq!(per(&made), [1., 2.5]);
+    m.refused(json!({"action":"edit_link","link":LINK,"side":"first","field":"offset_mm"}));
+    let teeth = json!({"action":"use_teeth","link":LINK});
+    let made = m.reverted(std::slice::from_ref(&teeth));
+    assert_eq!(per(&made), [40., 20.]);
+    assert_eq!(made.motion_link(LINK).unwrap().motion.teeth, Some([20, 40]));
+    let answer = m.answer(&teeth);
+    let gears = &answer["motion_link"]["gears"];
+    assert_eq!(gears["teeth"], json!([20, 40]));
+    assert_eq!(gears["ratio"], json!("from_teeth"));
+    assert_eq!(gears["interlocked"], json!(false));
+
+    let interlock = json!({"action":"interlock_teeth","link":LINK});
+    let made = m.reverted(&[teeth.clone(), interlock.clone()]);
+    let turned = TURNS.map(|joint| made.joint(joint).unwrap().angle_deg);
+    assert_ne!(turned, [0., 0.]);
+    m.run(&[teeth]);
+    let answer = m.answer(&interlock);
+    assert_eq!(answer["motion_link"]["gears"]["interlocked"], json!(true));
+}
+
+#[test]
+fn a_link_takes_the_other_motion_of_a_joint() {
+    let mut m = moving();
+    let slide = |id: Uuid| json!({"action":"change_joint_kind","joint":id,"kind":"cylindrical"});
+    m.run(&TURNS.map(slide));
+    let edit = json!({"action":"edit_link","link":LINK,"side":"first","field":"offset_mm","per":4});
+    let made = m.reverted(&[edit]);
+    let first = made.motion_link(LINK).unwrap().motion.sides[0].unwrap();
+    assert_eq!((first.number, first.per), (Place::Offset, 4.));
+    assert!(made.instance(GEARS[0]).is_some());
+}
+
+#[test]
+fn an_edge_goes_to_its_other_face_and_back() {
+    let mut m = moving();
+    let other = json!({"action":"other_face","joint":SEAT,"side":"first"});
+    let face = |assembly: &Assembly| {
+        let snap = assembly.joint(SEAT).unwrap().first.clone().unwrap();
+        snap.on.map(|on| format!("{on:?}"))
+    };
+    let made = m.reverted(std::slice::from_ref(&other));
+    assert_ne!(face(&made), face(&m.stored()));
+    m.run(std::slice::from_ref(&other));
+    let made = m.reverted(&[other]);
+    assert_ne!(face(&made), face(&m.stored()));
+    m.refused(json!({"action":"other_face","joint":SEAT,"side":"second"}));
+}
+
+#[test]
+fn whole_exploded_views_come_back() {
+    let mut m = moving();
+    let made = m.reverted(&[json!({"action":"duplicate_explosion","explosion":APART})]);
+    let [apart, copy] = made.explosions() else {
+        panic!("a view and its copy");
+    };
+    assert_ne!(copy.name, apart.name);
+    assert_eq!(copy.steps.len(), 2);
+    assert!(copy.steps.iter().all(|step| !STEPS.contains(&step.id)));
+
+    let first =
+        json!({"action":"reorder_step","explosion":APART,"step":STEPS[1],"before":STEPS[0]});
+    let made = m.reverted(&[first]);
+    let order = |assembly: &Assembly| -> Vec<Uuid> {
+        let view = assembly.explosion(APART).unwrap();
+        view.steps.iter().map(|step| step.id).collect()
+    };
+    assert_eq!(order(&made), [STEPS[1], STEPS[0]]);
+    let made = m.reverted(&[json!({"action":"reorder_step","explosion":APART,"step":STEPS[0]})]);
+    assert_eq!(order(&made), [STEPS[1], STEPS[0]]);
+    m.refused(json!({"action":"reorder_step","explosion":APART,"step":STEPS[0],"before":STEPS[0]}));
+    m.refused(json!({"action":"reorder_step","explosion":APART,"step":STEPS[0],"before":LINK}));
+
+    let suggest = json!({"action":"suggest_explosion","name":" Suggested "});
+    let made = m.reverted(std::slice::from_ref(&suggest));
+    let view = made.explosions().last().unwrap();
+    assert_eq!(view.name, "Suggested");
+    assert!(!view.steps.is_empty());
+    let answer = m.answer(&suggest);
+    let steps = answer["step_ids"].as_array().unwrap();
+    assert_eq!(json!(steps.len()), answer["step_count"]);
 }

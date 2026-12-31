@@ -1481,7 +1481,8 @@ Every other edit of an assembly is a tool too, so the Assembly workspace and
 `design-tools` call the same function: `ItemTool::rename` and
 `ItemTool::remove` for any item (`ItemId`), `src/tool/insert.rs`,
 `src/tool/overrides.rs` (`OverrideTool`, the parameters an instance sets for
-itself), `src/tool/positions.rs` (the joints inside a flexible instance) and
+itself), `src/tool/positions.rs` (the joints inside a flexible instance, and
+`moving_joints`, the list of them the dialog and the commands show) and
 `src/tool/parameters.rs` (`ParameterTool`, which also reaches the parts made
 in the assembly). Four rules stand elsewhere: where a drag leaves a part or a
 joint is worked out in `crates/assembly-workspace/src/drag.rs`, that a placement

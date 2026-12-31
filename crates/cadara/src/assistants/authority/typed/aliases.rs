@@ -102,9 +102,14 @@ fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
         A::Insert { .. } => (seed, Kind::Instance),
         A::CreateJoint { .. } => (seed, Kind::Joint),
         A::CreateLink { .. } => (seed, Kind::Link),
-        A::CreateExplosion { .. } => (seed, Kind::Explosion),
+        A::CreateExplosion { .. } | A::DuplicateExplosion { .. } | A::SuggestExplosion { .. } => {
+            (seed, Kind::Explosion)
+        }
         A::AddStep { explosion, .. } => (seed, Kind::Motion(explosion.id()?)),
         A::EditStep {
+            explosion, step, ..
+        }
+        | A::ReorderStep {
             explosion, step, ..
         } => (step.id()?, Kind::Motion(explosion.id()?)),
         A::RemoveStep { step, .. } => (step.id()?, Kind::Removed),
@@ -115,6 +120,9 @@ fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
         | A::Ground { instance, .. }
         | A::RenameInstance { instance, .. }
         | A::SetOverride { instance, .. }
+        | A::SetFlexible { instance, .. }
+        | A::SetPosition { instance, .. }
+        | A::ResetPosition { instance, .. }
         | A::ResetOverride { instance, .. } => (instance.id()?, Kind::Instance),
         A::AddParameter { .. } => (seed, Kind::Parameter),
         A::EditParameter { parameter, .. } | A::RenameParameter { parameter, .. } => {
@@ -144,12 +152,17 @@ fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
         | A::ChangeJointKind { joint, .. }
         | A::SetAxis { joint, .. }
         | A::FlipJoint { joint }
+        | A::OtherFace { joint, .. }
         | A::SetLimit { joint, .. }
         | A::ClearLimit { joint, .. }
         | A::DriveJoint { joint, .. }
         | A::SolveTogether { joint } => (joint.id()?, Kind::Joint),
         A::RemoveJoint { joint } => (joint.id()?, Kind::Removed),
-        A::RenameLink { link, .. } | A::ReverseLink { link } => (link.id()?, Kind::Link),
+        A::RenameLink { link, .. }
+        | A::ReverseLink { link }
+        | A::EditLink { link, .. }
+        | A::UseTeeth { link }
+        | A::InterlockTeeth { link } => (link.id()?, Kind::Link),
         A::RemoveLink { link } => (link.id()?, Kind::Removed),
     })
 }
@@ -368,6 +381,7 @@ impl Aliases {
         edit.resolve(|alias| self.named(alias, child(id)))
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     fn assembly_inputs(&self, edit: &A) -> bool {
         let placement = |t| self.id(t, Kind::Instance).is_some();
         let copying = |t| self.id(t, Kind::Pattern).is_some();
@@ -392,7 +406,16 @@ impl Aliases {
                 ..
             } => motion(explosion, step) && instances.iter().all(placement),
             A::RemoveStep { explosion, step } => motion(explosion, step),
-            A::SetTrails {
+            A::ReorderStep {
+                explosion,
+                step,
+                before,
+            } => {
+                let before = before.as_ref();
+                motion(explosion, step) && before.is_none_or(|next| motion(explosion, next))
+            }
+            A::DuplicateExplosion { explosion: owner }
+            | A::SetTrails {
                 explosion: owner, ..
             }
             | A::RenameExplosion {
@@ -405,9 +428,12 @@ impl Aliases {
             | A::RenameInstance { instance, .. }
             | A::SetOverride { instance, .. }
             | A::ResetOverride { instance, .. }
+            | A::SetFlexible { instance, .. }
+            | A::SetPosition { instance, .. }
+            | A::ResetPosition { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
-            A::AddParameter { .. } => true,
+            A::AddParameter { .. } | A::SuggestExplosion { .. } => true,
             A::EditParameter { parameter, .. }
             | A::RenameParameter { parameter, .. }
             | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),
@@ -441,13 +467,17 @@ impl Aliases {
                 ..
             } => joint(owner) && placement(instance),
             A::CreateLink { sides, .. } => sides.iter().all(|side| joint(&side.joint)),
-            A::RenameLink { link, .. } | A::ReverseLink { link } | A::RemoveLink { link } => {
-                self.id(link, Kind::Link).is_some()
-            }
+            A::RenameLink { link, .. }
+            | A::ReverseLink { link }
+            | A::EditLink { link, .. }
+            | A::UseTeeth { link }
+            | A::InterlockTeeth { link }
+            | A::RemoveLink { link } => self.id(link, Kind::Link).is_some(),
             A::RenameJoint { joint: owner, .. }
             | A::ChangeJointKind { joint: owner, .. }
             | A::SetAxis { joint: owner, .. }
             | A::FlipJoint { joint: owner }
+            | A::OtherFace { joint: owner, .. }
             | A::SetLimit { joint: owner, .. }
             | A::ClearLimit { joint: owner, .. }
             | A::RemoveJoint { joint: owner }

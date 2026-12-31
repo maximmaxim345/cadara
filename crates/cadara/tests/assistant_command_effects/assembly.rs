@@ -1,13 +1,17 @@
 //! The commands on the parts, joints and exploded views of an Assembly.
 use super::{
-    common::{self, Fixture},
+    common::{
+        machine::{Machine, APART, DOOR, HINGE, LINK, PLATE as MACHINE_PLATE, SEAT, STEPS},
+        Fixture,
+    },
     json,
     smuggle::{Extra, Named},
-    Bench, Change, DataId, ProjectView, SubshapeKind, Uuid, Value,
+    Bench, Change, DataId, DocumentId, ProjectView, SubshapeKind, Uuid, Value,
 };
 use assembly_module::{
     assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange, InstanceTarget},
     explosion::ExplosionChange,
+    flexible::Position,
     joint::{JointChange, JointKind},
     motion_link::MotionLinkChange,
     number::Number,
@@ -52,7 +56,11 @@ pub const SMUGGLED: &[&str] = &[
     "a formula of another part",
     "another shown state",
     "a flexible part",
+    "a position in another part",
     "a file origin",
+    "another new inline part",
+    "another renamed inline part",
+    "another deleted inline part",
     "another new joint",
     "another deleted joint",
     "another renamed joint",
@@ -163,6 +171,13 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
         ("a flexible part", part(InstanceChange::SetFlexible(true))),
         ("a file origin", part(InstanceChange::SetOrigin(None))),
         (
+            "another new inline part",
+            Tx::AddInlinePart(InlinePart {
+                data: post.source,
+                name: "Smuggled".into(),
+            }),
+        ),
+        (
             "another new pattern",
             Tx::AddPattern(InstancePattern {
                 id: new,
@@ -180,6 +195,34 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
         ("other units", Tx::SetLengthUnit(LengthUnit::Inch)),
         ("other units", Tx::SetAngleUnit(AngleUnit::default())),
     ];
+    // A solve may move the joints inside of any part, and these solve nothing.
+    if matches!(edit, Edit::RenameInstance { .. } | Edit::ReorderStep { .. }) {
+        let position = Position {
+            path: Vec::new(),
+            joint: HINGE,
+            number: Number::Angle,
+            value: Some(4.),
+        };
+        extras.push((
+            "a position in another part",
+            part(InstanceChange::SetPosition(position)),
+        ));
+    }
+    if let Some(other) = (assembly.parts().iter()).find(|p| named.none_of(p.data.uuid())) {
+        extras.extend([
+            (
+                "another renamed inline part",
+                Tx::RenameInlinePart {
+                    data: other.data,
+                    name: "Smuggled".into(),
+                },
+            ),
+            (
+                "another deleted inline part",
+                Tx::RemoveInlinePart(other.data),
+            ),
+        ]);
+    }
     if let Some(other) = assembly.patterns().iter().find(|p| p.parts == [POST]) {
         assert!(named.none_of(other.id), "{edit:?} names a guard");
         let mut turned = other.kind.axis().unwrap().clone();
@@ -583,23 +626,84 @@ fn flipped(formula: Option<Expression>) -> Option<Expression> {
     }
 }
 
+/// What no command names in the assembly `data`.
+fn guards(f: &mut Fixture, data: DataId, part: DataId) {
+    f.stand(data, POST, part, 1000., true);
+    f.stand(data, FLAG, part, 1010., false);
+    f.change(data, Tx::SetParameter(Parameter::new(GUARD, "3 mm")));
+    f.change(
+        data,
+        Tx::AddPattern(InstancePattern {
+            id: Uuid::from_u128(40),
+            name: "Guard".into(),
+            parts: vec![POST],
+            kind: InstancePatternKind::Linear {
+                direction: PatternAxis::world(WorldAxis::Z),
+                count: 3,
+                spacing: 50.,
+            },
+            skipped: Vec::new(),
+            expressions: Default::default(),
+        }),
+    );
+}
+
+fn link(joint: Uuid) -> Value {
+    json!({"action":"create_link","reversed":false,"sides":[
+        {"joint":joint,"field":"angle_deg","per":360},{"joint":joint,"field":"offset_mm","per":2}]})
+}
+
+/// Makes a joint, a link and an exploded view of [`FLAG`], the first of each kind but for those of
+/// the fixture, as a guard of the ones after it.
+fn guard_items(b: &mut Bench, doc: DocumentId, base: Uuid) {
+    let own = b.run(
+        "assembly_edit",
+        doc,
+        json!({"action":"create_joint","first":FLAG,"second":base,"kind":"cylindrical","axis":"z","flip":false}),
+    );
+    b.run("assembly_edit", doc, link(own));
+    b.run(
+        "assembly_edit",
+        doc,
+        json!({"action":"create_explosion","name":"Guard","instances":[FLAG],"translation_mm":[0,0,9]}),
+    );
+}
+
+/// The commands on flexible placements, gears, edge snaps and whole exploded views.
+fn machine(b: &mut Bench, machine: &Machine) {
+    let doc = machine.document;
+    guard_items(b, doc, MACHINE_PLATE);
+    for edit in [
+        json!({"action":"edit_link","link":LINK,"side":"second","per":3}),
+        json!({"action":"use_teeth","link":LINK}),
+        json!({"action":"interlock_teeth","link":LINK}),
+        json!({"action":"set_flexible","instance":DOOR,"flexible":true}),
+        json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"angle_deg","value":75}),
+        json!({"action":"reset_position","instance":DOOR,"joint":HINGE,"field":"angle_deg"}),
+        json!({"action":"set_position","instance":DOOR,"joint":HINGE,"field":"angle_deg","value":45}),
+        json!({"action":"set_flexible","instance":DOOR,"flexible":false}),
+        json!({"action":"other_face","joint":SEAT,"side":"first"}),
+        json!({"action":"duplicate_explosion","explosion":APART}),
+        json!({"action":"reorder_step","explosion":APART,"step":STEPS[1],"before":STEPS[0]}),
+        json!({"action":"reorder_step","explosion":APART,"step":STEPS[1]}),
+        json!({"action":"suggest_explosion","name":" Suggested "}),
+    ] {
+        b.run("assembly_edit", doc, edit);
+    }
+}
+
 pub fn run() -> Bench {
     let mut f = Fixture::new();
     let (source, part) = f.part(0.);
     let depth = Parameter::new("depth", "1 mm");
     f.modeling(part, ModelingTransaction::SetParameter(depth.clone()));
     f.assembly();
+    let moving = f.machine();
+    guards(&mut f, moving.data, part);
     let (doc, data) = f.document::<AssemblyModule>();
-    for (id, x, grounded) in [
-        (BASE, 0., true),
-        (ARM, 10., false),
-        (POST, 1000., true),
-        (FLAG, 1010., false),
-    ] {
-        let mut placed = common::instance(id.as_u128(), part, x);
-        placed.grounded = grounded;
-        f.change(data, Tx::AddInstance(placed));
-    }
+    f.stand(data, BASE, part, 0., true);
+    f.stand(data, ARM, part, 10., false);
+    guards(&mut f, data, part);
     // One part in the Assembly reads its parameter, the other one is listed there but lives in
     // the first document, as a merge can leave it.
     let inside = f.inline_part(doc);
@@ -617,11 +721,17 @@ pub fn run() -> Bench {
         inside,
         ModelingTransaction::SetParameter(Parameter::new("wall", "size / 2")),
     );
-    let mut placed = common::instance(INSIDE.as_u128(), inside, 100.);
-    placed.grounded = false;
-    f.change(data, Tx::AddInstance(placed));
-    f.change(data, Tx::SetParameter(Parameter::new(GUARD, "3 mm")));
-    // A pin in one of three holes, and a pattern no command names.
+    f.modeling(
+        inside,
+        ModelingTransaction::SetExpression {
+            step_id: Uuid::from_u128(2),
+            input: Input::Number(PartNumber::Depth),
+            expression: Some(Expression::new("size / 4", Units::default())),
+            settled: None,
+        },
+    );
+    f.stand(data, INSIDE, inside, 100., false);
+    // A pin in one of three holes.
     let (_, plate) = f.document::<ModelingModule>();
     f.bar(plate, [0., 6.], 1, ExtrudeMode::Add);
     f.drill(plate, &[(1., 0.5), (3., 0.5), (5., 0.5)], 3);
@@ -631,21 +741,6 @@ pub fn run() -> Bench {
     f.change(data, Tx::EditInstance { id: PIN, change });
     let held = f.joined_in_hole(30, PIN.as_u128(), (PLATE.as_u128(), plate), [1., 0.5, 1.]);
     f.change(data, held);
-    f.change(
-        data,
-        Tx::AddPattern(InstancePattern {
-            id: Uuid::from_u128(40),
-            name: "Guard".into(),
-            parts: vec![POST],
-            kind: InstancePatternKind::Linear {
-                direction: PatternAxis::world(WorldAxis::Z),
-                count: 3,
-                spacing: 50.,
-            },
-            skipped: Vec::new(),
-            expressions: Default::default(),
-        }),
-    );
     let wall = {
         let view = f.view();
         let part = view.open_data_by_id::<ModelingModule>(inside).unwrap();
@@ -654,20 +749,9 @@ pub fn run() -> Bench {
     };
     let mut bench = Bench::new(f.project());
     let b = &mut bench;
+    machine(b, &moving);
+    guard_items(b, doc, BASE);
     let mut run = |edit: Value| b.run("assembly_edit", doc, edit);
-
-    // The first of each kind is the guard of the ones after it.
-    let own = run(
-        json!({"action":"create_joint","first":FLAG,"second":BASE,"kind":"cylindrical","axis":"z","flip":false}),
-    );
-    let link = |joint: Uuid| {
-        json!({"action":"create_link","reversed":false,"sides":[
-            {"joint":joint,"field":"angle_deg","per":360},{"joint":joint,"field":"offset_mm","per":2}]})
-    };
-    run(link(own));
-    run(
-        json!({"action":"create_explosion","name":"Guard","instances":[FLAG],"translation_mm":[0,0,9]}),
-    );
 
     let loose = run(
         json!({"action":"insert","source_document":source,"translation_mm":[30,0,0],"rotation_deg":[0,0,0]}),

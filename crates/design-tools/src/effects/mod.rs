@@ -178,6 +178,7 @@ pub enum Field {
     PlacementNumbers,
     /// Where a flexible placement holds a joint inside it.
     InnerPosition,
+    Flexible,
     Grounded,
     Overrides,
     JointKind,

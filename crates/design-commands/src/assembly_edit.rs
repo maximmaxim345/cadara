@@ -19,11 +19,20 @@ pub const MAX_PATTERN_ITEMS: usize = 32;
 pub const MAX_PATTERN_COUNT: u32 = 100;
 /// Copies one command leaves out.
 pub const MAX_COPIES: usize = 64;
+/// Flexible placements one inside the other down to a joint.
+pub const MAX_POSITION_PATH: usize = 8;
 
 /// Creating a view returns its ID. Its initial step needs a second stable ID.
 #[must_use]
 pub fn first_explosion_step(explosion: Uuid) -> Uuid {
     Uuid::new_v5(&explosion, b"first_step")
+}
+
+/// The IDs of the steps of the exploded view `explosion` that a command makes with all its steps,
+/// in order.
+pub fn explosion_steps(explosion: Uuid) -> impl Iterator<Item = Uuid> {
+    let next = |previous: &Uuid| Some(Uuid::new_v5(previous, b"next_step"));
+    std::iter::successors(Some(explosion), next).skip(1)
 }
 
 /// Convert an XYZ displacement in millimeters to an assembly direction and
@@ -280,6 +289,69 @@ pub enum Edit {
     RemoveLink {
         link: Target,
     },
+    // Changes which motion one side of a link takes, or how far it goes.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::linked_side))]
+    EditLink {
+        link: Target,
+        side: SnapSide,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::linked_field", default))]
+        field: Option<Field>,
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default))]
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.000_001, max = 1_000_000)))]
+        per: Option<f64>,
+    },
+    // Takes the numbers of a link from the teeth of the gears its joints turn.
+    UseTeeth {
+        link: Target,
+    },
+    // Turns the second gear of a link until the teeth mesh.
+    InterlockTeeth {
+        link: Target,
+    },
+    // Puts the snap of an edge on the other face along it.
+    OtherFace {
+        joint: Target,
+        side: SnapSide,
+    },
+    SetFlexible {
+        instance: Target,
+        flexible: bool,
+    },
+    // Moves a joint inside a flexible placement, for that placement alone.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::drive))]
+    SetPosition {
+        instance: Target,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = MAX_POSITION_PATH)))]
+        path: Vec<Uuid>,
+        joint: Uuid,
+        field: Field,
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        value: f64,
+    },
+    // Lets a joint inside a flexible placement follow its document again.
+    ResetPosition {
+        instance: Target,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = MAX_POSITION_PATH)))]
+        path: Vec<Uuid>,
+        joint: Uuid,
+        field: Field,
+    },
+    DuplicateExplosion {
+        explosion: Target,
+    },
+    ReorderStep {
+        explosion: Target,
+        step: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        before: Option<Target>,
+    },
+    // A new view whose steps take the assembly apart.
+    SuggestExplosion {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
     CreateExplosion {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
@@ -476,7 +548,17 @@ impl Action {
             | Self::LeaveOutCopies
             | Self::RestoreCopies
             | Self::TakeOutCopy
-            | Self::BreakUpPattern => Exposure::Open,
+            | Self::BreakUpPattern
+            | Self::EditLink
+            | Self::UseTeeth
+            | Self::InterlockTeeth
+            | Self::OtherFace
+            | Self::SetFlexible
+            | Self::SetPosition
+            | Self::ResetPosition
+            | Self::DuplicateExplosion
+            | Self::ReorderStep
+            | Self::SuggestExplosion => Exposure::Open,
         }
     }
 }
@@ -539,10 +621,20 @@ impl Edit {
                 ..
             } => visit(explosion) && visit(step) && step_instances(instances, visit),
             Self::RemoveStep { explosion, step } => visit(explosion) && visit(step),
-            Self::RenameExplosion { explosion, .. } | Self::SetTrails { explosion, .. } => {
+            Self::RenameExplosion { explosion, .. }
+            | Self::SetTrails { explosion, .. }
+            | Self::DuplicateExplosion { explosion } => visit(explosion),
+            Self::ReorderStep {
+                explosion,
+                step,
+                before,
+            } => {
                 visit(explosion)
+                    && visit(step)
+                    && before.as_mut().is_none_or(&mut visit)
+                    && before.as_ref() != Some(step)
             }
-            Self::AddParameter { .. } => true,
+            Self::AddParameter { .. } | Self::SuggestExplosion { .. } => true,
             Self::EditParameter { parameter, .. }
             | Self::RenameParameter { parameter, .. }
             | Self::RemoveParameter { parameter } => visit(parameter),
@@ -567,6 +659,9 @@ impl Edit {
             Self::CreateLink { sides, .. } => sides.iter_mut().all(|side| visit(&mut side.joint)),
             Self::RenameLink { link, .. }
             | Self::ReverseLink { link }
+            | Self::EditLink { link, .. }
+            | Self::UseTeeth { link }
+            | Self::InterlockTeeth { link }
             | Self::RemoveLink { link } => visit(link),
             Self::Insert {
                 source_document, ..
@@ -576,6 +671,9 @@ impl Edit {
             | Self::SetOverride { instance, .. }
             | Self::ResetOverride { instance, .. }
             | Self::Ground { instance, .. }
+            | Self::SetFlexible { instance, .. }
+            | Self::SetPosition { instance, .. }
+            | Self::ResetPosition { instance, .. }
             | Self::RemoveInstance { instance } => visit(instance),
             Self::CreateJoint { first, second, .. } => visit(first) && visit(second),
             Self::DriveJoint {
@@ -588,6 +686,7 @@ impl Edit {
             | Self::ChangeJointKind { joint, .. }
             | Self::SetAxis { joint, .. }
             | Self::FlipJoint { joint }
+            | Self::OtherFace { joint, .. }
             | Self::SetLimit { joint, .. }
             | Self::ClearLimit { joint, .. }
             | Self::RemoveJoint { joint }
@@ -651,6 +750,7 @@ impl Edit {
             | Self::RenameExplosion { name, .. }
             | Self::RenameParameter { name, .. }
             | Self::RenamePattern { name, .. }
+            | Self::SuggestExplosion { name }
             | Self::RenameLink { name, .. } => text(name),
             Self::CreateLinearPattern {
                 count, spacing_mm, ..
@@ -704,7 +804,21 @@ impl Edit {
                 sides.iter().all(Side::valid)
                     && (sides[0].joint != sides[1].joint || sides[0].field != sides[1].field)
             }
-            Self::SetLimit { field, value, .. } | Self::DriveJoint { field, value, .. } => {
+            Self::EditLink { field, per, .. } => {
+                (field.is_some() || per.is_some())
+                    && field.is_none_or(|f| matches!(f, Field::AngleDeg | Field::OffsetMm))
+                    && per.is_none_or(|per| (0.000_001..=1_000_000.).contains(&per))
+            }
+            Self::SetPosition { path, joint, .. } | Self::ResetPosition { path, joint, .. }
+                if joint.is_nil()
+                    || path.len() > MAX_POSITION_PATH
+                    || path.iter().any(Uuid::is_nil) =>
+            {
+                false
+            }
+            Self::SetLimit { field, value, .. }
+            | Self::SetPosition { field, value, .. }
+            | Self::DriveJoint { field, value, .. } => {
                 size(*value)
                     && (*field != Field::TiltDeg || (0.0..=180.0).contains(value))
                     && !matches!(

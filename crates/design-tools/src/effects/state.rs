@@ -513,7 +513,8 @@ fn assembly_write(assembly: &Assembly, tx: &AssemblyTransaction) -> Option<Write
                 I::SetOverrides(_) => edit(Field::Overrides),
                 I::SetExpression(_, formula) => edit(Field::Formula).value(flag(formula.is_some())),
                 I::SetPosition(_) => edit(Field::InnerPosition),
-                I::SetTarget(_) | I::SetFlexible(_) | I::SetOrigin(_) => return None,
+                I::SetFlexible(set) => edit(Field::Flexible).value(flag(*set)),
+                I::SetTarget(_) | I::SetOrigin(_) => return None,
             }
         }
         Tx::RemoveInstance(id) => write(Action::Remove, Item::Instance, *id),

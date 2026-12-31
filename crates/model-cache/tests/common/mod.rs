@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod machine;
+
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceTarget};
 use assembly_module::explosion::{Along, ExplodeStep, Explosion};
 use assembly_module::joint::{Joint, JointKind, Snap};
