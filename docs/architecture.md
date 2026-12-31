@@ -741,7 +741,8 @@ the file format.
   which takes a document with everything it reads,
   `materials::plan_copied`, which finds or adds the materials,
   and `Project::plan_documents`, which writes the changes and proves on empty
-  data that they give what was taken. `modules::copy_document` runs the three
+  data that they give what was taken and name no document or data of either
+  project. `modules::copy_document` runs the three
   and applies them only when all succeed.
 - `Project::load` (`saved.rs`) keeps the last entry of a key a damaged file
   holds twice, so a replay can tell entries apart by their keys.

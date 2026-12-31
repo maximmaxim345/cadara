@@ -314,7 +314,8 @@ person did, the newest step first. What another person deleted, or what
 was deleted before a restart, comes back with `Create branch from here` in
 History (`branches.md` section 4). With view only access it does nothing.
 
-- Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+- Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. They do nothing
+  while a delete confirm, the import dialog or `Copy to project` is open.
 - A tap of two fingers anywhere on the page undoes, as on the view of a
   document (`ux-core.md` section 1.4), and presses nothing under the
   fingers. It does nothing while a menu, a question, a name field, a
