@@ -664,14 +664,14 @@ fn what_left_the_sight_of_the_boxes_is_behind_the_link() {
     let of_guests = [
         "your display name and user ID with the host",
         "shows you their name",
-        "every branch, full history, and all attachments",
+        "every branch, full history, and all available attachments",
         "the host chooses what you can edit",
         "Everyone sees your name and open drafts",
         "history keeps your name on your changes",
         "you and the host may see each other's IP addresses",
     ];
     let of_hosts = [
-        "every branch, full history, and all attachments",
+        "every branch, full history, and all available attachments",
         "sees your open drafts",
         "Even viewers can keep their copy after you remove them or end the session",
     ];
@@ -1102,7 +1102,7 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         ),
         (
             Access::Edit,
-            "You can edit every shared branch of Shop, including Main.",
+            "You can edit every shared branch of Shop, including the main branch.",
         ),
     ] {
         let mut both = Joining::new("boxes-guest");

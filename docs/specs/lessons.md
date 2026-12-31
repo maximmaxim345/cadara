@@ -285,6 +285,9 @@ the card makes room (`lessons/around.rs`).
 
 ## 7. Texts
 
+The last card of a Part lesson explains autosave. Only the save status
+can say whether the latest changes are on disk.
+
 - The texts lie in `crates/cadara/assets/lessons/en.json`, by lesson and
   step, one for mouse and touchpad and, where tap for click is not enough,
   one for touch.
