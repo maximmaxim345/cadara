@@ -442,6 +442,62 @@ fn turn(viewport: &viewport::Viewport) {
 }
 
 #[test]
+fn more_fingers_cancel_a_sketch_drag_then_restore_the_view() {
+    use modeling_module::session_data::SessionChange;
+    use modeling_workspace::viewport::outbox::ViewRequest;
+
+    let (mut project, id) = plate(0);
+    let reg = modules::registry();
+    let view = project.create_view(&reg).unwrap();
+    let data = view.open_data_by_id::<ModelingModule>(id).unwrap();
+    let mut cb = ChangeBuilder::from(&data);
+    data.apply_session(SessionChange::EnterSketch(Uuid::from_u128(1)), &mut cb);
+    project.apply_changes(cb, &reg).unwrap();
+    let viewport = framed((project, id));
+    let corner = state(&viewport)
+        .view
+        .camera
+        .world_to_screen([60.0, 60.0, 0.0], VIEW)
+        .unwrap();
+    let moved = Point::new(corner.x - 50.0, corner.y + 35.0);
+    finger(&viewport, 1, corner, down);
+    finger(&viewport, 1, moved, to);
+    let dragging = state(&viewport);
+    assert!(dragging.tools.point_drag.is_some());
+    assert!(dragging.tools.drag_preview.iter().any(|(point, at)| {
+        *point == Uuid::from_u128(0x5000_0003) && *at != Point2D::new(60.0, 60.0)
+    }));
+
+    let second = Point::new(moved.x - 80.0, moved.y);
+    finger(&viewport, 2, second, down);
+    let cancelled = state(&viewport);
+    assert!(cancelled.tools.point_drag.is_none());
+    assert!(cancelled.tools.drag_preview.is_empty());
+    let start = &cancelled.view.camera;
+    let spread = Point::new(second.x - 90.0, second.y + 40.0);
+    // A two-finger frame starts once both fingers have reported their moves.
+    let moved = Point::new(moved.x + 20.0, moved.y);
+    finger(&viewport, 1, moved, to);
+    finger(&viewport, 2, spread, to);
+    let pinched = state(&viewport);
+    assert!(pinched.view.camera.view_height() < start.view_height());
+    assert_ne!(pinched.view.camera.pos, start.pos);
+
+    let third = Point::new(moved.x, moved.y + 60.0);
+    finger(&viewport, 3, third, down);
+    for (id, at) in [(1, moved), (2, spread), (3, third)] {
+        finger(&viewport, id, at, up);
+    }
+    let end = state(&viewport);
+    assert_eq!(&end.view.camera, start);
+    assert!(end.tools.drag_preview.is_empty());
+    assert!(!end
+        .outbox
+        .iter()
+        .any(|request| matches!(request, ViewRequest::SketchChange(..) | ViewRequest::Undo)));
+}
+
+#[test]
 fn nothing_stays_lit_once_the_last_finger_is_gone() {
     let viewport = framed_plate();
     let top = on_top(&viewport);
