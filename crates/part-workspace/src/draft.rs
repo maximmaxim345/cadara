@@ -13,7 +13,7 @@ use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChan
 use modeling_module::tool::inputs;
 use modeling_module::tool::kind::NewStep;
 use modeling_module::tool::last_sizes::StartSizes;
-use modeling_module::tool::{StepDialog, StepTool};
+use modeling_module::tool::{expressions, StepDialog, StepTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::collections::BTreeMap;
@@ -22,32 +22,18 @@ use workspace_kit::history::Cancelled;
 
 pub use modeling_module::tool::Batch as DraftBatch;
 
-/// Records `txs` in order into the draft, or into the part with what their sketch solves settle on.
-pub fn record_edits(
-    data: &project::DataView<modeling_module::ModelingModule>,
-    cb: &mut project::ChangeBuilder,
-    to_draft: bool,
-    txs: Vec<ModelingTransaction>,
-) {
-    let writes = modeling_module::tool::expressions::edits(data.persistent, to_draft, txs);
-    modeling_module::tool::record(writes, data, cb);
-}
-
 impl PartWorkspace {
     pub(crate) fn draft<'v>(cx: &ViewCx<'v>) -> Option<&'v Draft> {
         Self::session(cx).draft.as_ref()
     }
 
     pub(crate) fn drafting(cx: &ViewCx<'_>, step_id: Uuid) -> bool {
-        Self::draft(cx).is_some_and(|d| d.item.id == step_id)
+        Self::tool(cx).drafts(step_id)
     }
 
     /// The step as this session sees it: the draft version while drafting.
     pub(crate) fn step(cx: &ViewCx<'_>, step_id: Uuid) -> Option<Step> {
-        if let Some(draft) = Self::draft(cx).filter(|d| d.item.id == step_id) {
-            return Some(draft.item.clone());
-        }
-        Self::steps(cx).into_iter().find(|s| s.id == step_id)
+        Self::tool(cx).step(step_id).cloned()
     }
 
     /// Changes the draft's operation as its own undo step, recording one edit
@@ -325,7 +311,8 @@ impl PartWorkspace {
         let opening = drilled.map(|drilled| step.opening_edits(&drilled));
         self.open_draft(cx, StepTool::edit_draft(step));
         if let Some(opening) = opening {
-            Self::commit(cx, |data, cb| record_edits(data, cb, true, opening));
+            let writes = expressions::edits(Self::persistent(&cx.read()), true, opening);
+            Self::commit_writes(cx, writes);
             self.load_numbers();
         }
         if let Some(field) = picking {

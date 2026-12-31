@@ -41,6 +41,7 @@ use modeling_module::tool::chamfer;
 use modeling_module::tool::coil;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
+use modeling_module::tool::expressions;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::tool::hole::{self, HoleSwitch, HoleType};
 use modeling_module::tool::kind::Kind;
@@ -1213,11 +1214,8 @@ impl PartWorkspace {
             self.dialog.mode_turned = Some(before);
         }
         let edits = Self::tool(&cx.read()).edits(&operation);
-        Self::commit(cx, |data, cb| {
-            for edit in edits {
-                data.apply_session(SessionChange::EditDraft(edit), cb);
-            }
-        });
+        let writes = expressions::edits(Self::persistent(&cx.read()), true, edits);
+        Self::commit_writes(cx, writes);
         if self.accept_on_land.is_some() {
             self.accept_on_land = Self::draft(&cx.read()).map(|d| d.item.operation.clone());
         }

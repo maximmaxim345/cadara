@@ -414,6 +414,7 @@ impl StepTool<'_> {
             .map(|(_, expression)| expression.negated());
         Some((after, negated))
     }
+
     /// Runs the drafted Distance extrude the other way as part of the newest undo step.
     #[must_use]
     pub fn turned(&self) -> Writes {

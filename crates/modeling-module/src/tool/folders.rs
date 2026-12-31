@@ -1,11 +1,13 @@
 //! Edits of the folders in the Design tree and of the order of its rows
 //! (`docs/specs/design-panel.md`, Folders).
 
-use super::{words, Writes};
+use super::Writes;
 use crate::persistent_data::{ModelingTransaction, PersistentData, Reorder};
 use crate::session_data::{Rollback, SessionChange, SessionData};
 use std::ops::Range;
 use uuid::Uuid;
+
+texts::area!(words, "tree");
 
 /// Why a folder was not changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

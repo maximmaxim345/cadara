@@ -46,17 +46,11 @@ impl StepTool<'_> {
     /// step of its own, else in the part.
     #[must_use]
     pub fn edit_sketch(&self, step_id: Uuid, changes: Vec<SketchChange>) -> Writes {
-        let mut writes = Writes::new();
         let Some(step) = self.step(step_id) else {
-            return writes;
+            return Writes::new();
         };
-        let to_draft = self.drafts(step_id);
-        if to_draft {
-            writes.session(SessionChange::CheckpointDraft);
-        }
         let edits = edits(step, changes, vec![]);
-        writes.then(expressions::edits(self.persistent, to_draft, edits));
-        writes
+        expressions::undo_step(self.persistent, self.drafts(step_id), edits)
     }
 
     /// Puts the drafted sketch on `plane`, as an undo step of its own when it lay on another one.

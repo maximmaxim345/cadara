@@ -39,6 +39,17 @@ pub fn edits(data: &PersistentData, to_draft: bool, edits: Vec<ModelingTransacti
     writes
 }
 
+/// Writes `edits` like [`edits`], in the open draft as an undo step of their own.
+#[must_use]
+pub fn undo_step(data: &PersistentData, to_draft: bool, edits: Vec<ModelingTransaction>) -> Writes {
+    let mut writes = Writes::new();
+    if to_draft {
+        writes.session(SessionChange::CheckpointDraft);
+    }
+    writes.then(self::edits(data, to_draft, edits));
+    writes
+}
+
 /// Whether `typed` is the `stored` formula of an input of `unit` as a field in the units it was
 /// typed in shows it, reading `scope`.
 #[must_use]

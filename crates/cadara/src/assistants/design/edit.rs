@@ -20,6 +20,7 @@ use modeling_module::{
         ModelingChange, ModelingOperation,
     },
     persistent_data::{BuiltModel, Create, ModelingTransaction, PersistentData},
+    tool::parameters::ParameterTool,
 };
 use part_workspace::PartWorkspace;
 use project::{Change, ChangeBuilder, DataId};
@@ -150,7 +151,8 @@ pub fn parameter_edits(
         format!("{value} {unit}")
     };
     new.expression = Expression::new(text, new.expression.units);
-    let edits = part.settled(vec![ModelingTransaction::SetParameter(new)]);
+    let writes = ParameterTool::new(part, &[], None).save(Some(new), None);
+    let edits = writes.map_err(|_| Error::Denied)?.into_persistent();
     let mut next = part.clone();
     for edit in &edits {
         module::DataSection::apply(&mut next, edit.clone());

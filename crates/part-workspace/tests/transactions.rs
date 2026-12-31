@@ -1,33 +1,37 @@
 //! The workspace writes a part through the tools of `modeling_module::tool` alone. Its sources name
-//! a kind of transaction only where they read one, which this counts (`docs/architecture.md` section
+//! a kind of transaction only where they read one, which this checks (`docs/architecture.md` section
 //! 3.3, The step tool).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// The files that name transactions, how often, and why none of them builds one.
-const READS: [(&str, usize, &str); 3] = [
+/// The files that name transactions and why none of them builds one.
+const READS: [(&str, &str); 3] = [
     (
         "draft.rs",
-        1,
         "finds the change in the history that deleted a step",
     ),
     (
         "history.rs",
-        25,
         "names the changes Undo and Redo reach, for their tips",
     ),
     (
         "material_dialog.rs",
-        1,
         "names the bodies whose material a change set, for the tip of Undo",
     ),
 ];
 
-/// The places that write a transaction without the `Writes` of a tool.
-const DIRECT_WRITES: [(&str, usize, &str); 1] = [(
+/// What writes a transaction into the part or into the open draft.
+const WAYS: [&str; 4] = [
+    "apply_persistent",
+    "EditDraft",
+    "CheckpointDraft",
+    "record_edits",
+];
+
+/// The files that write a transaction without the `Writes` of a tool.
+const DIRECT_WRITES: [(&str, &str); 1] = [(
     "numbers.rs",
-    1,
     "the units of the assembly around an inline part, a change of the assembly",
 )];
 
@@ -105,25 +109,23 @@ fn kinds_named(text: &str) -> usize {
         .count()
 }
 
-fn counts(count: impl Fn(&str) -> usize) -> BTreeMap<String, usize> {
+/// The files whose text holds one of what `count` counts.
+fn files(count: impl Fn(&str) -> usize) -> BTreeSet<String> {
     sources()
         .into_iter()
-        .map(|(file, text)| (file, count(&text)))
-        .filter(|(_, count)| *count > 0)
+        .filter(|(_, text)| count(text) > 0)
+        .map(|(file, _)| file)
         .collect()
 }
 
-fn allowed(places: &[(&str, usize, &str)]) -> BTreeMap<String, usize> {
-    places
-        .iter()
-        .map(|(file, count, _)| ((*file).to_owned(), *count))
-        .collect()
+fn allowed(places: &[(&str, &str)]) -> BTreeSet<String> {
+    places.iter().map(|(file, _)| (*file).to_owned()).collect()
 }
 
 #[test]
 fn no_transaction_of_a_part_is_built_in_the_workspace() {
     assert_eq!(
-        counts(kinds_named),
+        files(kinds_named),
         allowed(&READS),
         "a change of a part is built by a tool of `modeling_module::tool`. A place that only reads \
          a transaction is added to `READS`"
@@ -133,7 +135,7 @@ fn no_transaction_of_a_part_is_built_in_the_workspace() {
 #[test]
 fn no_change_is_written_around_the_tools() {
     assert_eq!(
-        counts(|text| after(text, "apply_persistent").count()),
+        files(|text| { WAYS.into_iter().map(|way| after(text, way).count()).sum() }),
         allowed(&DIRECT_WRITES),
         "the `Writes` of a tool are committed whole. Another way is added to `DIRECT_WRITES`"
     );

@@ -105,8 +105,6 @@ use uuid::Uuid;
 /// What a step tool writes: steps to the part's log, drafts and the rest to the session.
 pub type Writes = module::tool::Writes<ModelingTransaction, SessionChange>;
 
-texts::area!(words, "tree");
-
 /// The name typed as `text`, `None` for one of spaces alone, which a rename leaves as it was.
 #[must_use]
 pub fn typed_name(text: &str) -> Option<&str> {
