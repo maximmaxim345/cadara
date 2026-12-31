@@ -1,6 +1,8 @@
 //! What the Construction switch and a typed radius do to a single curve of a sketch.
 
-use crate::operation::sketch::{axis_line, OwnedShape, Sketch, SketchChange, SketchConstraint};
+use crate::operation::sketch::{
+    axis_line, OwnedShape, Sketch, SketchChange, SketchConstraint, SketchEntity,
+};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -14,6 +16,31 @@ pub fn set_construction(sketch: &Sketch, curve: Uuid, construction: bool) -> Opt
         id: curve,
         construction,
     })
+}
+
+/// The curve `change` draws, `None` for changes adding none and for projections and texts.
+#[must_use]
+pub const fn drawn(change: &SketchChange) -> Option<Uuid> {
+    match change {
+        SketchChange::AddEntity {
+            entity: SketchEntity::Projected { .. } | SketchEntity::Text(_),
+            ..
+        } => None,
+        SketchChange::AddEntity { id, .. } => Some(*id),
+        _ => None,
+    }
+}
+
+/// Makes the curves that `changes` draw construction.
+#[must_use]
+pub fn drawn_as_construction(changes: &[SketchChange]) -> Vec<SketchChange> {
+    let drawn = changes.iter().filter_map(drawn);
+    drawn
+        .map(|id| SketchChange::SetConstruction {
+            id,
+            construction: true,
+        })
+        .collect()
 }
 
 /// Why a curve takes no radius.

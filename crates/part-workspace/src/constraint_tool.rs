@@ -4,6 +4,7 @@ use crate::glyphs::glyph_icon;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::Icon;
 use modeling_module::operation::sketch_spline::named_by_curves;
+use modeling_module::tool::sketch::keep;
 use modeling_module::tool::sketch_names::{
     collapse_notice, constraint_label, constraint_name, element_name,
 };
@@ -359,20 +360,13 @@ impl PartWorkspace {
         else {
             return;
         };
-        let Some((_, constraint)) = sketch
-            .constraints
-            .iter()
-            .find(|(i, _)| *i == id && sketch.is_automatic(id))
-        else {
+        let stored = sketch.constraints.iter().find(|(i, _)| *i == id);
+        let (Some((_, constraint)), Some(change)) = (stored, keep(&sketch, id)) else {
             return;
         };
         let constraint = named_by_curves(&sketch, constraint);
         self.notify(format!("{} kept", constraint_label(&constraint)));
-        Self::edit_sketch(
-            cx,
-            step_id,
-            vec![SketchChange::SetAutomatic { id, snapped: None }],
-        );
+        Self::edit_sketch(cx, step_id, vec![change]);
     }
 
     pub(crate) fn notify(&mut self, text: String) {

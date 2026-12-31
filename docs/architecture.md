@@ -1291,7 +1291,8 @@ check. Tests: `tests/part_tools.rs`,
 `crates/cadara/tests/part_commands.rs`, which makes each edit both ways and
 compares the transactions, and
 `crates/part-workspace/tests/transactions.rs`, which fails when the
-workspace builds one itself or writes the open draft without a tool.
+workspace builds one itself, or a change of a sketch, or writes the open
+draft without a tool.
 
 **The tools of a sketch.** What the tools that modify a sketch decide
 without the view are functions over a `Sketch`, one file per tool beside the
@@ -1306,6 +1307,12 @@ with a delete and how an edit names its losses). `sketch_names.rs` gives
 them the names of curves, patterns and constraints and holds the texts of
 `texts/en/sketch.ftl`. They read and change the values of the sub drafts and
 return `SketchChange`s, which `sketch_commit::solve_edit` solves. The
+drawing tools and drags of the view build theirs from the pointer
+(`crates/modeling-workspace/src/viewport/sketch_mode.rs`, `point_drag.rs`,
+`curve_drag.rs`), and `crates/modeling-workspace/tests/transactions.rs`
+names each file that does and why. What a command draws too lies in
+`src/operation/`: the outline of a slot in `sketch_slot.rs`, the sizes of a
+rectangle in `sketch_rectangle.rs`, a polygon in `sketch_polygon.rs`. The
 dialogs of the Part workspace add the picks of the view, the handles and the
 preview in the draft. The planners of `design-tools`
 (`src/sketch_edit/pattern.rs`, `corner.rs`, `modify.rs`, `text.rs` and
