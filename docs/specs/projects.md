@@ -287,7 +287,8 @@ document explorer.
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
   `Delete`. Deleting a folder lists how many documents it contains and
-  names the documents that use them.
+  names the documents that use them. A long warning scrolls above the
+  two buttons, which stay in view.
 - Every delete confirm of the Projects tab (a document, folder, inline
   part, project or collection) answers Enter with Delete and Esc with
   Cancel, like the Design tree's, and while it shows no key reaches the row

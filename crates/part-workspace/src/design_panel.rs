@@ -830,7 +830,9 @@ impl PartWorkspace {
             names(Self::persistent(cx).dependents(ids))
                 .map(|users| format!("{users} {them} and will show errors.")),
         );
-        let body = iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY);
+        let body =
+            icara::scrollable(iced::widget::text(question.join(" ")).size(icara::theme::TEXT_BODY))
+                .spacing(8.0);
         let footer = icara::dialog_footer(
             ("Cancel", Some(Message::Step(StepMessage::CancelDeleteStep))),
             (

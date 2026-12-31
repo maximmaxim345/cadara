@@ -1786,17 +1786,14 @@ pub fn delete_confirm<'a>(
     cancel: Message,
     delete: Message,
 ) -> iced::Element<'a, Message> {
-    let body = iced::widget::column![
-        iced::widget::text(question).size(icara::theme::TEXT_BODY),
-        iced::widget::row![
-            icara::pill_button(texts::common::common_cancel(), Some(cancel)),
-            icara::pill_button(crate::home::words::projects_delete(), Some(delete)),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12);
+    let body =
+        icara::scrollable(iced::widget::text(question).size(icara::theme::TEXT_BODY)).spacing(8.0);
+    let footer = icara::dialog_footer(
+        (texts::common::common_cancel(), Some(cancel)),
+        (crate::home::words::projects_delete(), Some(delete)),
+    );
     iced::widget::container(icara::shield(icara::dialog::modal(
-        icara::panel(crate::home::words::projects_delete_heading(), body).width(420),
+        icara::footed_panel(crate::home::words::projects_delete_heading(), body, footer).width(420),
     )))
     .center(iced::Length::Fill)
     .into()

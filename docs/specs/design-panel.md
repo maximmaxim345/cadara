@@ -268,7 +268,7 @@ Delete:
   the safety net). One undo entry for the whole deletion, multi-selection
   included. Several steps ask once, and only when a step outside the
   selection depends on one of them: "Delete 3 steps? Extrude 4 uses them
-  and will show errors."
+  and will show errors." A long warning scrolls above the buttons.
 - A step that acts on the body without naming it (a Subtract, a Hole, a
   Shell, a Fillet of the whole body) depends on the deletion when every step
   before it that makes a body goes or depends on it.
