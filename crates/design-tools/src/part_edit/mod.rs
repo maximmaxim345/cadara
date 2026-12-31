@@ -1,6 +1,8 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod combine_changes;
+mod datum;
 pub(crate) mod field;
+mod flat;
 mod parameters;
 mod pattern_changes;
 mod patterns;
@@ -29,7 +31,7 @@ use super::wire::{
     sketch_edit::Target,
 };
 use modeling_module::{
-    expression::{Expression, Units},
+    expression::{AngleUnit, Expression, LengthUnit, Units},
     number::{Input, Number, Unit},
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -49,10 +51,10 @@ use modeling_module::{
     session_data::SessionData,
     tool::{
         expressions, extrude,
-        folders::{self, RowMove},
+        folders::{self, MoveRefusal, RowMove},
         hole,
         kind::Kind,
-        revolve, steps, StepDialog, StepTool,
+        revolve, steps, units, StepDialog, StepTool, Writes,
     },
 };
 use module::{tool::Write, DataSection};
@@ -142,6 +144,28 @@ const fn unit(number: Number) -> wire::Unit {
         Unit::Turns => wire::Unit::Turns,
         Unit::Percent => wire::Unit::Percent,
     }
+}
+
+/// The units a command names.
+pub(crate) const fn shown_units(length: wire::LengthUnit, angle: wire::AngleUnit) -> Units {
+    Units {
+        length: match length {
+            wire::LengthUnit::Mm => LengthUnit::Millimeter,
+            wire::LengthUnit::Cm => LengthUnit::Centimeter,
+            wire::LengthUnit::M => LengthUnit::Meter,
+            wire::LengthUnit::In => LengthUnit::Inch,
+        },
+        angle: match angle {
+            wire::AngleUnit::Deg => AngleUnit::Degree,
+            wire::AngleUnit::Rad => AngleUnit::Radian,
+        },
+    }
+}
+
+/// The units a Part shows its numbers in, as a command names them.
+#[must_use]
+pub fn units_report(units: Units) -> Value {
+    json!({"length":units.suffix(Unit::Millimeter),"angle":units.suffix(Unit::Degree)})
 }
 
 const fn whole(model: &BuiltModel) -> Result<(), Error> {
@@ -354,6 +378,20 @@ fn numeric(
     Ok((s.id, writes))
 }
 
+/// Why a row of the Design tree cannot go where a command puts it.
+const ORDER: &str = texts::untranslated("A feature must follow the steps it uses.");
+
+fn move_row(part: &PersistentData, moved: RowMove) -> Result<Writes, Error> {
+    folders::move_row(part, &SessionData::default(), moved).map_err(|refusal| {
+        problem(match refusal {
+            MoveRefusal::Uses { .. } => ORDER,
+            MoveRefusal::FolderInFolder => texts::untranslated(
+                "A folder cannot go into another folder. Name its first step or one outside of it.",
+            ),
+        })
+    })
+}
+
 /// One edit of the Design tree through the tools the Part workspace calls. What a command asks for
 /// besides is narrower: it names each step it groups, none of them in a folder, and never puts a
 /// step before itself. Names are written as given, since the receipt of a command repeats them.
@@ -384,21 +422,49 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
                 Some(before) => position(get(before)?)?,
                 None => part.steps().len(),
             };
-            let refused = || {
-                problem(texts::untranslated(
-                    "A feature must follow the steps it uses.",
-                ))
-            };
             if position(id)? == to {
-                return Err(refused());
+                return Err(problem(ORDER));
             }
             let moved = RowMove {
                 row: id,
                 to,
                 folder: part.folder_around(to, to).map(|f| f.id),
             };
-            let writes = folders::move_row(part, &SessionData::default(), moved);
-            (id, writes.map_err(|_| refused())?)
+            (id, move_row(part, moved)?)
+        }
+        Edit::JoinFolder { step, folder } => {
+            let (step, folder) = (get(step)?, id(folder)?);
+            part.folder(folder).ok_or(Error::Stale)?;
+            let moved = folders::joining(part, step, folder).ok_or_else(|| {
+                problem(texts::untranslated(
+                    "The step is in this folder already, or the folder holds no steps.",
+                ))
+            })?;
+            (step, move_row(part, moved)?)
+        }
+        Edit::LeaveFolder { step } => {
+            let step = get(step)?;
+            let moved = folders::leaving(part, step)
+                .ok_or_else(|| problem(texts::untranslated("The step is in no folder.")))?;
+            (step, move_row(part, moved)?)
+        }
+        Edit::MoveFolder { folder, before } => {
+            let folder = id(folder)?;
+            let to = match before {
+                Some(before) => position(get(before)?)?,
+                None => part.steps().len(),
+            };
+            folders::row_places(part, folder).ok_or(Error::Stale)?;
+            let moved = RowMove {
+                row: folder,
+                to,
+                folder: part.folder_around(to, to).map(|f| f.id),
+            };
+            let writes = move_row(part, moved)?;
+            if writes.iter().next().is_none() {
+                return Err(problem(texts::untranslated("The folder is there already.")));
+            }
+            (folder, writes)
         }
         Edit::Group { steps, name } => {
             let steps = steps.iter().map(get).collect::<Result<Vec<_>, _>>()?;
@@ -432,6 +498,8 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
 ///
 /// # Errors
 /// Reject stale or ambiguous targets, malformed units, invalid changes and no-ops.
+///
+/// The returned ID is nil for a command on the Part itself.
 pub fn plan(
     part: &PersistentData,
     model: &BuiltModel,
@@ -442,6 +510,23 @@ pub fn plan(
         return Err(Error::Invalid);
     }
     plan_with_regions(part, model, edit, seed, RegionSelection::All)
+}
+
+/// The writes of one edit with its object and reply, once they keep to what a Part may hold.
+fn checked(
+    part: &PersistentData,
+    model: &BuiltModel,
+    (id, writes, result): (Uuid, Vec<Tx>, Value),
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let mut next = part.clone();
+    for tx in &writes {
+        next.apply(tx.clone());
+    }
+    placements::check(part, &next, &[], Some(model))?;
+    if next == *part {
+        return Err(Error::Invalid);
+    }
+    Ok((writes, id, result))
 }
 
 fn plan_with_regions(
@@ -480,16 +565,29 @@ fn plan_with_regions(
             report = Some(result);
             (id, writes)
         }
+        Edit::Datum { .. } | Edit::EditDatum { .. } => {
+            let (id, writes, result) =
+                datum::plan(part, &datum::Inputs::without_picks(model), edit, seed)?;
+            report = Some(result);
+            (id, writes)
+        }
+        Edit::SetFlatPattern { .. } => {
+            let (id, writes, result) = flat::edit(part, model, edit, None)?;
+            report = Some(result);
+            (id, writes)
+        }
+        Edit::SetUnits { length, angle } => {
+            let shown = shown_units(*length, *angle);
+            if part.units() == shown {
+                return Err(problem(texts::untranslated(
+                    "The part shows its numbers in these units already.",
+                )));
+            }
+            report = Some(json!({ "shown_units": units_report(shown) }));
+            (Uuid::nil(), units::switch(shown).into_persistent())
+        }
         _ => tree(part, edit, seed)?,
     };
-    let mut next = part.clone();
-    for tx in &writes {
-        next.apply(tx.clone());
-    }
-    placements::check(part, &next, &[], Some(model))?;
-    if next == *part {
-        return Err(Error::Invalid);
-    }
     let result = report.unwrap_or_else(|| json!({"object":id}));
-    Ok((writes, id, result))
+    checked(part, model, (id, writes, result))
 }

@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 27),
+        ("part_edit", schema::part(), 34),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 28),
     ] {
@@ -1052,5 +1052,131 @@ fn texts_have_printable_letters_and_named_fonts() {
             ("stands", json!("under")),
             ("turned", json!(true)),
         ],
+    );
+}
+
+#[test]
+fn a_datum_takes_the_inputs_and_the_number_of_its_kind() {
+    let (document, snapshot, step) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind: &str| {
+        json!({"kind":"pick","pick":{"kind":kind,"id":Uuid::new_v4(),"snapshot":snapshot,
+            "document":document,"path":[]}})
+    };
+    let plane = || json!({"kind":"plane","plane":"xy"});
+    let axis = || json!({"kind":"axis","axis":"x"});
+    let datum = || json!({"kind":"datum","step":{"ref":"base"}});
+    let item = || json!({"kind":"sketch_item","sketch":step,"item":{"ref":"corner"}});
+    let check = |kind: &str, inputs: Value, more: Value, new: bool, changed: bool| {
+        for (action, valid) in [("datum", new), ("edit_datum", changed)] {
+            let mut edit = json!({"action":action,"kind":kind,"inputs":inputs});
+            if action == "datum" {
+                edit["name"] = json!("Guide");
+            } else {
+                edit["step"] = json!(step);
+            }
+            let more = more.as_object().unwrap().clone();
+            edit.as_object_mut().unwrap().extend(more);
+            check_operation(
+                &json!({"op":"part_edit","document":document,"edit":edit}),
+                valid,
+            );
+        }
+    };
+    let none = || json!({});
+    for (kind, inputs, more) in [
+        (
+            "offset_plane",
+            json!([pick("face")]),
+            json!({"offset_mm":0}),
+        ),
+        (
+            "angle_plane",
+            json!([plane(), pick("edge")]),
+            json!({"angle_deg":-360}),
+        ),
+        ("midway_plane", json!([datum(), plane()]), none()),
+        (
+            "points_plane",
+            json!([pick("vertex"), pick("edge"), item()]),
+            json!({"flip":true}),
+        ),
+        (
+            "line_and_point_plane",
+            json!([axis(), datum()]),
+            json!({"flip":true}),
+        ),
+        (
+            "tangent_plane",
+            json!([pick("face")]),
+            json!({"angle_deg":0,"flip":true}),
+        ),
+        (
+            "tangent_plane",
+            json!([pick("face"), plane()]),
+            json!({"angle_deg":90}),
+        ),
+        ("line_axis", json!([item()]), json!({"flip":true})),
+        ("points_axis", json!([datum(), item()]), none()),
+        (
+            "planes_axis",
+            json!([plane(), pick("face")]),
+            json!({"flip":true}),
+        ),
+        ("point", json!([pick("edge")]), none()),
+        ("lines_point", json!([axis(), pick("face")]), none()),
+        ("line_and_plane_point", json!([axis(), plane()]), none()),
+    ] {
+        check(kind, inputs, more, true, true);
+    }
+    // Only a datum that is there has a number to keep.
+    check("offset_plane", json!([plane()]), none(), false, true);
+    for (kind, inputs, more) in [
+        ("offset_plane", json!([axis()]), json!({"offset_mm":1})),
+        ("offset_plane", json!([plane()]), json!({"offset_mm":null})),
+        (
+            "offset_plane",
+            json!([plane()]),
+            json!({"offset_mm":1_000_001}),
+        ),
+        (
+            "offset_plane",
+            json!([plane()]),
+            json!({"offset_mm":1,"angle_deg":1}),
+        ),
+        (
+            "offset_plane",
+            json!([plane()]),
+            json!({"offset_mm":1,"flip":true}),
+        ),
+        ("offset_plane", json!([]), json!({"offset_mm":1})),
+        (
+            "angle_plane",
+            json!([axis(), plane()]),
+            json!({"angle_deg":1}),
+        ),
+        (
+            "angle_plane",
+            json!([plane(), axis()]),
+            json!({"angle_deg":361}),
+        ),
+        ("tangent_plane", json!([plane()]), json!({"angle_deg":0})),
+        ("point", json!([pick("face")]), none()),
+        ("point", json!([pick("body")]), none()),
+        ("point", json!([plane()]), none()),
+        ("points_axis", json!([item()]), none()),
+        ("points_axis", json!([item(), item(), item()]), none()),
+        ("circle", json!([item()]), none()),
+    ] {
+        check(kind, inputs, more, false, false);
+    }
+    // Picks of one moment only.
+    let mut other = pick("vertex");
+    other["pick"]["snapshot"] = json!(Uuid::new_v4());
+    check(
+        "points_axis",
+        json!([pick("vertex"), other]),
+        none(),
+        false,
+        false,
     );
 }

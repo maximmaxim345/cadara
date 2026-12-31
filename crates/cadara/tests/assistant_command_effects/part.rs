@@ -7,9 +7,11 @@ use super::{
 };
 use modeling_module::{
     body::BodyId,
-    expression::{Expression, Parameter, Units},
+    expression::{Expression, LengthUnit, Parameter, Units},
+    flat_pattern::{BendAllowance, KFactor},
     number::{Input, Number},
     operation::{
+        datum::DatumChange,
         extrude::{ExtrudeChange, ExtrudeMode},
         shell::Shell,
         sketch::{Plane, Point2D, Sketch, SketchChange, SketchPlane, SketchPoint},
@@ -71,6 +73,10 @@ pub const SMUGGLED: &[&str] = &[
     "the opposite switch",
     "another place in the timeline",
     "another folder of steps",
+    "another unit",
+    "another K factor",
+    "a flat pattern of another body",
+    "another offset",
 ];
 
 fn part(view: &ProjectView, data: DataId) -> &PersistentData {
@@ -376,6 +382,26 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                 other.folder = Some(FOLDER);
                 add("another place in the timeline", Tx::Reorder(other));
             }
+            Tx::MoveFolder { id, before, steps } => {
+                add(
+                    "another place in the timeline",
+                    Tx::MoveFolder {
+                        id,
+                        before: Some(BAR),
+                        steps: steps.clone(),
+                    },
+                );
+                let mut more = steps;
+                more.push(BAR);
+                add(
+                    "another folder of steps",
+                    Tx::MoveFolder {
+                        id,
+                        before,
+                        steps: more,
+                    },
+                );
+            }
             Tx::Group { id, name, steps } => {
                 let mut more = steps.clone();
                 more.push(BAR);
@@ -396,6 +422,41 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                     },
                 );
             }
+            Tx::SetFlatPattern { body, pattern } => {
+                let mut other = pattern.clone().unwrap_or_default();
+                other.bend = BendAllowance::KFactor(KFactor::new(0.9).unwrap());
+                add(
+                    "another K factor",
+                    Tx::SetFlatPattern {
+                        body: body.clone(),
+                        pattern: Some(other),
+                    },
+                );
+                add(
+                    "a flat pattern of another body",
+                    Tx::SetFlatPattern {
+                        body: BodyId { step: BAR, ..body },
+                        pattern,
+                    },
+                );
+            }
+            Tx::Edit {
+                step_id,
+                change: ModelingChange::Datum(_),
+            } => add(
+                "another offset",
+                Tx::Edit {
+                    step_id,
+                    change: ModelingChange::Datum(DatumChange::SetOffset(77.)),
+                },
+            ),
+            Tx::SetUnits(units) => add(
+                "another unit",
+                Tx::SetUnits(Units {
+                    length: LengthUnit::Meter,
+                    ..units
+                }),
+            ),
             _ => {}
         }
     }
@@ -553,6 +614,24 @@ pub fn run() -> Bench {
     }
 
     let doc = next(b);
+    let corner = b.pick(doc, &[], SubshapeKind::Vertex);
+    edit(
+        b,
+        doc,
+        json!({"action":"datum","name":"Corner","kind":"point","inputs":[{"kind":"pick","pick":corner}]}),
+    );
+    let guide = edit(
+        b,
+        doc,
+        json!({"action":"datum","name":"Guide","kind":"offset_plane","inputs":[{"kind":"plane","plane":"xy"}],"offset_mm":3}),
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"edit_datum","step":guide,"kind":"offset_plane","inputs":[{"kind":"plane","plane":"xz"}],"offset_mm":4}),
+    );
+
+    let doc = next(b);
     let block = body(b, doc, [20., 20.]);
     timeline(b, doc, block);
     parameters(b, doc);
@@ -571,11 +650,17 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"expression","step":block,"field":"depth","unit":"mm","expression":"2 * 3 mm"}),
         json!({"action":"rename","step":block,"name":"Base"}),
         json!({"action":"rename_folder","folder":folder,"name":"Start"}),
+        json!({"action":"leave_folder","step":first}),
+        json!({"action":"join_folder","step":first,"folder":folder}),
+        json!({"action":"move_folder","folder":folder}),
+        json!({"action":"move_folder","folder":folder,"before":block}),
         json!({"action":"ungroup","folder":folder}),
         json!({"action":"suppress","step":block,"suppressed":true}),
         json!({"action":"suppress","step":block,"suppressed":false}),
         json!({"action":"reorder","step":first}),
         json!({"action":"reorder","step":first,"before":block}),
+        json!({"action":"set_flat_pattern","body_step":block,"k_factor":0.3}),
+        json!({"action":"set_units","length":"in","angle":"rad"}),
         json!({"action":"remove","step":block}),
     ] {
         b.run("part_edit", doc, edit);

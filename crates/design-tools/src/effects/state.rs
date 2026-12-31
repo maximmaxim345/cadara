@@ -16,8 +16,10 @@ use drawing_module::{
     ViewChange,
 };
 use modeling_module::{
+    flat_pattern::BendAllowance,
     number::Input,
     operation::{
+        datum::DatumChange,
         sketch::{Sketch, SketchChange},
         sketch_text::TextChange,
         ModelingChange, ModelingOperation,
@@ -124,6 +126,11 @@ impl State {
         match self {
             Self::Part { data: part, .. } => match (write.within, write.item) {
                 (Some(step), item) => sketch(part, step).is_some_and(|s| in_sketch(s, item, id)),
+                (None, Item::Part) => id.is_nil(),
+                (None, Item::Body) => {
+                    part.steps().iter().any(|s| s.id == id)
+                        || part.flat_patterns().iter().any(|(body, _)| body.step == id)
+                }
                 (None, Item::Step) => part.steps().iter().any(|s| s.id == id),
                 (None, Item::Folder) => part.folder(id).is_some(),
                 (None, Item::Parameter) => part.parameters().iter().any(|p| p.id == id),
@@ -285,6 +292,13 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
             step_id,
             change: ModelingChange::Sketch(change),
         } => sketch_write(part, *step_id, change)?,
+        Tx::Edit {
+            step_id,
+            change: ModelingChange::Datum(DatumChange::SetOffset(offset)),
+        } => {
+            let write = edit(Item::Step, Field::PlaneOffset, *step_id);
+            write.value(Value::Length(offset.to_bits()))
+        }
         Tx::Edit { step_id, change } => {
             let kind = StepKind::of_change(change)?;
             edit(Item::Step, Field::Inputs(kind), *step_id)
@@ -332,14 +346,29 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
             edit(Item::Folder, Field::Name, *id).value(Value::Text(new_name.clone()))
         }
         Tx::Ungroup { id, .. } => write(Action::Remove, Item::Folder, *id),
-        // Names and materials of bodies, the units, repairs, flat patterns,
-        // moves of whole folders and a step put elsewhere have no command.
+        Tx::SetUnits(units) => {
+            edit(Item::Part, Field::Units, Uuid::nil()).value(Value::Units(*units))
+        }
+        // It takes along other steps only when they are not the ones it holds.
+        Tx::MoveFolder { id, before, steps }
+            if part.folder(*id).is_some_and(|f| f.steps == *steps) =>
+        {
+            write(Action::Reorder, Item::Folder, *id).value(Value::Order {
+                before: *before,
+                folder: None,
+            })
+        }
+        Tx::SetFlatPattern { body, pattern } => {
+            let BendAllowance::KFactor(share) =
+                (pattern.as_ref()).map_or_else(BendAllowance::default, |pattern| pattern.bend);
+            edit(Item::Body, Field::FlatPattern, body.step).value(Value::KFactor(share))
+        }
+        // Names and materials of bodies, repairs and a step
+        // put elsewhere have no command.
         Tx::Create(_)
         | Tx::RenameBody(_)
         | Tx::SetBodyMaterial(_)
-        | Tx::SetUnits(_)
         | Tx::ReplaceReferences { .. }
-        | Tx::SetFlatPattern { .. }
         | Tx::MoveFolder { .. } => return None,
     })
 }

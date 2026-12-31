@@ -610,7 +610,18 @@ pub(super) fn part<'a>(
         | P::MarkPieces { step_id, .. }
         | P::Suppress { step_id, .. } => unchanged(*step_id),
         P::Delete(d) => unchanged(d.id),
-        P::SetUnits(_) => true,
+        // The base face and the body can be of a step the batch made.
+        P::SetFlatPattern { body, pattern } => {
+            let saved = |part: &PersistentData| {
+                let mut entries = part.flat_patterns().iter();
+                entries.find(|(id, _)| id == body).cloned()
+            };
+            let base = pattern.as_ref().and_then(|pattern| pattern.base.as_ref());
+            saved(old) == saved(written)
+                && unchanged(body.step)
+                && base.is_none_or(|face| unchanged(face.name.step))
+        }
+        P::SetUnits(_) => old.units() == written.units(),
         _ => false,
     }
 }

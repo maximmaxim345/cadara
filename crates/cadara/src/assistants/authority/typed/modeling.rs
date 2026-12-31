@@ -24,6 +24,7 @@ use modeling_module::{
         ModelingChange, ModelingOperation as Feature,
     },
     persistent_data::{Create, PersistentData},
+    tool::datum,
 };
 use module::DataSection;
 use project::DataId;
@@ -377,6 +378,7 @@ pub(super) fn solid(c: &Create) -> bool {
                 && (0.001..=1000.).contains(&s.factor)
                 && s.factor.to_bits() != 1f64.to_bits()
         }
+        Feature::Datum(d) => datum::missing(d).is_none(),
         _ => false,
     }
 }
@@ -404,7 +406,12 @@ pub(super) fn matches(
         // All into a subset or substitute a different valid pick or probe.
         Operation::PartEdit {
             document,
-            edit: edit @ (PartEdit::Extrude { .. } | PartEdit::Revolve { .. }),
+            edit:
+                edit @ (PartEdit::Extrude { .. }
+                | PartEdit::Revolve { .. }
+                | PartEdit::Datum { .. }
+                | PartEdit::EditDatum { .. }
+                | PartEdit::SetFlatPattern { .. }),
             ..
         } => {
             if edit.selections().is_empty() {

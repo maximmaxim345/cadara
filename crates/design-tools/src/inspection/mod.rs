@@ -11,7 +11,7 @@ use assembly_module::{host_of, AssemblyModule};
 use model_cache::ModelCache;
 use modeling_module::{
     occurrence::CopyOf,
-    persistent_data::{BuiltModel, PersistentData},
+    persistent_data::{BuiltModel, PersistentData, Step},
     step_error::{StepError, StepNote, StepWarning},
     ModelingModule,
 };
@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use modeling_module::{inputs::ProjectInputs, session_data::Rollback};
 pub use topology::exact_subshape;
+pub(crate) use topology::same_name;
 pub use topology::{Datum, Item, Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,6 +169,20 @@ fn page<T>(rows: impl Iterator<Item = T>, offset: usize) -> (Vec<T>, Option<usiz
     (items, next)
 }
 
+/// A page of steps that build on one step, and where the next page starts.
+pub type Dependents<'a> = (Vec<(Uuid, &'a str, bool)>, Option<usize>);
+
+/// The steps `step` reads directly.
+fn inputs(step: &Step) -> Vec<Uuid> {
+    let mut ids = step.operation.referenced_steps();
+    ids.extend(step.operation.read_sketches());
+    ids.extend(step.operation.bodies().iter().map(|body| body.step));
+    ids.retain(|id| !id.is_nil());
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// One model in its local frame. Construct a fresh one at each use in a batch.
 pub struct Inspection<'a> {
     view: &'a ProjectView,
@@ -288,6 +303,27 @@ impl<'a> Inspection<'a> {
         )
     }
 
+    /// The active steps that build on `step`, in timeline order, each with its name and whether it
+    /// reads `step` itself. The others read one of those.
+    ///
+    /// # Errors
+    /// The Part does not hold the step.
+    pub fn dependents(&self, step: Uuid, offset: usize) -> Result<Dependents<'_>, LookupError> {
+        let part = self.part().ok_or(Stale)?;
+        let steps = part.steps();
+        let held = steps.iter().any(|s| s.id == step);
+        let affected = if held {
+            part.dependents(&[step])
+        } else {
+            return Err(Stale);
+        };
+        let rows = steps
+            .iter()
+            .filter(|s| affected.contains(&s.id))
+            .map(|s| (s.id, s.name.as_str(), inputs(s).contains(&step)));
+        Ok(page(rows, offset))
+    }
+
     /// Direct consumer and input IDs in the inspected portion of the timeline.
     pub fn dependencies(&self, offset: usize) -> (Vec<(Uuid, Uuid)>, Option<usize>) {
         let edges = self
@@ -295,15 +331,7 @@ impl<'a> Inspection<'a> {
             .into_iter()
             .flat_map(PersistentData::steps)
             .take_while(|step| self.context.stage != Stage::Before(step.id))
-            .flat_map(|step| {
-                let mut ids = step.operation.referenced_steps();
-                ids.extend(step.operation.read_sketches());
-                ids.extend(step.operation.bodies().iter().map(|body| body.step));
-                ids.retain(|id| !id.is_nil());
-                ids.sort_unstable();
-                ids.dedup();
-                ids.into_iter().map(move |id| (step.id, id))
-            });
+            .flat_map(|step| inputs(step).into_iter().map(move |id| (step.id, id)));
         page(edges, offset)
     }
 

@@ -92,6 +92,9 @@ fn permitted(change: &Change) -> bool {
             | Part::Group { .. }
             | Part::Ungroup { .. }
             | Part::RenameFolder { .. }
+            | Part::MoveFolder { .. }
+            | Part::SetUnits(_)
+            | Part::SetFlatPattern { .. }
             | Part::MarkPieces { .. } => true,
             _ => false,
         };
@@ -264,7 +267,10 @@ fn proven(
             | PartEdit::Mirror { .. }
             | PartEdit::Combine { .. }
             | PartEdit::Move { .. }
-            | PartEdit::Scale { .. } => {
+            | PartEdit::Scale { .. }
+            | PartEdit::Datum { .. }
+            | PartEdit::EditDatum { .. }
+            | PartEdit::SetFlatPattern { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }
@@ -286,7 +292,11 @@ fn proven(
             | PartEdit::Reorder { .. }
             | PartEdit::Group { .. }
             | PartEdit::Ungroup { .. }
-            | PartEdit::RenameFolder { .. } => true,
+            | PartEdit::RenameFolder { .. }
+            | PartEdit::JoinFolder { .. }
+            | PartEdit::LeaveFolder { .. }
+            | PartEdit::MoveFolder { .. }
+            | PartEdit::SetUnits { .. } => true,
         },
         Operation::DrawingEdit { edit, .. } => match edit {
             DrawingEdit::StartSheet { .. }

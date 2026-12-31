@@ -399,6 +399,12 @@ impl PersistentData {
         entry_of(&self.flat_patterns, model, id).map(|(body, pattern)| (body, pattern))
     }
 
+    /// The flat pattern of each body one was saved for, also of bodies not in the model now.
+    #[must_use]
+    pub fn flat_patterns(&self) -> &[(BodyId, FlatPattern)] {
+        &self.flat_patterns
+    }
+
     /// The flat pattern stored under exactly `id`.
     pub(crate) fn stored_flat_pattern(&self, id: &BodyId) -> Option<&FlatPattern> {
         let stored = self.flat_patterns.iter().find(|(body, _)| body == id);
@@ -484,6 +490,32 @@ impl PersistentData {
                 })
             })
             .collect()
+    }
+
+    /// Whether `other` holds the same, in whatever order bodies were laid flat. A changed flat
+    /// pattern goes to the end of its list, so that order only tells which came last.
+    #[must_use]
+    pub fn same_by_body(&self, other: &Self) -> bool {
+        // No body has two entries in the list.
+        fn alike(entries: &[(BodyId, FlatPattern)], others: &[(BodyId, FlatPattern)]) -> bool {
+            entries.len() == others.len() && entries.iter().all(|entry| others.contains(entry))
+        }
+        let Self {
+            steps,
+            body_names,
+            body_materials,
+            parameters,
+            units,
+            flat_patterns,
+            folders,
+        } = self;
+        alike(flat_patterns, &other.flat_patterns)
+            && *body_names == other.body_names
+            && *body_materials == other.body_materials
+            && *steps == other.steps
+            && *parameters == other.parameters
+            && *units == other.units
+            && *folders == other.folders
     }
 
     /// The names the user gave bodies, by the id each had then.

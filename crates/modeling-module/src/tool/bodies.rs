@@ -6,6 +6,8 @@ use crate::body::{Body, BodyId};
 use crate::built_model::BuiltModel;
 use crate::flat_pattern::FlatPattern;
 use crate::persistent_data::{ModelingTransaction, PersistentData, RenameBody};
+use crate::topo::name::TopoRef;
+use occara::shape::{Face, Shape};
 
 /// The name the body `id` of `model` shows: the one given to it, else its default name.
 #[must_use]
@@ -36,6 +38,28 @@ pub fn rename(
         }));
     }
     writes
+}
+
+/// The face of the body `shape` of `model` that the base face `base` of a flat pattern stands for,
+/// also one that took its place. `None` when it is gone or on another body.
+#[must_use]
+pub fn base_face(model: &BuiltModel, shape: &Shape, base: &TopoRef) -> Option<Face> {
+    let found = model.names.resolve_single(base)?;
+    let mut faces = shape.faces();
+    let held = faces.any(|face| Shape::from_face(&face).is_same(found));
+    held.then(|| found.as_face()).flatten()
+}
+
+/// What found the base face `base` of a flat pattern in `model`, its neighbors or its position, when
+/// its name is gone. `None` for a face that still has its name.
+#[must_use]
+pub fn base_repaired_by(model: &BuiltModel, base: &TopoRef) -> Option<&'static str> {
+    let names = &model.names;
+    if names.repaired_by_neighbors(base) {
+        Some("neighbors")
+    } else {
+        names.found_by_fingerprint(base).then_some("position")
+    }
 }
 
 /// Lays the body `id` of `model` flat as `pattern` from now on, nothing when it already is.

@@ -3,6 +3,7 @@
 use super::{batch, Error, Operation, Uuid};
 use desktop_mcp::policy::{
     assembly_edit::Edit as A,
+    datum::DatumInput,
     drawing_edit::Edit as D,
     part_edit::{Edit as P, SweepProfile},
     sketch_edit::{Edit as S, Target},
@@ -29,7 +30,7 @@ enum Kind {
     Removed,
 }
 
-fn part(edit: &P, seed: Uuid) -> Option<(Uuid, Kind)> {
+fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         P::Extrude { .. }
         | P::LinearPattern { .. }
@@ -44,21 +45,30 @@ fn part(edit: &P, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::ThroughHole { .. }
         | P::Fillet { .. }
         | P::Chamfer { .. }
-        | P::Shell { .. } => (seed, Kind::Step),
+        | P::Shell { .. }
+        | P::Datum { .. } => (seed, Kind::Step),
         P::Number { step, .. }
         | P::Expression { step, .. }
         | P::Rename { step, .. }
         | P::Suppress { step, .. }
-        | P::Reorder { step, .. } => (step.id()?, Kind::Step),
+        | P::Reorder { step, .. }
+        | P::JoinFolder { step, .. }
+        | P::EditDatum { step, .. }
+        | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),
         P::AddParameter { .. } => (seed, Kind::Parameter),
         P::Ungroup { folder } => (folder.id()?, Kind::Removed),
-        P::RenameFolder { folder, .. } => (folder.id()?, Kind::Folder),
+        P::RenameFolder { folder, .. } | P::MoveFolder { folder, .. } => {
+            (folder.id()?, Kind::Folder)
+        }
         P::EditParameter { parameter, .. } | P::RenameParameter { parameter, .. } => {
             (parameter.id()?, Kind::Parameter)
         }
         P::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
+        P::SetFlatPattern { body_step, .. } => (body_step.id()?, Kind::Step),
+        // The Part itself, which no later command names by an alias.
+        P::SetUnits { .. } => (document, Kind::Removed),
     })
 }
 
@@ -217,7 +227,7 @@ fn drawing(edit: &D, seed: Uuid) -> Option<(Uuid, Kind)> {
 
 fn output(op: &Operation, seed: Uuid) -> Option<(Uuid, Kind)> {
     match op {
-        Operation::PartEdit { edit, .. } => part(edit, seed),
+        Operation::PartEdit { document, edit, .. } => part(edit, *document, seed),
         Operation::AssemblyEdit { edit, .. } => assembly(edit, seed),
         Operation::SketchEdit { edit, .. } => sketch(edit, seed),
         Operation::DrawingEdit { edit, .. } => drawing(edit, seed),
@@ -248,6 +258,17 @@ impl Aliases {
             Target::Id(id) => Some(*id),
             Target::Named { alias } => self.named(alias, expected),
         }
+    }
+
+    // A line or point of a sketch belongs to the sketch named with it.
+    fn datum_inputs(&self, inputs: &[DatumInput]) -> bool {
+        inputs.iter().all(|input| match input {
+            DatumInput::Plane { .. } | DatumInput::Axis { .. } | DatumInput::Pick { .. } => true,
+            DatumInput::Datum { step } => self.id(step, Kind::Step).is_some(),
+            DatumInput::SketchItem { sketch, item } => self
+                .id(sketch, Kind::Step)
+                .is_some_and(|sketch| self.id(item, Kind::Geometry(sketch)).is_some()),
+        })
     }
 
     fn sketch_inputs(&self, edit: &S) -> bool {
@@ -414,6 +435,26 @@ impl Aliases {
                         SweepProfile::Round { .. } => true,
                         SweepProfile::Sketch { sketch } => self.id(sketch, Kind::Step).is_some(),
                     }
+            }
+            Operation::PartEdit {
+                edit: P::Datum { inputs, .. },
+                ..
+            } => self.datum_inputs(inputs),
+            Operation::PartEdit {
+                edit: P::EditDatum { step, inputs, .. },
+                ..
+            } => self.id(step, Kind::Step).is_some() && self.datum_inputs(inputs),
+            // These name a step and a folder.
+            Operation::PartEdit {
+                edit: P::JoinFolder { step, folder },
+                ..
+            } => self.id(step, Kind::Step).is_some() && self.id(folder, Kind::Folder).is_some(),
+            Operation::PartEdit {
+                edit: P::MoveFolder { folder, before },
+                ..
+            } => {
+                let step = |before| self.id(before, Kind::Step).is_some();
+                self.id(folder, Kind::Folder).is_some() && before.as_ref().is_none_or(step)
             }
             Operation::PartEdit { edit, .. } => {
                 let kind = match edit {

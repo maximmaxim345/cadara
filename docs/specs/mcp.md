@@ -513,6 +513,9 @@ Use the returned `snapshot` for the next page of the same query, passing
 - List `bodies`, `faces`, `edges`, `vertices` or `datums`. Use `regions` with
   the `sketch` step ID to find closed profiles. Use `dependencies`, `lost`
   and `diagnostics` to investigate broken references and build failures.
+  Before you `remove` a step, read `dependents` with its `step` ID. It lists
+  the active steps that build on it, `direct` for those that read it
+  themselves. Suppressed steps are not listed.
   Each region has an interior point in sketch coordinates
   (`probe_sketch_mm`) and a count of `holes`. The point can be off center.
   Match these against the sketch before choosing an area.
@@ -549,9 +552,27 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns and edit feature numbers, formulas, parameters and folders |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units and flat patterns |
 | `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
+
+A `datum` makes a plane, an axis or a point from the ordered `inputs` of its
+`kind`. An input is an origin plane or axis, an earlier datum, a line or
+point of a sketch, or a pick from `geometry`. A new plane faces up and a new
+axis runs up where the inputs leave that open, through two points from the
+first to the second. `edit_datum` names all inputs anew. It keeps the way the
+datum faced or ran, and an offset or angle you leave out stays with its
+formula. `flip` turns it around in both. Read where it lies with `geometry`
+and the query `datums`.
+
+A datum sees the Part before the steps after it, while `geometry` shows the
+finished one. So `edit_datum` refuses a pick that a later step makes, moves or
+changes, and leaves the datum as it was. Pick geometry that stays in place,
+`reorder` the datum behind that step or make a new datum.
+
+`set_flat_pattern` lists under `warnings` what to check before cutting.
+`base_face_repaired` says that the saved base face is gone and one like it
+stands in for it, as the Flat pattern dialog says too.
 
 For a rectangular pocket, create a sketch named `pocket` with `as` and
 use this edit in the next `sketch_edit` operation. Here the Part already

@@ -191,6 +191,8 @@ impl Trial<'_> {
                     return Err(Error::Stale);
                 }
                 let (writes, id, result) = self.plan_part(&current, (doc, data), &op, seed)?;
+                // A setting of the Part has no item of its own.
+                let id = if id.is_nil() { doc } else { id };
                 Step {
                     writes: writes
                         .into_iter()
@@ -249,18 +251,22 @@ impl Trial<'_> {
         }
         // Check the concrete targets while the same intermediate view is live.
         check(&current, &op, next.id, &next.writes)?;
-        let mut cb = ChangeBuilder::from(current.as_ref());
-        for write in &next.writes {
-            cb.push(write.clone());
-        }
-        self.project
-            .apply_changes(cb, self.registry)
-            .map_err(|_| Error::Failed)?;
+        self.apply(&current, &next.writes)?;
         self.check_feature(&op, next.id)?;
         if let Some(name) = name {
             self.aliases.insert(name, (doc, next.id));
         }
         Ok(next)
+    }
+
+    fn apply(&mut self, view: &ProjectView, writes: &[Change]) -> Result<(), Error> {
+        let mut cb = ChangeBuilder::from(view);
+        for write in writes {
+            cb.push(write.clone());
+        }
+        self.project
+            .apply_changes(cb, self.registry)
+            .map_err(|_| Error::Failed)
     }
 }
 

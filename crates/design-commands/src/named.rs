@@ -157,6 +157,8 @@ macro_rules! commands {
             )*
         }
 
+        // Serde makes an enum without variants for the fields of a variant that has none.
+        #[allow(clippy::empty_enums)]
         const _: () = {
             use self::$ty as Command;
             #[derive(serde::Deserialize)]

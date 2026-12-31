@@ -1,13 +1,16 @@
 //! What the commands on the timeline and the parameters of a Part may write.
 use super::{id, Action, Allowed, Field, Item, Target, Value};
 use crate::part_edit::field::number;
-use design_commands::part_edit::Edit;
+use design_commands::{datum::DatumNumber, part_edit::Edit};
 use modeling_module::{
+    flat_pattern::KFactor,
+    number::Number,
     operation::{
         pattern::{Pattern, PatternChange},
         ModelingChange, ModelingOperation as Feature,
     },
     persistent_data::PersistentData,
+    tool::folders::{self, RowMove},
 };
 use uuid::Uuid;
 
@@ -164,7 +167,11 @@ fn number_input(
     let kind = StepKind::of(&part.steps().iter().find(|s| s.id == step)?.operation);
     let edit = |field| Allowed::edit(Item::Step, field, Target::Id(step));
     Some(vec![
-        edit(Field::Inputs(kind)),
+        if (kind, number(field)) == (StepKind::Datum, Number::Offset) {
+            edit(Field::PlaneOffset)
+        } else {
+            edit(Field::Inputs(kind))
+        },
         edit(Field::NumberFormula(number(field)))
             .value(Value::Flag(formula))
             .once(),
@@ -186,6 +193,17 @@ fn order(part: &PersistentData, before: Option<Uuid>) -> Option<Value> {
     })
 }
 
+/// One row of the tree that goes to one place.
+fn row(part: &PersistentData, item: Item, moved: RowMove) -> Option<Allowed> {
+    let place = Value::Order {
+        before: moved.before(part)?,
+        folder: moved.folder,
+    };
+    let write = Allowed::new(Action::Reorder, item, Target::Id(moved.row));
+    Some(write.value(place).once())
+}
+
+#[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<Vec<Allowed>> {
     let create = |kind, name: &str| Some(new_step(kind, name, seed));
     let text = |text: &String| Value::Text(text.clone());
@@ -204,6 +222,31 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::Fillet { name, .. } => create(StepKind::Fillet, name),
         Edit::Chamfer { name, .. } => create(StepKind::Chamfer, name),
         Edit::Shell { name, .. } => create(StepKind::Shell, name),
+        Edit::Datum { name, .. } => create(StepKind::Datum, name),
+        Edit::EditDatum {
+            step,
+            kind,
+            offset_mm,
+            ..
+        } => {
+            let step = id(step)?;
+            let edit = |field| Allowed::edit(Item::Step, field, Target::Id(step));
+            let own = kind.number().map(|own| match own {
+                DatumNumber::Offset => Number::Offset,
+                DatumNumber::Angle => Number::DatumAngle,
+            });
+            let mut allowed = vec![edit(Field::Inputs(StepKind::Datum))];
+            allowed.extend(offset_mm.map(|offset| {
+                let write = edit(Field::PlaneOffset);
+                write.value(Value::Length(offset.to_bits())).once()
+            }));
+            // A formula left from an earlier kind goes when the command gives the value.
+            allowed.extend(own.map(|number| {
+                let formula = edit(Field::NumberFormula(number));
+                formula.value(Value::Flag(false)).once()
+            }));
+            Some(allowed)
+        }
         Edit::Number { step, field, .. } => number_input(part, id(step)?, *field, false),
         Edit::Expression { step, field, .. } => number_input(part, id(step)?, *field, true),
         Edit::Rename { step, name } => {
@@ -228,6 +271,29 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             Some(vec![Allowed::new(Action::Reorder, Item::Step, step)
                 .value(order(part, before)?)
                 .once()])
+        }
+        Edit::JoinFolder { step, folder } => {
+            let moved = folders::joining(part, id(step)?, id(folder)?)?;
+            Some(vec![row(part, Item::Step, moved)?])
+        }
+        Edit::LeaveFolder { step } => {
+            let moved = folders::leaving(part, id(step)?)?;
+            Some(vec![row(part, Item::Step, moved)?])
+        }
+        Edit::MoveFolder { folder, before } => {
+            let to = match before {
+                Some(before) => {
+                    let before = id(before)?;
+                    part.steps().iter().position(|s| s.id == before)?
+                }
+                None => part.steps().len(),
+            };
+            let moved = RowMove {
+                row: id(folder)?,
+                to,
+                folder: None,
+            };
+            Some(vec![row(part, Item::Folder, moved)?])
         }
         Edit::Group { steps, name } => Some(vec![Allowed::create(Item::Folder, Target::Id(seed))
             .value(Value::Folder {
@@ -260,6 +326,25 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             Allowed::edit(Item::Parameter, Field::Name, Target::Id(self::id(id)?))
                 .value(text(name)),
         )),
+        Edit::SetUnits { length, angle } => {
+            let write = Allowed::edit(Item::Part, Field::Units, Target::Id(Uuid::nil()));
+            let units = crate::part_edit::shown_units(*length, *angle);
+            Some(vec![write.value(Value::Units(units)).once()])
+        }
+        Edit::SetFlatPattern {
+            body_step,
+            k_factor,
+            ..
+        } => {
+            // A body keeps the entry it got before a reorder gave it another ID.
+            let saved = part.flat_patterns().iter().map(|(body, _)| body.step);
+            let bodies = saved.chain([id(body_step)?]).collect();
+            let write = Allowed::edit(Item::Body, Field::FlatPattern, Target::OneOf(bodies)).once();
+            Some(vec![match k_factor {
+                Some(share) => write.value(Value::KFactor(KFactor::new(*share)?)),
+                None => write,
+            }])
+        }
         Edit::RemoveParameter { parameter: id } => Some(parameter(Allowed::remove(
             Item::Parameter,
             Target::Id(self::id(id)?),

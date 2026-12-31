@@ -11,6 +11,7 @@
 
 pub mod assembly_edit;
 mod batch;
+pub mod datum;
 pub mod drawing_edit;
 mod exposure;
 mod named;

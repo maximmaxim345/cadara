@@ -157,7 +157,7 @@ impl Bench {
                 kind: match kind {
                     SubshapeKind::Face => SelectionKind::Face,
                     SubshapeKind::Edge => SelectionKind::Edge,
-                    SubshapeKind::Vertex => unreachable!("no command picks a corner"),
+                    SubshapeKind::Vertex => SelectionKind::Vertex,
                 },
             }
         });

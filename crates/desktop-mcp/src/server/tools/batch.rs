@@ -39,11 +39,11 @@ fn geometry() -> Tool {
     let path = json!({"type":"array","maxItems":128,"items":id()});
     let pick = json!({"type":"object","additionalProperties":false,"required":["document","snapshot","id","kind","path"],
         "properties":{"snapshot":id(),"document":id(),"kind":{"enum":["face","edge","vertex","body","datum"]},"id":id(),"path":path}});
-    let fields = json!({"document":id(),"path":path,"snapshot":id(),"sketch":id(),
+    let fields = json!({"document":id(),"path":path,"snapshot":id(),"sketch":id(),"step":id(),
         "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
-        "query":{"enum":["bodies","faces","edges","vertices","datums","regions","lost","dependencies","diagnostics","measure","properties"]},
+        "query":{"enum":["bodies","faces","edges","vertices","datums","regions","lost","dependencies","dependents","diagnostics","measure","properties"]},
         "first":pick,"second":pick});
-    tool("geometry",untranslated("Inspect a model or a placed Part (path of placement IDs from the root). For regions include sketch. Continue with the same query, snapshot and next_offset as offset. For measure, pass snapshot and first, optionally second, using complete selections. For compact picks merge result.selection_base with each item.selection. For properties pass one body selection as first. Omit path when measuring."),fields,&["document","query"],false)
+    tool("geometry",untranslated("Inspect a model or a placed Part (path of placement IDs from the root). For regions include sketch. For dependents include step to list the active steps that build on it, also before you remove it. Continue with the same query, snapshot and next_offset as offset. For measure, pass snapshot and first, optionally second, using complete selections. For compact picks merge result.selection_base with each item.selection. For properties pass one body selection as first. Omit path when measuring."),fields,&["document","query"],false)
 }
 
 // Keep the envelope and all accepted field names in tools/list. Each guide

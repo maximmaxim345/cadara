@@ -23,6 +23,8 @@ use design_commands::{sketch_edit::Target as Named, Operation};
 use drawing_module::DrawingModule;
 use drawing_module::TitleField;
 use modeling_module::{
+    expression::Units,
+    flat_pattern::KFactor,
     number::Number,
     operation::{
         sketch::SketchEntity,
@@ -79,7 +81,10 @@ pub enum Action {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
-    // A Part.
+    // A Part. The first is the settings of the Part itself.
+    Part,
+    /// A body goes by the step that made it.
+    Body,
     Step,
     Folder,
     Parameter,
@@ -109,16 +114,19 @@ pub enum Field {
     Name,
     /// The formula of a sketch dimension, a placement or a joint.
     Formula,
-    // A step of a Part and its parameters.
+    // A Part, a step of it and its parameters.
+    Units,
+    FlatPattern,
     Suppressed,
     /// The definition of a feature, which its number inputs belong to.
     Inputs(StepKind),
     NumberFormula(Number),
     PieceMarks,
     ParameterValue,
+    /// How far a datum plane or the plane of a sketch lies from its base.
+    PlaneOffset,
     // A sketch step and what is in it.
     Plane,
-    PlaneOffset,
     /// Copies stored where the patterns put them.
     Copies,
     Position,
@@ -221,6 +229,10 @@ pub enum Value {
     /// The view a side view or a dimension belongs to.
     Beside(Uuid),
     Explosion(Option<Uuid>),
+    Units(Units),
+    KFactor(KFactor),
+    /// Millimeters, as the bits of the number.
+    Length(u64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

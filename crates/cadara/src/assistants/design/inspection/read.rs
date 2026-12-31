@@ -63,7 +63,12 @@ fn describe(view: &ProjectView, model: &Inspection<'_>, key: &GeometryKey) -> Re
                 .body_name_in(built, id)
                 .or(body.label.as_deref())
                 .map_or_else(|| body.default_name(), text);
-            json!({"step":id.step,"name":name,"split_piece":mark.is_some()})
+            let mut item = json!({"step":id.step,"name":name,"split_piece":mark.is_some()});
+            if let Some((_, saved)) = part.persistent.flat_pattern_in(built, id) {
+                item["flat_pattern"] = json!({"k_factor":saved.bend.k_factor(),
+                    "base":if saved.base.is_some() { "face" } else { "largest" }});
+            }
+            item
         }
         Item::Subshape { reference, body } => {
             let f = reference.fingerprint.transformed(frame);
@@ -125,6 +130,26 @@ fn diagnostic(d: Diagnostic<'_>) -> Value {
     }
 }
 
+/// Which step or sketch reads which.
+fn dependencies(model: &Inspection<'_>, offset: usize) -> Value {
+    let (edges, next) = model.dependencies(offset);
+    let items = edges
+        .into_iter()
+        .map(|(consumer, input)| json!({"consumer":consumer,"input":input}))
+        .collect::<Vec<_>>();
+    json!({"items":items,"next_offset":next})
+}
+
+/// The steps that build on `step`.
+fn dependents(model: &Inspection<'_>, step: uuid::Uuid, offset: usize) -> Result<Value, Error> {
+    let (rows, next) = model.dependents(step, offset).map_err(lookup)?;
+    let items = rows
+        .into_iter()
+        .map(|(step, name, direct)| json!({"step":step,"name":text(name),"direct":direct}))
+        .collect::<Vec<_>>();
+    Ok(json!({"items":items,"next_offset":next}))
+}
+
 /// Answer a geometry query and return the keys for any new picks.
 ///
 /// # Errors
@@ -141,6 +166,7 @@ pub fn read(
         query,
         offset,
         sketch,
+        step,
         second,
         ..
     } = tool
@@ -205,13 +231,9 @@ pub fn read(
     }
     let model = open(path)?;
     let kind = match query {
-        Query::Dependencies => {
-            let (edges, next) = model.dependencies(*offset);
-            let items = edges
-                .into_iter()
-                .map(|(consumer, input)| json!({"consumer":consumer,"input":input}))
-                .collect::<Vec<_>>();
-            return plain(json!({"items":items,"next_offset":next}));
+        Query::Dependencies => return plain(dependencies(&model, *offset)),
+        Query::Dependents => {
+            return plain(dependents(&model, step.ok_or(Error::Invalid)?, *offset)?);
         }
         Query::Diagnostics => {
             let (issues, next) = model.diagnostics(*offset);

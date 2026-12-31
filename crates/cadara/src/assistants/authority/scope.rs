@@ -193,7 +193,7 @@ impl Scope {
                         edit,
                         output,
                     } => {
-                        self.bind_geometry(*document, edit.selections(), &mut keys)
+                        self.bind_geometry(*document, &edit.selections(), &mut keys)
                             .map_err(|e| e.at(index))?;
                         output
                     }

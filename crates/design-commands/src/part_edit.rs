@@ -2,9 +2,11 @@
 //!
 //! A body reference names its creating step, which must identify exactly one
 //! whole body in the current Part. Each new feature returns its own step ID.
+use super::datum::{self, Datum, DatumInput, DatumKind};
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
 use super::{Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// Number of instances including the source in one Part pattern.
@@ -137,6 +139,48 @@ pub enum Unit {
     Count,
     Percent,
     Turns,
+}
+
+crate::named::commands! { "kind",
+/// The flat face of a sheet that stays where it is.
+#[derive(Eq)]
+pub enum FlatBase {
+    /// The largest flat face of the body.
+    Largest {},
+    Face {
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::face"))]
+        face: Selection,
+    },
+}
+}
+
+// Omission keeps what is saved. An explicit null must never do so.
+fn given<'de, D, T>(input: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(input).map(Some)
+}
+
+/// The unit a Part shows its lengths in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LengthUnit {
+    Mm,
+    Cm,
+    M,
+    In,
+}
+
+/// The unit a Part shows its angles in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AngleUnit {
+    Deg,
+    Rad,
 }
 
 crate::named::commands! {
@@ -297,6 +341,52 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         thickness_mm: f64,
     },
+    /// A reference plane, axis or point. inputs in order: `offset_plane` a
+    /// plane, `angle_plane` a plane and a line along it, `midway_plane` and
+    /// `planes_axis` two planes, `points_plane` three points, `line_and_point_plane`
+    /// a line and a point, `tangent_plane` a cylindrical face and optionally the
+    /// plane its angle starts at, `line_axis` a line, `points_axis` two points,
+    /// point a point, `lines_point` two crossing lines, `line_and_plane_point` a
+    /// line and a plane. It faces or runs up where the inputs leave that open.
+    /// flip turns it around.
+    Datum {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        kind: DatumKind,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 3)))]
+        inputs: Vec<DatumInput>,
+        /// Required for `offset_plane`.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        offset_mm: Option<f64>,
+        /// Required for `angle_plane` and `tangent_plane`.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        angle_deg: Option<f64>,
+        #[serde(default)]
+        flip: bool,
+    },
+    /// Makes a datum from other inputs, given like those of a new one. What
+    /// builds on it follows. It keeps the way it faced or ran, flip turns it
+    /// around. Picks that a later step makes or moves are refused.
+    EditDatum {
+        step: Target,
+        #[serde(deserialize_with = "crate::string_enum")]
+        kind: DatumKind,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 3)))]
+        inputs: Vec<DatumInput>,
+        /// Omit to keep the offset and its formula.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        offset_mm: Option<f64>,
+        /// Omit to keep the angle and its formula.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        angle_deg: Option<f64>,
+        #[serde(default)]
+        flip: bool,
+    },
     Number {
         step: Target,
         field: Field,
@@ -344,6 +434,24 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
     },
+    /// Puts one step into a folder, first when it comes from above and last
+    /// when it comes from below. It leaves the folder it was in.
+    JoinFolder {
+        step: Target,
+        folder: Target,
+    },
+    /// Takes one step out of its folder. The first step stays above the
+    /// folder, any other goes below it.
+    LeaveFolder {
+        step: Target,
+    },
+    /// Moves a folder with all its steps before a step outside of it. Omit
+    /// before for the end.
+    MoveFolder {
+        folder: Target,
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        before: Option<Target>,
+    },
     AddParameter {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
@@ -362,6 +470,26 @@ pub enum Edit {
     },
     RemoveParameter {
         parameter: Target,
+    },
+    /// Shows the numbers of the Part in other units. No size changes, and
+    /// commands keep reading millimeters and degrees.
+    SetUnits {
+        #[serde(deserialize_with = "crate::string_enum")]
+        length: LengthUnit,
+        #[serde(deserialize_with = "crate::string_enum")]
+        angle: AngleUnit,
+    },
+    /// Saves how one body of bent sheet is laid flat. Give a K factor, a base
+    /// or both, the other one stays.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::flat_pattern))]
+    SetFlatPattern {
+        body_step: Target,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1)))]
+        k_factor: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "FlatBase", default))]
+        base: Option<FlatBase>,
     },
 }
 }
@@ -385,6 +513,8 @@ impl Action {
             | Self::Fillet
             | Self::Chamfer
             | Self::Shell
+            | Self::Datum
+            | Self::EditDatum
             | Self::Number
             | Self::Expression
             | Self::Rename
@@ -394,10 +524,15 @@ impl Action {
             | Self::Group
             | Self::Ungroup
             | Self::RenameFolder
+            | Self::JoinFolder
+            | Self::LeaveFolder
+            | Self::MoveFolder
             | Self::AddParameter
             | Self::EditParameter
             | Self::RenameParameter
-            | Self::RemoveParameter => Exposure::Open,
+            | Self::RemoveParameter
+            | Self::SetUnits
+            | Self::SetFlatPattern => Exposure::Open,
         }
     }
 }
@@ -415,15 +550,22 @@ impl Edit {
     }
 
     #[must_use]
-    pub fn selections(&self) -> &[Selection] {
-        match self {
+    pub fn selections(&self) -> Cow<'_, [Selection]> {
+        Cow::Borrowed(match self {
+            Self::Datum { .. } | Self::EditDatum { .. } => {
+                return Cow::Owned(self.datum().map_or_default(|d| d.selections()));
+            }
             Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
                 regions.as_deref().unwrap_or_default()
             }
             Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges,
             Self::Shell { faces, .. } => faces,
+            Self::SetFlatPattern {
+                base: Some(FlatBase::Face { face }),
+                ..
+            } => std::slice::from_ref(face),
             _ => &[],
-        }
+        })
     }
 
     #[must_use]
@@ -433,6 +575,53 @@ impl Edit {
 
     pub fn resolve(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
         self.check(|target| target.resolve(&mut resolve))
+    }
+
+    /// What a command on a datum says about it.
+    #[must_use]
+    pub fn datum(&self) -> Option<Datum<'_>> {
+        match self {
+            Self::Datum {
+                kind,
+                inputs,
+                offset_mm,
+                angle_deg,
+                flip,
+                ..
+            }
+            | Self::EditDatum {
+                kind,
+                inputs,
+                offset_mm,
+                angle_deg,
+                flip,
+                ..
+            } => Some(Datum {
+                kind: *kind,
+                inputs,
+                offset_mm: *offset_mm,
+                angle_deg: *angle_deg,
+                flip: *flip,
+            }),
+            _ => None,
+        }
+    }
+
+    fn check_datum(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        // A new datum has no number to keep.
+        let whole = |d: Datum<'_>| d.kind.number().is_none() || d.value().is_some();
+        let new = matches!(self, Self::Datum { .. });
+        if !self
+            .datum()
+            .is_some_and(|d| d.valid() && (!new || whole(d)))
+        {
+            return false;
+        }
+        match self {
+            Self::Datum { name, inputs, .. } => text(name) && datum::visit(inputs, visit),
+            Self::EditDatum { step, inputs, .. } => visit(step) && datum::visit(inputs, visit),
+            _ => false,
+        }
     }
 
     fn check_solid(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
@@ -590,6 +779,31 @@ impl Edit {
                 faces,
                 thickness_mm,
             } => text(name) && length(*thickness_mm) && picks(faces, &[SelectionKind::Face]),
+            Self::Datum { .. } | Self::EditDatum { .. } => self.check_datum(visit),
+            Self::Number { .. }
+            | Self::Expression { .. }
+            | Self::EditParameter { .. }
+            | Self::Rename { .. }
+            | Self::RenameFolder { .. }
+            | Self::RenameParameter { .. }
+            | Self::Suppress { .. }
+            | Self::Remove { .. }
+            | Self::Ungroup { .. }
+            | Self::LeaveFolder { .. }
+            | Self::RemoveParameter { .. }
+            | Self::Reorder { .. }
+            | Self::MoveFolder { .. }
+            | Self::JoinFolder { .. }
+            | Self::Group { .. }
+            | Self::AddParameter { .. }
+            | Self::SetFlatPattern { .. } => self.check_tree(visit),
+            Self::SetUnits { .. } => true,
+        }
+    }
+
+    /// Checks an edit of what the part holds already, or of its parameters.
+    fn check_tree(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
             Self::Number { step, value, .. } => visit(step) && coordinate(*value),
             Self::Expression {
                 step, expression, ..
@@ -607,12 +821,34 @@ impl Edit {
             Self::Suppress { step, .. }
             | Self::Remove { step }
             | Self::Ungroup { folder: step }
+            | Self::LeaveFolder { step }
             | Self::RemoveParameter { parameter: step } => visit(step),
-            Self::Reorder { step, before } => visit(step) && before.as_mut().is_none_or(visit),
+            Self::Reorder { step, before }
+            | Self::MoveFolder {
+                folder: step,
+                before,
+            } => visit(step) && before.as_mut().is_none_or(visit),
+            Self::JoinFolder { step, folder } => visit(step) && visit(folder),
             Self::Group { steps, name } => {
                 text(name) && (1..=256).contains(&steps.len()) && steps.iter_mut().all(visit)
             }
             Self::AddParameter { name, expression } => text(name) && text(expression),
+            Self::SetFlatPattern {
+                body_step,
+                k_factor,
+                base,
+            } => {
+                visit(body_step)
+                    && (k_factor.is_some() || base.is_some())
+                    && k_factor.is_none_or(|share| (0. ..=1.).contains(&share))
+                    && match base {
+                        Some(FlatBase::Face { face }) => {
+                            picks(std::slice::from_ref(face), &[SelectionKind::Face])
+                        }
+                        Some(FlatBase::Largest {}) | None => true,
+                    }
+            }
+            _ => false,
         }
     }
 }

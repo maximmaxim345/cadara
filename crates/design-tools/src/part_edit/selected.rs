@@ -2,12 +2,13 @@
 //! operation in the batch, before constructing the same draft as a manual pick.
 use super::super::inspection::{GeometryKey, Inspection, Source};
 use super::{
-    create_feature, id, plan_with_regions, profiles, step, wire, Edit, Error, ModelingOperation,
-    PersistentData, Sketch, Tx,
+    checked, create_feature, datum, flat, id, plan_with_regions, profiles, step, wire, Edit, Error,
+    ModelingOperation, PersistentData, Sketch, Tx,
 };
 use design_commands::Selection;
-use model_cache::ModelCache;
+use model_cache::{ModelCache, PartStep};
 use modeling_module::{
+    inputs::{Halt, ProjectInputs, WalkedStep},
     operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
     profile::{build_profile, too_busy_for_regions, RegionRef},
     tool::{
@@ -15,12 +16,12 @@ use modeling_module::{
         fillet::{self, FilletInput},
         shell,
     },
-    topo::name::SubshapeKind,
+    topo::name::{RefSelector, SubshapeKind, TopoRef},
     ModelingModule,
 };
-use project::{DocumentId, ProjectView};
+use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -116,6 +117,46 @@ pub fn picked<'a>(
     })
 }
 
+/// What a Part reads around it while its steps are built again, without the steps the app gave up on.
+struct Around<'a> {
+    view: &'a ProjectView,
+    part: DataId,
+    halts: HashMap<PartStep, Halt>,
+}
+
+impl ProjectInputs for Around<'_> {
+    fn attachment(&self, id: AttachmentId) -> Option<Arc<Attachment>> {
+        self.view.attachment(id).cloned()
+    }
+
+    fn halted(&self, step: WalkedStep) -> Option<Halt> {
+        let part = self.part;
+        self.halts.get(&PartStep { part, step }).copied()
+    }
+}
+
+/// The Part as the datum `step` finds it, `None` when no later step can have changed that.
+fn found_by<'a>(
+    view: &'a Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    step: Uuid,
+) -> Result<Option<Inspection<'a>>, Error> {
+    let root = DocumentId::from_uuid(document);
+    let part = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let data = view.open_data_by_id::<ModelingModule>(part);
+    let steps = data.ok_or(Error::Stale)?.persistent.steps();
+    let mut later = steps.iter().skip_while(|s| s.id != step).skip(1);
+    if later.all(|s| s.suppressed) {
+        return Ok(None);
+    }
+    let halts = cache.halt_snapshot();
+    let around = Around { view, part, halts };
+    let earlier = Inspection::open(view, cache, root, Source::Definition(part))
+        .and_then(|end| end.before(step, &around));
+    earlier.map(Some).map_err(|_| Error::Stale)
+}
+
 /// Prepare a new feature from handles bound to this grant by the host.
 ///
 /// # Errors
@@ -132,11 +173,12 @@ pub fn plan_selected(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
+    let selections = edit.selections();
     let Picked {
         part,
         inspection,
         keys,
-    } = picked(view, cache, document, edit.selections(), keys)?;
+    } = picked(view, cache, document, &selections, keys)?;
     if let Edit::Extrude { sketch, .. } | Edit::Revolve { sketch, .. } = edit {
         if keys.is_empty() {
             return Err(Error::Invalid);
@@ -154,6 +196,36 @@ pub fn plan_selected(
             RegionSelection::Regions(refs),
         );
     }
+    if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &keys[..]) {
+        let mut base = inspection
+            .placed_subshape(key, SubshapeKind::Face)
+            .map_err(|_| Error::Stale)?;
+        // The dialog stores the face without its place, which only steps keep.
+        base.selector = RefSelector::Single;
+        let (id, writes, result) = flat::edit(part, inspection.model(), edit, Some(base))?;
+        return Ok((writes, id, result));
+    }
+    if matches!(edit, Edit::Datum { .. } | Edit::EditDatum { .. }) {
+        let pick = |pick: &Selection, kind| {
+            let place = selections.iter().position(|other| other == pick);
+            let key = keys[place.ok_or(Error::Stale)?];
+            let placed = inspection.placed_subshape(key, kind);
+            placed.map_err(|_| Error::Stale)
+        };
+        let shown = inspection.model();
+        // A changed datum reads the Part before the steps after it, but the picks are of the end.
+        let earlier = match edit {
+            Edit::EditDatum { step, .. } => found_by(view, cache, document, id(step)?)?,
+            _ => None,
+        };
+        let inputs = datum::Inputs {
+            model: earlier.as_ref().map_or(shown, Inspection::model),
+            shown,
+            pick: &pick,
+        };
+        let made = datum::plan(part, &inputs, edit, seed)?;
+        return checked(part, shown, made);
+    }
     let kind = match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } => SubshapeKind::Edge,
         Edit::Shell { .. } => SubshapeKind::Face,
@@ -169,7 +241,14 @@ pub fn plan_selected(
         }
         picks.push(placed);
     }
-    let (name, operation) = match edit {
+    let (name, operation) = on_picks(edit, picks)?;
+    let writes = create_feature(part, seed, name, operation)?;
+    Ok((writes, seed, json!({"object":seed})))
+}
+
+/// The name and the inputs of a feature made of the edges or faces `picks`.
+fn on_picks(edit: &Edit, picks: Vec<TopoRef>) -> Result<(&str, ModelingOperation), Error> {
+    Ok(match edit {
         Edit::Fillet {
             name, radius_mm, ..
         } => (name, {
@@ -201,7 +280,5 @@ pub fn plan_selected(
             (name, ModelingOperation::Shell(shell))
         }
         _ => return Err(Error::Invalid),
-    };
-    let writes = create_feature(part, seed, name, operation)?;
-    Ok((writes, seed, json!({"object":seed})))
+    })
 }

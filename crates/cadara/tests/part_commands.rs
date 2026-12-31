@@ -265,6 +265,60 @@ fn renaming_a_folder_and_removing_it() {
 }
 
 #[test]
+fn a_step_joins_a_folder_and_leaves_it() {
+    let mut part = grouped();
+    let into = folder(&part);
+    // Steps 3 and 4 are in the folder, step 5 comes from below and step 2 from above.
+    for (from, message, place) in [(5, "moverow:5:5:f0", 5), (2, "moverow:2:3:f0", 2)] {
+        let id = step(&part, from);
+        let edit = json!({"action": "join_folder", "step": id, "folder": into});
+        same(&mut part, edit.clone(), |part| part.msg(message));
+        assert_eq!(data(&part).folder_of(id).map(|f| f.id), Some(into));
+        assert_eq!(step(&part, place), id);
+        planned(&part, edit, NEW).expect_err("it is in the folder already");
+    }
+    // The first and the last step stay where they are, one between goes below the folder.
+    for (from, message, place) in [
+        (3, "moverow:3:6", 5),
+        (2, "moverow:2:2", 2),
+        (4, "moverow:4:5", 4),
+    ] {
+        let id = step(&part, from);
+        let edit = json!({"action": "leave_folder", "step": id});
+        same(&mut part, edit.clone(), |part| part.msg(message));
+        assert_eq!(data(&part).folder_of(id), None);
+        assert_eq!(step(&part, place), id);
+        planned(&part, edit, NEW).expect_err("it is in no folder");
+    }
+    // Extrude 1 uses Sketch 1, so the sketch goes into no folder below it.
+    let edit = json!({"action": "join_folder", "step": step(&part, 0), "folder": into});
+    refused(&mut part, edit, |part| part.msg("moverow:0:3:f0"));
+}
+
+#[test]
+fn moving_a_folder() {
+    let mut part = grouped();
+    let moved = folder(&part);
+    let edit = json!({"action": "move_folder", "folder": moved, "before": step(&part, 2)});
+    same(&mut part, edit.clone(), |part| part.msg("moverow:f0:2"));
+    // It stands before that step now.
+    refused(&mut part, edit, |part| part.msg("moverow:f0:4"));
+    let edit = json!({"action": "move_folder", "folder": moved});
+    same(&mut part, edit, |part| part.msg("moverow:f0:6"));
+    // The folder is Sketch 3 and Sketch 4 at the end, the new one Sketch 2 and Sketch 5 before it.
+    part.msg("row:2");
+    part.msg("rowsto:3");
+    part.msg("group");
+    part.msg("renamecommit");
+    let edit = json!({"action": "move_folder", "folder": moved, "before": step(&part, 3)});
+    let refusal = planned(&part, edit, NEW);
+    assert!(
+        matches!(&refusal, Err(PlanError::Design(why)) if why.contains("another folder")),
+        "{refusal:?}"
+    );
+}
+
+#[test]
 fn adding_a_parameter() {
     let mut part = part();
     let edit = json!({"action": "add_parameter", "name": "wall", "expression": "3 mm"});
@@ -494,4 +548,131 @@ fn typing_what_is_stored_already_changes_nothing() {
     let edit: sketch_edit::Edit = serde_json::from_value(edit).unwrap();
     let planned = sketch_planner::plan(&data(&part), &part.built(), &edit, NEW);
     assert!(matches!(planned, Err(PlanError::Design(_))), "{planned:?}");
+}
+
+#[test]
+fn changing_the_units() {
+    let mut part = part();
+    let edit = json!({"action": "set_units", "length": "in", "angle": "deg"});
+    same(&mut part, edit, |part| part.msg("units:in"));
+    let edit = json!({"action": "set_units", "length": "in", "angle": "rad"});
+    same(&mut part, edit, |part| part.msg("units:rad"));
+    let edit = json!({"action": "set_units", "length": "in", "angle": "rad"});
+    let refusal = planned(&part, edit, NEW);
+    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+}
+
+/// Checks that the Datum dialog makes with `messages` what the command `edit` does.
+fn same_datum(part: &mut WorkspaceHarness, mut edit: Value, messages: &[&str]) {
+    let (before, built) = (data(part), part.built());
+    let workspace = made(part, |part| {
+        part.msg("add:datum");
+        for message in messages {
+            part.msg(message);
+        }
+        part.msg("accept");
+    });
+    let [T::Create(created)] = &workspace[..] else {
+        panic!("one new step: {workspace:?}");
+    };
+    edit["action"] = json!("datum");
+    edit["name"] = json!(created.name);
+    let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
+    let command = part_edit::plan(&before, &built, &edit, created.id);
+    assert_eq!(workspace, command.expect("the command is planned").0);
+}
+
+#[test]
+fn making_datum_planes_axes_and_points() {
+    let mut part = part();
+    let plane = |plane: &str| json!({"kind": "plane", "plane": plane});
+    let axis = |axis: &str| json!({"kind": "axis", "axis": axis});
+    let edit = json!({"kind": "offset_plane", "inputs": [plane("xz")], "offset_mm": 12});
+    same_datum(&mut part, edit, &["plane:xz", "value:12"]);
+    let offset = step(&part, 6);
+    let edit = json!({
+        "kind": "angle_plane", "inputs": [plane("xy"), axis("x")], "angle_deg": 30,
+    });
+    same_datum(
+        &mut part,
+        edit,
+        &["dtype:angle", "plane:xy", "axis:x", "value:angle=30"],
+    );
+    let edit = json!({"kind": "midway_plane", "inputs": [plane("xy"), plane("yz")]});
+    same_datum(&mut part, edit, &["dtype:midway", "plane:xy", "plane2:yz"]);
+    let edit = json!({"kind": "planes_axis", "inputs": [plane("xy"), plane("xz")]});
+    same_datum(
+        &mut part,
+        edit,
+        &["dgroup:axis", "dtype:axisplanes", "plane:xy", "plane2:xz"],
+    );
+    let edit = json!({"kind": "line_axis", "inputs": [axis("y")]});
+    same_datum(&mut part, edit, &["dgroup:axis", "dtype:axis", "axis:y"]);
+    let edit = json!({"kind": "lines_point", "inputs": [axis("x"), axis("y")]});
+    same_datum(
+        &mut part,
+        edit,
+        &["dgroup:point", "dtype:pointlines", "axis:x", "axis2:y"],
+    );
+    let edit = json!({"kind": "line_and_plane_point", "inputs": [axis("z"), plane("xy")]});
+    same_datum(
+        &mut part,
+        edit,
+        &["dgroup:point", "dtype:pointplane", "axis:z", "plane:xy"],
+    );
+
+    // A plane is no point, and a step after the datum is none of its inputs.
+    let edit = json!({
+        "action": "datum", "name": "Corner", "kind": "point",
+        "inputs": [{"kind": "datum", "step": offset}],
+    });
+    let refusal = planned(&part, edit, NEW);
+    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+    let angled = step(&part, 7);
+    let edit = json!({
+        "action": "edit_datum", "step": offset, "kind": "offset_plane",
+        "inputs": [{"kind": "datum", "step": angled}],
+    });
+    let refusal = planned(&part, edit, NEW);
+    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+}
+
+#[test]
+fn changing_what_a_datum_is_made_from() {
+    let mut part = part();
+    for message in ["add:datum", "plane:xy", "value:12", "accept"] {
+        part.msg(message);
+    }
+    let datum = step(&part, 6);
+    let row = "edit:6";
+    let edit = json!({
+        "action": "edit_datum", "step": datum, "kind": "offset_plane",
+        "inputs": [{"kind": "plane", "plane": "yz"}],
+    });
+    // The offset it has stays, which the command leaves out.
+    same(&mut part, edit.clone(), |part| {
+        part.msg(row);
+        part.msg("plane:yz");
+        part.msg("accept");
+    });
+    let refusal = planned(&part, edit, NEW);
+    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+
+    let turned = json!({
+        "action": "edit_datum", "step": datum, "kind": "angle_plane", "angle_deg": 20,
+        "inputs": [{"kind": "plane", "plane": "xy"}, {"kind": "axis", "axis": "y"}],
+    });
+    same(&mut part, turned.clone(), |part| {
+        part.msg(row);
+        part.msg("dtype:angle");
+        part.msg("plane:xy");
+        part.msg("axis:y");
+        part.msg("value:angle=20");
+        part.msg("accept");
+    });
+    let mut without = turned;
+    without["kind"] = json!("tangent_plane");
+    without.as_object_mut().unwrap().remove("angle_deg");
+    let edit: Edit = serde_json::from_value(without).expect("the command is well formed");
+    assert!(!edit.valid(), "a plane is no cylinder");
 }

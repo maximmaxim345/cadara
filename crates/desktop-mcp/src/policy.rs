@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use design_commands::hidden;
 pub use design_commands::{
-    assembly_edit, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm, Operation,
+    assembly_edit, datum, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm, Operation,
     Selection, SelectionKind, StepTarget, MAX_OPERATIONS,
 };
 
@@ -176,6 +176,7 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
         sketch: Option<Uuid>,
+        step: Option<Uuid>,
         first: Option<Selection>,
         second: Option<Selection>,
     },
