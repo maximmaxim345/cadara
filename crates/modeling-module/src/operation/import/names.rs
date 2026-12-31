@@ -93,9 +93,11 @@ impl ImportNames {
     pub(crate) fn by_position<'a>(solids: impl Iterator<Item = &'a Shape>) -> Self {
         let bodies = (0..).zip(solids).map(|(body, solid)| {
             let all = |count: usize| Names(vec![(body, 0, len(count))]);
+            let faces = solid.faces().count();
             BodyNames {
-                seed: None,
-                faces: all(solid.faces().count()),
+                // A damaged one is still known by the first face it had.
+                seed: (faces == 0).then_some(FileName { body, index: 0 }),
+                faces: all(faces),
                 edges: all(solid.edges().count()),
                 vertices: all(solid.vertices().count()),
             }

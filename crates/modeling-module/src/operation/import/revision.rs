@@ -1,7 +1,7 @@
 //! Comparing an imported part with the same part of a new file.
 
 use super::names::{BodyNames, FileName, ImportNames, Names};
-use super::{solids, FileFormat, FilePart, Import, ImportChange, Solids};
+use super::{all_solids, listed, words, FileFormat, FilePart, Import, ImportChange, Solids};
 use crate::operation::ModelingChange;
 use crate::persistent_data::{ModelingTransaction, Rename};
 use crate::step_error::ImportError;
@@ -11,6 +11,7 @@ use occara::shape::Shape;
 use occara::step::StepSolid;
 use project::{Attachment, AttachmentId, ChangeBuilder, DataView, ProjectView};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 /// How far apart a face, edge or vertex of two files lies at most to be the same one, in mm.
@@ -22,6 +23,15 @@ pub struct Revision {
     /// The names of the new part, those of the old one where it is unchanged.
     pub names: ImportNames,
     pub faces: FaceCounts,
+    /// Names of the old parts that are damaged, so nothing tells which faces the new ones share with
+    /// them. Empty for those without one.
+    pub not_compared: Vec<String>,
+}
+
+/// Says that the old parts of these names could not be compared, `None` without any.
+#[must_use]
+pub fn not_compared(names: &[String]) -> Option<String> {
+    (!names.is_empty()).then(|| words::import_not_compared(listed(names)))
 }
 
 /// Faces of a part before and after its file is replaced.
@@ -100,8 +110,10 @@ impl Replacement {
 
 /// Compares what the import of `replacement` brings in on `view` with its part of `new`.
 ///
+/// Damaged parts have nothing to compare. One keeps its body when its name pairs it.
+///
 /// # Errors
-/// Returns [`ImportError`] when a step could not import one of them.
+/// Returns [`ImportError`] when a step could not import one of them, but for a damaged one.
 pub fn compare(
     view: &ProjectView,
     replacement: &Replacement,
@@ -117,21 +129,41 @@ pub fn compare(
         import.contents(attached(import.attachment)?),
         format.contents(new),
     );
-    let before = solids(&old, import.part.as_ref())?;
-    let after = solids(&new, part.as_ref())?;
+    let after = all_solids(&new, part.as_ref())?;
+    let mut not_compared = BTreeSet::new();
+    let before = match all_solids(&old, import.part.as_ref()) {
+        Ok(before) => {
+            let damaged = before.iter().filter(|solid| solid.is_damaged());
+            not_compared.extend(damaged.map(|solid| solid.name.clone().unwrap_or_default()));
+            Some(before)
+        }
+        Err(error) if error.may_pass() => return Err(error),
+        // The step brings in nothing, which must not keep a better file out.
+        Err(error) => {
+            if matches!(error, ImportError::Damaged | ImportError::TooSlow) {
+                not_compared.insert(import.file_name.clone());
+            }
+            None
+        }
+    };
+    let solids = before.as_deref().unwrap_or_default();
+    let shapes = || solids.iter().map(|solid| &solid.shape);
     let names = match import.names.map(attached).transpose()? {
-        None => ImportNames::by_position(before.iter().map(|solid| &solid.shape)),
+        None => ImportNames::by_position(shapes()),
         Some(file) => {
             let saved = ImportNames::saved_in(file);
             let saved = saved.as_ref().as_ref().ok_or(ImportError::Names)?;
-            saved
-                .of(before.iter().map(|solid| &solid.shape))
-                .ok_or(ImportError::Names)?;
+            if before.is_some() {
+                saved.of(shapes()).ok_or(ImportError::Names)?;
+            }
             saved.clone()
         }
     };
     let fresh = Fresh::apart_from(&names, &after);
-    Ok(revise(&before, &names, &after, fresh))
+    Ok(Revision {
+        not_compared: not_compared.into_iter().collect(),
+        ..revise(solids, &names, &after, fresh)
+    })
 }
 
 /// Numbers no import gave before.
@@ -219,7 +251,11 @@ fn revise(before: &Solids, names: &ImportNames, after: &Solids, mut fresh: Fresh
     let names = ImportNames {
         bodies: bodies.collect(),
     };
-    Revision { names, faces }
+    Revision {
+        names,
+        faces,
+        not_compared: Vec::new(),
+    }
 }
 
 /// For each solid of `after` the one of `before` it is a revision of: the one it has most faces

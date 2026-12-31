@@ -18,6 +18,12 @@ import-damaged-parts = Parts of the file come in without a shape, as a number in
 # $parts: names of the parts, for example Wheel, Axle.
 import-misplaced-parts = Parts of the file lie at the origin of their assembly, as a number in their placement is broken or beyond 100,000 km: { $parts }. Move them where they belong or export the file again in the program it comes from.
 
+# Notice in the dialog that replaces an imported STEP file by a newer one. The app compares both, so
+# that later steps keep the faces they use. These parts were damaged in the old file, which left
+# nothing to compare.
+# $parts: names of the parts, for example Wheel, Axle.
+import-not-compared = Damaged in the file before, so not compared: { $parts }. Steps and joints that use their faces or edges say so and need a new pick.
+
 # Error on the step that imports a STEP file and after "Importing gearbox.step failed." Everything it
 # would bring in has a coordinate that is no number or too large to work with.
 import-numbers = Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.

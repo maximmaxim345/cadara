@@ -25,7 +25,7 @@ use crate::expression::LengthUnit;
 pub use away::{answer, Away, AWAY};
 pub use kept::{unkept, KeepError, Unkept, KEPT_FROM};
 pub use names::ImportNames;
-pub use revision::{compare, FaceCounts, Replacement, Revision};
+pub use revision::{compare, not_compared, FaceCounts, Replacement, Revision};
 pub use stl::TRIANGLES;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -388,6 +388,15 @@ impl Outline {
     #[must_use]
     pub fn warnings(&self) -> Vec<String> {
         damages(&self.damaged, &self.misplaced)
+    }
+
+    /// Whether `part` of this file has no shape.
+    #[must_use]
+    pub fn is_damaged(&self, part: &FilePart) -> bool {
+        let mut parts = self.parts();
+        parts.any(|own| {
+            own.damaged && (own.name.as_str(), own.nth) == (part.product.as_str(), part.nth)
+        })
     }
 
     /// This outline of a file without a unit, when its lengths are in `unit`.
