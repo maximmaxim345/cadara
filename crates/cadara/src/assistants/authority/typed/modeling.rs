@@ -1,32 +1,42 @@
 //! Reconstruct derived body identities and solver writes on the same intermediate
 //! model. A step ID alone does not identify a piece or a sketch correction.
+use super::super::PlacedSource;
 use super::{
     AssemblyModule, Change, Error, ModelCache, ModelingModule, Operation, Part, PartEdit,
     ProjectView, SketchEdit, Uuid,
 };
-use assembly_module::assembly::Instance;
+use design_tools::part_edit::needs_placement_check;
 use desktop_mcp::policy::{
-    part_edit::{MAX_PATTERN_COUNT, MAX_SOLID_INPUTS},
+    part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_SOLID_INPUTS},
+    sketch_edit::{Target, MAX_TEXT_BYTES},
     valid_distance_mm,
 };
 use modeling_module::{
+    expression::ParameterOverrides,
     number::Input,
     operation::{
-        extrude::ExtrudeMode,
+        extrude::{ExtrudeMode, RegionSelection},
         pattern::{Axis, AxisRef, Pattern, PatternSource},
         scale::ScaleCenter,
-        sketch::{SketchChange as S, SketchPlane},
+        sketch::{SketchChange as S, SketchEntity, SketchPlane},
+        sweep::{Sweep, SweepOrientation},
         ModelingChange, ModelingOperation as Feature,
     },
-    persistent_data::Create,
+    persistent_data::{Create, PersistentData},
 };
 use module::DataSection;
 use project::DataId;
 use std::{collections::BTreeSet, sync::Arc};
 
+pub(in super::super) fn needs_budget(part: &PersistentData) -> bool {
+    part.steps()
+        .iter()
+        .any(|s| !s.suppressed && needs_placement_check(&s.operation))
+}
+
 // Evaluate the actual proposed writes before rebuilding. A parameter or a
-// change to the source of a pattern can amplify the copies of a placement
-// even if the unmodified Part remains within bounds.
+// sketch edit can multiply the regions swept or copied by a placement even
+// if the unmodified Part remains within bounds.
 pub(super) fn check_budget(
     view: &ProjectView,
     primary: DataId,
@@ -36,16 +46,22 @@ pub(super) fn check_budget(
         .open_data_by_id::<ModelingModule>(primary)
         .ok_or(Error::Denied)?
         .persistent;
+    let introduces = |tx: &Part| match tx {
+        Part::Create(c) => needs_placement_check(&c.operation),
+        Part::Edit {
+            change: ModelingChange::Sketch(S::AddEntity { entity, .. }),
+            ..
+        } => matches!(entity, SketchEntity::Spline { .. }),
+        _ => false,
+    };
     if !before
         .steps()
         .iter()
-        .any(|s| matches!(s.operation, Feature::Pattern(_)))
-        && !group.iter().any(|change| {
-            matches!(
-                change.transaction::<ModelingModule>(),
-                Some((_, Part::Create(c))) if matches!(c.operation, Feature::Pattern(_))
-            )
-        })
+        .any(|s| needs_placement_check(&s.operation))
+        && !group
+            .iter()
+            .filter_map(Change::transaction::<ModelingModule>)
+            .any(|(_, tx)| introduces(tx))
     {
         return Ok(());
     }
@@ -64,37 +80,25 @@ pub(super) fn check_budget(
 // entered later, or an old override with a later source value. Neither state
 // alone tells us how many copies this particular placement would need.
 fn check_restored_placement(
-    before: &ProjectView,
-    current: &ProjectView,
-    restored: &ProjectView,
-    assembly: DataId,
-    item: &Instance,
+    (before, current, restored): (&ProjectView, &ProjectView, &ProjectView),
+    item: PlacedSource,
+    previous: &ParameterOverrides,
+    values: &ParameterOverrides,
+    checked: &mut BTreeSet<(DataId, Option<Uuid>, Option<Uuid>)>,
 ) -> Result<(), Error> {
     let source = item.source;
     let Some(next) = restored.open_data_by_id::<ModelingModule>(source) else {
         return Ok(());
     };
     let next = next.persistent;
-    if !next
-        .steps()
-        .iter()
-        .any(|s| !s.suppressed && matches!(s.operation, Feature::Pattern(_)))
-    {
+    if !needs_budget(next) {
         return Ok(());
     }
-    let placed = |view: &ProjectView| {
-        view.open_data_by_id::<AssemblyModule>(assembly)?
-            .persistent
-            .instance(item.id)
-            .filter(|i| i.source == source)
-            .map(|i| i.overrides.clone())
-    };
     let live = current
         .open_data_by_id::<ModelingModule>(source)
         .ok_or(Error::Stale)?
         .persistent;
-    let overrides = placed(current).unwrap_or_default();
-    if overrides == item.overrides && (overrides.is_empty() || live == next) {
+    if previous == values && (values.is_empty() || live == next) {
         return Ok(());
     }
     let host = model_cache::outer_parameters(restored, source);
@@ -103,16 +107,23 @@ fn check_restored_placement(
     if before
         .open_data_by_id::<ModelingModule>(source)
         .is_some_and(|p| p.persistent == next)
-        && placed(before).as_ref() == Some(&item.overrides)
+        && item.overrides(before) == Some(values)
         && model_cache::outer_parameters(before, source) == host
     {
         return Ok(());
     }
-    design_tools::part_edit::check_budget_with_host(
-        &live.overridden(&overrides),
-        &next.overridden(&item.overrides),
-        &host,
-    )?;
+    let key = (
+        source,
+        model_cache::override_id(current, source, previous),
+        model_cache::override_id(restored, source, values),
+    );
+    if checked.insert(key) {
+        design_tools::part_edit::check_budget_with_host(
+            &live.overridden(previous),
+            &next.overridden(values),
+            &host,
+        )?;
+    }
     Ok(())
 }
 
@@ -120,7 +131,17 @@ pub(in super::super) fn check_restored_budget(
     before: &ProjectView,
     current: &ProjectView,
     restored: &ProjectView,
+    pending: &[(PlacedSource, ParameterOverrides)],
 ) -> Result<(), Error> {
+    // Undo or Redo can restore an override or its entire placement.
+    // Compare each reachable table on the same source before and after
+    // compensation, once per distinct effective pair.
+    let views = (before, current, restored);
+    let mut checked = BTreeSet::new();
+    for (item, values) in pending {
+        check_restored_placement(views, *item, values, values, &mut checked)?;
+    }
+    let empty = ParameterOverrides::default();
     for data in restored.outdated_since(current) {
         if let Some(part) = restored.open_data_by_id::<ModelingModule>(data) {
             // A later dependent can be new since the original batch. Its
@@ -143,7 +164,18 @@ pub(in super::super) fn check_restored_budget(
             }
         } else if let Some(assembly) = restored.open_data_by_id::<AssemblyModule>(data) {
             for item in assembly.persistent.instances() {
-                check_restored_placement(before, current, restored, data, item)?;
+                let placed = PlacedSource {
+                    assembly: data,
+                    instance: item.id,
+                    source: item.source,
+                };
+                check_restored_placement(
+                    views,
+                    placed,
+                    placed.overrides(current).unwrap_or(&empty),
+                    &item.overrides,
+                    &mut checked,
+                )?;
             }
         }
     }
@@ -193,6 +225,46 @@ fn distinct(step: Uuid, mut inputs: impl Iterator<Item = Uuid>) -> bool {
     inputs.all(|id| ids.insert(id))
 }
 
+fn sweep(c: &Create, sweep: &Sweep) -> bool {
+    if sweep.path.len() > MAX_SOLID_INPUTS || c.name.len() > MAX_TEXT_BYTES {
+        return false;
+    }
+    let profile = match sweep.round {
+        Some(round) if sweep.profile_sketch.is_nil() => SweepProfile::Round {
+            diameter_mm: round.diameter,
+            wall_mm: round.wall,
+        },
+        Some(_) => return false,
+        None => SweepProfile::Sketch {
+            sketch: Target::Id(sweep.profile_sketch),
+        },
+    };
+    let command = PartEdit::Sweep {
+        name: c.name.clone(),
+        mode: match sweep.mode {
+            ExtrudeMode::Add => Mode::Add,
+            ExtrudeMode::Subtract => Mode::Subtract,
+            ExtrudeMode::NewBody => Mode::NewBody,
+        },
+        path_sketch: Target::Id(sweep.path_sketch),
+        path: sweep.path.iter().copied().map(Target::Id).collect(),
+        profile,
+    };
+    command.valid()
+        && !sweep.chain
+        && sweep.start_on_profile
+        && sweep.orientation == SweepOrientation::Perpendicular
+        && sweep.twist.to_bits() == 0
+        && sweep.taper.to_bits() == 0
+        && sweep.guide.is_none()
+        && sweep.part.is_none()
+        && sweep.along.is_empty()
+        && matches!(sweep.regions, RegionSelection::All)
+        && !sweep.path.contains(&c.id)
+        && sweep.path_sketch != c.id
+        && sweep.profile_sketch != c.id
+}
+
 // History holds transactions without the original request. Recognize only the
 // subset of these features that an assistant can append.
 pub(super) fn solid(c: &Create) -> bool {
@@ -201,12 +273,17 @@ pub(super) fn solid(c: &Create) -> bool {
         || c.before.is_some()
         || c.folder.is_some()
         || c.part_number == Some(0)
-        || c.part_number.is_some() != matches!(c.operation, Feature::Loft(_) | Feature::Pattern(_))
+        || c.part_number.is_some()
+            != matches!(
+                c.operation,
+                Feature::Loft(_) | Feature::Pattern(_) | Feature::Sweep(_)
+            )
     {
         return false;
     }
     match &c.operation {
         Feature::Pattern(p) => pattern(c.id, p),
+        Feature::Sweep(s) => sweep(c, s),
         Feature::Loft(l) => {
             (2..=MAX_SOLID_INPUTS).contains(&l.sections.len())
                 && distinct(c.id, l.sections.iter().copied())
@@ -251,14 +328,23 @@ pub(super) fn solid(c: &Create) -> bool {
     }
 }
 
-fn sketch_write(edit: &SketchEdit, tx: &Part) -> bool {
+fn sketch_write(edit: &SketchEdit, seed: Uuid, tx: &Part) -> bool {
     let (SketchEdit::RoundProfile { sketch, .. }
+    | SketchEdit::RegularPolygon { sketch, .. }
+    | SketchEdit::Slot { sketch, .. }
+    | SketchEdit::Spline { sketch, .. }
     | SketchEdit::SetCoordinate { sketch, .. }
     | SketchEdit::MovePoint { sketch, .. }
     | SketchEdit::ReleaseFix { sketch, .. }) = edit
     else {
         return false;
     };
+    let dimensioned = matches!(
+        edit,
+        SketchEdit::RoundProfile { .. }
+            | SketchEdit::RegularPolygon { .. }
+            | SketchEdit::Slot { .. }
+    );
     match tx {
         Part::SetExpression {
             step_id,
@@ -266,10 +352,7 @@ fn sketch_write(edit: &SketchEdit, tx: &Part) -> bool {
             ..
         } => {
             sketch.id() == Some(*step_id)
-                && matches!(
-                    edit,
-                    SketchEdit::RoundProfile { .. } | SketchEdit::SetCoordinate { .. }
-                )
+                && (dimensioned || matches!(edit, SketchEdit::SetCoordinate { .. }))
         }
         Part::Edit {
             step_id,
@@ -283,13 +366,24 @@ fn sketch_write(edit: &SketchEdit, tx: &Part) -> bool {
                 | S::SetPattern { .. }
                 | S::SetConstraintValue { .. }
                 | S::SettleCopies => true,
-                S::AddPoint { .. } | S::AddEntity { .. } | S::AddConstraint { .. } => {
-                    matches!(edit, SketchEdit::RoundProfile { .. })
+                S::AddPoint { point, .. } => dimensioned && !point.fixed,
+                S::AddConstraint { .. } => dimensioned,
+                S::SetPolygon { id, .. } => {
+                    *id == seed && matches!(edit, SketchEdit::RegularPolygon { .. })
                 }
-                S::SetAutomatic { .. } => matches!(
-                    edit,
-                    SketchEdit::RoundProfile { .. } | SketchEdit::SetCoordinate { .. }
-                ),
+                S::AddEntity { id, entity } => match entity {
+                    SketchEntity::Circle { .. } => matches!(edit, SketchEdit::RoundProfile { .. }),
+                    SketchEntity::Arc { .. } | SketchEntity::Line { .. } => {
+                        matches!(edit, SketchEdit::Slot { .. })
+                    }
+                    SketchEntity::Spline { .. } => {
+                        *id == seed && matches!(edit, SketchEdit::Spline { .. })
+                    }
+                    _ => false,
+                },
+                S::SetAutomatic { .. } => {
+                    dimensioned || matches!(edit, SketchEdit::SetCoordinate { .. })
+                }
                 S::SetConstraint { id, .. } => {
                     matches!(edit, SketchEdit::SetCoordinate { constraint, .. }
                     if constraint.id() == Some(*id))
@@ -341,6 +435,7 @@ pub(super) fn matches(
                 || !matches!(
                     (edit, &c.operation),
                     (PartEdit::Loft { .. }, Feature::Loft(_))
+                        | (PartEdit::Sweep { .. }, Feature::Sweep(_))
                         | (PartEdit::Combine { .. }, Feature::Combine(_))
                         | (PartEdit::Move { .. }, Feature::Move(_))
                         | (PartEdit::Scale { .. }, Feature::Scale(_))
@@ -364,9 +459,10 @@ pub(super) fn matches(
         }
         Operation::SketchEdit { edit, .. } => {
             if !group.iter().all(|change| {
-                change
-                    .transaction::<ModelingModule>()
-                    .is_some_and(|(_, tx)| sketch_write(edit, tx))
+                super::matches_operation(op, seed, change)
+                    || change
+                        .transaction::<ModelingModule>()
+                        .is_some_and(|(_, tx)| sketch_write(edit, seed, tx))
             }) {
                 return false;
             }

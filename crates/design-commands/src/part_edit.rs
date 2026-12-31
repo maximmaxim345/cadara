@@ -22,7 +22,7 @@ pub enum PatternSource {
 /// Maximum number of distinct openings or edges on one feature.
 pub const MAX_PICKS: usize = 32;
 
-/// Maximum number of Loft sections, Combine tools or bodies to scale together.
+/// Maximum number of Loft sections, Sweep curves, Combine tools or bodies to scale together.
 pub const MAX_SOLID_INPUTS: usize = 16;
 
 // Aliases can resolve to the same step. Check uniqueness both on the
@@ -63,6 +63,38 @@ pub enum Mode {
     NewBody,
 }
 
+/// A tube needs a bore wider than the kernel's zero-radius tolerance.
+#[must_use]
+pub fn valid_round(diameter_mm: f64, wall_mm: Option<f64>) -> bool {
+    length(diameter_mm) && wall_mm.is_none_or(|wall| length(wall) && diameter_mm / 2. - wall > 1e-9)
+}
+
+crate::named::commands! { "kind",
+/// Sweep a rod or tube centered on the path, or a separate sketch's closed regions.
+pub enum SweepProfile {
+    Round {
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        diameter_mm: f64,
+        /// Omit for a solid rod. A tube wall must leave an open bore.
+        #[serde(default, deserialize_with = "wall_mm")]
+        #[cfg_attr(
+            feature = "schema",
+            schemars(with = "f64", default, range(min = 0.001))
+        )]
+        #[cfg_attr(feature = "schema", schemars(extend("exclusiveMaximum" = 500_000)))]
+        wall_mm: Option<f64>,
+    },
+    Sketch {
+        sketch: Target,
+    },
+}
+}
+
+// A solid rod omits the wall. A present field must be a number.
+fn wall_mm<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<f64>, D::Error> {
+    f64::deserialize(input).map(Some)
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -101,9 +133,7 @@ pub enum Unit {
     Turns,
 }
 
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "action",
 pub enum Edit {
     Extrude {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -173,6 +203,18 @@ pub enum Edit {
         sections: Vec<Target>,
         #[serde(deserialize_with = "crate::string_enum")]
         mode: Mode,
+    },
+    Sweep {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        path_sketch: Target,
+        /// Ordered, connected lines, arcs and splines of the path sketch.
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        path: Vec<Target>,
+        profile: SweepProfile,
     },
     Combine {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -306,6 +348,7 @@ pub enum Edit {
         parameter: Target,
     },
 }
+}
 
 impl Edit {
     /// Copies including the original. Verify the immediate build before
@@ -366,6 +409,27 @@ impl Edit {
             }
             Self::Mirror { name, step, .. } => text(name) && visit(step),
             Self::Loft { name, sections, .. } => text(name) && solid_inputs(sections, 2, visit),
+            Self::Sweep {
+                name,
+                path_sketch,
+                path,
+                profile,
+                ..
+            } => {
+                text(name)
+                    && visit(path_sketch)
+                    && solid_inputs(path, 1, &mut visit)
+                    && !path.contains(path_sketch)
+                    && match profile {
+                        SweepProfile::Round {
+                            diameter_mm,
+                            wall_mm,
+                        } => valid_round(*diameter_mm, *wall_mm),
+                        SweepProfile::Sketch { sketch } => {
+                            visit(sketch) && sketch != path_sketch && !path.contains(sketch)
+                        }
+                    }
+            }
             Self::Combine {
                 name,
                 target_step,
@@ -429,6 +493,7 @@ impl Edit {
             | Self::LinearPattern { .. }
             | Self::CircularPattern { .. }
             | Self::Loft { .. }
+            | Self::Sweep { .. }
             | Self::Combine { .. }
             | Self::Move { .. }
             | Self::Scale { .. } => self.check_solid(visit),

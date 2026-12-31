@@ -4,7 +4,7 @@ use super::{batch, Error, Operation, Uuid};
 use desktop_mcp::policy::{
     assembly_edit::Edit as A,
     drawing_edit::Edit as D,
-    part_edit::Edit as P,
+    part_edit::{Edit as P, SweepProfile},
     sketch_edit::{Edit as S, Target},
 };
 use std::collections::BTreeMap;
@@ -35,6 +35,7 @@ fn part(edit: &P, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::CircularPattern { .. }
         | P::Mirror { .. }
         | P::Loft { .. }
+        | P::Sweep { .. }
         | P::Combine { .. }
         | P::Move { .. }
         | P::Scale { .. }
@@ -100,6 +101,9 @@ fn sketch(edit: &S, seed: Uuid) -> Option<(Uuid, Kind)> {
         S::Create { .. } => (seed, Kind::Step),
         S::Point { sketch, .. }
         | S::RoundProfile { sketch, .. }
+        | S::RegularPolygon { sketch, .. }
+        | S::Slot { sketch, .. }
+        | S::Spline { sketch, .. }
         | S::Rectangle { sketch, .. }
         | S::Line { sketch, .. }
         | S::Circle { sketch, .. }
@@ -222,6 +226,9 @@ impl Aliases {
             | S::ReleaseFix { sketch, .. }
             | S::Rectangle { sketch, .. }
             | S::RoundProfile { sketch, .. }
+            | S::RegularPolygon { sketch, .. }
+            | S::Slot { sketch, .. }
+            | S::Spline { sketch, .. }
             | S::Line { sketch, .. }
             | S::Circle { sketch, .. }
             | S::Arc { sketch, .. }
@@ -335,6 +342,26 @@ impl Aliases {
 
     fn inputs(&self, op: &Operation) -> bool {
         match op {
+            Operation::PartEdit {
+                edit:
+                    P::Sweep {
+                        path_sketch,
+                        path,
+                        profile,
+                        ..
+                    },
+                ..
+            } => {
+                let Some(owner) = self.id(path_sketch, Kind::Step) else {
+                    return false;
+                };
+                path.iter()
+                    .all(|curve| self.id(curve, Kind::Geometry(owner)).is_some())
+                    && match profile {
+                        SweepProfile::Round { .. } => true,
+                        SweepProfile::Sketch { sketch } => self.id(sketch, Kind::Step).is_some(),
+                    }
+            }
             Operation::PartEdit { edit, .. } => {
                 let kind = match edit {
                     P::RenameFolder { .. } | P::Ungroup { .. } => Kind::Folder,

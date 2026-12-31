@@ -17,8 +17,8 @@ use uuid::Uuid;
 #[test]
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
-        ("sketch_edit", schema::sketch(), 22),
-        ("part_edit", schema::part(), 26),
+        ("sketch_edit", schema::sketch(), 25),
+        ("part_edit", schema::part(), 27),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 28),
     ] {
@@ -68,6 +68,63 @@ fn check_operation(operation: &Value, valid: bool) {
         } else {
             assert_eq!(call, Err(Error::Invalid), "{tool} {operation}");
         }
+    }
+}
+
+#[test]
+fn operation_and_action_names_do_not_depend_on_enum_order() {
+    let command = json!({"op":"sketch_edit", "document":Uuid::new_v4(),
+        "edit":{"action":"create", "plane":"xy", "name":"Bracket"}});
+    check_operation(&command, true);
+    for wrong in [json!(0), json!({"create":null}), json!(["create"])] {
+        let mut numeric = command.clone();
+        numeric["edit"]["action"] = wrong;
+        check_operation(&numeric, false);
+    }
+    let mut numeric = command.clone();
+    numeric["op"] = json!(3);
+    check_operation(&numeric, false);
+
+    let mut relation = command;
+    relation["edit"] = json!({"action":"constrain","sketch":Uuid::new_v4(),
+        "relation":{"kind":"horizontal", "line":Uuid::new_v4()}});
+    check_operation(&relation, true);
+    relation["edit"]["relation"]["kind"] = json!(0);
+    check_operation(&relation, false);
+}
+
+#[test]
+fn the_public_deserializer_and_the_trait_both_enforce_string_tags() {
+    use design_commands::{part_edit::SweepProfile, sketch_edit::Edit};
+    use serde::Deserialize;
+
+    let create = json!({"action":"create","name":"Panel","plane":"xy"});
+    assert_eq!(
+        Edit::deserialize(create.clone()).unwrap(),
+        serde_json::from_value::<Edit>(create).unwrap(),
+    );
+    let invalid = json!({"action":0,"name":"Panel","plane":"xy"});
+    assert!(serde_json::from_value::<Edit>(invalid.clone()).is_err());
+    assert!(Edit::deserialize(invalid).is_err());
+    let positional = json!(["round", 8, 1]);
+    assert!(serde_json::from_value::<SweepProfile>(positional.clone()).is_err());
+    assert!(SweepProfile::deserialize(positional).is_err());
+}
+
+#[test]
+fn the_command_tag_may_come_last_but_cannot_be_repeated() {
+    let edit = r#"{"name":"Bracket","plane":"xy","action":"create"}"#;
+    let input = format!(
+        r#"{{"document":"{}","edit":{edit},"op":"sketch_edit"}}"#,
+        Uuid::new_v4()
+    );
+    assert!(serde_json::from_str::<Operation>(&input).unwrap().valid());
+    for name in ["op", "action", "name"] {
+        let repeated = input.replace(
+            &format!(r#""{name}":"#),
+            &format!(r#""{name}":"other","{name}":"#),
+        );
+        assert!(serde_json::from_str::<Operation>(&repeated).is_err());
     }
 }
 
@@ -218,12 +275,17 @@ impl<'a> Sample<'a> {
         for (size, valid) in [(min - 1, false), (min, true), (max, true), (max + 1, false)] {
             self.check_field(field, json!(&ids[..size]), valid);
         }
-        self.check_field(field, json!([ids[0],{"ref":"another"}]), true);
+        let list = |a: Value, b: Value| {
+            let mut list = vec![a, b];
+            list.extend(ids[2..min.max(2)].iter().map(|id| json!(id)));
+            Value::Array(list)
+        };
+        self.check_field(field, list(json!(ids[0]), json!({"ref":"another"})), true);
         for bad in [
-            json!([ids[0], ids[0]]),
-            json!([{"ref":"a"},{"ref":"a"}]),
-            json!([ids[0], Uuid::nil()]),
-            json!([ids[0],{"ref":""}]),
+            list(json!(ids[0]), json!(ids[0])),
+            list(json!({"ref":"a"}), json!({"ref":"a"})),
+            list(json!(ids[0]), json!(Uuid::nil())),
+            list(json!(ids[0]), json!({"ref":""})),
         ] {
             self.check_field(field, bad, false);
         }
@@ -325,6 +387,96 @@ fn round_profiles_and_coordinates_accept_signed_positions_and_positive_radii() {
     assert_eq!(offset.fields["replace_expression"]["type"], "boolean");
     offset.check_field("replace_expression", json!(true), true);
     offset.check_field("replace_expression", Value::Null, false);
+}
+
+#[test]
+fn profiles_and_fit_points_use_the_same_bounds_in_both_edit_paths() {
+    let schema = schema::sketch();
+    let polygon = Sample::new(
+        &schema,
+        json!({"action":"regular_polygon","sketch":{"ref":"plate"},"x_mm":0,"y_mm":"inset",
+          "sides":6,"radius_mm":"across_flats / 2","fit":"circumscribed"}),
+    );
+    polygon.choices("fit", 2);
+    assert_eq!(polygon.fields["sides"]["minimum"], 3);
+    assert_eq!(polygon.fields["sides"]["maximum"], 32);
+    for (count, ok) in [(2, false), (3, true), (32, true), (33, false)] {
+        polygon.check_field("sides", json!(count), ok);
+    }
+    polygon.check_field("radius_mm", json!(500_000), true);
+    polygon.check_field("radius_mm", json!(500_001), false);
+    let slot = Sample::new(
+        &schema,
+        json!({"action":"slot","sketch":{"ref":"slot"},"x_mm":"-pitch/2","y_mm":3,
+          "width_mm":6,"spacing_mm":"pitch"}),
+    );
+    for key in ["spacing_mm", "width_mm"] {
+        slot.check_field(key, json!(0), false);
+        slot.check_field(key, json!("  "), false);
+        slot.check_field(key, json!(1_000_001), false);
+        slot.check_field(key, json!(1_000_000), true);
+    }
+    slot.check_field("vertical", json!(true), true);
+    slot.check_field("vertical", json!(1), false);
+    let spline = Sample::new(
+        &schema,
+        json!({"action":"spline","sketch":{"ref":"path"},"through":[{"ref":"a"},{"ref":"b"},{"ref":"c"}]}),
+    );
+    spline.targets("through", 3, 16);
+    spline.check_field("closed", json!(true), true);
+    spline.check_field("closed", json!(null), false);
+}
+
+#[test]
+fn a_sweep_names_an_ordered_path_and_one_unambiguous_profile() {
+    let part = schema::part();
+    let sweep = Sample::new(
+        &part,
+        json!({"action":"sweep","name":"Tubing","mode":"new_body","path_sketch":{"ref":"rail"},
+        "path":[{"ref":"spline"}],"profile":{"kind":"round","diameter_mm":10}}),
+    );
+    sweep.choices("mode", 3);
+    sweep.targets("path", 1, MAX_SOLID_INPUTS);
+    let cases = sweep.fields["profile"]["oneOf"].as_array().unwrap();
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        assert_eq!(case["additionalProperties"], false);
+        let fields = &case["properties"];
+        match fields["kind"]["const"].as_str().unwrap() {
+            "round" => {
+                assert_eq!(fields["wall_mm"]["type"], "number");
+                assert_eq!(fields["wall_mm"]["exclusiveMaximum"], 500_000);
+                assert!(!case["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("wall_mm")));
+            }
+            "sketch" => target_schema(&fields["sketch"]),
+            other => panic!("unexpected profile {other}"),
+        }
+    }
+    sweep.check_field(
+        "profile",
+        json!({"kind":"round","diameter_mm":10,"wall_mm":2}),
+        true,
+    );
+    sweep.check_field(
+        "profile",
+        json!({"kind":"sketch","sketch":{"ref":"cross_section"}}),
+        true,
+    );
+    for bad in [
+        json!({"kind":"sketch","sketch":{"ref":"rail"}}),
+        json!({"kind":"sketch","sketch":Uuid::nil()}),
+        json!({"kind":"round","diameter_mm":10,"wall_mm":5}),
+        json!({"kind":"round","diameter_mm":10,"wall_mm":null}),
+        json!({"kind":"round","diameter_mm":0}),
+        json!({"kind":"round","diameter_mm":10,"sketch":{"ref":"extra"}}),
+        json!({"kind":"sketch","sketch":{"ref":"profile"},"diameter_mm":10}),
+        json!({"kind":{"round":null},"diameter_mm":10}),
+    ] {
+        sweep.check_field("profile", bad, false);
+    }
 }
 
 #[test]

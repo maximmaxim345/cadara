@@ -5,14 +5,22 @@ mod parameters;
 mod pattern_changes;
 mod patterns;
 mod placements;
+pub(crate) mod profiles;
 mod selected;
 mod solids;
+mod sweep;
+mod sweep_cuts;
 pub(crate) use combine_changes::missing_cutters;
 pub use pattern_changes::check_source_regions;
 pub(crate) use pattern_changes::missing_copies;
-pub use patterns::{check_budget, check_budget_with_host, check_result};
-pub use placements::check_placed_budget;
+pub use patterns::check_result;
+pub use placements::{
+    check_budget, check_budget_with_host, check_placed_budget, check_sweep_profiles_for,
+    needs_placement_check,
+};
 pub use selected::plan_selected;
+pub use sweep::check_sweep_result;
+pub(crate) use sweep_cuts::missing_sweep_regions;
 
 use super::wire::{
     part_edit::{self as wire, Edit, Field, Mode},
@@ -129,6 +137,18 @@ const fn unit(number: Number) -> wire::Unit {
         Unit::Turns => wire::Unit::Turns,
         Unit::Percent => wire::Unit::Percent,
     }
+}
+
+const fn whole(model: &BuiltModel) -> Result<(), Error> {
+    if !model.errors.is_empty()
+        || !model.lost_picks.is_empty()
+        || !model.occurrences.is_empty()
+        || model.preview.is_some()
+        || model.unpreviewed_bodies.is_some()
+    {
+        return Err(Error::Failed);
+    }
+    Ok(())
 }
 
 fn profile<'a>(
@@ -472,6 +492,7 @@ pub fn plan(
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(part, model, edit, seed)?)
         }
+        Edit::Sweep { .. } => (seed, sweep::create(part, model, edit, seed)?),
         Edit::LinearPattern { .. } | Edit::CircularPattern { .. } | Edit::Mirror { .. } => {
             (seed, patterns::create(part, model, edit, seed)?)
         }
@@ -497,7 +518,7 @@ pub fn plan(
     for tx in &writes {
         next.apply(tx.clone());
     }
-    patterns::check_model_budget(part, &next, model)?;
+    placements::check(part, &next, &[], Some(model))?;
     if next == *part {
         return Err(Error::Invalid);
     }

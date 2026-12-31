@@ -100,40 +100,39 @@ fn coordinate(
     Ok((mm, Some(distance)))
 }
 
-impl Editor<'_> {
-    pub(super) fn round_profile(
-        &self,
+/// A center stays editable on both axes, including at the origin.
+pub(super) struct Center {
+    pub(super) pos: Point2D,
+    x_formula: Option<Expression>,
+    y_formula: Option<Expression>,
+}
+
+impl Center {
+    pub(super) fn new(
         part: &PersistentData,
-        [x, y]: [&wire::Coordinate; 2],
-        radius: &wire::Length,
-        expressions: &mut Vec<(Input, Option<Expression>)>,
-    ) -> Result<(Vec<Change>, Value), Error> {
+        x: &wire::Coordinate,
+        y: &wire::Coordinate,
+    ) -> Result<Self, Error> {
         let (x, x_formula) = coordinate(part, x)?;
         let (y, y_formula) = coordinate(part, y)?;
-        let (radius, radius_formula) = length(part, radius)?;
-        if !wire::length(2. * radius) {
-            return Err(Error::Invalid);
-        }
+        Ok(Self {
+            pos: Point2D::new(x, y),
+            x_formula,
+            y_formula,
+        })
+    }
 
-        let center = self.seed;
-        let mut next = self.sub_ids();
-        let (circle, x_id, y_id, radius_id) = (next(), next(), next(), next());
-        let mut changes = vec![
-            Change::AddPoint {
-                id: center,
-                point: SketchPoint {
-                    pos: Point2D::new(x, y),
-                    fixed: false,
-                },
-            },
-            Change::AddEntity {
-                id: circle,
-                entity: Entity::Circle { center, radius },
-            },
-        ];
-        for (axis, id, mm, expression) in
-            [(Axis::X, x_id, x, x_formula), (Axis::Y, y_id, y, y_formula)]
-        {
+    pub(super) fn constrain(
+        self,
+        center: Uuid,
+        [x_id, y_id]: [Uuid; 2],
+        changes: &mut Vec<Change>,
+        expressions: &mut Vec<(Input, Option<Expression>)>,
+    ) {
+        for (axis, id, mm, expression) in [
+            (Axis::X, x_id, self.pos.x, self.x_formula),
+            (Axis::Y, y_id, self.pos.y, self.y_formula),
+        ] {
             changes.push(Change::AddConstraint {
                 id,
                 constraint: axis.constraint(center, mm),
@@ -148,6 +147,81 @@ impl Editor<'_> {
                 expressions.push((Input::Dimension(id), expression));
             }
         }
+    }
+}
+
+// Construction circles and round profiles both display a diameter.
+pub(super) fn diameter(expression: Option<Expression>) -> Option<Expression> {
+    expression
+        .filter(|e| !e.is_plain())
+        .map(|r| Expression::new(format!("({}) * 2", r.text), r.units))
+}
+
+/// Reconstruct a polygon or slot from its recorded literal dimensions.
+///
+/// This does not solve a sketch or authorize edits. Use [`super::plan`]
+/// to place a profile or evaluate parameter expressions.
+///
+/// # Errors
+/// Returns an error for an invalid seed, a formula, unsupported geometry or
+/// a size outside the command limits.
+pub fn profile_changes(edit: &wire::Edit, seed: Uuid) -> Result<Vec<Change>, Error> {
+    use wire::{Coordinate::Millimeters as Position, Edit, Length::Millimeters as Size};
+    if seed.is_nil() || super::reserved(seed) || !edit.valid() {
+        return Err(Error::Invalid);
+    }
+    let builder = super::Profile { seed };
+    let part = PersistentData::default();
+    let (changes, _) = match edit {
+        Edit::RegularPolygon {
+            x_mm: Position(_),
+            y_mm: Position(_),
+            radius_mm: Size(_),
+            ..
+        } => builder.regular_polygon(&part, edit, &mut Vec::new())?,
+        Edit::Slot {
+            x_mm: Position(_),
+            y_mm: Position(_),
+            width_mm: Size(_),
+            spacing_mm: Size(_),
+            ..
+        } => builder.slot(&part, edit, &mut Vec::new())?,
+        _ => return Err(Error::Invalid),
+    };
+    Ok(changes)
+}
+
+impl Editor<'_> {
+    pub(super) fn round_profile(
+        &self,
+        part: &PersistentData,
+        [x, y]: [&wire::Coordinate; 2],
+        radius: &wire::Length,
+        expressions: &mut Vec<(Input, Option<Expression>)>,
+    ) -> Result<(Vec<Change>, Value), Error> {
+        let position = Center::new(part, x, y)?;
+        let (radius, radius_formula) = length(part, radius)?;
+        if !wire::length(2. * radius) {
+            return Err(Error::Invalid);
+        }
+
+        let center = self.seed;
+        let mut next = self.profile().sub_ids();
+        let (circle, x_id, y_id, radius_id) = (next(), next(), next(), next());
+        let mut changes = vec![
+            Change::AddPoint {
+                id: center,
+                point: SketchPoint {
+                    pos: position.pos,
+                    fixed: false,
+                },
+            },
+            Change::AddEntity {
+                id: circle,
+                entity: Entity::Circle { center, radius },
+            },
+        ];
+        position.constrain(center, [x_id, y_id], &mut changes, expressions);
         changes.push(Change::AddConstraint {
             id: radius_id,
             constraint: Constraint::Radius {
@@ -155,10 +229,8 @@ impl Editor<'_> {
                 value: radius,
             },
         });
-        // The circle stores a radius but expressions drive its displayed diameter.
-        if let Some(r) = radius_formula.filter(|e| !e.is_plain()) {
-            let diameter = Expression::new(format!("({}) * 2", r.text), r.units);
-            expressions.push((Input::Dimension(radius_id), Some(diameter)));
+        if let Some(formula) = diameter(radius_formula) {
+            expressions.push((Input::Dimension(radius_id), Some(formula)));
         }
         Ok((
             changes,
@@ -189,7 +261,7 @@ impl Editor<'_> {
         if self.shown.is_driven(id) || self.shown.equivalent(old) != Some(id) {
             return Err(Error::Stale);
         }
-        let mut pos = self.movable_point(point)?;
+        let mut pos = self.coordinate_point(point)?;
         let (mm, expression) = coordinate(part, offset)?;
         let input = Input::Dimension(id);
         let linked = self.step.formula(&input).is_some();

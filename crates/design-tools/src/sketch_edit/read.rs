@@ -9,6 +9,7 @@ use modeling_module::operation::{
     sketch::{DistanceAxis, ORIGIN, X_AXIS, Y_AXIS},
     sketch_commit::constraint_value,
     sketch_diagnostics::{sketch_diagnostics, SketchDiagnostics},
+    sketch_polygon::{polygon_part, PolygonFit, PolygonPart},
 };
 use modeling_module::step_error::WalkError;
 use serde_json::{json, Value};
@@ -43,7 +44,12 @@ fn curve(c: &Entity) -> Value {
         Entity::Curve(_) => json!({"kind":"curve"}),
         Entity::Text(_) => json!({"kind":"text"}),
         Entity::Spline { through, closed } => {
-            json!({"kind":"spline","closed":closed,"point_count":through.len()})
+            let points: Vec<_> = through.iter().take(16).map(|p| p.point).collect();
+            let mut curve = json!({"kind":"spline","closed":closed,"point_count":through.len(),"through":points});
+            if through.len() > points.len() {
+                curve["truncated"] = json!(true);
+            }
+            curve
         }
     }
 }
@@ -172,13 +178,29 @@ pub fn inspect(
         }
         row
     });
-    let entities=shown.entities.iter().map(|(i,e)|json!({
-        "kind":"entity","id":i,"curve":curve(e),"construction":shown.construction.contains(i),
-        "projected":stored.is_projected(*i),"defined":classified.map(|d|d.defined.contains(i)),
-        "conflicting":definition.map(|d|d.conflicting.contains(i)),
-        "pattern":shown.pattern_copy(*i).map(|p|json!({"id":p.pattern,"source":p.source,"instance":p.index})),
-        "fillet":shown.fillet_owning(*i),"polygon":shown.polygon_of(*i).map(|(id,_)|id),
-    }));
+    let entities = shown.entities.iter().map(|(i,e)| {
+        let polygon = shown.polygon_of(*i);
+        let mut row = json!({
+            "kind":"entity","id":i,"curve":curve(e),"construction":shown.construction.contains(i),
+            "projected":stored.is_projected(*i),"defined":classified.map(|d|d.defined.contains(i)),
+            "conflicting":definition.map(|d|d.conflicting.contains(i)),
+            "pattern":shown.pattern_copy(*i).map(|p|json!({"id":p.pattern,"source":p.source,"instance":p.index})),
+            "fillet":shown.fillet_owning(*i),"polygon":polygon.map(|(id,_)|id),
+        });
+        // Report the defining radius once, on the construction circle.
+        if let Some((id,shape)) = polygon.and_then(|(id,part)| match part {
+            PolygonPart::Circle => shown.polygon(id).map(|shape| (id,shape)),
+            _ => None,
+        }) {
+            row["polygon_fit"] = json!(match shape.fit {
+                PolygonFit::Inscribed => "inscribed",
+                PolygonFit::Circumscribed => "circumscribed",
+            });
+            row["sides"] = json!(shape.sides);
+            row["first_corner"] = json!(polygon_part(id, PolygonPart::Corner(0)));
+        }
+        row
+    });
     let constraints = shown.constraints.iter().map(|(i, c)| {
         let mut row = constraint(step, shown, *i, c);
         row["conflicting"] = json!(definition.map(|d| d.conflicts.contains(i)));

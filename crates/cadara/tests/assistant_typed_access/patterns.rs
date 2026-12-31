@@ -135,6 +135,20 @@ fn undo_checks_the_restored_count_with_later_source_or_placement_values() {
         &w.view().open_data_by_id::<AssemblyModule>(places).unwrap(),
         scale("3"),
     );
+    // Undo could restore the previous 40-copy combination even while
+    // the current one fits. Discard its Redo before accepting the inverse.
+    let len = w.project.log_len();
+    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert_eq!(w.project.log_len(), len);
+    w.project.undo();
+    w.project.undo();
+    let len = w.project.log_len();
+    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert_eq!(w.project.log_len(), len);
+    w.manual(
+        &w.view().open_data_by_id::<AssemblyModule>(places).unwrap(),
+        scale("3"),
+    );
     w.undo_batch(key).unwrap();
 
     // In the other direction the override is restored, and the source has
@@ -151,6 +165,40 @@ fn undo_checks_the_restored_count_with_later_source_or_placement_values() {
             ..size
         }),
     );
+    let len = w.project.log_len();
+    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert_eq!(w.project.log_len(), len);
+    w.project.undo();
+    let len = w.project.log_len();
+    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert_eq!(w.project.log_len(), len);
+}
+
+#[test]
+fn a_different_historical_count_is_not_the_original_desktop_pattern() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(2.);
+    let size = Parameter::new("span", "20 mm");
+    let factor = Parameter::new("multiplier", "2");
+    for p in [&size, &factor] {
+        f.part_change(data, ModelingTransaction::SetParameter(p.clone()));
+    }
+    row(&mut f, data, 40, "span / (1 mm) * multiplier");
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let ops = json!([{"op":"part_edit","document":doc,"edit":{
+        "action":"edit_parameter","parameter":size.id,"expression":"10 mm"}}]);
+    w.batch(doc.uuid(), &ops, false, Uuid::new_v4()).unwrap();
+    let key = w.project.log().last().unwrap().key();
+    // The original 40 copies may come back exactly. Reverting alongside
+    // this different multiplier would grow 18 copies to a new 36.
+    w.manual(
+        &w.view().open_data_by_id::<ModelingModule>(data).unwrap(),
+        ModelingTransaction::SetParameter(Parameter {
+            expression: Expression::new("1.8", Units::default()),
+            ..factor
+        }),
+    );
+    w.project.undo();
     let len = w.project.log_len();
     assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
     assert_eq!(w.project.log_len(), len);
@@ -376,4 +424,66 @@ fn a_batch_marker_does_not_authorize_an_unsupported_pattern_in_history() {
         };
         steps.push(Uuid::new_v4());
     }));
+}
+
+#[test]
+fn an_exact_desktop_placement_can_return_even_when_its_override_was_edited() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(2.);
+    let size = Parameter::new("span", "11 mm");
+    let factor = Parameter::new("multiplier", "1");
+    for p in [&size, &factor] {
+        f.part_change(data, ModelingTransaction::SetParameter(p.clone()));
+    }
+    row(&mut f, data, 11, "span / (1 mm) * multiplier");
+    let (_, places) = f.document::<AssemblyModule>();
+    f.place(places, 10, data, 0.);
+    let scale = |multiplier| AssemblyTransaction::EditInstance {
+        id: Uuid::from_u128(10),
+        change: InstanceChange::SetOverrides(
+            [(factor.id, Expression::new(multiplier, Units::default()))].into(),
+        ),
+    };
+    f.change(places, scale("3"));
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let ops = json!([{"op":"part_edit","document":doc,"edit":{
+        "action":"edit_parameter","parameter":size.id,"expression":"2 mm"}}]);
+    w.batch(doc.uuid(), &ops, false, Uuid::new_v4()).unwrap();
+    let key = w.project.log().last().unwrap().key();
+    // The same table on a different placement has no such history.
+    let mut added = Window::new(w.project.fork_replica(UserId::new()));
+    let mut item = super::common::instance(11, data, 5.);
+    item.overrides
+        .insert(factor.id, Expression::new("3", Units::default()));
+    added.manual(
+        &added
+            .view()
+            .open_data_by_id::<AssemblyModule>(places)
+            .unwrap(),
+        AssemblyTransaction::AddInstance(item),
+    );
+    added.project.undo();
+    let len = added.project.log_len();
+    assert_eq!(added.undo_batch(key), Err(Error::TooLarge));
+    assert_eq!(added.project.log_len(), len);
+
+    // The original 33 copies already existed in the desktop project.
+    // Undo of the last field edit would require only 22.
+    for value in ["2", "3"] {
+        w.manual(
+            &w.view().open_data_by_id::<AssemblyModule>(places).unwrap(),
+            scale(value),
+        );
+    }
+    w.undo_batch(key).unwrap();
+    assert_eq!(
+        w.view()
+            .open_data_by_id::<ModelingModule>(data)
+            .unwrap()
+            .persistent,
+        f.view()
+            .open_data_by_id::<ModelingModule>(data)
+            .unwrap()
+            .persistent
+    );
 }

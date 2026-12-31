@@ -1136,6 +1136,193 @@ async def round_profile_workflow(call):
     return dict(document=doc, sketch=ids["Drill"])
 
 
+async def new_profile_part(call, name):
+    docs = await call("documents", detail="revision")
+    created = await call("create_document", revision=docs["revision"], kind="part", name=name)
+    doc = created["result"]["document"]
+    return doc, await call("inspect", document=doc, section="steps")
+
+
+async def constrained_sketch(call, doc, sketch):
+    page = (await call("sketch", document=doc, sketch=sketch, detail="compact"))["result"]
+    assert page["resolved"] and page["next_offset"] is None
+    solver, quality = page["solver"], page["diagnostics"]
+    assert solver["status"] == "converged" and solver["state"] == "fully_constrained", solver
+    assert solver["dof"] == quality["dof_without_fixes"] == 0
+    assert quality["anchors"]["count"] == quality["fix_constraints"]["count"] == 0
+    return {row["id"]: row for row in page["items"]}
+
+
+async def refused_profile(call, doc, before, reason, *operations):
+    """The last operation must explain the failure and leave the earlier edits unapplied."""
+    failed = await call("batch", revision=before["revision"], operations=list(operations),
+                        expect_error=True)
+    assert (failed["code"], failed["operation_index"]) == ("design", len(operations) - 1), failed
+    assert reason in failed["error"].lower() and failed["next"] and "result" not in failed, failed
+    fresh = await call("inspect", document=doc, section="steps")
+    assert fresh["revision"] == before["revision"] and fresh["result"] == before["result"]
+
+
+async def slotted_plate_workflow(call):
+    """Keep the slot centered as one parameter resizes the hexagon and both slot dimensions."""
+    doc, start = await new_profile_part(call, "Slotted plate")
+    built = await apply_edits(
+        call, start,
+        op("part", doc, "add_parameter", "span", name="span", expression="24 mm"),
+        op("sketch", doc, "create", "outline", name="Hexagon", plane="xy"),
+        op("sketch", doc, "regular_polygon", "hex", sketch={"ref": "outline"},
+           x_mm=0, y_mm=0, radius_mm="span", sides=6, fit="circumscribed"),
+        op("part", doc, "extrude", "plate", name="Plate", mode="new_body",
+           sketch={"ref": "outline"}, depth_mm=6),
+        op("sketch", doc, "create", "opening", name="Opening", plane="xy", offset_mm=-1),
+        op("sketch", doc, "slot", "slot", sketch={"ref": "opening"},
+           x_mm="-span / 2", y_mm=0, spacing_mm="span", width_mm="span / 4"),
+        op("part", doc, "extrude", "cut", name="Through slot", mode="subtract",
+           sketch={"ref": "opening"}, depth_mm=8),
+    )
+    ids = {key: obj["id"] for key, obj in built["aliases"].items()}
+    polygon, = [r for r in built["operations"] if r.get("object") == ids["hex"]]
+    slot, = [r for r in built["operations"] if r.get("object") == ids["slot"]]
+    assert slot["center"] == ids["slot"]
+
+    async def verify(span):
+        width = span / 4
+        outline = await constrained_sketch(call, doc, ids["outline"])
+        circle = outline[polygon["circle"]]
+        assert circle["polygon"] == ids["hex"] and circle["polygon_fit"] == "circumscribed"
+        assert circle["sides"] == len(polygon["lines"]) == 6
+        assert circle["construction"] and circle["first_corner"] == polygon["corners"][0]
+        assert math.isclose(circle["curve"]["radius_mm"], span, abs_tol=1e-6)
+        assert outline[polygon["radius_constraint"]]["diameter"]
+        assert all(outline[line]["polygon"] == ids["hex"] for line in polygon["lines"])
+        opening = await constrained_sketch(call, doc, ids["opening"])
+        centers = [slot["center"], slot["second_center"]]
+        assert [opening[arc]["curve"]["center"] for arc in slot["arcs"]] == centers
+        for center, x in zip(centers, [-span / 2, span / 2], strict=True):
+            assert math.dist(opening[center]["xy_mm"], [x, 0]) < 1e-6
+        for row, value in [(outline[polygon["radius_constraint"]], 2 * span),
+                           (opening[slot["x_constraint"]], span / 2),
+                           (opening[slot["spacing_constraint"]], span),
+                           (opening[slot["width_constraint"]], width)]:
+            assert row["unit"] == "mm" and not row["driven"] and "span" in row["expression"], row
+            assert math.isclose(row["value"], value, abs_tol=1e-6), row
+
+        solid, = (await call("inspect", document=doc, section="geometry"))["result"]["items"]
+        area = 2 * math.sqrt(3) * span**2 - span * width - math.pi * (width / 2)**2
+        assert solid["bodies"] == 1 and not solid["issue_count"]
+        assert math.isclose(solid["volume_mm3"], area * 6, rel_tol=1e-6), solid
+        faces = await call("geometry", document=doc, query="faces")
+        # Only the two hex flats face along X and only the slot walls face along Y.
+        planes = [f for f in faces["result"]["items"] if f["geometry"]["type"] == "plane"]
+        for axis, expected in enumerate([2 * span, width]):
+            first, second = [f["selection"] for f in planes if abs(f["geometry"]["normal"][axis]) > .99]
+            measured = await call("geometry", document=doc, query="measure",
+                                  snapshot=faces["snapshot"], first=first, second=second)
+            assert any(math.isclose(q.get("distance_mm", 0), expected, abs_tol=1e-6)
+                       for q in measured["result"]["quantities"]), measured
+
+    await verify(24)
+    steps = await call("inspect", document=doc, section="steps")
+    assert [(s["step"], s["kind"]) for s in steps["result"]["items"]] == [
+        (ids["outline"], "Sketch"), (ids["plate"], "Extrude"),
+        (ids["opening"], "Sketch"), (ids["cut"], "Extrude")]
+    resize = op("part", doc, "edit_parameter", parameter=ids["span"], expression="32 mm")
+    await refused_profile(call, doc, steps, "expression", resize,
+                          op("sketch", doc, "regular_polygon", sketch=ids["outline"],
+                             x_mm=0, y_mm=0, radius_mm="missing_size", sides=6, fit="inscribed"))
+    await refused_profile(call, doc, steps, "coordinate", resize,
+                          op("sketch", doc, "slot", sketch=ids["opening"],
+                             x_mm="span - span", y_mm=0, spacing_mm=12, width_mm=4))
+    await apply_edits(call, steps, resize)
+    await verify(32)
+    print("slotted_plate_workflow passed. Resized a hexagonal plate and measured its 6 and 8 mm slots.")
+
+
+async def spline_sweep_workflow(call):
+    """Raise the middle of a smooth path and increase the diameter of the rod following it."""
+    doc, start = await new_profile_part(call, "Bent rod")
+    created = await apply_edits(call, start,
+                                op("sketch", doc, "create", "path", name="Path", plane="xy"))
+    path = created["aliases"]["path"]["id"]
+    frame = await call("sketch", document=doc, sketch=path)
+
+    def fit_point(name, axis, offset):
+        pair = dict(a=frame["result"]["origin"], b={"ref": name})
+        xy = [offset, 0] if axis == "horizontal" else [0, offset]
+        return [
+            op("sketch", doc, "point", name, sketch=path, xy_mm=xy),
+            op("sketch", doc, "constrain", sketch=path, relation=dict(kind=axis + "_points", **pair)),
+            op("sketch", doc, "constrain", name + "_size", sketch=path,
+               relation=dict(kind="distance", axis=axis, distance_mm=abs(offset), **pair)),
+        ]
+
+    built = await apply_edits(
+        call, frame,
+        *fit_point("left", "horizontal", -30),
+        *fit_point("peak", "vertical", 10),
+        *fit_point("right", "horizontal", 30),
+        op("sketch", doc, "spline", "bend", sketch=path,
+           through=[{"ref": name} for name in ("left", "peak", "right")]),
+        op("part", doc, "sweep", "rod", name="Rod", mode="new_body", path_sketch=path,
+           path=[{"ref": "bend"}], profile=dict(kind="round", diameter_mm=4)),
+    )
+    ids = {key: obj["id"] for key, obj in built["aliases"].items()}
+
+    async def verify(rise, diameter):
+        rows = await constrained_sketch(call, doc, path)
+        curve = rows[ids["bend"]]["curve"]
+        assert curve["kind"] == "spline" and not curve["closed"] and curve["point_count"] == 3
+        assert curve["through"] == [ids["left"], ids["peak"], ids["right"]]
+        assert math.dist(rows[ids["peak"]]["xy_mm"], [0, rise]) < 1e-6
+        height = rows[ids["peak_size"]]
+        assert not height["driven"] and height["unit"] == "mm" and height["value"] == rise
+        steps = await call("inspect", document=doc, section="steps")
+        sketch, rod = steps["result"]["items"]
+        assert sketch["step"] == path and (rod["step"], rod["kind"]) == (ids["rod"], "Sweep")
+        assert rod["sweep"] == dict(mode="new_body", path_sketch=path, path=[ids["bend"]],
+                                    profile=dict(kind="round", diameter_mm=diameter), partial=False)
+        size, = rod["dimensions"]
+        assert (size["field"], size["field_unit"], size["value"]) == ("diameter", "mm", diameter)
+
+        # The left half of this symmetric natural cubic has x = 30(t - 1), y = rise(3t - t³)/2.
+        # Integrate its speed independently of the sweep and double the length.
+        length = 2 * sum(math.hypot(30, 1.5 * rise * (1 - ((i + .5) / 512)**2))
+                         for i in range(512)) / 512
+        area = math.pi * (diameter / 2)**2
+        solid, = (await call("inspect", document=doc, section="geometry"))["result"]["items"]
+        assert solid["bodies"] == 1 and not solid["issue_count"]
+        assert math.isclose(solid["volume_mm3"], area * length, rel_tol=1e-3), solid
+        faces = (await call("geometry", document=doc, query="faces"))["result"]["items"]
+        for x in (-30, 30):
+            cap, = [f for f in faces if math.dist(f["centroid_mm"], [x, 0, 0]) < 1e-3]
+            assert math.isclose(cap["area_mm2"], area, rel_tol=1e-4), cap
+        return steps
+
+    steps = await verify(10, 4)
+    trial = op("sketch", doc, "create", "trial", name="Trial profile", plane="yz")
+    profile = {"ref": "trial"}
+    # Distinct IDs, but the curve would silently skip the second point and build a straight line.
+    await refused_profile(
+        call, doc, steps, "distinct fit points", trial,
+        op("sketch", doc, "point", "a", sketch=profile, xy_mm=[0, 0]),
+        op("sketch", doc, "point", "b", sketch=profile, xy_mm=[0, 1e-8]),
+        op("sketch", doc, "point", "c", sketch=profile, xy_mm=[20, 10]),
+        op("sketch", doc, "spline", sketch=profile, through=[{"ref": name} for name in "abc"]),
+    )
+    await refused_profile(
+        call, doc, steps, "closed", trial,
+        op("part", doc, "sweep", name="Empty sweep", mode="new_body", path_sketch=path,
+           path=[ids["bend"]], profile=dict(kind="sketch", sketch=profile)),
+    )
+    await apply_edits(
+        call, steps,
+        op("part", doc, "number", step=ids["rod"], field="diameter", unit="mm", value=6),
+        op("sketch", doc, "dimension", sketch=path, constraint=ids["peak_size"], unit="mm", value=15),
+    )
+    await verify(15, 6)
+    print("spline_sweep_workflow passed. Raised the bend and measured the 4 and 6 mm rods.")
+
+
 async def enclosure_workflow(call):
     """Build the case below the hinge plane, with the lid above it."""
     async def write(tool, **fields):
@@ -1430,6 +1617,29 @@ async def export_workflow(call, command, label, tmp, assembly, drawing):
     print("export_workflow passed. Checked STEP, STL, 3MF, OBJ, PDF and one approval per file.")
 
 
+def inline_targets(schema):
+    """Compare single actions with the complete guide, including every referenced field."""
+    definitions = schema.get("$defs", {})
+    assert set(definitions) <= {"target"}
+    refs = 0
+
+    def inline(node):
+        nonlocal refs
+        if isinstance(node, list):
+            return [inline(value) for value in node]
+        if isinstance(node, dict):
+            if "$ref" in node:
+                assert node == {"$ref": "#/$defs/target"}
+                refs += 1
+                return definitions["target"]
+            return {key: inline(value) for key, value in node.items() if key != "$defs"}
+        return node
+
+    result = inline(schema)
+    assert (not definitions and refs == 0) or refs > 1
+    return result
+
+
 def check_angle_schemas(editors, tools):
     """Check both sides of each conditional bound in the advertised schemas."""
     document, item = str(uuid.uuid4()), str(uuid.uuid4())
@@ -1531,10 +1741,13 @@ async def exercise(tmp, app, extra_workflow=None):
                 schema = guide["operation_schema"]
                 Draft202012Validator.check_schema(schema)
                 editors[f"{group}_edit"] = Draft202012Validator(schema)
-                for variant in schema["properties"]["edit"]["oneOf"]:
+                expanded = inline_targets(schema)
+                for variant in expanded["properties"]["edit"]["oneOf"]:
                     action = variant["properties"]["action"]["const"]
                     single = await call("capabilities", guide=group, action=action)
-                    assert single["operation_schema"]["properties"]["edit"]["oneOf"] == [variant]
+                    expected = {**expanded, "properties": {**expanded["properties"], "edit": {
+                        **expanded["properties"]["edit"], "oneOf": [variant]}}}
+                    assert inline_targets(single["operation_schema"]) == expected
             offset = 0
             while offset is not None:
                 page = await call("capabilities", group=group, offset=offset)
@@ -1594,6 +1807,8 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(curve_workflow, box)
         await run_case(rectangle_workflow)
         private_sketch = await run_case(round_profile_workflow)
+        await run_case(slotted_plate_workflow)
+        await run_case(spline_sweep_workflow)
         await run_case(pattern_workflow)
         case, private_drawing = await run_case(enclosure_workflow)
         own = await call("inspect", document=private_drawing, section="drawing")

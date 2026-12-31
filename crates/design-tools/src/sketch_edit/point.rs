@@ -4,6 +4,7 @@ use super::{
 };
 use modeling_module::operation::{
     sketch_commit::followed_changes,
+    sketch_polygon::PolygonPart,
     sketch_solve::{move_to, solve_drag},
 };
 use texts::untranslated;
@@ -20,11 +21,32 @@ pub(super) fn check_target(pos: Point2D, target: Point2D) -> Result<(), Error> {
 }
 
 impl Editor<'_> {
-    pub(super) fn movable_point(&self, point: Uuid) -> Result<Point2D, Error> {
+    /// A polygon's own center drives its placement. Its other points
+    /// must keep following the polygon rather than moving independently.
+    pub(super) fn coordinate_point(&self, point: Uuid) -> Result<Point2D, Error> {
+        if let Some((id, PolygonPart::Center)) = self.stored.polygon_of(point) {
+            if self.shown.polygon_of(point) != Some((id, PolygonPart::Center))
+                || self.stored.pattern_copy(point).is_some()
+                || self.stored.fillet_owning(point).is_some()
+            {
+                return Err(Error::Invalid);
+            }
+            return self.editable_point(point);
+        }
+        self.movable_point(point)
+    }
+
+    fn movable_point(&self, point: Uuid) -> Result<Point2D, Error> {
+        if self.stored.shape_owning(point).is_some() {
+            return Err(Error::Invalid);
+        }
+        self.editable_point(point)
+    }
+
+    fn editable_point(&self, point: Uuid) -> Result<Point2D, Error> {
         unique(&self.stored.points, point)?;
         if reserved(point)
             || self.stored.is_projected_point(point)
-            || self.stored.shape_owning(point).is_some()
             || self.stored.holds_still(point)
             || self.shown.holds_still(point)
         {

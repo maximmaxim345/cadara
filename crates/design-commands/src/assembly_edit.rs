@@ -109,9 +109,7 @@ pub enum SnapSide {
     Second,
 }
 
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+crate::named::commands! { "action",
 pub enum Edit {
     Insert {
         source_document: Target,
@@ -281,6 +279,7 @@ pub enum Edit {
         explosion: Target,
         trails: bool,
     },
+}
 }
 
 const fn size(value: f64) -> bool {

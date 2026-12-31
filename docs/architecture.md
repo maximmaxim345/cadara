@@ -3152,8 +3152,13 @@ For a constraint, the caller can ask for just one relation. That filters
 the generated schema and keeps its enclosing operation intact.
 The `schema` feature of `design-commands` derives the shapes from the Rust
 types and adds the bounds and conditions in `schema.rs`. The two batch tools
-derive their compact action and field lists from those schemas so discovery
-replies stay under 64 KiB.
+derive their compact action and field lists from those schemas. After
+selecting the requested actions, discovery shares a `$defs.target`
+definition wherever two or more fields accept a UUID or alias. That
+keeps complete discovery replies, including the text copy, under 64 KiB.
+`design-commands/src/named.rs` checks the string tags before Serde
+selects a variant. Adding an action cannot change the meaning of an
+earlier request through an enum index.
 For compact replies `server/compact.rs` removes repeated or unrequested
 fields after the window has checked the result. A retry can get the full
 reply. The window always verifies complete picks and retains full receipts.
@@ -3183,7 +3188,10 @@ These descriptions never read a project or identify a connection. Only
    leaves into a temporary orthographic frame, preserving placement paths
    and body membership for focus. The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
-   away, as in the viewport. To outline a visible step between parallel
+   away, as in the viewport. For long, thin triangles, the rasterizer
+   charges for clipping each scanline and testing the remaining samples.
+   Before skipping samples it verifies the nearest one with the same edge
+   test as the drawing loop. To outline a visible step between parallel
    surfaces it compares the planes of adjacent samples. A tile includes
    a one-pixel margin for that comparison, trimmed before encoding.
    No workspace camera or window is involved.
@@ -3219,8 +3227,11 @@ These descriptions never read a project or identify a connection. Only
    document scope and runs the four planners in `design-tools`
    on successive views of a private replica. It replays their transactions
    together and compares the resulting data and dependent diagnostics.
-   `authority/typed.rs` checks the ordered groups before delivery. A batch
-   of literal Extrude changes keeps its separate validation path.
+   `authority/typed.rs` checks the ordered groups before delivery.
+   `typed/permissions/profiles.rs` reconstructs polygons and slots with
+   the same geometry builders as the planner, using the recorded sizes
+   and IDs. A batch of literal Extrude changes keeps its separate
+   validation path.
 8. For each batch the new session's user UUID derives from the project,
    branch and request UUID. This lets History recognize a past edit after
    reopening without saving access credentials or changing the format.
@@ -4180,6 +4191,26 @@ The sketch tool and the planner share the rectangle construction in
 selection, previews and dialog state still belong to the workspaces.
 A new toolbar action needs an explicit command before other front ends
 can use it.
+
+The sketch planner creates a native polygon, tangent lines and arcs for
+a slot, or a spline over existing fit points. These use the regular
+sketch transactions and remain editable in the workspace.
+`part_edit/profiles.rs` resolves the sketch inputs for patterns and
+sweeps with the parameters of each affected placement. The Sweep planner
+checks the ordered path and counts the closed profile boundaries before
+the kernel builds the solid. Call `part_edit::check_sweep_result` on
+that build before a later step can hide a failure. The dependency
+comparison calls `part_edit::check_sweep_profiles_for` on the completed
+change, including single edits, parameter trials and Revert. It compares
+the walked sections so it sees projections that moved with another step.
+`dependencies/profiles.rs` checks the actual builds, including overridden
+placements, for missed Sweeps and collapsed spline spans. On a subtract
+Sweep, a surviving side or cap identifies a connected cutting region
+that met the stock. For each region without that evidence, `sweep_cuts.rs`
+replays the cut alone at the same step. A later feature may have removed
+its faces.
+Each fit point pair identifies one span. Repairing a span cannot mask a
+new collapse elsewhere on the same curve.
 
 The drawing workspace and the drawing planner use the same page layout
 in `design-tools`. Layout also builds for the web. The synchronous commands

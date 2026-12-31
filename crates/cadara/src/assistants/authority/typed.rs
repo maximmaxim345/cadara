@@ -16,7 +16,9 @@ use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule}
 use desktop_mcp::policy::Operation;
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
-use modeling_module::{persistent_data::ModelingTransaction as Part, ModelingModule};
+use modeling_module::{
+    expression::ParameterOverrides, persistent_data::ModelingTransaction as Part, ModelingModule,
+};
 use project::{
     Change, ChangeBuilder, DataId, DocumentId, LogEntry, LogPayload, ModuleRegistry, Project,
     ProjectSource, ProjectView,
@@ -28,6 +30,25 @@ use std::sync::Arc;
 // Limit both the authored changes and the work needed to compensate them.
 // A single operation may produce several field edits and solver corrections.
 const MAX_WRITES: usize = 4096;
+
+// An instance ID is local to its Assembly. After removal, another Part
+// could be placed under that same ID.
+#[derive(Clone, Copy)]
+struct PlacedSource {
+    assembly: DataId,
+    instance: Uuid,
+    source: DataId,
+}
+
+impl PlacedSource {
+    fn overrides(self, view: &ProjectView) -> Option<&ParameterOverrides> {
+        view.open_data_by_id::<AssemblyModule>(self.assembly)?
+            .persistent
+            .instance(self.instance)
+            .filter(|item| item.source == self.source)
+            .map(|item| &item.overrides)
+    }
+}
 
 pub(super) fn operations(tool: &Tool) -> Option<(&[Operation], bool)> {
     match tool {
@@ -127,6 +148,7 @@ pub(super) fn apply(
         }
         start = end;
     }
+    permissions::check_replacements(&before, &writes)?;
     apply_exact(project, &reg, &before, &writes)?;
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;
     permissions::check_final(&after, cache, &writes, &BTreeSet::new())?;
@@ -250,7 +272,7 @@ pub(super) fn compensate(
     let start = trial.log_len();
     let undo = reverse(&mut trial, reg, &before, &after, edits, &preserve)?;
     let restored = Arc::new(trial.create_view(reg).map_err(|_| Error::Failed)?);
-    permissions::check_restored_budget(&before, &current, &restored)?;
+    permissions::check_restored_budget(&before, &current, &restored, &preserve.pending_overrides)?;
     permissions::check_final(&restored, cache, &undo, &preserve.pending_removals)?;
     batch::dependents(cache, &current, &restored)?;
     Ok(trial.log()[start..].to_vec())

@@ -239,6 +239,12 @@ connection's actual access. These requests take no project or grant.
 | `{"guide":"sketch","action":"constrain","relation":"tangent"}` | Only the tangent relation and its enclosing edit. In an edit, send a relation object with `"kind":"tangent"` and its two operands |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
+Treat `operation_schema` as one JSON Schema. The guide defines repeated
+targets once under `$defs.target`. Wherever you see `{"$ref":"#/$defs/target"}`,
+supply a UUID or a reference to an earlier output such as `{"ref":"rim"}`.
+Keep `$defs` when validating a single edit. Send names for `op`, `action`
+and `kind`. Numbers and positional arrays cannot select an action.
+
 Use the groups `project`, `inspection`, `sketch`, `part`, `assembly`, `drawing`
 and `files`. Each has a guide. An action ID like `part.edit_extrude` names a
 task. Get document IDs from `documents`. Use the `inspection` path to
@@ -449,7 +455,8 @@ plate that runs from Z = 0 mm to Z = 8 mm.
   `"tile":{"full_width_px":2048,"full_height_px":2048,"x_px":1024,"y_px":0}`
   for the upper right quarter. Each canvas side can reach 16,384 pixels.
   The tile must fit inside the canvas and meet the usual image limits.
-  Keep the view and other options identical. Discard the set if the grant
+  If a view has too many projected triangles, try smaller tiles on the
+  same canvas to preserve detail. Keep the view and other options identical. Discard the set if the grant
   or revision changes between tiles.
 - The orthographic camera fits the model before cutting, keeping the
   framing steady across sections. To crop, supply a world point
@@ -520,7 +527,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, drill, combine or transform bodies, make patterns and edit feature numbers, formulas, parameters and folders |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns and edit feature numbers, formulas, parameters and folders |
 | `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -573,11 +580,75 @@ formula with a number. For an existing sketch, `release_fix` removes a
 point anchor or a Fix. `move_point` keeps the other constraints and fails
 if the point cannot reach the requested `xy_mm`.
 
+#### Polygons, slots and splines
+
+For a hexagon 20 mm across the flats, use this `sketch_edit` after
+creating a sketch named `nut` with `as`.
+
+```json
+{"action":"regular_polygon","sketch":{"ref":"nut"},"x_mm":0,"y_mm":0,"radius_mm":10,"sides":6,"fit":"circumscribed"}
+```
+
+A `circumscribed` polygon places the midpoint of its first side on
+positive X from the center. For `inscribed`, the first corner lies there
+instead. Use 3 to 32 sides. The output names the polygon. Read its
+construction circle for `polygon_fit`, `sides` and `first_corner`.
+Resize with the displayed diameter of `radius_constraint`. Keep the
+derived corners attached to the polygon.
+
+For a 30 by 6 mm slot centered on the origin, the cap centers are 24 mm
+apart. The output names the first cap center.
+
+```json
+{"action":"slot","sketch":{"ref":"opening"},"x_mm":-12,"y_mm":0,"spacing_mm":24,"width_mm":6}
+```
+
+The second cap lies along positive X, or positive Y for `"vertical":true`.
+Use `spacing_constraint` for the center distance and `width_constraint`
+for the full width. The walls stay tangent to equal arcs. The solver must
+be able to fully constrain the slot. Polygon and slot coordinates and
+sizes accept numbers and length expressions.
+
+For a `spline`, give `through` in curve order. Choose 3 to 16 distinct
+points in the same sketch. Use existing sketch points or create them
+earlier in the batch. Exclude projections, the origin ID and coincident
+points. Use `"closed":true` to join the ends without repeating the first
+point. Tangents follow the fit points automatically. Dimension the points
+to control the curve. Inspect `curve.through` for their IDs and
+`curve.point_count` for the total. If `curve.truncated` is true the
+list stops after 16 points.
+
 #### Solids and patterns
 
 - For `loft`, supply 2 to 16 sketches in section order, each with one
   closed region. Choose `new_body`, `add` or `subtract`. The loft follows
   changes to its sketches.
+- For `sweep`, select one path sketch and list 1 to 16 connected lines,
+  arcs or splines in path order. Choose `new_body`, `add` or `subtract`.
+  To bend a tube of 8 mm outside diameter with a 1 mm wall along a
+  previously named curve, use this `part_edit`.
+
+  ```json
+  {"action":"sweep","name":"Tube","mode":"new_body","path_sketch":{"ref":"path"},"path":[{"ref":"bend"}],"profile":{"kind":"round","diameter_mm":8,"wall_mm":1}}
+  ```
+
+  Omit `wall_mm` for a solid rod. To resize a round section, edit
+  `diameter` or, for a tube, `thickness` in mm. For a shaped section,
+  use `"profile":{"kind":"sketch","sketch":{"ref":"section"}}`.
+  Put it on a separate sketch that meets the path. Close every outline
+  and mark helper lines as construction. All regions are used, up to 16.
+  Close the section before creating the Sweep. When changing an existing
+  section, you can leave it open between edits in the same batch.
+  A resize must keep each outline closed and each separate cutter in
+  contact with the stock. Check the Part and each placement that uses
+  different parameter values. A single surviving hole can otherwise
+  hide a second one that missed the stock.
+  Each input sketch is limited to 256 weighted items. The active Sweeps
+  in one Part share a budget of 1,024 boundary fragments. Each path
+  curve counts the section once, so a rod uses one fragment per curve
+  and a tube uses two.
+  The command does not create paths across multiple sketches, guides,
+  twists, tapers or partial sweeps.
 - For `combine`, give a target, 1 to 16 distinct tools and `keep_tools`.
   Choose `add`, `subtract` or `intersect`. Use `move` to translate a body
   along the Part axes. To scale up to 16 bodies, choose `origin` for
@@ -703,8 +774,10 @@ Both examples show the `operations` array. The window checks the proposed
 changes in order and rebuilds affected models and drawings before accepting
 one change across all documents. Inspect the aliases, operation results,
 affected documents and diagnostics. Use `inspect` to check the resulting
-geometry. New build errors or broken dimensions prevent delivery. A repair
-can leave existing issues. Each missing joint snap counts separately.
+geometry. New build errors or broken dimensions prevent delivery. The
+finished model and its placements must still make each swept cut and
+keep neighboring spline points distinct, including the closing pair.
+A repair can leave existing issues. Each missing joint snap counts separately.
 A batch can restore either snap but cannot lose the other one.
 Losing a repaired dimension counts as a new
 failure because the dimension would disappear from the exported sheet.
@@ -744,6 +817,10 @@ edit only the acknowledgement remains. Read again before writing.
   use the full diameter in mm, even though a circle’s `radius_mm` is a
   radius. For `driven` dimensions, read `sketch` for the measured value.
   Step inspection reports saved inputs without rebuilding the model.
+  For a Sweep, `sweep` gives the mode, profile, `partial` flag and up to
+  16 ordered curve IDs in `path` with their `path_sketch`. Check
+  `truncated` before using the path. A `mixed_path` flag replaces the
+  sketch and curve IDs for a path built from mixed geometry.
   Copy a numeric input’s `field` and `field_unit` into
   `field` and `unit` for `part_edit`. To replace a linked value with a
   literal, explicitly set `replace_expression` to true. A numeric
