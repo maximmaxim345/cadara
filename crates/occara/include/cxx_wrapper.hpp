@@ -643,6 +643,10 @@ inline bool Shape_distance(const Shape& s, const Shape& other, rust::Slice<doubl
     return out.size() == 7 && s.distance(other, out.data());
 }
 
+inline bool Shape_distance_within(const Shape& s, const Shape& other, double reach, rust::Slice<double> out) {
+    return out.size() == 7 && s.distance_within(other, reach, out.data());
+}
+
 inline bool Shape_has_freeform_face(const Shape& s) {
     return s.has_freeform_face();
 }
