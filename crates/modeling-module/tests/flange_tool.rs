@@ -158,13 +158,36 @@ fn every_number_of_a_flange_reads_back_what_was_entered() {
     let mut operation = ModelingOperation::Flange(Flange {
         edges: vec![edge(0), edge(1)],
         inset: [1.0, 1.0],
+        relief: Relief::Square,
         ..Flange::default()
     });
-    for (number, value) in Number::of(&operation)
-        .iter()
-        .zip([30.0, 45.0, 1.5, 6.0, 7.0])
-    {
+    let fields = [
+        (Number::Length, 30.0),
+        (Number::BendAngle, 45.0),
+        (Number::BendRadius, 1.5),
+        (Number::StartInset, 6.0),
+        (Number::EndInset, 7.0),
+        (Number::ReliefWidth, 2.5),
+        (Number::ReliefDepth, 3.0),
+        (Number::CornerGap, 0.4),
+    ];
+    let offered = Number::of(&operation);
+    assert_eq!(offered.len(), fields.len(), "{offered:?}");
+    assert!(fields.iter().all(|(number, _)| offered.contains(number)));
+    for (number, value) in fields {
         number.set(&mut operation, value);
+    }
+    let ModelingOperation::Flange(flange) = &operation else {
+        panic!("still a flange");
+    };
+    assert_eq!(flange.length, 30.0);
+    assert!((flange.angle - std::f64::consts::FRAC_PI_4).abs() < 1e-9);
+    assert_eq!(flange.bend_radius, 1.5);
+    assert_eq!(flange.inset, [6.0, 7.0]);
+    assert_eq!(flange.relief_width, 2.5);
+    assert_eq!(flange.relief_depth, 3.0);
+    assert_eq!(flange.gap, 0.4);
+    for (number, value) in fields {
         let read = number.get(&operation).expect("the flange has the number");
         assert!((read - value).abs() < 1e-9, "{number:?} {read}");
     }
