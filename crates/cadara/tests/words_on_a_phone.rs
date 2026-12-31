@@ -247,3 +247,27 @@ fn a_new_window_forgets_what_the_one_before_was_used_with() {
         assert!(!icara::pointer::words_for_finger(), "a desktop, {kind:?}");
     }
 }
+
+#[test]
+fn the_same_selection_follows_the_last_pointer() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.settle_view();
+    for (kind, hint) in [
+        (icara::pointer::Kind::Mouse, "Click a plane, then Sketch"),
+        (icara::pointer::Kind::Touch, "Tap a plane, then Sketch"),
+        (icara::pointer::Kind::Mouse, "Click a plane, then Sketch"),
+    ] {
+        icara::pointer::note_kind(kind);
+        let suggestions = shell
+            .dump()
+            .into_iter()
+            .find(|line| line.starts_with("debug dump suggestions:"))
+            .expect("the empty Part offers its next step");
+        assert!(suggestions.contains(hint), "{kind:?}: {suggestions}");
+        assert!(shell.shows_text(hint), "{kind:?}: {:?}", shell.texts());
+    }
+}
