@@ -12,6 +12,7 @@ use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole_size::ISO_METRIC;
 use modeling_module::operation::import::Import;
 use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::shell::Shell;
 use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
@@ -1654,5 +1655,43 @@ fn the_last_line_says_left_hand_and_follows_the_units() {
     assert_eq!(
         nut.wide_hole_hint(&wide, inches).as_deref(),
         Some("A 0.394 in hole fits M12. M10 needs 0.335 in.")
+    );
+}
+
+/// A rod with a jar lid's thread on its round side, hollowed from its top with walls of `wall`.
+fn hollowed_after_its_thread(wall: f64) -> BuiltModel {
+    const SHELL: u128 = THREAD + 1;
+    let mut pd = rod(24.0, 20.0);
+    let thread = ThreadStep {
+        kind: ThreadKind::JarLid,
+        pitch: 4.0,
+        length: ThreadLength::Distance { length: 8.0 },
+        play: ThreadKind::JarLid.usual_play(),
+        ..ThreadStep::default()
+    };
+    let built = threaded(&mut pd, thread);
+    sound(&built);
+    let top = built.shape.faces().find(|face| {
+        let up = face.centroid().is_some_and(|c| (c.z() - 20.0).abs() < 1e-6);
+        up && face.surface().as_plane().is_some()
+    });
+    let top = Shape::from_face(&top.expect("the rod has a top"));
+    let shell = Shell {
+        thickness: -wall,
+        faces: vec![built.names.reference(&top, &built.shape).unwrap()],
+    };
+    add(&mut pd, SHELL, ModelingOperation::Shell(shell));
+    pd.build()
+}
+
+#[test]
+fn a_shell_after_a_thread_says_what_helps() {
+    let built = hollowed_after_its_thread(2.0);
+    let [error] = &errors(&built)[..] else {
+        panic!("{:?}", built.errors)
+    };
+    assert_eq!(
+        error.to_string(),
+        "The shell can't hollow this threaded body. Put the Thread after the Shell."
     );
 }

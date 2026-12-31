@@ -1296,6 +1296,8 @@ pub enum ShellError {
     SmoothOpening,
     #[error("This body can't be hollowed from the opened faces, not with a thinner wall either. Open other faces.")]
     Kernel,
+    #[error("The shell can't hollow this threaded body. Put the Thread after the Shell.")]
+    AfterThread,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]

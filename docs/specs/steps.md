@@ -594,6 +594,10 @@ what is inside, like "More options: edges, bottom".
   either. Open other faces." says that a tenth of the thickness failed as well,
   as on a loft from a rectangle to a circle opened at the circle, where its
   corners run out. Opened at the rectangle it builds.
+- A body with a thread on it that doesn't hollow says "The shell can't hollow
+  this threaded body. Put the Thread after the Shell." It says so after the
+  tries at the set thickness and tries no thinner wall, since each try takes
+  seconds on a thread. Some threaded bodies do hollow.
 - Known limits: a thickness of exactly the radius of a rounded edge fails as
   too thick, a little more or less builds. On a loft with rounded edges the
   kernel can run for many minutes at single thicknesses above the radius,
