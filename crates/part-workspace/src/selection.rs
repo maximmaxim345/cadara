@@ -181,7 +181,8 @@ impl PickField {
             | StepInput::Thread
             | StepInput::Thicken
             | StepInput::OffsetFace
-            | StepInput::MoveFace(MoveFaceInput::Faces) => Self::Faces,
+            | StepInput::MoveFace(MoveFaceInput::Faces)
+            | StepInput::DeleteFace => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -781,9 +782,6 @@ impl PickField {
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
             Self::Plane => "Pick the plane.",
-            Self::Faces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
-                "Pick the faces to delete."
-            }
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
@@ -834,9 +832,6 @@ impl PickField {
         }
         match operation {
             ModelingOperation::Flange(_) => vec![Self::Edges],
-            ModelingOperation::DeleteFace(_) => {
-                vec![Self::Faces]
-            }
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
@@ -1050,7 +1045,6 @@ impl PickField {
                 c.bends.clear();
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
-            (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
@@ -1114,12 +1108,6 @@ impl PickField {
                 state.view.selected.extend(face);
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
-            (Self::Faces, ModelingOperation::DeleteFace(DeleteFace { faces })) => {
-                state
-                    .view
-                    .selected
-                    .extend(faces.iter().map(|r| to_pick(r, SubshapeKind::Face)));
-            }
             (Self::Rim, ModelingOperation::Lid(l)) => {
                 let picks = l.rim.iter().map(|rim| to_pick(rim, rim.name.kind));
                 state.view.selected.extend(picks);
@@ -1772,9 +1760,6 @@ impl PickField {
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
                 c.bends = refs(state, SubshapeKind::Edge, &c.bends);
-            }
-            (Self::Faces, ModelingOperation::DeleteFace(DeleteFace { faces })) => {
-                *faces = refs(state, SubshapeKind::Face, faces);
             }
             (Self::Rim, ModelingOperation::Lid(l)) => {
                 let current = l.rim.as_ref().map(|rim| &rim.name);

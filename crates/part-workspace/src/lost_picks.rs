@@ -108,15 +108,6 @@ const fn regions_of_mut(operation: &mut ModelingOperation) -> Option<&mut Region
     }
 }
 
-/// The faces of a step that picks a list of them.
-const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef>> {
-    match operation {
-        ModelingOperation::Shell(s) => Some(&mut s.faces),
-        ModelingOperation::DeleteFace(d) => Some(&mut d.faces),
-        _ => None,
-    }
-}
-
 fn path_pick(curve: &PathCurve) -> ListPick {
     match curve {
         PathCurve::Sketch { curve, .. } => ListPick::SketchItem(*curve),
@@ -187,8 +178,6 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
                 c.bends.iter().map(subshape).collect()
             }
-            (Self::Faces, operation) => faces_mut(&mut operation.clone())
-                .map_or_default(|faces| faces.iter().map(subshape).collect()),
             (Self::Features, ModelingOperation::Pattern(p)) => steps(p.source_steps()),
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
                 PatternSource::Bodies { bodies, .. } => {
@@ -251,11 +240,6 @@ impl PickField {
             }
             (Self::Edges, ModelingOperation::Flange(f)) => f.edges = subshapes(picks),
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends = subshapes(picks),
-            (Self::Faces, operation) => {
-                if let Some(faces) = faces_mut(operation) {
-                    *faces = subshapes(picks);
-                }
-            }
             (Self::Features, ModelingOperation::Pattern(p)) => {
                 *p.source_mut() = PatternSource::Features(ids(picks));
             }

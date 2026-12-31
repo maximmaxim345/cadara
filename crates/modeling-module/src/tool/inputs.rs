@@ -57,6 +57,7 @@ pub enum StepInput {
     Thicken,
     OffsetFace,
     MoveFace(MoveFaceInput),
+    DeleteFace,
     Datum(DatumInput),
 }
 
@@ -94,6 +95,7 @@ impl StepInput {
             ModelingOperation::Lid(_) => vec![Self::Lid],
             ModelingOperation::Thicken(_) => vec![Self::Thicken],
             ModelingOperation::OffsetFace(_) => vec![Self::OffsetFace],
+            ModelingOperation::DeleteFace(_) => vec![Self::DeleteFace],
             _ => vec![],
         }
     }
@@ -125,6 +127,7 @@ impl StepInput {
             (Self::Lid, _) => words::inputs_lid_rim(),
             (Self::Thicken, _) => words::inputs_thicken_faces(),
             (Self::OffsetFace, _) => words::inputs_offset_face_faces(),
+            (Self::DeleteFace, _) => words::inputs_delete_face_faces(),
             (Self::Fillet(_) | Self::Loft(_) | Self::MoveFace(_) | Self::Datum(_), _) => "",
         };
         hint.into()
@@ -189,6 +192,7 @@ impl StepInput {
             (Self::Lid, ModelingOperation::Lid(l)) => l.rim = None,
             (Self::Thicken, ModelingOperation::Thicken(t)) => t.faces.clear(),
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => f.faces.clear(),
+            (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             _ => {}
         }
     }
@@ -204,7 +208,8 @@ impl StepInput {
             | Self::Thread
             | Self::Thicken
             | Self::OffsetFace
-            | Self::MoveFace(MoveFaceInput::Faces) => Some(SubshapeKind::Face),
+            | Self::MoveFace(MoveFaceInput::Faces)
+            | Self::DeleteFace => Some(SubshapeKind::Face),
             _ => None,
         }
     }
@@ -221,6 +226,7 @@ impl StepInput {
             (Self::Thicken, ModelingOperation::Thicken(t)) => &t.faces,
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => &f.faces,
             (Self::MoveFace(MoveFaceInput::Faces), ModelingOperation::MoveFace(m)) => &m.faces,
+            (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => &d.faces,
             _ => &[],
         }
     }
@@ -242,6 +248,7 @@ impl StepInput {
             (Self::MoveFace(MoveFaceInput::Faces), ModelingOperation::MoveFace(m)) => {
                 m.faces = refs;
             }
+            (Self::DeleteFace, ModelingOperation::DeleteFace(d)) => d.faces = refs,
             _ => {}
         }
     }
@@ -343,6 +350,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Lid(l) => l.rim.is_none().then_some(StepInput::Lid),
         ModelingOperation::Thicken(t) => t.faces.is_empty().then_some(StepInput::Thicken),
         ModelingOperation::OffsetFace(f) => f.faces.is_empty().then_some(StepInput::OffsetFace),
+        ModelingOperation::DeleteFace(d) => d.faces.is_empty().then_some(StepInput::DeleteFace),
         _ => None,
     }
 }
