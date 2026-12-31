@@ -132,7 +132,7 @@ pub(super) struct Saved {
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
-    sketch_outputs: HashMap<Uuid, SketchOutput>,
+    sketch_outputs: HashMap<Uuid, Arc<SketchOutput>>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
     datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
     datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
@@ -658,6 +658,7 @@ impl WalkState<'_> {
             f(shape);
         }
         for output in self.sketch_outputs.values_mut() {
+            let output = Arc::make_mut(output);
             for region in &mut output.regions {
                 through(f, &mut region.face, Shape::from_face, Shape::as_face);
                 through(f, &mut region.outer, Shape::from_wire, Shape::as_wire);
