@@ -24,7 +24,8 @@ use modeling_module::persistent_data::{BodyEntry, Step};
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -504,9 +505,39 @@ fn profile_inputs(
     )
 }
 
+/// Whether every step `change` names is one `same` accepts. What it names is read from how the log
+/// saves it, so a kind of step or a field added later counts too.
+fn names_only(change: &impl Serialize, same: impl Fn(Uuid) -> bool) -> bool {
+    let Ok(saved) = serde_json::to_value(change) else {
+        return false;
+    };
+    let mut left = vec![saved];
+    while let Some(value) = left.pop() {
+        match value {
+            Value::String(text) => {
+                if Uuid::try_parse(&text).is_ok_and(|id| !same(id)) {
+                    return false;
+                }
+            }
+            Value::Array(items) => left.extend(items),
+            Value::Object(fields) => {
+                for (key, value) in fields {
+                    left.extend([Value::String(key), value]);
+                }
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+    true
+}
+
 // An older or independently created feature can start consuming the
 // batch's geometry with a single field write, also on a pending Redo.
-fn independent_pick(change: &ModelingChange, unchanged: impl Fn(Uuid) -> bool) -> bool {
+fn independent_pick(
+    change: &ModelingChange,
+    unchanged: impl Fn(Uuid) -> bool,
+    same: impl Fn(Uuid) -> bool,
+) -> bool {
     match change {
         ModelingChange::Extrude(ExtrudeChange::SetFaces(faces)) => {
             faces.iter().all(|face| unchanged(face.name.step))
@@ -521,7 +552,7 @@ fn independent_pick(change: &ModelingChange, unchanged: impl Fn(Uuid) -> bool) -
             | AxisRef::SketchLine { sketch: id, .. } => unchanged(*id),
             AxisRef::Face(face) | AxisRef::Edge(face) => unchanged(face.name.step),
         },
-        _ => true,
+        change => names_only(change, same),
     }
 }
 
@@ -548,15 +579,12 @@ pub(super) fn part<'a>(
 ) -> bool {
     let previous = |id| old.steps().iter().find(|s| s.id == id);
     let current = |id| written.steps().iter().find(|s| s.id == id);
-    let mut profiles = profile_inputs(tx, |id| {
-        current(id).and_then(|s| profile_sketch(&s.operation))
-    })
-    .peekable();
-    if profiles.peek().is_some() {
-        let values = changed_values(old, written);
-        if !profiles.all(|id| same_geometry(previous(id), current(id), values.as_ref())) {
-            return false;
-        }
+    let sketch = |id| current(id).and_then(|s| profile_sketch(&s.operation));
+    let values = changed_values(old, written);
+    // A new name alone takes nothing from a later pick, a new value of a formula can.
+    let same = |id| same_geometry(previous(id), current(id), values.as_ref());
+    if !profile_inputs(tx, sketch).all(same) {
+        return false;
     }
     let unchanged = |id| previous(id) == current(id);
     match tx {
@@ -590,7 +618,7 @@ pub(super) fn part<'a>(
                 && c.operation
                     .referenced_steps()
                     .into_iter()
-                    .all(|id| Some(id) == sketch || unchanged(id))
+                    .all(|id| Some(id) == sketch || same(id))
         }
         // A repick on an older Sweep can start using a newly added curve.
         // Redo will need that curve even if the current path no longer does.
@@ -619,12 +647,19 @@ pub(super) fn part<'a>(
                         PathCurve::Sketch { sketch, .. } => unchanged(*sketch),
                         PathCurve::Edge { reference, .. } => unchanged(reference.name.step),
                     }),
-                    _ => true,
+                    _ => names_only(&ModelingChange::Sweep(change.clone()), same),
                 }
         }
-        P::Edit { step_id, change } => unchanged(*step_id) && independent_pick(change, unchanged),
+        P::Edit { step_id, change } => {
+            unchanged(*step_id) && independent_pick(change, unchanged, same)
+        }
+        P::ReplaceReferences {
+            step_id,
+            replacements,
+        } => {
+            unchanged(*step_id) && (replacements.iter()).all(|(_, picked)| names_only(picked, same))
+        }
         P::SetExpression { step_id, .. }
-        | P::ReplaceReferences { step_id, .. }
         | P::MarkPieces { step_id, .. }
         | P::Suppress { step_id, .. } => unchanged(*step_id),
         P::Delete(d) => unchanged(d.id),
