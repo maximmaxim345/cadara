@@ -333,3 +333,13 @@ fn a_path_picked_past_a_corner_sweeps_around_it() {
     let expected = 9.0 * std::f64::consts::PI * 70.0;
     assert!((volume - expected).abs() < 1e-2, "{volume}, not {expected}");
 }
+
+/// Only a message gives a round sweep a guide rail, its dialog has no Type.
+#[test]
+fn a_round_sweep_with_a_guide_rail_asks_for_what_accept_waits_for() {
+    let mut part = WorkspaceHarness::part();
+    for message in ["add:sweep", "sweepprofile:round", "sweeptype:guide"] {
+        part.msg(message);
+    }
+    assert!(part.ui_text("Pick the path to sweep along.").is_some());
+}

@@ -1909,10 +1909,14 @@ impl PartWorkspace {
     }
 
     /// What a click picks now while the draft can't be accepted: the active field's picks, else the
-    /// missing ones. Nothing while the status block says that no closed shape is there to pick.
+    /// missing ones, also when the step has no such field. Nothing while the status block says that no
+    /// closed shape is there to pick.
     fn pick_hint(&self, cx: &ViewCx<'_>, step: &Step) -> Option<std::borrow::Cow<'static, str>> {
         let missing = self.missing_field(&step.operation)?;
-        let field = self.active_field.unwrap_or(missing);
+        let active = self.active_field;
+        let field = active
+            .filter(|field| field.input(&step.operation).is_some())
+            .unwrap_or(missing);
         if field == PickField::Profiles && self.no_profile_line(cx, step).is_some() {
             return None;
         }
