@@ -34,14 +34,29 @@ pub fn complete(
     data: DataId,
 ) -> Result<Arc<BuiltModel>, PlanError> {
     let built = build(cache, view, data)?;
-    if !built.errors.is_empty() || built.body_count() == 0 {
+    if !built.errors.is_empty() {
         return Err(PlanError::Failed);
     }
     if view.open_data_by_id::<AssemblyModule>(data).is_some() {
         let assembly = assembly_edit::build(cache, view, data)?;
         complete_assembly(cache, view, &assembly)?;
     }
+    if !has_body(&built) {
+        return Err(PlanError::Failed);
+    }
     Ok(built)
+}
+
+// Counting every body expands every copy in a nested pattern. Once the
+// assembly is complete we only need the first nonempty part.
+fn has_body(model: &BuiltModel) -> bool {
+    if model.occurrences.is_empty() {
+        return !model.shape_bodies().is_empty();
+    }
+    model
+        .occurrences
+        .iter()
+        .any(|placed| has_body(&placed.source))
 }
 
 // An outer build can still contain valid solids when an empty placement

@@ -39,6 +39,8 @@ pub(super) fn schema() -> Tool {
             "width_px":pixels(DEFAULT_WIDTH_PX),
             "height_px":pixels(DEFAULT_HEIGHT_PX),
             "view":{"oneOf":[{"enum":["isometric","front","back","left","right","top","bottom"]},camera],"default":"isometric"},
+            "explosion":{"type":"string","format":"uuid","not":{"const":uuid::Uuid::nil()},
+                "description":untranslated("Saved exploded view ID from inspect assembly. Shows the final positions without trail lines. Omit for assembled positions. Measurements stay assembled.")},
             "crop":crop,"tile":tile,"focus":focus,"section":section},
         "not":{"required":["crop","focus"],"properties":{"focus":{"properties":{"mode":{"const":"fit"}}}}}
     });

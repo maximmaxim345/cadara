@@ -3186,7 +3186,12 @@ These descriptions never read a project or identify a connection. Only
    respects halted steps. A model image comes from a fresh mesh and the
    thumbnail renderer. For `render`, `design/render.rs` projects the shown
    leaves into a temporary orthographic frame, preserving placement paths
-   and body membership for focus. The same software rasterizer limits
+   and body membership for focus. For a saved exploded view, the inspector
+   validates the steps against the built Assembly with the same check as
+   drawing views. It passes the temporary placements from `BuiltAssembly::apart`
+   to the renderer. The model in the cache stays assembled, so measurements
+   and later renders keep their usual coordinates.
+   The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
    away, as in the viewport. For long, thin triangles, the rasterizer
    charges for clipping each scanline and testing the remaining samples.

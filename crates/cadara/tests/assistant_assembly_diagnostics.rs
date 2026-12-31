@@ -601,3 +601,203 @@ fn exports_require_each_nested_part_even_when_the_assembly_has_other_solids() {
         );
     }
 }
+
+fn missing_axis() -> (Fixture, DocumentId, project::DataId) {
+    use assembly_module::pattern::{
+        InstancePattern, InstancePatternKind, PatternAxis, PatternError,
+    };
+    use modeling_module::operation::pattern::AxisRef;
+    let mut f = Fixture::new();
+    let (_, part) = f.part(0.);
+    let nested = f.assembly();
+    f.place(nested, 10, part, 1.);
+    f.place(nested, 11, part, 4.);
+    f.change(
+        nested,
+        Tx::AddPattern(InstancePattern {
+            id: id(12),
+            name: "Feet".into(),
+            parts: vec![id(11)],
+            kind: InstancePatternKind::Circular {
+                axis: PatternAxis {
+                    on: Some(id(10)),
+                    reference: AxisRef::DatumAxis(id(999)),
+                    flip: false,
+                },
+                count: 4,
+                angle_deg: 360.,
+            },
+            skipped: vec![],
+            expressions: Default::default(),
+        }),
+    );
+    let (doc, data) = f.document::<AssemblyModule>();
+    f.place(data, 30, part, 15.);
+    f.place(data, 31, nested, 0.);
+    let cache = ModelCache::new(modules::kinds());
+    let inner = cache
+        .shown(&f.view(), nested)
+        .unwrap()
+        .output::<BuiltAssembly>()
+        .unwrap();
+    assert!(matches!(
+        inner.pattern_errors.as_slice(),
+        [(_, PatternError::Axis(_))]
+    ));
+    assert_eq!(inner.model.occurrences.len(), 2);
+    (f, doc, nested)
+}
+
+#[test]
+fn a_missing_pattern_axis_in_a_subassembly_blocks_images_and_clearance() {
+    let (f, doc, _) = missing_axis();
+    let report = inspect(&f, doc, Section::Assembly).unwrap();
+    assert_eq!(report["items"][0]["failed"], false);
+    assert_eq!(report["items"][1]["failed"], true);
+    assert_eq!(
+        inspect(&f, doc, Section::Issues).unwrap()["items"],
+        json!([{"severity":"error","kind":"placement","id":id(31)}])
+    );
+    check_images((f, doc));
+    let (f, doc, _) = missing_axis();
+    check_clearance((f, doc));
+}
+
+fn repair_axis(f: &mut Fixture, nested: project::DataId) {
+    use assembly_module::pattern::{InstancePatternChange, PatternAxis};
+    let cache = ModelCache::new(modules::kinds());
+    f.change(
+        nested,
+        Tx::EditPattern {
+            id: id(12),
+            change: InstancePatternChange::SetAxis(PatternAxis::world(WorldAxis::Z)),
+        },
+    );
+    let inner = cache
+        .committed(&f.view(), nested)
+        .unwrap()
+        .output::<BuiltAssembly>()
+        .unwrap();
+    assert_eq!(inner.copies.len(), 3);
+}
+
+#[test]
+fn repairing_the_axis_lets_the_exploded_view_show_all_the_copies() {
+    let (mut f, doc, nested) = missing_axis();
+    let data = f.view().open_document(doc).unwrap().primary();
+    f.change(data, common::pulled_apart(id(21), 31, [0., 0., 4.]));
+    let cache = ModelCache::new(modules::kinds());
+    let call = Call::parse(
+        "render",
+        json!({"grant":Uuid::new_v4(),"document":doc,"explosion":id(21),"view":"top",
+            "crop":{"center_mm":[0.,0.,4.5],"width_mm":12.},
+            "width_px":240,"height_px":240}),
+    )
+    .unwrap();
+    let render = |f: &Fixture| {
+        let mut project = f.project().fork_replica(f.project().user());
+        design::execute(&mut project, call.tool(), &cache, Default::default())
+    };
+    assert!(matches!(render(&f), Err(Error::Design(_))));
+    repair_axis(&mut f, nested);
+    assert_eq!(
+        inspect(&f, doc, Section::Issues).unwrap()["items"],
+        json!([])
+    );
+    let image = render(&f).unwrap();
+    assert_eq!(image["explosion"], json!(id(21)));
+    let png = data_encoding::BASE64
+        .decode(image["image_png"].as_str().unwrap().as_bytes())
+        .unwrap();
+    let rgba = image::load_from_memory(&png).unwrap().to_rgba8();
+    // At 20 px/mm the center at (4.5, 0.5) turns through three quarter turns.
+    for (x, y) in [(210, 110), (110, 30), (30, 130), (130, 210)] {
+        assert_eq!(rgba.get_pixel(x, y)[3], 255, "missing copy at {x},{y}");
+    }
+    assert_eq!(rgba.get_pixel(120, 120)[3], 0);
+}
+
+#[test]
+fn an_invalid_pattern_count_cannot_offer_clearance_with_the_previous_copies() {
+    use assembly_module::pattern::InstancePatternChange;
+    use modeling_module::expression::{Expression, Units};
+    let (mut f, doc, nested) = missing_axis();
+    repair_axis(&mut f, nested);
+    let count = |formula| Tx::EditPattern {
+        id: id(12),
+        change: InstancePatternChange::SetExpression(
+            Number::Count,
+            Some(Expression::new(formula, Units::default())),
+        ),
+    };
+    f.change(nested, count("missing_count"));
+    let cache = ModelCache::new(modules::kinds());
+    let inner = cache
+        .committed(&f.view(), nested)
+        .unwrap()
+        .output::<BuiltAssembly>()
+        .unwrap();
+    assert_eq!(inner.copies.len(), 3);
+    assert_eq!(inner.input_errors.len(), 1);
+    assert!(inner.pattern_errors.is_empty());
+    assert_eq!(
+        inspect(&f, doc, Section::Issues).unwrap()["items"],
+        json!([{"severity":"error","kind":"placement","id":id(31)}])
+    );
+    assert_eq!(
+        inspect(&f, doc, Section::Assembly).unwrap()["items"][1]["failed"],
+        true
+    );
+    assert!(inspect(&f, doc, Section::Image).is_err());
+    let unbound = f.view();
+    f.change(nested, count("1 / 0"));
+    assert!(design::batch::dependents(&cache, &unbound, &f.view()).is_err());
+    check_clearance((f, doc));
+}
+
+#[test]
+fn a_rigid_subassembly_with_a_failed_joint_or_link_cannot_claim_clearance() {
+    let bad_joint = Tx::AddJoint(Joint {
+        id: id(36),
+        kind: JointKind::Revolute,
+        first: origin(1),
+        second: origin(1),
+        together: true,
+        ..Joint::default()
+    });
+    let bad_link = Tx::AddMotionLink(MotionLink {
+        id: id(37),
+        motion: LinkedMotion {
+            sides: [36, 38].map(|n| {
+                Some(LinkedValue {
+                    joint: id(n),
+                    number: Number::Angle,
+                    per: 1.,
+                    at: 0.,
+                })
+            }),
+            ..LinkedMotion::default()
+        },
+        ..MotionLink::default()
+    });
+    for change in [bad_joint, bad_link] {
+        let (mut f, doc, inner, _) = nested_parts();
+        f.change(inner, change);
+        let built = ModelCache::new(modules::kinds())
+            .committed(&f.view(), inner)
+            .unwrap()
+            .output::<BuiltAssembly>()
+            .unwrap();
+        assert_eq!(built.link_errors.len() + built.joint_errors.len(), 1);
+        assert!(built.position_failures.is_empty());
+        assert_eq!(
+            inspect(&f, doc, Section::Issues).unwrap()["items"],
+            json!([{"severity":"error","kind":"position","id":id(31)}])
+        );
+        let report = inspect(&f, doc, Section::Assembly).unwrap();
+        assert_eq!(report["items"][0]["failed"], false);
+        assert_eq!(report["items"][1]["failed"], true);
+        assert!(inspect(&f, doc, Section::Image).is_err());
+        check_clearance((f, doc));
+    }
+}

@@ -232,3 +232,28 @@ fn sheet_and_sketch_schemas_advertise_only_the_bounded_read() {
         assert_eq!(schema["description"], model["inputSchema"]["description"]);
     }
 }
+
+#[test]
+fn an_exploded_render_takes_only_a_saved_view_id() {
+    let saved = Uuid::new_v4();
+    let call = parse(json!({"explosion": saved, "view":"front"})).unwrap();
+    assert!(!call.tool().writes());
+    assert_eq!(call.edit(), None);
+    let schema = serde_json::to_value(schemas::schema()).unwrap();
+    assert_eq!(schema["annotations"]["readOnlyHint"], true);
+    let field = &schema["inputSchema"]["properties"]["explosion"];
+    assert_eq!(field["type"], "string");
+    assert_eq!(field["format"], "uuid");
+    assert_eq!(field["not"]["const"], json!(Uuid::nil()));
+    for invalid in [
+        json!(null),
+        json!(Uuid::nil()),
+        json!("assembled"),
+        json!(vec![1; 16]),
+        json!({"id": saved}),
+        json!({"ref": "lift"}),
+        json!([saved]),
+    ] {
+        assert_eq!(parse(json!({"explosion": invalid})), Err(Error::Invalid));
+    }
+}

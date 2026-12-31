@@ -1515,6 +1515,13 @@ async def exploded_workflow(call, assembly, drawing):
     front, side = linked["operations"]
     assert front["id"] == base and front["explosion"] == explosion
 
+    # Render the saved view independently of what the drawing shows.
+    camera = dict(document=assembly, view="front", width_px=480, height_px=320)
+    closed = (await call("render", **camera))["result"]
+    assert "explosion" not in closed and math.isclose(closed["mm_per_px"], 80 / 432)
+    missing = await call("render", explosion=str(uuid.uuid4()), **camera, expect_error=True)
+    assert missing["code"] == "stale"
+
     async def check(name, trails, shift, *, assembled=False):
         rows = (await read_assembly())["result"]["items"]
         assert [r for r in rows if "explosion" not in r] == placed
@@ -1531,6 +1538,14 @@ async def exploded_workflow(call, assembly, drawing):
         page = await read_drawing()
         rows = page["result"]["items"]
         assert [r for r in rows if r["sheet"] != sheet] == first
+        apart = await call("render", **camera, explosion=explosion)
+        assert apart["revision"] == page["revision"]
+        image = apart["result"]
+        assert image["explosion"] == explosion
+        assert math.isclose(image["mm_per_px"], (80 + shift) / 432)
+        x, y, z = closed["center_mm"]
+        assert math.dist(image["center_mm"], [x + shift / 2, y, z + 10]) < .001
+        assert (await call("render", **camera))["result"] == closed
         service, face, end = [r for r in rows if r["sheet"] == sheet]
         assert service["name"] == paper["name"] and service["title_block"]["number"] == "ENC-02"
         assert face["view"] == end["parent"] == base and end["view"] == side["id"]
@@ -1577,7 +1592,7 @@ async def exploded_workflow(call, assembly, drawing):
     assert refused["code"] == "design" and refused["operation_index"] == 0
     image = await call("render_sheet", document=drawing, sheet=sheet)
     assert image["revision"] == page["revision"] and image["result"]["sheet"] == sheet
-    print("exploded_workflow passed. Checked both views of the lifted lid and the original sheet.")
+    print("exploded_workflow passed. Checked the exploded model, both lid views and the original sheet.")
 
 
 def enclosure_mesh(path):
