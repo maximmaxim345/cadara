@@ -3102,7 +3102,7 @@ requests with the view changes since the last one, and ends and restarts
 it to stop a build. Every worker loads the JavaScript glue from the copy
 `index.html` read at the start of the page (`cadaraGlue`), as the files on the
 server may belong to another version by then. When none starts the page does
-the work, and `App::tell_worker_not_started` asks for a reload. The worker also
+the work, and `App::tell_missing_worker` asks for a reload. The worker also
 works out the lines of views (section 3.14). An Interference check gets a
 worker of its own (`worker::check`), which runs `interference::serve`, posts
 the reply of each pair and ends with the check or its Stop (section 3.8).

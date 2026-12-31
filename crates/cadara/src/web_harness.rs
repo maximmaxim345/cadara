@@ -126,6 +126,31 @@ impl WebShell {
         }
     }
 
+    /// Lets the page go on until the banner shows, for up to `seconds`, and returns what it says.
+    pub async fn banner(&mut self, seconds: u32) -> Option<String> {
+        for _ in 0..seconds * 10 {
+            if let Some((text, false, _)) = &self.app.file_error {
+                return Some(text.clone());
+            }
+            let wait = js_sys::Promise::new(&mut |resolve, _| {
+                web_sys::window()
+                    .expect("a test runs in a page")
+                    .set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, 100)
+                    .expect("a page has timers");
+            });
+            let _ = wasm_bindgen_futures::JsFuture::from(wait).await;
+            self.run(Message::Poll);
+        }
+        None
+    }
+
+    /// Closes the banner as its close button does.
+    pub fn close_banner(&mut self) {
+        self.run(Message::File(
+            crate::project_io::FileMessage::DismissFileError,
+        ));
+    }
+
     /// What the selected change did, `None` in the present.
     #[must_use]
     pub fn selected_change(&self) -> Option<String> {

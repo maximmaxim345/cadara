@@ -34,6 +34,8 @@ pub enum ErrorOn {
     Copy,
     /// Every page, until dismissed or replaced, telling of stored settings that start over.
     Reset,
+    /// Every page, until dismissed or replaced, asking for a reload of the web app.
+    Reload,
 }
 
 /// What closing the window would lose, the worse one last.
@@ -319,7 +321,7 @@ impl App {
     }
 
     /// Whether nothing would be lost by showing another error.
-    const fn shows_no_error(&self) -> bool {
+    pub(crate) const fn shows_no_error(&self) -> bool {
         matches!(
             self.file_error,
             None | Some((
@@ -331,6 +333,7 @@ impl App {
                     | ErrorOn::Notice
                     | ErrorOn::Copy
                     | ErrorOn::Reset
+                    | ErrorOn::Reload
             ))
         )
     }

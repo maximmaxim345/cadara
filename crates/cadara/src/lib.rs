@@ -197,6 +197,7 @@ struct App {
     file_error: Option<(String, bool, project_io::ErrorOn)>,
     /// The last save failed, also while another error took its banner.
     saving_fails: bool,
+    missing_worker: page_message::MissingWorker,
     /// Messages behind the later one in `file_error`, like it. The ones not dismissed show again
     /// as it ends.
     kept_messages: Vec<(String, bool, project_io::ErrorOn)>,
@@ -551,6 +552,7 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             saving_fails: false,
+            missing_worker: page_message::MissingWorker::default(),
             kept_messages: Vec::new(),
             message_page: None,
             close_refused: None,

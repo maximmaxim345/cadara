@@ -125,6 +125,19 @@ thread_local! {
     static SERVING: Cell<f64> = const { Cell::new(0.0) };
     /// The requests for lines the worker works on, until the page forgets them.
     static DRAWING: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    /// Whether a worker did not start since the app last asked.
+    static NOT_STARTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Notes that the page does the work of a worker that did not start.
+fn note_not_started() {
+    NOT_STARTED.set(true);
+    workspace_kit::background::wake();
+}
+
+/// Whether a worker did not start since this was last called.
+pub fn take_not_started() -> bool {
+    NOT_STARTED.take()
 }
 
 static NEXT_WORKER: AtomicU64 = AtomicU64::new(0);
@@ -412,7 +425,7 @@ fn abandon(worker: u64) {
         cache.abandon_remote();
     }
     drop_later(slot);
-    workspace_kit::background::wake();
+    note_not_started();
 }
 
 /// Stops the worker of `slot`, dropping its handlers once the one running returned.
@@ -442,7 +455,7 @@ impl WorkerRemote {
                             if let Some(cache) = cache.upgrade() {
                                 cache.abandon_remote();
                             }
-                            workspace_kit::background::wake();
+                            note_not_started();
                         });
                         return;
                     };
@@ -562,6 +575,7 @@ impl Export {
             },
             |request| {
                 log::error!("no worker for the export, the page runs it: {reason}");
+                note_not_started();
                 workspace_kit::export::remote::serve(&request).map(|file| file.as_slice().into())
             },
         );
@@ -677,6 +691,7 @@ pub fn check(
             answered(if ready {
                 Answer::BrokeDown
             } else {
+                note_not_started();
                 Answer::NeverStarted
             });
         }

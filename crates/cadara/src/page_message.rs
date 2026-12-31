@@ -14,6 +14,17 @@ pub enum MessagePage {
     Projects(HomeView),
 }
 
+/// Whether the user knows that a web worker did not start.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MissingWorker {
+    /// None is missing.
+    #[default]
+    No,
+    /// The user is not told yet, or only under a message that took the banner.
+    Waits,
+    Told,
+}
+
 impl App {
     fn message_page(&self) -> MessagePage {
         self.tab()
@@ -103,16 +114,17 @@ impl App {
     /// once, to show again, and a dismissed failed or slow save, which its next try would report again.
     fn keep_replaced_message(&mut self, on: &ErrorOn) {
         self.kept_messages.retain(|(_, _, kept_on)| kept_on != on);
+        let replaced = self.file_error.take();
+        if matches!(replaced, Some((_, false, ErrorOn::Reload))) {
+            // It says that all is saved, which may no longer hold once the banner is free.
+            self.missing_worker = MissingWorker::Waits;
+        }
         self.kept_messages
-            .extend(
-                self.file_error
-                    .take()
-                    .filter(|(_, dismissed, shown_on)| match shown_on {
-                        ErrorOn::Copy | ErrorOn::Reset => !dismissed,
-                        ErrorOn::Saving | ErrorOn::SlowSave => *dismissed && on != shown_on,
-                        _ => false,
-                    }),
-            );
+            .extend(replaced.filter(|(_, dismissed, shown_on)| match shown_on {
+                ErrorOn::Copy | ErrorOn::Reset => !dismissed,
+                ErrorOn::Saving | ErrorOn::SlowSave => *dismissed && on != shown_on,
+                _ => false,
+            }));
     }
 
     /// Forgets that the message of a failed save was dismissed behind a later one.
@@ -139,6 +151,32 @@ impl App {
         self.file_error = None;
         self.message_page = None;
         self.dismiss_message();
+    }
+
+    /// Notes that a web worker did not start, which the user is told of once.
+    #[cfg(any(target_arch = "wasm32", debug_driver))]
+    pub(crate) fn note_missing_worker(&mut self) {
+        if self.missing_worker == MissingWorker::No {
+            self.missing_worker = MissingWorker::Waits;
+        }
+    }
+
+    /// Asks for a reload once a worker did not start, after any other error and never while a
+    /// reload could lose changes.
+    pub(crate) fn tell_missing_worker(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        if crate::worker::take_not_started() {
+            self.note_missing_worker();
+        }
+        if self.missing_worker == MissingWorker::Waits
+            && !self.saving_fails
+            && self.shows_no_error()
+            && self.unsaved_projects().is_empty()
+        {
+            self.missing_worker = MissingWorker::Told;
+            let text = crate::build_notice::words::building_reload_page();
+            self.report_error_on(text.to_owned(), ErrorOn::Reload);
+        }
     }
 
     /// What the banner says of the failed save `e`, in words of its own when the project's folder
