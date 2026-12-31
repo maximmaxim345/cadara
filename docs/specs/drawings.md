@@ -227,7 +227,9 @@ yet" lists the rest.
 - `Exploded view` is there for an Assembly that has exploded views
   (`assembly.md` section 12). It offers `Assembled`, which a new view starts
   with, and each of them by name. Side views show the same one. Picking
-  something else under `Shows` goes back to `Assembled`.
+  something else under `Shows` goes back to `Assembled`. A change from an exploded
+  view to `Assembled` holds even when someone else picked the same new Assembly
+  and an exploded view of it while the dialog was open.
 - `Parts` is there for an Assembly and says `All` or how many it leaves out ("1 left
   out"). Opened, it lists the parts and sub-assemblies the Assembly places, each with an
   eye, and a click on a row or on a line of a part in the view leaves that part out.

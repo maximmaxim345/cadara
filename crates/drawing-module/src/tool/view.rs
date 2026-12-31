@@ -453,6 +453,20 @@ impl DrawingTool<'_> {
     /// As for [`Self::edit_view`].
     pub fn change_view(&self, opened: &View, now: &View) -> Result<Writes, Refusal> {
         let mut edit = ViewEdit::between(opened, now);
+        // Setting the source only ends an explosion if the source actually changes.
+        if let Some(source) = edit.source {
+            let current = self.drawing.seen(now.id).map(|(shown, _)| shown);
+            let exploded = matches!(
+                opened.shows,
+                Shows::Model {
+                    explosion: Some(_),
+                    ..
+                }
+            );
+            if current == Some(source) && exploded && edit.explosion.is_none() {
+                edit.explosion = Some(None);
+            }
+        }
         let has_sides = self.has_sides(now.id);
         (edit.direction).take_if(|to| *to == Direction::Iso && has_sides);
         self.edit_view(now.id, edit)
