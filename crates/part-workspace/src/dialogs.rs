@@ -9,8 +9,7 @@ use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
 use crate::params::{
-    CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
-    SweepExtentKind,
+    CoilSizeKind, DatumGroup, DatumType, ExtentKind, PatternKind, SweepExtentKind,
 };
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
@@ -41,6 +40,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
+use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::{inputs, revolve};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -2113,11 +2113,11 @@ fn hole_rows<'a>(
         icara::segment_button(label, active, Some(Message::Draft(message)))
     };
     let current = if to_face {
-        HoleExtentKind::ToFace
+        hole::ExtentKind::ToFace
     } else if hole.extent == ExtrudeExtent::ThroughAll {
-        HoleExtentKind::ThroughAll
+        hole::ExtentKind::ThroughAll
     } else {
-        HoleExtentKind::Distance
+        hole::ExtentKind::Distance
     };
     let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
     let kind = |label, kind: HoleType| {
@@ -2129,8 +2129,7 @@ fn hole_rows<'a>(
                 | (HoleType::Hexagon, HoleKind::Hexagon { .. })
                 | (HoleType::DShaft, HoleKind::DShaft { .. })
         );
-        let fits =
-            hole.on_cylinder().is_none() || !matches!(kind, HoleType::Hexagon | HoleType::DShaft);
+        let fits = kind.fits(hole);
         icara::segment_button(
             label,
             active,
@@ -2155,9 +2154,9 @@ fn hole_rows<'a>(
         inline_choices("Type", types)
     };
     let extents = row![
-        extent("Distance", HoleExtentKind::Distance),
-        extent("To face", HoleExtentKind::ToFace),
-        extent("All", HoleExtentKind::ThroughAll),
+        extent("Distance", hole::ExtentKind::Distance),
+        extent("To face", hole::ExtentKind::ToFace),
+        extent("All", hole::ExtentKind::ThroughAll),
     ];
     column![shapes, sizes, inline_choices("Extent", extents)]
         .spacing(3)

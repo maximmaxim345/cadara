@@ -21,11 +21,10 @@ use modeling_module::operation::{
     fillet::FilletTarget,
     flange::Flange,
     gear::{Gear, GearCenter},
-    hole::{EdgeDistance, EdgeLine, Hole, SketchPoints},
+    hole::Hole,
     loft::{Loft, LoftPoint},
     move_face::{MoveFace, MoveFaceKind},
     offset_face::OffsetFace,
-    on_cylinder::OnCylinder,
     pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
     point::PointRef,
     rib::Rib,
@@ -49,7 +48,7 @@ use modeling_module::tool::{
     extrude::{self, ExtrudeInput},
     fillet::{self, FilletInput},
     flange,
-    hole::{self, unplace, HoleInput},
+    hole::{self, HoleInput},
     inputs::{in_held_order, repicked_axis, StepInput},
     revolve::{self, RevolveInput},
     StepTool,
@@ -1997,15 +1996,8 @@ struct ReadContext<'a> {
     draft_id: Uuid,
     model: &'a BuiltModel,
     gives_axis: &'a dyn Fn(&AxisRef) -> bool,
-    face_frame: &'a dyn Fn(&TopoRef, &PlaneFrame) -> Option<ResolvedFrame>,
-    /// The place a click on a cylinder gives a hole, `None` on any other face.
-    cylinder_place: &'a dyn Fn(&TopoRef, [f64; 3]) -> Option<OnCylinder>,
-    /// A straight edge flattened onto a face hole's plane.
-    hole_edge: &'a dyn Fn(&TopoRef, &ResolvedFrame) -> Option<EdgeLine>,
     /// Whether an edge is a circle or a part of one.
     is_round: &'a dyn Fn(&TopoRef) -> bool,
-    /// Where a hole's first center lies in its plane.
-    hole_center: &'a dyn Fn(&Hole, &ResolvedFrame) -> Option<Point2D>,
     /// What a hole at the center of a circular edge sits on, on the given flat face or the one it bounds.
     circle_center: &'a dyn Fn(&TopoRef, Option<&TopoRef>) -> Option<PointPick>,
     /// Whether the pick is the wall of a rod or a hole.
@@ -3529,7 +3521,7 @@ pub fn start_direction(
 fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
     settle_round_pick(state, context);
     let Some(last) = state.view.picked_points.last().cloned() else {
-        unplace(hole);
+        hole::unplace(hole);
         return;
     };
     match last {
@@ -3541,23 +3533,14 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
             state.view.picked_points.retain(
                 |p| matches!(p, PointPick::Sketch { sketch: s, point } if *s == sketch && has(point)),
             );
-            unplace(hole);
-            hole.plane = SketchPlane::default();
-            hole.points = Some(SketchPoints {
-                sketch,
-                points: state
-                    .view
-                    .picked_points
-                    .iter()
-                    .filter_map(|p| match p {
-                        PointPick::Sketch { point, .. } => Some(*point),
-                        PointPick::Face { .. } | PointPick::Model { .. } => None,
-                    })
-                    .collect(),
+            let points = state.view.picked_points.iter().filter_map(|p| match p {
+                PointPick::Sketch { point, .. } => Some(*point),
+                PointPick::Face { .. } | PointPick::Model { .. } => None,
             });
+            hole::take_sketch_points(hole, sketch, points.collect());
         }
         PointPick::Face { face, at, .. } if !face.planar => {
-            let placed = (context.cylinder_place)(&face.reference(), at);
+            let placed = context.model.place_on_cylinder(&face.reference(), at);
             let Some(placed) = placed.filter(|_| !hole.is_pocket()) else {
                 // A face the hole doesn't fit on leaves the place picked before.
                 state.view.picked_points.pop();
@@ -3565,75 +3548,24 @@ fn read_centers(hole: &mut Hole, state: &mut ModelingViewportState, context: &Re
             };
             let kept = state.view.picked_points.len() - 1;
             state.view.picked_points.drain(..kept);
-            unplace(hole);
-            hole.plane = SketchPlane::default();
-            hole.cylinder = Some(Box::new(rounded(placed, context.rounding)));
+            hole::take_cylinder(hole, placed, context.rounding);
         }
         // Only the point fields of a Datum pick corners.
         PointPick::Model { .. } => state.view.picked_points.clear(),
         PointPick::Face { face, at, round } => {
-            let edge = round.as_ref().map(|edge| Box::new(edge.reference()));
-            state.view.picked_points = vec![PointPick::Face {
-                face: face.clone(),
-                at,
-                round,
-            }];
-            let reference = face.reference();
-            let frame_hint = PlaneFrame::new(at, [1.0, 0.0, 0.0]);
-            // The frame must match how the model resolves the face plane.
-            let Some(frame) = (context.face_frame)(&reference, &frame_hint) else {
-                return;
-            };
-            let center = frame.project(at.into());
-            let same_face = hole.points.is_none()
-                && matches!(
-                    &hole.plane,
-                    SketchPlane::Face { reference: old, .. } if old.name == reference.name
-                );
-            let before = match &hole.plane {
-                SketchPlane::Face {
-                    reference: old,
-                    frame_hint,
-                } if same_face => (context.face_frame)(old, frame_hint),
-                _ => None,
-            };
-            if let Some(before) = before {
-                hole.orient(&before, &frame);
-            }
-            hole.references = if same_face && edge.is_none() {
-                hole.references
-                    .iter()
-                    .filter_map(|r| {
-                        let line = (context.hole_edge)(&r.edge, &frame)?;
-                        Some(EdgeDistance {
-                            edge: r.edge.clone(),
-                            distance: round_distance(line.distance(center), context.rounding),
-                        })
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            hole.points = None;
-            hole.cylinder = None;
-            hole.plane = SketchPlane::Face {
-                reference: Box::new(reference),
-                frame_hint,
-            };
-            hole.centers = vec![center];
-            hole.concentric = edge;
+            let (spot, edge) = (
+                face.reference(),
+                round.as_ref().map(|edge| edge.reference()),
+            );
+            state.view.picked_points = vec![PointPick::Face { face, at, round }];
+            hole::take_face_spot(hole, spot, at, edge, context.model, context.rounding);
         }
     }
 }
 
-/// The field that takes clicks once a hole sits on a face: References while it holds no edge, as
-/// nothing else does then. A hole at the center of a round edge follows that edge instead.
+/// The field that takes clicks once a hole sits on a face, as nothing else does then.
 pub fn edges_next(hole: &Hole) -> Option<PickField> {
-    let free = hole.face_plane().is_some()
-        && !hole.centers.is_empty()
-        && hole.references.is_empty()
-        && hole.concentric.is_none();
-    free.then_some(PickField::References)
+    hole::awaits_references(hole).then_some(PickField::References)
 }
 
 /// Fits `thread` to its first face in `model`, but for what was chosen `by_hand`. A thread that becomes
@@ -3650,18 +3582,6 @@ pub fn fit_thread(
     thread.fit_wall(&wall, by_hand);
     if thread.kind != kind && !by_hand.play {
         thread.play = last.play(thread.kind);
-    }
-}
-
-/// `placed` with its numbers to the finest steps their handles snap to, the distance never 0
-/// and the angle at most half a turn either way.
-fn rounded(placed: OnCylinder, rounding: Rounding) -> OnCylinder {
-    let degrees = (placed.angle.to_degrees() * 10.0).round() / 10.0;
-    let degrees = if degrees <= -180.0 { 180.0 } else { degrees };
-    OnCylinder {
-        distance: round_distance(placed.distance, rounding).max(0.01),
-        angle: degrees.to_radians(),
-        ..placed
     }
 }
 
@@ -3710,76 +3630,20 @@ fn hole_guides(hole: &Hole, model: &BuiltModel, steps: &[Step]) -> Vec<[glam::Ve
         .collect()
 }
 
-/// A new reference distance, to the finest step a handle drag snaps to.
-fn round_distance(distance: f64, rounding: Rounding) -> f64 {
-    let steps = match rounding {
-        Rounding::Millimeters => 100.0,
-        Rounding::Inches => 1000.0 / 25.4,
-    };
-    (distance * steps).round() / steps
-}
-
-/// A face hole's reference edges from the straight edges picked, at most two: the first and the latest.
-/// The first edge picked for a hole following a round edge lets go of that edge.
+/// Places a face hole from the edges picked and drops those it takes none of.
 fn read_references(hole: &mut Hole, state: &mut ModelingViewportState, context: &ReadContext) {
-    let (
-        None,
-        SketchPlane::Face {
-            reference,
-            frame_hint,
-        },
-        [placed, ..],
-    ) = (&hole.points, &hole.plane, hole.centers.as_slice())
-    else {
+    if !hole::takes_references(hole) {
         state.view.selected = Shared::default();
         return;
-    };
-    let Some(frame) = (context.face_frame)(reference, frame_hint) else {
-        return;
-    };
-    // New distances count from where the hole drills now.
-    let center = (context.hole_center)(hole, &frame).unwrap_or(*placed);
-    let mut picked: Vec<(TopoRef, EdgeLine)> = state
-        .view
-        .selected
-        .iter()
-        .filter(|p| p.kind == SubshapeKind::Edge)
-        .filter_map(|p| {
-            let edge = p.reference();
-            let line = (context.hole_edge)(&edge, &frame)?;
-            Some((edge, line))
-        })
-        .collect();
-    if hole.concentric.is_none() || !picked.is_empty() {
-        hole.centers[0] = center;
-        hole.concentric = None;
     }
-    let references = &mut hole.references;
-    picked.sort_by_key(|(edge, _)| {
-        references
-            .iter()
-            .position(|r| r.edge.name == edge.name)
-            .unwrap_or(usize::MAX)
-    });
-    if picked.len() > 2 {
-        picked.drain(1..picked.len() - 1);
+    let edges = state.view.selected.iter();
+    let edges = edges.filter(|p| p.kind == SubshapeKind::Edge);
+    let edges = edges.map(SelectedPick::reference).collect();
+    if hole::take_references(hole, edges, context.model, context.steps, context.rounding) {
+        state.view.selected.retain(|p| {
+            p.kind == SubshapeKind::Edge && hole.references.iter().any(|r| r.edge.name == p.name)
+        });
     }
-    *references = picked
-        .into_iter()
-        .map(|(edge, line)| {
-            let distance = references
-                .iter()
-                .find(|r| r.edge.name == edge.name)
-                .map_or_else(
-                    || round_distance(line.distance(center), context.rounding),
-                    |r| r.distance,
-                );
-            EdgeDistance { edge, distance }
-        })
-        .collect();
-    state.view.selected.retain(|p| {
-        p.kind == SubshapeKind::Edge && references.iter().any(|r| r.edge.name == p.name)
-    });
 }
 
 /// The picks showing a hole's centers: its face points, the first where the references hold it, or its sketch points.
@@ -3990,9 +3854,6 @@ impl PartWorkspace {
             .filter_map(|step| model.face_of_step(*step))
             .collect();
         let steps = Self::steps(cx);
-        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| model.face_frame(reference, hint);
-        let cylinder_place = |face: &TopoRef, at: [f64; 3]| model.place_on_cylinder(face, at);
-        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| model.hole_edge(edge, frame).ok();
         let is_round = |edge: &TopoRef| {
             model
                 .names
@@ -4000,8 +3861,6 @@ impl PartWorkspace {
                 .and_then(|shape| shape.as_edge()?.circle_axis())
                 .is_some()
         };
-        let hole_center =
-            |hole: &Hole, frame: &ResolvedFrame| model.hole_center(hole, frame, &steps);
         let circle_center =
             |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&model, &steps, edge, face);
         let round = |pick: &SelectedPick| {
@@ -4029,11 +3888,7 @@ impl PartWorkspace {
                 draft_id: id,
                 model: &model,
                 gives_axis: &gives_axis,
-                face_frame: &face_frame,
-                cylinder_place: &cylinder_place,
-                hole_edge: &hole_edge,
                 is_round: &is_round,
-                hole_center: &hole_center,
                 circle_center: &circle_center,
                 round: &round,
                 body_of: &body_of,
@@ -4877,9 +4732,6 @@ impl PartWorkspace {
         let steps = Self::steps(cx);
         let later = draft.steps_from(&steps);
         let built = self.model_picked_on(cx, field);
-        let face_frame = |reference: &TopoRef, hint: &PlaneFrame| built.face_frame(reference, hint);
-        let cylinder_place = |face: &TopoRef, at: [f64; 3]| built.place_on_cylinder(face, at);
-        let hole_edge = |edge: &TopoRef, frame: &ResolvedFrame| built.hole_edge(edge, frame).ok();
         let is_round = |edge: &TopoRef| {
             built
                 .names
@@ -4887,8 +4739,6 @@ impl PartWorkspace {
                 .and_then(|shape| shape.as_edge()?.circle_axis())
                 .is_some()
         };
-        let hole_center =
-            |hole: &Hole, frame: &ResolvedFrame| built.hole_center(hole, frame, &steps);
         let circle_center =
             |edge: &TopoRef, face: Option<&TopoRef>| circle_center(&built, &steps, edge, face);
         let round = |pick: &SelectedPick| {
@@ -4922,11 +4772,7 @@ impl PartWorkspace {
                 rounding: Self::rounding(cx),
                 model: &built,
                 gives_axis: &gives_axis,
-                face_frame: &face_frame,
-                cylinder_place: &cylinder_place,
-                hole_edge: &hole_edge,
                 is_round: &is_round,
-                hole_center: &hole_center,
                 circle_center: &circle_center,
                 round: &round,
                 body_of: &body_of,

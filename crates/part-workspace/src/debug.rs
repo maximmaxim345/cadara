@@ -5,9 +5,7 @@ use crate::design_panel::StepMessage;
 use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
-use crate::params::{
-    CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType, SweepExtentKind,
-};
+use crate::params::{CoilSizeKind, DraftMessage, ExtentKind, SweepExtentKind};
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
 use crate::selection::PickField;
@@ -36,6 +34,7 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::{chamfer, revolve};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
@@ -1338,9 +1337,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
-                "distance" => HoleExtentKind::Distance,
-                "toface" => HoleExtentKind::ToFace,
-                "all" => HoleExtentKind::ThroughAll,
+                "distance" => hole::ExtentKind::Distance,
+                "toface" => hole::ExtentKind::ToFace,
+                "all" => hole::ExtentKind::ThroughAll,
                 _ => return None,
             })),
             "htip" => Message::Draft(DraftMessage::SetHoleAngledTip(match arg {

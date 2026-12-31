@@ -252,6 +252,16 @@ impl<'a> StepTool<'a> {
         self.session.draft.as_ref()
     }
 
+    /// The newest value `read` takes from the open draft's earlier states, so a choice switched
+    /// away and back keeps what was typed.
+    #[must_use]
+    pub fn drafted_before<T>(&self, read: impl Fn(&ModelingOperation) -> Option<T>) -> Option<T> {
+        let earlier = self.draft()?.history.iter().rev();
+        earlier
+            .map(|state| &state.snapshot.operation)
+            .find_map(read)
+    }
+
     #[must_use]
     pub fn steps(&self) -> &'a [Step] {
         self.persistent.steps()

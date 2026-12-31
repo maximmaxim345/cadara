@@ -1,7 +1,7 @@
 //! A step dialog driven through its tool, on a part in memory and without a UI.
 
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{BuiltModel, PersistentData};
+use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData};
 use modeling_module::session_data::SessionData;
 use modeling_module::tool::{StepDialog, StepTool, Writes};
 use module::tool::Write;
@@ -38,7 +38,7 @@ impl Dialog {
         }
     }
 
-    fn tool(&self) -> StepTool<'_> {
+    pub fn tool(&self) -> StepTool<'_> {
         StepTool::new(&self.part, &self.session)
     }
 
@@ -51,7 +51,11 @@ impl Dialog {
     pub fn edit(&mut self, edit: impl FnOnce(&mut ModelingOperation)) {
         let mut operation = self.operation();
         edit(&mut operation);
-        let edits = self.tool().edits(&operation);
+        self.write_edits(self.tool().edits(&operation));
+    }
+
+    /// Writes `edits` into the draft as one undo step.
+    pub fn write_edits(&mut self, edits: Vec<ModelingTransaction>) {
         let writes = StepTool::edit(&mut self.dialog.batch, None, edits, false);
         self.write(writes);
     }

@@ -6,6 +6,7 @@
 mod common;
 
 mod chamfer;
+mod hole;
 mod shell;
 
 use modeling_module::operation::ModelingOperation;

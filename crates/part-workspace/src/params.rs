@@ -23,12 +23,12 @@ use modeling_module::operation::{
     datum::{DatumKind, NEW_ANGLE},
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
-    extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
+    extrude::{Extrude, ExtrudeMode},
     fillet::Fillet,
     flange::{Flange, FlangePosition, Relief},
     gear::GearType,
-    hole::{Drill, Hole, HoleKind, HoleTip},
-    hole_size::{HoleFit, HoleShape, HoleSize, HoleStandard},
+    hole::{Drill, Hole},
+    hole_size::{HoleFit, HoleSize, HoleStandard},
     loft::LoftEnd,
     move_body::{default_pivot, MoveBody},
     move_face::MoveFaceKind,
@@ -47,6 +47,7 @@ use modeling_module::tool::chamfer;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
+use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::revolve;
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -258,24 +259,6 @@ pub enum PatternObjects {
     Bodies,
 }
 
-/// Extents the hole dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HoleExtentKind {
-    Distance,
-    ToFace,
-    ThroughAll,
-}
-
-/// Hole types the hole dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HoleType {
-    Simple,
-    Counterbore,
-    Countersink,
-    Hexagon,
-    DShaft,
-}
-
 /// Draft messages, see `PartWorkspace::update_params`.
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
@@ -353,7 +336,7 @@ pub enum DraftMessage {
     FlipChamfer,
     SetHoleType(HoleType),
     /// Drills the hole to its depth, to a face or through everything.
-    SetHoleExtent(HoleExtentKind),
+    SetHoleExtent(hole::ExtentKind),
     /// Gives the hole an angled drill tip, or a flat one.
     SetHoleAngledTip(bool),
     FlipHole,
@@ -558,18 +541,10 @@ impl PartWorkspace {
             DraftMessage::SetHoleType(kind) => self.set_hole_type(cx, *kind),
             DraftMessage::SetHoleExtent(kind) => self.set_hole_extent(cx, *kind),
             DraftMessage::SetHoleAngledTip(angled) => {
-                let angle = Self::drafted_before(&cx.read(), |hole| match hole.drill?.tip {
-                    HoleTip::Angle { angle } => Some(angle),
-                    HoleTip::Flat => None,
-                })
-                .unwrap_or(Hole::DRILL_TIP_ANGLE);
+                let tip = Self::tool(&cx.read()).hole_tip(*angled);
                 self.edit_hole(cx, |hole| {
                     if let Some(drill) = &mut hole.drill {
-                        drill.tip = match (angled, drill.tip) {
-                            (false, _) => HoleTip::Flat,
-                            (true, tip @ HoleTip::Angle { .. }) => tip,
-                            (true, HoleTip::Flat) => HoleTip::Angle { angle },
-                        };
+                        drill.tip = tip;
                     }
                 });
             }
@@ -582,14 +557,8 @@ impl PartWorkspace {
             DraftMessage::SetHoleSize(Some((HoleStandard::HexNut | HoleStandard::DShaft, _)))
                 if Self::hole_on_cylinder(&cx.read()) => {}
             DraftMessage::SetHoleSize(size) => {
-                let fit = Self::drafted_hole(&cx.read()).map_or(HoleFit::Normal, |hole| {
-                    let unsized_fit = if hole.thread.is_some() {
-                        HoleFit::TapDrill
-                    } else {
-                        HoleFit::Normal
-                    };
-                    hole.size.map_or(unsized_fit, |size| size.fit)
-                });
+                let fit = Self::drafted_hole(&cx.read())
+                    .map_or(HoleFit::Normal, |hole| hole::kept_fit(&hole));
                 let size = size.map(|(standard, name)| HoleSize::new(standard, name, fit));
                 let edits = Self::tool(&cx.read()).size_edits(size);
                 self.size_hole(cx, edits);
@@ -810,116 +779,29 @@ impl PartWorkspace {
 
     /// Switches the drafted hole's type, keeping what was typed for each since it was sized.
     fn set_hole_type(&mut self, cx: &mut Cx<'_>, kind: HoleType) {
-        let shape = match kind {
-            HoleType::Simple | HoleType::Counterbore | HoleType::Countersink => HoleShape::Round,
-            HoleType::Hexagon => HoleShape::Hexagon,
-            HoleType::DShaft => HoleShape::DShaft,
-        };
-        if shape != HoleShape::Round && Self::hole_on_cylinder(&cx.read()) {
-            return;
-        }
-        let reshaped = Self::tool(&cx.read()).reshaped(shape);
-        if shape != HoleShape::Round {
-            if let Some(hole) = reshaped {
-                let edits = Self::tool(&cx.read()).reshape_edits(hole);
-                self.size_hole(cx, edits);
+        if let Some(edits) = Self::tool(&cx.read()).hole_type_edits(kind) {
+            if matches!(kind, HoleType::Hexagon | HoleType::DShaft) {
+                self.size_list = None;
             }
-            return;
+            self.write_draft_edits(cx, None, edits);
+            self.load_numbers();
         }
-        let depth = match reshaped.as_ref().map(|hole| &hole.extent) {
-            Some(ExtrudeExtent::Blind { depth }) => Some(*depth),
-            _ => Self::tool(&cx.read()).resting_depth(),
-        };
-        let Some(mut hole) = reshaped.or_else(|| Self::drafted_hole(&cx.read())) else {
-            return;
-        };
-        let size = hole.size.clone();
-        // Numbers held for another screw don't fit the head of this one.
-        let same = |hole: &Hole| match (&hole.size, &size) {
-            (Some(a), Some(b)) => a.same_screw(b),
-            (a, b) => a.is_none() && b.is_none(),
-        };
-        let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
-            HoleKind::Counterbore {
-                bore_diameter,
-                bore_depth,
-                ..
-            } if same(hole) => Some((bore_diameter, bore_depth)),
-            _ => None,
-        });
-        let sink = Self::drafted_before(&cx.read(), |hole| match hole.kind {
-            HoleKind::Countersink {
-                sink_diameter,
-                angle,
-                ..
-            } if same(hole) => Some((sink_diameter, angle)),
-            _ => None,
-        });
-        let diameter = hole.diameter();
-        hole.kind = match (kind, hole.kind, bore, sink) {
-            (HoleType::Counterbore, kept @ HoleKind::Counterbore { .. }, ..)
-            | (HoleType::Countersink, kept @ HoleKind::Countersink { .. }, ..) => kept,
-            (HoleType::Counterbore, _, Some((bore_diameter, bore_depth)), _) => {
-                HoleKind::Counterbore {
-                    diameter,
-                    bore_diameter,
-                    bore_depth,
-                }
-            }
-            (HoleType::Countersink, _, _, Some((sink_diameter, angle))) => HoleKind::Countersink {
-                diameter,
-                sink_diameter,
-                angle,
-            },
-            (HoleType::Counterbore, ..) => hole.counterbore(),
-            (HoleType::Countersink, ..) => hole.countersink(),
-            _ => HoleKind::Simple { diameter },
-        };
-        if let Some(depth) = depth {
-            hole.seat_recess(depth);
-        }
-        let tool = Self::tool(&cx.read());
-        let edits = if Self::drafted_hole(&cx.read()).is_some_and(|hole| hole.is_pocket()) {
-            tool.reshape_edits(hole)
-        } else {
-            tool.edits(&ModelingOperation::Hole(hole))
-        };
-        self.write_draft_edits(cx, None, edits);
-        self.load_numbers();
     }
 
     /// Switches the drafted hole's extent. `To face` waits for a face pick.
-    fn set_hole_extent(&mut self, cx: &mut Cx<'_>, kind: HoleExtentKind) {
-        let Some(ModelingOperation::Hole(hole)) =
-            Self::draft(&cx.read()).map(|d| d.item.operation.clone())
-        else {
+    fn set_hole_extent(&mut self, cx: &mut Cx<'_>, kind: hole::ExtentKind) {
+        let Some(choice) = Self::tool(&cx.read()).hole_extent(kind) else {
             return;
         };
-        let extent = match (kind, hole.extent.clone()) {
-            (HoleExtentKind::ToFace, extent) => {
-                if !extent.ends_on_face_or_datum() {
+        let extent = match choice {
+            hole::ExtentChoice::AwaitsEndFace(pending) => {
+                if pending {
                     self.dialog.end_face_pending = true;
                 }
                 self.activate_field(cx, PickField::EndFace);
                 return;
             }
-            (HoleExtentKind::Distance, extent @ ExtrudeExtent::Blind { .. }) => extent,
-            (HoleExtentKind::Distance, _) => ExtrudeExtent::Blind {
-                depth: Self::drafted_before(&cx.read(), |before| match before.extent {
-                    // The depth of an insert or nut is no other size's.
-                    ExtrudeExtent::Blind { depth }
-                        if before.size == hole.size
-                            || (hole.size_depth().is_none()
-                                && before.size_depth() != Some(depth)) =>
-                    {
-                        Some(depth)
-                    }
-                    _ => None,
-                })
-                .or_else(|| hole.size_depth())
-                .unwrap_or_else(|| 2.0 * hole.diameter()),
-            },
-            (HoleExtentKind::ThroughAll, _) => ExtrudeExtent::ThroughAll,
+            hole::ExtentChoice::Set(extent) => extent,
         };
         self.dialog.end_face_pending = false;
         let left_end_face = self.active_field == Some(PickField::EndFace);
@@ -942,19 +824,7 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         read: impl Fn(&ModelingOperation) -> Option<T>,
     ) -> Option<T> {
-        Self::draft(cx)?
-            .history
-            .iter()
-            .rev()
-            .find_map(|state| read(&state.snapshot.operation))
-    }
-
-    /// [`Self::drafted_operation_before`] of a hole.
-    fn drafted_before<T>(cx: &ViewCx<'_>, read: impl Fn(&Hole) -> Option<T>) -> Option<T> {
-        Self::drafted_operation_before(cx, |op| match op {
-            ModelingOperation::Hole(hole) => read(hole),
-            _ => None,
-        })
+        Self::tool(cx).drafted_before(read)
     }
 
     /// Gives the drafted sweep a round profile or the regions of a sketch, and picks what it then misses.
