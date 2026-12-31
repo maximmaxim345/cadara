@@ -24,6 +24,9 @@ const CATALOGS: [(&str, &str, &str); 4] = [
     ),
 ];
 
+/// Points from the Part to the whole sketch editor, which has rows of its own.
+const ANY_SKETCH_COMMAND: &str = "part.edit_sketch";
+
 /// Every command by its full name, a relation in place of the command that
 /// takes it.
 fn commands() -> BTreeMap<String, Exposure> {
@@ -62,6 +65,10 @@ fn rows() -> Vec<(String, Vec<String>)> {
         for row in catalog["actions"].as_array().unwrap() {
             let id = row["id"].as_str().unwrap();
             let Some(names) = row.get("commands") else {
+                assert!(
+                    row["tool"] != "batch" || id == ANY_SKETCH_COMMAND,
+                    "{id} does not say which commands it stands for"
+                );
                 continue;
             };
             assert!(
@@ -151,14 +158,13 @@ fn the_schemas_offer_exactly_the_open_commands() {
 #[test]
 fn a_reserved_command_leaves_the_schema() {
     let mut schema = schema::part();
+    let mut open = actions(&schema);
+    let reserved = open.remove(0);
     let edit = &mut schema["properties"]["edit"];
-    let before = edit["oneOf"].as_array().unwrap().len();
-    schema::without(edit, &["shell".into()]);
-    let left = actions(&schema);
-    assert_eq!(left.len(), before - 1);
-    assert!(!left.contains(&"shell".to_owned()));
+    schema::without(edit, std::slice::from_ref(&reserved));
+    assert_eq!(actions(&schema), open);
     // An edit without a readable action must not slip through the filter.
     let mut odd = json!({"oneOf":[{"properties":{}}]});
-    schema::without(&mut odd, &["shell".into()]);
+    schema::without(&mut odd, &[reserved]);
     assert_eq!(odd["oneOf"], json!([]));
 }
