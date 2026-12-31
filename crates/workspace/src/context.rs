@@ -12,8 +12,13 @@ use std::sync::Arc;
 /// Something a workspace asks of the shell, handled once its call returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    /// Opens `data` of `document` in its own tab, or shows that tab when it is open.
-    OpenTab { document: DocumentId, data: DataId },
+    /// Opens `data` of `document` in its own tab, or shows that tab when it is open, and selects
+    /// the instance or copy `select` of an assembly there.
+    OpenTab {
+        document: DocumentId,
+        data: DataId,
+        select: Option<uuid::Uuid>,
+    },
     /// Opens the tab of this data, or shows it, with the comments of everyone listed.
     OpenComments(DataId),
     /// Shows a failed file operation in the shell's error banner.

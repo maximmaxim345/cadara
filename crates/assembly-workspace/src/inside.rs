@@ -104,7 +104,11 @@ impl AssemblyWorkspace {
         let data = Self::shown_model(&cx.read())
             .and_then(|model| Some(model.placed_at(path)?.occurrence().data));
         if let Some((data, document)) = data.and_then(|d| Some((d, cx.view.owner_of(d)?))) {
-            cx.request(workspace::Request::OpenTab { document, data });
+            cx.request(workspace::Request::OpenTab {
+                document,
+                data,
+                select: None,
+            });
         }
     }
 

@@ -93,6 +93,42 @@ impl App {
         self.tabs[index].viewport.update(view);
     }
 
+    /// Selects `placed` of the assembly `data` in the tab on screen, which was opened for it, once
+    /// its view exists. A tab editing another of its parts in place goes back to the assembly.
+    pub(crate) fn select_once_open(&mut self, data: project::DataId, placed: uuid::Uuid) {
+        let Some(tab) = self.tab().filter(|tab| tab.home().1 == data) else {
+            return;
+        };
+        match tab.in_place() {
+            Some(at) if at.instance == placed => return,
+            Some(_) => self.back_to_host(),
+            None => {}
+        }
+        if let Some(tab) = self.tab_mut() {
+            tab.selects = Some(placed);
+        }
+    }
+
+    /// Selects what the tab on screen was opened for.
+    pub(crate) fn select_opened(&mut self) {
+        let ready = self.tab().is_some_and(|tab| {
+            tab.selects.is_some()
+                && tab
+                    .viewport
+                    .state
+                    .plugin_state::<ModelingViewportState>()
+                    .is_some_and(|state| state.view.model.is_some())
+        });
+        if !ready {
+            return;
+        }
+        let Some(placed) = self.tab_mut().and_then(|tab| tab.selects.take()) else {
+            return;
+        };
+        let object = serde_json::json!({ "instance": placed });
+        self.with_workspace(|workspace, lend| workspace.select_object(lend, Some(&object)));
+    }
+
     /// Ends editing in place in the tab on screen, showing the Assembly as it was left.
     pub(crate) fn back_to_host(&mut self) {
         if let Some(index) = self.active_doc {

@@ -142,6 +142,7 @@ impl DrawingWorkspace {
                     cx.request(workspace::Request::OpenTab {
                         document,
                         data: source,
+                        select: None,
                     });
                 }
             }
