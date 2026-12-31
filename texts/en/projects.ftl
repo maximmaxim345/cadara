@@ -331,6 +331,9 @@ projects-copy-failed = Couldn't save a copy of the project. { $reason }
 # $reason: what went wrong, for example "The file could not be read."
 projects-export-failed = Export failed. { $reason }
 
+# Error when another window saved the project during export. No archive was written.
+projects-export-changed = The project changed elsewhere. Reopen it before exporting.
+
 # Error after Import failed when the contents of a .cadara archive could not be read.
 projects-damaged = The file is damaged.
 

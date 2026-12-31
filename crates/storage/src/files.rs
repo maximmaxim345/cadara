@@ -486,6 +486,12 @@ impl Autosave {
         &self.path
     }
 
+    /// Whether these log bytes are the revision this window opened or last saved.
+    #[must_use]
+    pub fn matches_log(&self, bytes: &[u8]) -> bool {
+        self.base == Some(crate::fs::Revision::of(bytes))
+    }
+
     /// Follows the project folder to `path`, where it moved with everything in it.
     pub fn move_to(&mut self, path: std::path::PathBuf) {
         self.path = path;
@@ -523,9 +529,10 @@ impl Autosave {
         let log = crate::layout::log_path(&self.path);
         let store = crate::fs::store();
         // The page is going, so a log just handed to the store is not serialized again.
-        let issued = store.read(&log).ok().filter(|bytes| {
-            !self.log_due(project) && Some(crate::fs::Revision::of(bytes)) == self.base
-        });
+        let issued = store
+            .read(&log)
+            .ok()
+            .filter(|bytes| !self.log_due(project) && self.matches_log(bytes));
         let bytes = match issued {
             Some(bytes) => bytes,
             None => serialize_project(project, registry)?,

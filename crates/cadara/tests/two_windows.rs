@@ -1115,3 +1115,33 @@ fn sketches_two_windows_had_open_in_one_part_reopen_one_after_the_other() {
         again.restart();
     }
 }
+
+#[test]
+fn export_refuses_a_newer_log_with_another_windows_attachment() {
+    let mut writer = ShellHarness::new();
+    writer.msg("newproject:Personal");
+    writer.msg("newdoc");
+    writer.msg("save");
+    let mut reader = writer.another_window();
+    reader.msg("openproject:0");
+    writer.change_project(|_, changes| {
+        changes.add_attachment(b"STEP file".to_vec());
+    });
+    writer.msg("save");
+
+    let target = writer.projects_dir().join("backup.cadara");
+    let export = format!("exportproject:0:{}", target.display());
+    reader.msg(&export);
+    assert!(!target.exists());
+    assert_eq!(
+        reader.file_banner(),
+        Some("The project changed elsewhere. Reopen it before exporting.")
+    );
+
+    writer.msg("tab:0");
+    writer.msg(&export);
+    let bytes = std::fs::read(target).unwrap();
+    let archive = storage::files::unarchive_project(&bytes).unwrap();
+    assert_eq!(archive.attachments.len(), 1);
+    assert_eq!(&archive.attachments[0].1[..], b"STEP file");
+}

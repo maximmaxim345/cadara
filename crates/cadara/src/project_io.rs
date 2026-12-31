@@ -1547,6 +1547,14 @@ impl App {
                 return None;
             }
         };
+        // Attachment ownership and missing files below describe only our revision.
+        if !self
+            .autosaves()
+            .any(|save| save.path() == path && save.matches_log(&project_file))
+        {
+            self.report_file_error(words::projects_export_changed().to_string());
+            return None;
+        }
         let (project, _) = self.project_of(path)?;
         let (loaded, foreign): (Vec<_>, Vec<_>) = project
             .attachments()
