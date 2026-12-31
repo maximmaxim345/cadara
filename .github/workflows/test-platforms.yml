@@ -11,12 +11,13 @@ env:
   CARGO_INCREMENTAL: 0
 
 concurrency:
-  # On merge github.ref becomes the base branch. Cancel the PR checks, never the push.
-  # An explicit retry of an older push (for example for a release) runs independently.
+  # A newer push to a pull request, or closing it, cancels its older run. On merge github.ref becomes
+  # the base branch, so a closed one names its own. A push to main has a group of its own and
+  # always runs to the end, so every commit there gets a result.
   group: >-
     ${{ github.workflow }}-${{
       github.event.action == 'closed' && format('refs/pull/{0}/merge', github.event.number) ||
-      github.event_name == 'push' && github.run_attempt > 1 && github.run_id ||
+      github.event_name == 'push' && github.run_id ||
       github.ref }}
   cancel-in-progress: true
 
