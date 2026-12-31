@@ -613,6 +613,28 @@ fn an_offer_nobody_answered_is_there_on_the_next_launch() {
 }
 
 #[test]
+fn tab_reaches_the_lessons_where_they_stand() {
+    let _serial = serial();
+    let order = |mut shell: ShellHarness| {
+        shell.resize(DESKTOP.0, DESKTOP.1);
+        let mut names = Vec::new();
+        for _ in 0..12 {
+            shell.ui_key("Tab");
+            names.extend(shell.ui_ring());
+        }
+        let at = |name: &str| names.iter().position(|shown| shown.contains(name));
+        (
+            at("Key tag").expect("a lesson"),
+            at("Examples").expect("a project"),
+        )
+    };
+    let (lessons, projects) = order(ShellHarness::first_launch());
+    assert!(lessons < projects, "offered, the lessons stand on top");
+    let (lessons, projects) = order(ShellHarness::new());
+    assert!(lessons > projects, "later they stand at the end");
+}
+
+#[test]
 fn only_a_sketch_of_ones_own_in_the_example_ends_the_offer() {
     let _serial = serial();
     let mut shell = ShellHarness::first_launch();

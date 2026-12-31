@@ -515,7 +515,7 @@ pub const ACTIONS: Part = Part::Panel(1);
 pub const LIST: Part = Part::Panel(2);
 /// The collections under the recent projects.
 const SECOND_LIST: Part = Part::Panel(3);
-/// The lessons, above or below the projects.
+/// The lessons below the projects. While they are offered they stand on top as [`SIDE`].
 const LESSONS: Part = Part::Panel(4);
 
 /// Id of the in-place name field, focused when a draft starts.
@@ -2035,7 +2035,13 @@ impl App {
         let heading = column![icara::display_heading(words::projects_recent())]
             .push(pills)
             .spacing(8);
-        let mut lessons = Some(self.home_part(LESSONS, self.learning_center(columns)));
+        // Tab goes through the parts by their number, and no side panel shows on this page.
+        let lessons_part = if self.lessons.state.offer {
+            SIDE
+        } else {
+            LESSONS
+        };
+        let mut lessons = Some(self.home_part(lessons_part, self.learning_center(columns)));
         // Phone has no header to show it in.
         let sections = column![]
             .push(phone.then(|| icara::focus::unreachable(wordmark(true))))
