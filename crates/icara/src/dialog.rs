@@ -344,7 +344,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         Message: Clone,
     {
         let accepts = self.accepts();
-        let above = self.take_above().map(sheet_pinned);
+        // A list that opens whole can scroll its explanation with the rows in a
+        // short window. A short review keeps its state buttons over the measured part.
+        let above = if height.collapsed || self.opens_short {
+            self.take_above().map(sheet_pinned)
+        } else {
+            None
+        };
         let short = self.opens_short && height.more && !height.full;
         let whole = height.full || self.list && !short;
         let (label, chevron) = if whole && !height.collapsed {

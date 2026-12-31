@@ -20,7 +20,8 @@ reaches the other.
   name. On Phone it is a sheet at the bottom edge. From 8 projects on, a
   field filters them by name and has the caret. A project that is the only one
   left is chosen, so Enter copies there, and one the filter hides is not chosen
-  any more, nor is a new project.
+  any more, nor is a new project. Above the keyboard the sheet keeps room
+  for a row. Its explanation and filter scroll with the rows when needed.
 - It says what comes along: "This copies Lamp and the 3 documents it uses."
   or "This copies Lamp.", then "A STEP file of 3 MB comes along with all its
   parts." when a STEP file of any size does, "An imported file of 98 MB comes

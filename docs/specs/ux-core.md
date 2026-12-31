@@ -924,9 +924,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A bottom sheet has two heights: short (title, the inputs down to the
   first number field, else the first pick field or checkbox, the status
   block and the footer, `icara::first_input`, `icara::short_end`) and full
-  (every input). Both take at most 60 %
-  of the window. It opens short, so the preview stays visible. A labelled
-  button in its header
+  (every input). Both take at most 60 % of the window unless the sheet
+  needs more room for one input row above the keyboard. It opens short,
+  so the preview stays visible. A labelled button in its header
   (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
   A grab bar above the title drags between the two heights and snaps to
   the nearer one, a tap on it switches. A drag down past half the short

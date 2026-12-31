@@ -207,10 +207,14 @@ impl Sheet {
 
     /// The inputs' height at the short and the full height of the sheet.
     fn heights(&self, page: Page) -> (f32, f32) {
+        // Above a keyboard the usual fraction can leave no inputs at all.
+        // Borrow enough of the rest of the window for one touch row and its padding.
+        let row = icara::density::TOUCH_TARGET + 16.0;
         let cap = page
             .window
             .height
             .mul_add(FULL_SHEET, -SHEET_FRAME)
+            .max(row.min(page.window.height - SHEET_FRAME))
             .max(0.0);
         let (content, short) = self.content.unwrap_or((cap, cap));
         let short = short.min(cap);
