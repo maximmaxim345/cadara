@@ -25,6 +25,12 @@ impl project::RemapReferences for AssemblyModule {
 }
 
 impl project::WritesState for AssemblyModule {
+    /// Drops the inline parts its document doesn't hold, which only a damaged project lists.
+    fn settle(data: &mut Self::PersistentData, own: &[DataId]) -> Result<(), String> {
+        data.settle(own);
+        Ok(())
+    }
+
     fn files(data: &Self::PersistentData) -> Vec<project::AttachmentId> {
         data.files().iter().map(|file| file.attachment).collect()
     }

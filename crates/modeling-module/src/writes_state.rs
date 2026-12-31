@@ -9,14 +9,14 @@ use crate::persistent_data::{
 };
 use crate::ModelingModule;
 use module::DataSection;
-use project::{AttachmentId, WritesState};
+use project::{AttachmentId, DataId, WritesState};
 use sketch_solver::SolveStatus;
 use uuid::Uuid;
 
 impl WritesState for ModelingModule {
     /// Stores each sketch that edits made apart met in where the build solves it, since no
     /// transaction marks it to be solved.
-    fn settle(data: &mut PersistentData) -> Result<(), String> {
+    fn settle(data: &mut PersistentData, _own: &[DataId]) -> Result<(), String> {
         for step in &mut data.steps {
             if !std::mem::take(&mut step.merged) || step.solves_in_walk() {
                 continue;

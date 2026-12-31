@@ -7,6 +7,7 @@ mod assemblies;
 mod peers;
 
 use annotations::AnnotationsModule;
+use assembly_module::assembly::{AssemblyTransaction, InlinePart};
 use assembly_module::AssemblyModule;
 use drawing_module::{
     Direction, DrawingModule, DrawingTransaction, Finite, Paper, Scale, Sheet, Shows, View,
@@ -394,6 +395,39 @@ fn a_drawing_of_a_part_modeled_in_an_assembly_brings_the_assembly() {
     assert_eq!(built(&to, shows[0]), built(&from, leg));
 }
 
+/// An assembly that lists a part of another document or project as its own could delete it.
+#[test]
+fn a_part_an_assembly_lists_without_holding_it_stays_behind() {
+    let reg = modules::registry();
+    let (mut target, own) = bracket(&reg);
+    let own = primary(&view(&target, &reg), own);
+    let mut peer = bracket_of(&reg, plain_rectangle());
+    let listed = |data| {
+        let name = "Leg".into();
+        AssemblyTransaction::AddInlinePart(InlinePart { data, name })
+    };
+    let placed = assemblies::instance(assemblies::LEG, peer.part, "", 0.0);
+    let strangers = [peer.part, own, DataId::from_uuid(Uuid::new_v4())];
+    let table = new_document::<AssemblyModule>(
+        &mut peer,
+        &reg,
+        "/Table",
+        strangers
+            .map(listed)
+            .into_iter()
+            .chain([AssemblyTransaction::AddInstance(placed)]),
+    );
+
+    let from = view(&peer.project, &reg);
+    let copied = copy_document(&from, table, &mut target, &reg).unwrap();
+    let to = view(&target, &reg);
+    let copy = primary(&to, copied.document);
+    let assembly = to.open_data_by_id::<AssemblyModule>(copy).unwrap();
+    assert_eq!(assembly.persistent.parts(), []);
+    let source = assembly.persistent.instances()[0].source;
+    assert_eq!(built(&to, source), built(&from, peer.part));
+}
+
 #[test]
 fn files_come_along_once_and_only_those_used() {
     let reg = modules::registry();
@@ -566,7 +600,7 @@ fn a_part_that_was_deleted_stays_missing() {
     };
     let table = assemblies::new_assembly(&mut peer, &reg, "/Table");
     let placed = assemblies::instance(assemblies::LEG, leg, "", 0.0);
-    let add = assembly_module::assembly::AssemblyTransaction::AddInstance(placed);
+    let add = AssemblyTransaction::AddInstance(placed);
     assemblies::assemble(&mut peer, &reg, table, [add]);
     // The target is an older copy of the project, which still has the part.
     let mut target = peer.project.as_new_project();

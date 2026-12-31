@@ -17,6 +17,8 @@ mod branch_lines;
 mod branching;
 #[path = "../clocks.rs"]
 mod clocks;
+#[path = "../copying.rs"]
+mod copying;
 #[path = "../damaged.rs"]
 mod damaged;
 #[path = "../data_management.rs"]

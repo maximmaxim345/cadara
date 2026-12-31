@@ -491,6 +491,11 @@ impl Assembly {
         }
     }
 
+    /// Leaves what a copy of a document with the data `own` holds of this assembly.
+    pub(crate) fn settle(&mut self, own: &[DataId]) {
+        self.parts.retain(|part| own.contains(&part.data));
+    }
+
     /// The transactions that make this assembly of an empty one.
     pub(crate) fn writes(&self) -> Vec<AssemblyTransaction> {
         use AssemblyTransaction as T;

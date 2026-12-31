@@ -343,11 +343,12 @@ pub trait RemapReferences: Module {
 /// Modules whose persistent data a copy in another project is written from, by the transactions a
 /// user could have made it with. What another project can't hold is left out before.
 pub trait WritesState: Module {
-    /// Changes `data` to what a copy holds of it, such as without what was deleted.
+    /// Changes `data` to what a copy holds of it, such as without what was deleted. `own` is the
+    /// data the copy of its document gets, the only ones it may call its own.
     ///
     /// # Errors
     /// Returns the name of an object of `data` that no transaction can write as it is.
-    fn settle(_data: &mut Self::PersistentData) -> Result<(), String> {
+    fn settle(_data: &mut Self::PersistentData, _own: &[DataId]) -> Result<(), String> {
         Ok(())
     }
     /// The files `data` names.
@@ -431,7 +432,7 @@ pub struct SolveHooks {
 /// The hooks of [`WritesState`].
 #[derive(Clone, Copy, Debug)]
 pub struct StateHooks {
-    pub settle: fn(&mut ErasedData) -> Result<(), String>,
+    pub settle: fn(&mut ErasedData, &[DataId]) -> Result<(), String>,
     pub files: fn(&ErasedData) -> Vec<AttachmentId>,
     pub writes: fn(&ErasedData) -> Vec<ErasedDataTransactionArgs>,
 }
@@ -693,9 +694,9 @@ impl ModuleRegistry {
         M::PersistentData: for<'de> serde::Deserialize<'de>,
     {
         self.hooks_mut::<M>().state = Some(StateHooks {
-            settle: |data| {
+            settle: |data, own| {
                 data.downcast_mut::<M>()
-                    .map_or(Ok(()), |data| M::settle(&mut data.persistent))
+                    .map_or(Ok(()), |data| M::settle(&mut data.persistent, own))
             },
             files: |data| {
                 data.downcast_ref::<M>()

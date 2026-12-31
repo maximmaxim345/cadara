@@ -112,6 +112,8 @@ pub struct TakenDocuments {
     documents: Vec<TakenDocument>,
     fixed: Fixed,
     files: BTreeMap<AttachmentId, Arc<Attachment>>,
+    /// Every id of the view they are of.
+    ids: HashSet<Uuid>,
 }
 
 impl TakenDocuments {
@@ -179,6 +181,7 @@ impl ProjectView {
             documents: Vec::new(),
             fixed: self.fixed.clone(),
             files: BTreeMap::new(),
+            ids: self.ids().collect(),
         };
         for id in self.documents_read_by(document) {
             let document = &self.documents[&id];
@@ -187,15 +190,15 @@ impl ProjectView {
                 |path| path.get_name().into_owned(),
             );
             let mut data = Vec::new();
-            for id in &document.data {
-                let Some(state) = self.data.get(id) else {
-                    continue;
-                };
-                let Some(hooks) = state_hooks(state, reg) else {
-                    continue;
-                };
+            let held = document.data.iter().filter_map(|id| {
+                let state = self.data.get(id)?;
+                Some((*id, state, state_hooks(state, reg)?))
+            });
+            let held: Vec<_> = held.collect();
+            let own: Vec<DataId> = held.iter().map(|(id, ..)| *id).collect();
+            for (id, state, hooks) in held {
                 let mut state = copied(state, &HashMap::new(), reg);
-                (hooks.settle)(&mut state).map_err(|step| TakeDocumentsError::Unsettled {
+                (hooks.settle)(&mut state, &own).map_err(|step| TakeDocumentsError::Unsettled {
                     document: name.clone(),
                     step,
                 })?;
@@ -206,7 +209,7 @@ impl ProjectView {
                     })?;
                     taken.files.insert(file, Arc::clone(held));
                 }
-                data.push((*id, state));
+                data.push((id, state));
             }
             if data.iter().all(|(id, _)| *id != document.primary) {
                 return Err(TakeDocumentsError::LostContent { document: name });
@@ -225,6 +228,14 @@ impl ProjectView {
             return Err(TakeDocumentsError::Gone);
         }
         Ok(taken)
+    }
+}
+
+impl ProjectView {
+    /// The ids of its documents and data.
+    fn ids(&self) -> impl Iterator<Item = Uuid> + '_ {
+        let documents = self.documents.keys().map(|id| id.uuid());
+        documents.chain(self.data.keys().map(|id| id.uuid()))
     }
 }
 
@@ -279,7 +290,7 @@ impl Project {
     /// they had, with the first free name. What they read that was not taken stays missing.
     ///
     /// The changes are played on empty data first and must give exactly the state taken, so a
-    /// copy is whole or not made at all.
+    /// copy is whole or not made at all. They name no document or data of either project.
     ///
     /// # Errors
     /// Returns [`PlanDocumentsError`] when they don't, or no other device would take them.
@@ -362,7 +373,10 @@ impl Project {
                 data.push((*id, new));
             }
         }
-        check(&cb, reg)?;
+        let mut known = taken.ids.clone();
+        known.extend(view.ids());
+        known.extend(self.log().iter().flat_map(created));
+        check(&cb, reg, &known)?;
         Ok(PlannedCopy {
             changes: cb,
             document: copies[0],
@@ -384,8 +398,30 @@ fn written(state: &ErasedData, reg: &ModuleRegistry) -> Option<Vec<ErasedDataTra
         .then_some(written)
 }
 
-/// Checks that another device would take the changes of `cb` as one entry.
-fn check(cb: &ChangeBuilder, reg: &ModuleRegistry) -> Result<(), PlanDocumentsError> {
+/// The ids of the documents and data `entry` creates, on whichever branch.
+fn created(entry: &LogEntry) -> Vec<Uuid> {
+    let of = |change: &Change| match change {
+        Change::CreateDocument { id, .. } => vec![id.uuid()],
+        Change::CreateData { id, .. } | Change::EnsureData { id, .. } => vec![id.uuid()],
+        Change::DuplicateDocument { document, data, .. } => std::iter::once(document.uuid())
+            .chain(data.iter().map(|(_, copy)| copy.uuid()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    match &entry.payload {
+        LogPayload::Changes(changes) => changes.iter().flat_map(of).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Checks that another device would take the changes of `cb` as one entry, and that they name none
+/// of the ids `known`, wherever a module keeps them: in the copy such an id would show or delete
+/// what is not its own.
+fn check(
+    cb: &ChangeBuilder,
+    reg: &ModuleRegistry,
+    known: &HashSet<Uuid>,
+) -> Result<(), PlanDocumentsError> {
     let changes = cb.changes.iter().filter_map(|change| match change {
         crate::PendingChange::Change(change) => Some(change.clone()),
         crate::PendingChange::AddAttachment(id, _) => Some(Change::AddAttachment(*id)),
@@ -401,21 +437,28 @@ fn check(cb: &ChangeBuilder, reg: &ModuleRegistry) -> Result<(), PlanDocumentsEr
     if entry.invalid().is_some() || entry.past_bounds(reg).is_some() {
         return Err(PlanDocumentsError::Damaged);
     }
-    let mut size = Size(0);
-    match serde_json::to_writer(&mut size, &entry) {
-        Ok(()) => Ok(()),
-        Err(e) if e.is_io() => Err(PlanDocumentsError::TooLarge),
-        Err(_) => Err(PlanDocumentsError::Damaged),
+    let mut json = Json(Vec::new());
+    serde_json::to_writer(&mut json, &entry).map_err(|e| {
+        if e.is_io() {
+            PlanDocumentsError::TooLarge
+        } else {
+            PlanDocumentsError::Damaged
+        }
+    })?;
+    let mut texts = json.0.split(|byte| *byte == b'"');
+    if texts.any(|text| Uuid::try_parse_ascii(text).is_ok_and(|id| known.contains(&id))) {
+        return Err(PlanDocumentsError::Damaged);
     }
+    Ok(())
 }
 
-/// Counts the bytes written, failing past [`MAX_COPY`].
-struct Size(usize);
+/// The bytes written, failing past [`MAX_COPY`].
+struct Json(Vec<u8>);
 
-impl std::io::Write for Size {
+impl std::io::Write for Json {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0 += bytes.len();
-        if self.0 > MAX_COPY {
+        self.0.extend_from_slice(bytes);
+        if self.0.len() > MAX_COPY {
             return Err(std::io::ErrorKind::FileTooLarge.into());
         }
         Ok(bytes.len())

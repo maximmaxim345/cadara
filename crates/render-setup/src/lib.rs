@@ -55,7 +55,7 @@ impl module::Module for RenderSetupModule {
 
 /// A copy in another project holds the views that are not deleted.
 impl project::WritesState for RenderSetupModule {
-    fn settle(data: &mut RenderSetup) -> Result<(), String> {
+    fn settle(data: &mut RenderSetup, _own: &[project::DataId]) -> Result<(), String> {
         data.forget_deleted();
         Ok(())
     }
