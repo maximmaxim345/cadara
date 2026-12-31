@@ -1580,7 +1580,11 @@ Every other edit of an assembly is a tool too, so the Assembly workspace and
 itself), `src/tool/positions.rs` (the joints inside a flexible instance, and
 `moving_joints`, the list of them the dialog and the commands show) and
 `src/tool/parameters.rs` (`ParameterTool`, which also reaches the parts made
-in the assembly). Four rules stand elsewhere: where a drag leaves a part or a
+in the assembly). `src/tool/part_parameters.rs` (`PartParameterTool`) is the
+other direction: it wraps the part's `ParameterTool` and reaches the values
+that placements set for a part made in the assembly, which follow a rename
+and a deletion and refuse a name they read from the assembly. The Part
+workspace saves its parameters through it. Four rules stand elsewhere: where a drag leaves a part or a
 joint is worked out in `crates/assembly-workspace/src/drag.rs`, that a placement
 without moving joints stays rigid in its `src/positions.rs`, whether a typed
 parameter name is free and valid in `workspace_kit::parameters::edit_error`, and

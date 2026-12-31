@@ -477,6 +477,24 @@ impl Assembly {
         self.joints.iter().find(|j| j.id == id)
     }
 
+    /// The placements of the part `source` that set one of its parameters `own` to a value naming
+    /// `name`, which reads the part's parameter of that name, else for an inline part the assembly's.
+    pub fn overrides_naming<'a, 'b>(
+        &'a self,
+        source: DataId,
+        own: &'b [Parameter],
+        name: &'b str,
+    ) -> impl Iterator<Item = &'a Instance> + use<'a, 'b> {
+        let placed = self.instances.iter().filter(move |i| i.source == source);
+        placed.filter(move |instance| {
+            let mut set = instance.overrides.iter();
+            set.any(|(id, value)| {
+                own.iter().any(|p| p.id == *id)
+                    && expression::names(&value.text).iter().any(|n| n == name)
+            })
+        })
+    }
+
     /// Points the placements and inline parts naming data of `map` at their copies.
     pub fn remap(&mut self, map: &std::collections::HashMap<DataId, DataId>) {
         for instance in &mut self.instances {

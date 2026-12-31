@@ -624,6 +624,9 @@ Rules:
   change.
   The same holds for an assembly, its overrides, the inline parts reading
   its parameters and the open dialog.
+- In an inline part a rename and Delete reach the values its placements set
+  too, and a name of the assembly one of them reads can't be taken
+  (`assembly.md` section 11).
 - How Parameters folds when the column is short, and what it shows without
   a parameter, is in `ux-core.md` section 5.1.
 

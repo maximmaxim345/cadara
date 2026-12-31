@@ -9,6 +9,7 @@ use workspace_kit::parameters::{
     EditError, EditField, ParamEdit, ParamMessage, Suggestion, EXPRESSION_FIELD, NAME_FIELD,
 };
 
+use assembly_module::assembly::Instance;
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::host::HostWrites;
 use assembly_module::tool::parameters::{ParameterTool, RenameRefusal};
@@ -16,6 +17,7 @@ use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::ParameterReads;
 use modeling_module::ModelingModule;
+use project::DataId;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -35,6 +37,8 @@ pub struct ParamsUi {
     pub names: Option<(Number, String)>,
     /// The parameters as the dialogs last read them.
     seen: Parameters,
+    /// The inline part whose placement the open dialog edits and its parameters as last read.
+    seen_part: Option<(DataId, Parameters)>,
 }
 
 impl AssemblyWorkspace {
@@ -254,6 +258,44 @@ impl AssemblyWorkspace {
             }
         }
         !replaced.is_empty()
+    }
+
+    /// Puts the new name of a parameter of the placed inline part renamed since the last call, or the
+    /// value of one deleted, into the overrides of the open dialog.
+    pub(crate) fn follow_part_parameters(&mut self, cx: &mut Cx<'_>) {
+        if cx.read_only.is_some() {
+            return;
+        }
+        let read = cx.read();
+        let inline = |i: &&Instance| assembly_module::host_of(read.view, i.source).is_some();
+        let placed = Self::draft_instance(&read).filter(inline).cloned();
+        let now = placed.as_ref().and_then(|placed| {
+            let part = Self::placed_part(&read, placed.source)?;
+            Some((placed.source, part.parameters().clone()))
+        });
+        if now == self.params.seen_part {
+            return;
+        }
+        let was = std::mem::replace(&mut self.params.seen_part, now);
+        let (Some(placed), Some((source, mut was)), Some((_, now))) =
+            (placed, was, &self.params.seen_part)
+        else {
+            return;
+        };
+        if source != placed.source {
+            return;
+        }
+        was.apply_overrides(&placed.overrides);
+        let scope = was.scoped(Self::assembly(&read).parameters()).into_owned();
+        for (from, to) in workspace_kit::parameters::replaced(&was, now, &scope) {
+            if let Some((edited, _)) = &mut self.edited {
+                edited.replace_in_overrides(&from, &to);
+            }
+            for text in self.typed_overrides.values_mut() {
+                *text = expression::replace_name(text, &from, &to);
+            }
+            Self::commit_session(cx, SessionChange::ReplaceInOverrides { from, to });
+        }
     }
 
     /// Has a dialog left open by a tab that closed or went to the background follow from the

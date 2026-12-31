@@ -77,6 +77,13 @@ assembly-parameter-too-long = Too many values use “{ $name }” for a name thi
 # $name: the new name as typed, for example width.
 assembly-parameter-own = { $part } has its own parameter “{ $name }”.
 
+# Error under the row of a parameter the user adds or renames in a part made in the assembly. One place
+# where the part stands has a value of its own, a formula with the typed name, which so far means the
+# parameter of the assembly. It would mean the part's from then on, so the part can't take the name.
+# $instance: the name of the part where it stands, for example Leg 2.
+# $name: the name as typed, for example gap.
+assembly-name-read-by-instance = { $instance } reads the parameter “{ $name }” of the assembly.
+
 # Notice after deleting a parameter of the assembly did nothing. Deleting one writes its value into each
 # formula that reads it, and here those would get longer than the app keeps.
 # $name: the name of the parameter, for example width.
