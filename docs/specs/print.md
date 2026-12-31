@@ -232,8 +232,9 @@ How it is found:
 - The notice at the end says "Opened Lamp.3mf in PrusaSlicer." or, in the
   system's program, "Opened Lamp.3mf in your slicer."
 - When the system has no program for 3MF files, the dialog stays and says
-  "No program for 3MF files was found. Choose your slicer in the 3D
-  print dialog." and where the file is. It says so only after it tried to open the
+  "No program for 3MF files was found. A slicer gets the parts ready for your
+  3D printer. Install one, then choose it under Slicer." and where the file
+  is. It says so only after it tried to open the
   file, since not every program is registered. When a program does not
   start, or ends at once with an error, it says so with the program's name
   and where the file is. On Windows only a chosen slicer can be seen to

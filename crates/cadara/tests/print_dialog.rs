@@ -224,8 +224,8 @@ fn the_file_opens_in_the_systems_program_unless_it_has_none() {
     part.finish_export();
     let file = project().join("prints/Untitled 1.3mf");
     let none = format!(
-        "No program for 3MF files was found. Choose your slicer in the 3D print dialog. The file is \
-         {}.",
+        "No program for 3MF files was found. A slicer gets the parts ready for your 3D printer. \
+         Install one, then choose it under Slicer. The file is {}.",
         file.display()
     );
     assert!(part.has_dialog() && part.ui_text(&none).is_some());
