@@ -506,6 +506,21 @@ fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone(
     }
 }
 
+/// The number is in the poles of the wavy face alone, which no vertex or edge of the disc shows.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_spline_with_a_number_too_large_to_work_with_is_damaged() {
+    wasm_libc::init();
+    let disc = include_str!("../../modeling-module/tests/data/wavy-disc.step");
+    let pole = "#173 = CARTESIAN_POINT('',(-4.641487365217,-18.95281618857,0.));";
+    assert!(disc.contains(pole));
+    let read = |disc: &str| read_tree(disc.as_bytes(), &ReadWatch::new()).unwrap();
+    assert!(read(disc).damaged.is_empty());
+    for odd in ["-4.641487365217,1.1E11", "1.1E11,-18.95281618857"] {
+        let odd = format!("#173 = CARTESIAN_POINT('',({odd},0.));");
+        assert_eq!(read(&disc.replace(pole, &odd)).damaged, ["Wavy disc"]);
+    }
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn a_part_whose_placement_has_no_usable_number_lies_at_the_origin_of_its_assembly() {
     wasm_libc::init();
