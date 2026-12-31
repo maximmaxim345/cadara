@@ -55,6 +55,7 @@ pub mod paragraph_field;
 mod point_out;
 pub mod pointer;
 mod press_tip;
+mod rested_on;
 mod resting;
 pub mod ring_marks;
 mod rows_in_view;
@@ -161,6 +162,7 @@ pub use paragraph_field::{paragraph_field, Paragraph, ParagraphEdit};
 pub use point_out::{
     point_out, PointOut, Pointed, CONTROL, NO_CONTROL, REPEATS, TOOLS, USER_NAMES,
 };
+pub use rested_on::rested_on;
 pub use ring_marks::ring_marks;
 pub use rows_in_view::rows_in_view;
 pub use scroll_lock::scroll_lock;
