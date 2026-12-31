@@ -1494,6 +1494,9 @@ pub enum ImportError {
     Damaged,
     #[error("{}", words::import_too_slow())]
     TooSlow,
+    /// The system ended the process that read it, or the kernel found no memory.
+    #[error("{}", words::import_no_memory())]
+    NoMemory,
     /// No process could be started to read it.
     #[error("{}", words::import_no_reader())]
     NoReader,
@@ -1537,6 +1540,14 @@ pub enum ImportError {
     Names,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
+}
+
+impl ImportError {
+    /// Whether it says nothing about the file, so reading it again may go well.
+    #[must_use]
+    pub const fn may_pass(&self) -> bool {
+        matches!(self, Self::NoMemory | Self::NoReader)
+    }
 }
 
 /// `count` with a comma between thousands.

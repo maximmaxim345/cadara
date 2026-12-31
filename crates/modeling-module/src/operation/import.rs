@@ -412,6 +412,7 @@ impl Import {
             let read = away::read(file, true, &ReadWatch::new());
             AsKernel(Arc::new(read))
         });
+        file.forget_memo(|old: &AsKernel| may_pass(&old.0));
         Arc::clone(&old.0)
     }
 }
@@ -422,14 +423,19 @@ struct AsKernel(Arc<FileContents>);
 /// What reading an imported file gives.
 pub type FileContents = Result<StepTree, ImportError>;
 
+fn may_pass(contents: &FileContents) -> bool {
+    contents.as_ref().is_err_and(ImportError::may_pass)
+}
+
 /// What the STEP file `file` holds, read on the first call, or loaded when a session before kept what it read,
-/// and held as long as `file`.
+/// and held as long as `file`, but for an error that may pass.
 #[must_use]
 pub fn contents(file: &Attachment) -> Arc<FileContents> {
     let contents = file
         .memo(|_| kept::load(file).map_or_else(|| away::read(file, false, &ReadWatch::new()), Ok));
     // Only now, so another thread finds the kept bytes or the contents at any time.
     file.forget_read();
+    file.forget_memo(may_pass);
     contents
 }
 
@@ -464,6 +470,7 @@ pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline
     }
     let contents = file.memo::<FileContents>(|_| read);
     file.forget_read();
+    file.forget_memo(may_pass);
     Some(outline(&contents))
 }
 

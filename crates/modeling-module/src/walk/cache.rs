@@ -6,7 +6,7 @@ use crate::body::BodyId;
 use crate::built_model::{NextSide, PlacedImage, ToolPreview};
 use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
-use crate::step_error::InputError;
+use crate::step_error::{InputError, WalkError};
 use crate::topo::name::TopoRef;
 use crate::topo::registry::{NameRegistry, StoredNames};
 use occara::shape::{Compound, Shape};
@@ -244,6 +244,10 @@ fn walked_alike(
                     .attachments
                     .iter()
                     .all(|(id, held)| recorder.inner.attachment(*id).is_some() == *held)
+                && !link.after.errors.iter().any(|error| {
+                    error.step == step.id
+                        && matches!(&error.error, WalkError::Import(error) if error.may_pass())
+                })
         })
         .count()
 }

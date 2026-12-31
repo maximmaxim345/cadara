@@ -33,7 +33,11 @@ fn here(file: &[u8], as_kernel: bool, watch: &ReadWatch) -> FileContents {
     } else {
         occara::step::read_tree(file, watch)
     };
-    read.map_err(|_: StepReadError| ImportError::Unreadable)
+    read.map_err(|error| match error {
+        StepReadError::NotFinite => ImportError::Damaged,
+        StepReadError::NoMemory => ImportError::NoMemory,
+        StepReadError::Kernel(_) | StepReadError::Stopped => ImportError::Unreadable,
+    })
 }
 
 /// Reads the bytes of a STEP file in this process for the one that asked through [`Away`].

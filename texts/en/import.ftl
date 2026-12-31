@@ -10,6 +10,11 @@ import-damaged = The imported file can't be read and is probably damaged. Export
 # "Importing gearbox.step failed."
 import-too-slow = Reading the imported file took too long and was stopped. It is probably damaged. Export it again from the program it comes from.
 
+# Error when the computer ended the reading of a STEP file, which happens when a large file needs more memory than is
+# free, on the step that imports it and after "Importing gearbox.step failed." To try again, the user
+# imports the file again, or opens the part that holds it again.
+import-no-memory = Reading the imported file was cut off, most likely because memory ran out. Close other programs, then import or open it again.
+
 # Error when Hinagata could not start the helper program that reads STEP files, or it was replaced by
 # an update, on the step that imports the file and after "Importing gearbox.step failed."
 import-no-reader = Hinagata could not start reading the imported file. Close Hinagata, open it again and retry.

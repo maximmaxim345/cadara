@@ -138,10 +138,22 @@ impl ModelCache {
     }
 
     /// Whether the model of `data` on `view` leaves out a step, also of a part it places, since
-    /// the app closed while it built it, it crashed or it was stopped.
+    /// the app closed while it built it, it crashed or it was stopped, or since reading its file
+    /// failed in a way that may pass.
     #[must_use]
     pub fn is_partial(&self, view: &ProjectView, data: DataId) -> bool {
         !self.halted(view, data, |_| true).is_empty()
+            || !self.found(view, data, unread_steps).is_empty()
+    }
+
+    /// Reads the files again whose read failed in a way that may pass, once their models are next
+    /// asked for.
+    pub fn read_again(&self) {
+        for entry in self.lock().values_mut().flatten() {
+            entry.spent |= !unread_steps(&entry.value).is_empty();
+        }
+        // What was answered before counts no more, so the next look finds them spent.
+        self.changed();
     }
 
     /// The steps the model of `data` on `view` leaves out for a reason in `of`, each with its part.
@@ -151,10 +163,21 @@ impl ModelCache {
         data: DataId,
         of: fn(Halt) -> bool,
     ) -> BTreeSet<(DataId, Uuid)> {
-        let mut found = BTreeSet::new();
         if !self.halts().values().any(|halt| of(*halt)) {
-            return found;
+            return BTreeSet::new();
         }
+        self.found(view, data, |built| halted_steps(built, of))
+    }
+
+    /// The steps `of` finds in the model of `data` on `view` and in those of the parts it places,
+    /// each with its part.
+    fn found(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        of: impl Fn(&Built) -> Vec<Uuid>,
+    ) -> BTreeSet<(DataId, Uuid)> {
+        let mut found = BTreeSet::new();
         let entries = self.lock();
         let mut reached: Vec<_> = entries
             .keys()
@@ -166,11 +189,7 @@ impl ModelCache {
             .collect();
         let mut seen: HashSet<_> = reached.iter().map(|(key, _)| *key).collect();
         while let Some(((part, _), entry)) = reached.pop() {
-            found.extend(
-                halted_steps(&entry.value, of)
-                    .into_iter()
-                    .map(|step| (part, step)),
-            );
+            found.extend(of(&entry.value).into_iter().map(|step| (part, step)));
             for (key, used) in &entry.sources {
                 let kept = entries.get(key).into_iter().flatten();
                 let placed: Option<&Entry> =
@@ -213,11 +232,24 @@ fn closed_steps(built: &Built) -> Vec<Uuid> {
 
 /// The steps of its own `built` leaves out for a reason in `of`.
 fn halted_steps(built: &Built, of: fn(Halt) -> bool) -> Vec<Uuid> {
+    failed_steps(
+        built,
+        |error| matches!(error, WalkError::Halted(halt) if of(*halt)),
+    )
+}
+
+/// The steps of its own `built` leaves out since reading their file failed in a way that may pass.
+fn unread_steps(built: &Built) -> Vec<Uuid> {
+    failed_steps(
+        built,
+        |error| matches!(error, WalkError::Import(error) if error.may_pass()),
+    )
+}
+
+/// The steps of its own `built` leaves out for an error `of` accepts.
+fn failed_steps(built: &Built, of: impl Fn(&WalkError) -> bool) -> Vec<Uuid> {
     built.as_ref().map_or_default(|shown| {
         let errors = shown.model().errors.iter();
-        errors
-            .filter(|e| matches!(e.error, WalkError::Halted(halt) if of(halt)))
-            .map(|e| e.step)
-            .collect()
+        errors.filter(|e| of(&e.error)).map(|e| e.step).collect()
     })
 }
