@@ -925,3 +925,41 @@ fn a_name_in_the_card_stays_where_it_was_pressed() {
         }
     }
 }
+
+#[test]
+fn the_steps_scroll_beside_a_missing_name_in_a_tiny_window() {
+    let _serial = serial();
+    let mut part = open(DESKTOP, "newdoc");
+    add_box(&mut part);
+    ask(&mut part, &["goal:open:Put text on a part"]);
+    let text = part.text_bounds("Text").expect("the step names it");
+    part.page_click(text.center());
+    assert!(part.goal().contains("Text is not on the page"));
+
+    part.resize(320.0, 308.0);
+    part.settle_page();
+    ask(&mut part, &["goal:unfold"]);
+    let card = part.lesson_card().expect("the card shows");
+    let steps = part
+        .scrollers()
+        .into_iter()
+        .find(|at| card.intersects(at) && card.contains(at.position()))
+        .expect("the steps scroll");
+    assert!(steps.height >= 24.0, "a line shows in {steps:?}");
+
+    let flip = part.text_bounds("Flip").expect("a later step names it");
+    let down = flip.center_y() - steps.center_y();
+    part.page_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+        position: steps.center(),
+    }));
+    part.page_event(&iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+        delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -down },
+    }));
+    part.settle_page();
+    part.page_click(iced::Point::new(flip.center_x(), steps.center_y()));
+    assert!(
+        part.goal().contains("Flip is not on the page"),
+        "{}",
+        part.goal()
+    );
+}

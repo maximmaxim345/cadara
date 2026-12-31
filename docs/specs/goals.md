@@ -113,7 +113,8 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   ring.
 - When no such control exists now, such as a sketch tool without an open
   sketch, a line under the steps says that it shows up along them, always in
-  sight and without moving the names above it. The line
+  sight and without moving the names above it. Where the card is less than
+  200 px high the line scrolls with the steps, so a step still shows. The line
   goes once the control is on the page or another name is pressed, and it
   doesn't show in the other kind of document, where the line of 3.2 says what
   to do.
