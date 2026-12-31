@@ -543,11 +543,17 @@ impl PartWorkspace {
         }
     }
 
-    /// Ends an inline rename of something the part has no more.
+    /// Ends an inline rename of something the part has no more, or of a body without a row in the
+    /// Parts panel. Its field is gone, and would keep the keys of the tree.
     pub(crate) fn drop_stale_rename(&mut self, cx: &ViewCx<'_>) {
         let part = Self::persistent(cx);
-        self.renaming
-            .take_if(|renaming| !renaming.target.is_in(part));
+        let built = !self.cache.building(cx.data);
+        self.renaming.take_if(|renaming| match &renaming.target {
+            RenameTarget::Part(body) if built => {
+                !Self::parts(cx).iter().any(|(listed, _)| listed == body)
+            }
+            target => !target.is_in(part),
+        });
     }
 
     /// The name being typed for a step, a folder or a body.

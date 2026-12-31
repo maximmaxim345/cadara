@@ -805,3 +805,48 @@ fn a_tap_on_the_notice_reaches_no_row_of_the_drawer_under_it() {
     let taps = shell.tap_regions(typed, 4.0);
     assert!(taps.is_empty(), "{taps:?}");
 }
+
+#[test]
+fn the_keys_of_the_tree_work_once_the_row_of_a_body_being_renamed_is_gone() {
+    let _serial = serial();
+    let mut shell = part();
+    for message in ["add:extrude", "value:8", "accept"] {
+        shell.driver_msg(message);
+        shell.settle_builds();
+    }
+    shell.settle();
+    assert!(shell.shows_text("Part 1"), "{:#?}", shell.texts());
+    shell.driver_msg("partrename:0");
+    shell.driver_msg("renametext:Riser_plate");
+    assert!(!shell.shows_text("Part 1"), "a field is in its place");
+    let mut robin = Other::joins(&shell, Some("Robin"));
+    let data = shell.tab_data().unwrap();
+    robin.writes(&mut shell, |view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let step_id = part.persistent.steps()[1].id;
+        let suppressed = true;
+        part.apply_persistent(
+            ModelingTransaction::Suppress {
+                step_id,
+                suppressed,
+            },
+            cb,
+        );
+    });
+    assert!(shell.shows_text("No parts yet"), "{:#?}", shell.texts());
+    let steps = |shell: &ShellHarness| {
+        let view = shell.project_view().unwrap();
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let steps = part.persistent.steps().iter();
+        steps.map(|step| step.name.clone()).collect::<Vec<_>>()
+    };
+
+    shell.driver_msg("row:1");
+    shell.key("F2");
+    shell.driver_msg("renametext:Foot");
+    shell.driver_msg("renamecommit");
+    assert_eq!(steps(&shell), ["Sketch 1", "Foot"]);
+    shell.driver_msg("row:1");
+    shell.key("Delete");
+    assert_eq!(steps(&shell), ["Sketch 1"]);
+}
