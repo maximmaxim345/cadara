@@ -105,18 +105,22 @@ pub fn assembly_issues<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
 ) -> impl Iterator<Item = Value> + 'a {
-    assembly_errors(result, failures).map(|issue| issue.summary)
+    assembly_errors(result, failures, |_| false).map(|issue| issue.summary)
 }
 
 fn assembly_errors<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
+    new: impl Fn(Uuid) -> bool + 'a,
 ) -> impl Iterator<Item = Issue> + 'a {
     // Failures compares the two snaps and each nested position separately.
-    let placements = result
-        .instance_errors
-        .iter()
-        .map(|(id, reason)| Issue::item("placement", *id, json!(reason)));
+    let placements = result.instance_errors.iter().map(move |(id, reason)| {
+        if *reason == SourceError::Empty && new(*id) {
+            // A new part starts without a body, which breaks nothing.
+            return Issue::visible(json!({"severity":"note","kind":"empty_part","id":id}));
+        }
+        Issue::item("placement", *id, json!(reason))
+    });
     let joints = result
         .joint_errors
         .iter()
@@ -327,22 +331,11 @@ fn issues(
         let assembly = assembly_edit::build(cache, view, data)?;
         failures = Failures::collect(cache, view, owner.persistent, &assembly)?;
         failures = failures.without_new_parts(view, other);
-        let errors = assembly.instance_errors.iter();
-        let empty = errors.filter(|(id, error)| {
-            let item = owner.persistent.instance(*id);
-            let new = item.is_some_and(|item| assembly_edit::is_new_part(view, other, item.source));
-            *error == SourceError::Empty && new
-        });
-        let empty: Vec<_> = empty.map(|(id, _)| json!(id)).collect();
-        issues.extend(assembly_errors(&assembly, &failures).map(|issue| {
-            let summary = &issue.summary;
-            if summary["kind"] == "placement" && empty.contains(&summary["id"]) {
-                // A new part starts without a body, which breaks nothing.
-                let id = &summary["id"];
-                return Issue::visible(json!({"severity":"note","kind":"empty_part","id":id}));
-            }
-            issue
-        }));
+        let new = |id| {
+            let item = owner.persistent.instance(id);
+            item.is_some_and(|item| assembly_edit::is_new_part(view, other, item.source))
+        };
+        issues.extend(assembly_errors(&assembly, &failures, new));
         for failure in &assembly.failures {
             issues.push(Issue::item("source", failure.instance, json!(failure)));
         }
