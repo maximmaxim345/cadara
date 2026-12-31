@@ -219,8 +219,10 @@ impl Recognizer {
         now: Instant,
     ) -> Vec<Gesture> {
         let mut out = Vec::new();
-        if let (mouse::Cursor::Available(at), iced::Event::Mouse(mouse::Event::ButtonPressed(_))) =
-            (cursor, event)
+        if let (
+            mouse::Cursor::Available(at),
+            iced::Event::Mouse(mouse::Event::ButtonPressed(_) | mouse::Event::WheelScrolled { .. }),
+        ) = (cursor, event)
         {
             self.cursor = at;
         }

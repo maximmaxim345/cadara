@@ -402,6 +402,20 @@ fn a_larger_page_pans_with_the_fingers_and_zooms_as_far_as_the_usual_one() {
 }
 
 #[test]
+fn the_first_wheel_zoom_back_in_a_view_uses_the_current_cursor() {
+    let now = Instant::now();
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &[moved(100.0, 200.0)]);
+    let at = Point::new(700.0, 200.0);
+    let wheel = iced::Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+    });
+    let gestures = r.feed(&wheel, mouse::Cursor::Available(at), now);
+    assert!(matches!(gestures[0].kind, GestureKind::Zoom { .. }));
+    assert_eq!(gestures[0].position, at);
+}
+
+#[test]
 fn the_pointer_rests_where_it_was_on_the_screen_when_the_page_grows() {
     let now = Instant::now();
     let mut r = Recognizer::default();
