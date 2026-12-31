@@ -1,10 +1,15 @@
-//! What one branch placed in an assembly or drew on a sheet while the other deleted it.
+//! What one branch placed in an assembly or drew on a sheet while the other deleted it, or what
+//! it is on.
 
+use crate::lost::changes;
 use crate::states::{assembly, data_name, object_name, States};
 use crate::{About, Item};
-use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Sheet, View, ViewChange};
-use project::{DataId, MergeSide, ModuleRegistry, ProjectView};
+use drawing_module::{
+    Drawing, DrawingModule, DrawingTransaction, PartsTableChange, Sheet, View, ViewChange,
+};
+use project::{Change, DataId, LogEntry, MergeSide, ModuleRegistry, ProjectView};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 texts::area!(words, "merge");
@@ -154,4 +159,174 @@ pub fn drawn_name(view: &ProjectView, data: DataId, value: &Value) -> Option<Str
         }
         _ => None,
     }
+}
+
+/// A sheet or what lies on one.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Drawn {
+    Sheet(Uuid),
+    View(Uuid),
+    Dimension(Uuid),
+    Note(Uuid),
+    PartsList(Uuid),
+}
+
+impl Drawn {
+    /// What `args` adds, the sheets with what is on them.
+    fn added(args: &DrawingTransaction) -> Vec<Self> {
+        match args {
+            DrawingTransaction::AddSheet(sheet) => {
+                let views = sheet.views().iter().map(|view| Self::View(view.id));
+                let dimensions = sheet.dimensions().iter().map(|d| Self::Dimension(d.id));
+                let notes = sheet.notes().iter().map(|note| Self::Note(note.id));
+                let lists = sheet.parts_tables().iter().map(|l| Self::PartsList(l.id));
+                let on_it = views.chain(dimensions).chain(notes).chain(lists);
+                std::iter::once(Self::Sheet(sheet.id))
+                    .chain(on_it)
+                    .collect()
+            }
+            DrawingTransaction::AddView { view, .. } => vec![Self::View(view.id)],
+            DrawingTransaction::AddDimension(dimension) => vec![Self::Dimension(dimension.id)],
+            DrawingTransaction::AddNote { note, .. } => vec![Self::Note(note.id)],
+            DrawingTransaction::AddPartsTable(list) => vec![Self::PartsList(list.id)],
+            _ => Vec::new(),
+        }
+    }
+
+    const fn edited(args: &DrawingTransaction) -> Option<Self> {
+        Some(match args {
+            DrawingTransaction::EditSheet { id, .. } => Self::Sheet(*id),
+            DrawingTransaction::EditView { id, .. } => Self::View(*id),
+            DrawingTransaction::EditDimension { id, .. } => Self::Dimension(*id),
+            DrawingTransaction::EditNote { id, .. } => Self::Note(*id),
+            // An export saves the numbers a list shows, which changes nothing anybody sees.
+            DrawingTransaction::EditPartsTable {
+                change: PartsTableChange::GiveNumbers(_),
+                ..
+            } => return None,
+            DrawingTransaction::EditPartsTable { id, .. } => Self::PartsList(*id),
+            _ => return None,
+        })
+    }
+
+    fn is_in(self, drawing: &Drawing) -> bool {
+        match self {
+            Self::Sheet(id) => drawing.sheet(id).is_some(),
+            Self::View(id) => drawing.view(id).is_some(),
+            Self::Dimension(id) => drawing.dimension(id).is_some(),
+            Self::Note(id) => drawing.note(id).is_some(),
+            Self::PartsList(id) => drawing.parts_table(id).is_some(),
+        }
+    }
+
+    /// What it is on in `drawing`, the view or the sheet it goes with.
+    fn on(self, drawing: &Drawing) -> Option<Self> {
+        match self {
+            Self::Sheet(_) => None,
+            Self::View(id) => {
+                let (sheet, view) = drawing.view(id)?;
+                Some(view.parent().map_or(Self::Sheet(sheet.id), Self::View))
+            }
+            Self::Dimension(id) => Some(Self::View(drawing.dimension(id)?.view)),
+            Self::Note(id) => Some(Self::Sheet(drawing.sheet_with(id)?.id)),
+            Self::PartsList(id) => Some(Self::View(drawing.parts_table(id)?.view)),
+        }
+    }
+
+    /// As the module of drawings names it.
+    fn object(self) -> Value {
+        match self {
+            Self::Sheet(id) => json!({ "sheet": id }),
+            Self::View(id) => json!({ "view": id }),
+            Self::Dimension(id) => json!({ "dimension": id }),
+            Self::Note(id) => json!({ "note": id }),
+            Self::PartsList(id) => json!({ "parts_list": id }),
+        }
+    }
+}
+
+/// What one branch changed on something the other deleted.
+#[derive(Default)]
+struct OnDeleted {
+    dimensions: HashSet<Uuid>,
+    /// It did more than add dimensions.
+    more: bool,
+}
+
+/// The sheets, views, dimensions, notes and parts lists one branch deleted while the other changed
+/// them or drew on them, which has no effect in the result.
+pub fn drawn_on_deleted(states: &States, reg: &ModuleRegistry) -> Vec<Item> {
+    let [into, from] = states.apart();
+    let sides = [
+        (states.before, states.source, into, MergeSide::Into),
+        (states.source, states.before, from, MergeSide::From),
+    ];
+    let items = sides.into_iter().flat_map(|(has, lacks, entries, side)| {
+        let by = match side {
+            MergeSide::Into => MergeSide::From,
+            _ => MergeSide::Into,
+        };
+        let on_deleted = on_deleted(states, has, lacks, &entries).into_iter();
+        on_deleted.filter_map(move |((data, deleted), changed)| {
+            let object = deleted.object();
+            let name = object_name(&[has], reg, data, &object)?;
+            let (branch, other) = (states.branch(by)?, states.branch(side)?);
+            let text = if changed.more {
+                words::merge_changes_deleted(&name, branch, other)
+            } else {
+                words::merge_dimensions_deleted(&name, branch, other, changed.dimensions.len())
+            };
+            Some(Item {
+                about: About::Deleted,
+                ..item(data, Some(object), Some(name), text)
+            })
+        })
+    });
+    items.collect()
+}
+
+/// What `entries` of the branch `has` changed on something that `lacks` deleted, by the outermost
+/// thing deleted.
+fn on_deleted(
+    states: &States,
+    has: &ProjectView,
+    lacks: &ProjectView,
+    entries: &[&LogEntry],
+) -> BTreeMap<(DataId, Drawn), OnDeleted> {
+    let all = entries.iter().flat_map(|entry| changes(entry));
+    let all: Vec<_> = all
+        .filter_map(Change::transaction::<DrawingModule>)
+        .collect();
+    let added = |(data, args): &(DataId, &DrawingTransaction)| {
+        let data = *data;
+        let added = Drawn::added(args).into_iter();
+        added.map(move |new| (data, new))
+    };
+    // What the other branch never had it did not delete.
+    let own: HashSet<(DataId, Drawn)> = all.iter().flat_map(added).collect();
+    let mut found: BTreeMap<(DataId, Drawn), OnDeleted> = BTreeMap::new();
+    for (data, args) in all {
+        let there = drawing(has, data).zip(drawing(lacks, data));
+        let Some(((there, other), result)) = there.zip(drawing(states.result, data)) else {
+            continue;
+        };
+        for changed in Drawn::added(args).into_iter().chain(Drawn::edited(args)) {
+            if !changed.is_in(there) || changed.is_in(result) {
+                continue;
+            }
+            let holders = std::iter::successors(Some(changed), |held| held.on(there));
+            let gone = holders.filter(|held| !held.is_in(other) && !own.contains(&(data, *held)));
+            let Some(deleted) = gone.last() else {
+                continue;
+            };
+            let on = found.entry((data, deleted)).or_default();
+            match changed {
+                Drawn::Dimension(id) if own.contains(&(data, changed)) => {
+                    on.dimensions.insert(id);
+                }
+                _ => on.more = true,
+            }
+        }
+    }
+    found
 }

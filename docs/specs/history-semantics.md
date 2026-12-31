@@ -1547,7 +1547,9 @@ again.
   module and the modeling module have the field writes (`saved-format.md`
   sections 14.17, 15 and 16), and the last two name what their edits touch
   (section 16). `crates/modules/tests/registry.rs` lists every module without
-  one of the two hooks, each with the reason. The Assembly
+  one of the two hooks, each with the reason. For a drawing the merge review
+  finds the changes of something deleted by comparing the states of the merge,
+  so those outside a merge are not listed. The Assembly
   and the Annotations remap the references of a copy, no module has taken
   histories yet, and only the branch list and the project info are project
   wide. Each hook lands with the module that needs it.

@@ -12,10 +12,11 @@ use assembly_module::explosion::Explosion;
 use drawing_module::{
     Along, Cut, Dimension, DimensionChange, DimensionText, Direction, Drawing, DrawingModule,
     DrawingTransaction, Finite, GivenTolerance, ItemRef, LengthUnit, Measures, Note, NoteChange,
-    Paper, PartsTable, PartsTableChange, ProjectionAngle, Quantity, Scale, Sheet, SheetChange,
-    Shows, Side, TitleField, Tolerance, View, ViewChange,
+    Paper, Part, PartNumber, PartsTable, PartsTableChange, ProjectionAngle, Quantity, Scale, Sheet,
+    SheetChange, Shows, Side, TitleField, Tolerance, View, ViewChange,
 };
 use merge_review::{About, Item, Session};
+use modeling_module::expression::ParameterOverrides;
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
@@ -660,6 +661,120 @@ fn changes_of_different_fields_and_the_same_value_twice_ask_nothing() {
     assert_eq!(listed(&shop), []);
 }
 
+/// What the review of a merge says where `main` and `tall` changed the drawing, as the row and
+/// its sentence.
+fn told(main: Vec<DrawingTransaction>, tall: Vec<DrawingTransaction>) -> Vec<(String, String)> {
+    let (mut shop, drawing, _) = drawn();
+    draw(
+        &mut shop,
+        drawing,
+        [sheet(Uuid::from_u128(0x702), "Sheet 2")],
+    );
+    draw(
+        &mut shop,
+        drawing,
+        [note(8, Uuid::from_u128(0x702), "Paint")],
+    );
+    shop.bring_to_tall();
+    draw(&mut shop, drawing, main);
+    shop.on_tall(|shop| draw(shop, drawing, tall));
+    let items = listed(&shop).into_iter().map(|item| {
+        assert_eq!(item.about, About::Deleted);
+        (item.name.unwrap(), item.text)
+    });
+    items.collect()
+}
+
+fn row(name: &str, text: &str) -> (String, String) {
+    (name.into(), text.into())
+}
+
+#[test]
+fn a_dimension_added_to_a_view_the_other_branch_deleted_is_listed() {
+    let delete = || vec![DrawingTransaction::RemoveView(Uuid::from_u128(1))];
+    let front = "Front on Sheet 1";
+    let said =
+        "Front on Sheet 1 was deleted on Main, so the dimension added to it on Tall is gone.";
+    assert_eq!(told(delete(), vec![dimension(9, 1)]), [row(front, said)]);
+    let said =
+        "Front on Sheet 1 was deleted on Tall, so the dimension added to it on Main is gone.";
+    assert_eq!(told(vec![dimension(9, 1)], delete()), [row(front, said)]);
+
+    // Those in its side view go with it as well.
+    let two = vec![dimension(9, 1), dimension(10, 2)];
+    let said =
+        "Front on Sheet 1 was deleted on Main, so the 2 dimensions added to it on Tall are gone.";
+    assert_eq!(told(delete(), two), [row(front, said)]);
+}
+
+#[test]
+fn a_change_of_what_the_other_branch_deleted_is_listed_once_with_what_was_deleted() {
+    let id = Uuid::from_u128;
+    let changes = |name: &str| {
+        let said = format!(
+            "{name} was deleted on Main, so the changes made to it on Tall have no effect."
+        );
+        [(name.to_owned(), said)]
+    };
+    let dragged = on_dimension(DimensionChange::SetPlace(at(3.0, 4.0)));
+    let gone = vec![DrawingTransaction::RemoveDimension(id(4))];
+    let told_of = told(gone, vec![dragged.clone()]);
+    assert_eq!(told_of, changes("Dimension in Front on Sheet 1"));
+    let gone = || vec![DrawingTransaction::RemoveView(id(1))];
+    let edits = vec![
+        dragged,
+        dimension(9, 1),
+        on_view(1, ViewChange::SetAxes(true)),
+    ];
+    assert_eq!(told(gone(), edits), changes("Front on Sheet 1"));
+
+    let gone = vec![DrawingTransaction::RemoveSheet(id(0x702))];
+    let second = id(0x702);
+    let mut view = side(11, 2);
+    view.shows = Shows::Model {
+        source: serde_json::from_value(json!(id(0x999))).unwrap(),
+        direction: Direction::Top,
+        at: at(0.0, 0.0),
+        explosion: None,
+        left_out: Default::default(),
+    };
+    let drawn = vec![
+        DrawingTransaction::AddView {
+            sheet: second,
+            view,
+        },
+        note(12, second, "Deburr"),
+    ];
+    assert_eq!(told(gone, drawn), changes("Sheet 2"));
+
+    let gone = vec![DrawingTransaction::RemoveNote(id(8))];
+    let written = DrawingTransaction::EditNote {
+        id: id(8),
+        change: NoteChange::SetText("Paint black".into()),
+    };
+    assert_eq!(told(gone, vec![written]), changes("Note “Paint black”"));
+}
+
+#[test]
+fn what_a_branch_took_back_itself_and_a_plain_deletion_are_not_listed() {
+    let id = Uuid::from_u128;
+    let gone = || vec![DrawingTransaction::RemoveView(id(1))];
+    assert_eq!(told(gone(), vec![]), []);
+    assert_eq!(told(gone(), gone()), []);
+    let taken_back = vec![
+        dimension(9, 1),
+        DrawingTransaction::RemoveDimension(id(9)),
+        on_view(1, ViewChange::SetAxes(true)),
+        DrawingTransaction::RemoveView(id(1)),
+    ];
+    assert_eq!(told(gone(), taken_back), []);
+    let own = vec![dimension(9, 1)];
+    assert_eq!(
+        told(vec![on_note(NoteChange::SetText("Paint".into()))], own),
+        []
+    );
+}
+
 /// Both branches scale a view that one of them deletes afterwards.
 #[test]
 fn a_field_of_a_view_that_is_gone_waits_for_no_choice() {
@@ -674,4 +789,15 @@ fn a_field_of_a_view_that_is_gone_waits_for_no_choice() {
     session.accept(&mut shop.peer.project, &shop.reg).unwrap();
     let left = merge_review::review_left(&shop.peer.project, &shop.reg).unwrap();
     assert_eq!(left.left(), 0);
+}
+
+#[test]
+fn numbers_an_export_saved_are_no_change_of_a_deleted_view() {
+    let gone = vec![DrawingTransaction::RemoveView(Uuid::from_u128(1))];
+    let source = serde_json::from_value(json!(Uuid::from_u128(7))).unwrap();
+    let overrides = ParameterOverrides::new();
+    let part = Part { source, overrides };
+    let numbers = vec![PartNumber { part, number: 1 }];
+    let saved = vec![on_list(PartsTableChange::GiveNumbers(numbers))];
+    assert_eq!(told(gone, saved), []);
 }

@@ -471,6 +471,12 @@ keeps the source frozen while the review is open (section 5).
     views of one drawing are one item under the name of the drawing: "6 views
     show nothing, since Peg was deleted on Main." It counts the side views
     and sections too. The merge keeps the views (`drawings.md`).
+  - Something of a drawing the other branch deleted, under its name: "Front was
+    deleted on Main, so the dimension added to it on Tall is gone." Any other
+    change of it or of what lies on it reads "Front was deleted on Main, so the
+    changes made to it on Tall have no effect." All changes one branch made on
+    one deleted view or sheet are one item. The numbers an export saves for a
+    parts list are no change.
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.

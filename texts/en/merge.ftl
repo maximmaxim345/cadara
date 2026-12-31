@@ -72,6 +72,23 @@ merge-views-deleted-several = { $count ->
    *[other] { $count } views show nothing, since what they show was deleted on { $branch }.
 }
 
+# Sentence below the name of something in a drawing, before a merge. One branch deleted it while the
+# other added dimensions to it, which the merge can't keep.
+# $deleted: what was deleted, for example Front, the name of a view, or "Sheet 2".
+# $branch: the branch it was deleted on, for example Main.
+# $other: the branch the dimensions were added on, for example Tall.
+# $count (number): how many dimensions were added, at least 1, for example 2.
+merge-dimensions-deleted = { $count ->
+    [one] { $deleted } was deleted on { $branch }, so the dimension added to it on { $other } is gone.
+   *[other] { $deleted } was deleted on { $branch }, so the { $count } dimensions added to it on { $other } are gone.
+}
+
+# Sentence like the one before, when the other branch changed it or what was drawn on it.
+# $deleted: what was deleted, for example Front, the name of a view, or "Sheet 2".
+# $branch: the branch it was deleted on, for example Main.
+# $other: the branch it was changed on, for example Tall.
+merge-changes-deleted = { $deleted } was deleted on { $branch }, so the changes made to it on { $other } have no effect.
+
 ## The model visible behind the dialog
 
 # Label on the model before applying the proposed merge.

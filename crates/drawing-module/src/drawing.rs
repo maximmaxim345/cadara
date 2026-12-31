@@ -58,6 +58,18 @@ impl Drawing {
         self.sheets.iter().find(|sheet| sheet.id == id)
     }
 
+    /// The sheet `id`, or the one with the view, dimension, note or parts list of that id.
+    #[must_use]
+    pub fn sheet_with(&self, id: Uuid) -> Option<&Sheet> {
+        self.sheets.iter().find(|sheet| {
+            sheet.id == id
+                || sheet.views.iter().any(|view| view.id == id)
+                || sheet.dimensions.iter().any(|dimension| dimension.id == id)
+                || sheet.notes.iter().any(|note| note.id == id)
+                || sheet.parts_tables.iter().any(|table| table.id == id)
+        })
+    }
+
     /// The view `id` with the sheet it lies on.
     #[must_use]
     pub fn view(&self, id: Uuid) -> Option<(&Sheet, &View)> {
