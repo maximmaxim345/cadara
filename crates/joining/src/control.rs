@@ -26,6 +26,15 @@ pub struct BadName;
 #[serde(try_from = "String")]
 pub struct Name(String);
 
+/// Whether `c` can't stand in a name inside a sentence: it is a control character, breaks the line
+/// or turns the direction of the text after it.
+#[must_use]
+pub const fn unfit(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}')
+        || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 impl Name {
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -37,10 +46,6 @@ impl TryFrom<String> for Name {
     type Error = BadName;
 
     fn try_from(text: String) -> Result<Self, BadName> {
-        let turns = |c| {
-            matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}')
-                || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        };
         // Blank, though `char::is_whitespace` does not count them.
         let blank = |c| {
             matches!(
@@ -53,7 +58,7 @@ impl TryFrom<String> for Name {
         let name = text.trim();
         let shows = name.chars().any(|c| !c.is_whitespace() && !blank(c));
         let long = name.chars().nth(MAX_NAME).is_some();
-        if !shows || long || name.chars().any(|c| c.is_control() || turns(c)) {
+        if !shows || long || name.contains(unfit) {
             return Err(BadName);
         }
         Ok(Self(name.to_owned()))
