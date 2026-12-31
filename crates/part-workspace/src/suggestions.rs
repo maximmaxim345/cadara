@@ -1,5 +1,6 @@
 //! The suggestion bar: the first actions of a fixed list per kind of selection that the selection fills.
 
+use modeling_module::tool::pattern;
 use crate::constraint_tool::constraint_icon;
 use crate::design_panel::{has_eye, StepMessage};
 use crate::export::ExportMessage;
@@ -101,14 +102,11 @@ pub enum Preset {
 impl Preset {
     pub fn apply(&self, operation: &mut ModelingOperation) {
         match (self, operation) {
-            (Self::Circular, ModelingOperation::Pattern(pattern)) => {
-                *pattern = PartWorkspace::default_circular(pattern.source().clone());
+            (Self::Circular, ModelingOperation::Pattern(p)) => {
+                *p = pattern::circular(p.source().clone());
             }
-            (Self::Mirror, ModelingOperation::Pattern(pattern)) => {
-                *pattern = Pattern::Mirror {
-                    source: pattern.source().clone(),
-                    plane: SketchPlane::World(Plane::YZ),
-                };
+            (Self::Mirror, ModelingOperation::Pattern(p)) => {
+                *p = pattern::mirrored(p.source().clone());
             }
             (Self::Round, ModelingOperation::Sweep(sweep)) => {
                 sweep.round = Some(RoundProfile::default());

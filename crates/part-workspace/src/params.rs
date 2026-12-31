@@ -15,7 +15,7 @@ use crate::step_kind::StepKind;
 use crate::suggestions::Preset;
 use crate::thread_dialog::ThreadEdit;
 use modeling_module::body::BodyId;
-use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
     coil::{Coil, CoilSection, CoilSize},
     contour_flange::{ContourFlange, WidthSide},
@@ -48,6 +48,7 @@ use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::tool::hole::{self, HoleType};
+use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -96,14 +97,6 @@ impl SweepExtentKind {
             }) => Self::Share,
         }
     }
-}
-
-/// Pattern types the pattern dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PatternKind {
-    Mirror,
-    Linear,
-    Circular,
 }
 
 /// What the datum dialog can make.
@@ -250,13 +243,6 @@ const fn flip_mut(kind: &mut DatumKind) -> Option<&mut bool> {
         }
         _ => None,
     }
-}
-
-/// What the pattern dialog can copy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PatternObjects {
-    Features,
-    Bodies,
 }
 
 /// Draft messages, see `PartWorkspace::update_params`.
@@ -1449,56 +1435,21 @@ impl PartWorkspace {
 
     /// A linear pattern of `source` before its features size it.
     fn default_linear(cx: &ViewCx<'_>, source: PatternSource) -> Pattern {
-        // Twice the latest sketch's size leaves a gap between copies.
-        let spacing = Self::tool(cx)
-            .built_steps()
-            .iter()
-            .rev()
-            .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(
-                    sketch,
-                    &**cx.view,
-                    Self::rounding(cx),
-                )),
-                _ => None,
-            })
-            .map_or_else(|| Self::rounding(cx).radius(), |half| half * 4.0);
-        Pattern::Linear {
-            source,
-            direction: Axis::world(WorldAxis::X),
-            count: 3,
-            spacing,
-            second: None,
-        }
+        let steps = Self::tool(cx).built_steps();
+        pattern::linear(source, steps, &**cx.view, Self::rounding(cx))
     }
 
     /// Switches the drafted pattern's type, keeping its features.
     fn set_pattern_kind(&mut self, cx: &mut Cx<'_>, kind: PatternKind) {
-        let source = match Self::draft(&cx.read()).map(|d| &d.item.operation) {
-            Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
-            _ => PatternSource::default(),
-        };
-        let linear = Self::default_linear(&cx.read(), source);
+        let linear = Self::default_linear(&cx.read(), PatternSource::default());
         if kind != PatternKind::Linear {
             self.direction_set = [false; 2];
             self.axes_picked = [false; 2];
         }
         self.edit_draft(cx, |op| {
-            let ModelingOperation::Pattern(pattern) = op else {
-                return;
-            };
-            let source = pattern.source().clone();
-            *pattern = match (kind, &*pattern) {
-                (PatternKind::Mirror, Pattern::Mirror { .. })
-                | (PatternKind::Linear, Pattern::Linear { .. })
-                | (PatternKind::Circular, Pattern::Circular { .. }) => return,
-                (PatternKind::Mirror, _) => Pattern::Mirror {
-                    source,
-                    plane: SketchPlane::World(modeling_module::operation::sketch::Plane::YZ),
-                },
-                (PatternKind::Linear, _) => linear,
-                (PatternKind::Circular, _) => Self::default_circular(source),
-            };
+            if let ModelingOperation::Pattern(p) = op {
+                pattern::set_kind(p, kind, linear);
+            }
         });
         // Every type keeps the Features and Bodies fields, the other fields belong to the old type.
         if self
@@ -1567,40 +1518,21 @@ impl PartWorkspace {
         }
     }
 
-    /// A new circular pattern of `source`: four copies all around the Z axis.
-    pub(crate) const fn default_circular(source: PatternSource) -> Pattern {
-        Pattern::Circular {
-            source,
-            axis: Axis::world(WorldAxis::Z),
-            count: 4,
-            angle: std::f64::consts::TAU,
-        }
-    }
-
     /// Switches what the drafted pattern copies, emptying its picks and picking the new kind.
     fn set_pattern_objects(&mut self, cx: &mut Cx<'_>, objects: PatternObjects) {
-        let source = match Self::draft(&cx.read()).map(|d| &d.item.operation) {
-            Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
-            _ => return,
-        };
-        let (source, field) = match (objects, source) {
-            (PatternObjects::Features, PatternSource::Features(_))
-            | (PatternObjects::Bodies, PatternSource::Bodies { .. }) => return,
-            (PatternObjects::Features, _) => (PatternSource::default(), PickField::Features),
-            (PatternObjects::Bodies, _) => (
-                PatternSource::Bodies {
-                    bodies: Vec::new(),
-                    new_body: false,
-                },
-                PickField::Bodies,
-            ),
-        };
+        let mut switched = false;
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Pattern(p) = op {
-                *p.source_mut() = source;
+                switched = pattern::set_objects(p, objects);
             }
         });
-        self.activate_field(cx, field);
+        if switched {
+            let field = match objects {
+                PatternObjects::Features => PickField::Features,
+                PatternObjects::Bodies => PickField::Bodies,
+            };
+            self.activate_field(cx, field);
+        }
     }
 
     /// The selection a new step starts from.
@@ -1616,10 +1548,7 @@ impl PartWorkspace {
     pub(crate) fn pick_bodies(preselection: &Preselection, operation: &mut ModelingOperation) {
         if let ModelingOperation::Pattern(pattern) = operation {
             if preselection.body().is_some() && !preselection.has_faces() {
-                *pattern.source_mut() = PatternSource::Bodies {
-                    bodies: Vec::new(),
-                    new_body: false,
-                };
+                pattern::set_objects(pattern, PatternObjects::Bodies);
             }
         }
     }

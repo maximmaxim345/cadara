@@ -17,7 +17,7 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
 use modeling_module::tool::last_sizes::StartSizes;
-pub use modeling_module::tool::sizes::{default_depth, Rounding};
+use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;

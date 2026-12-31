@@ -35,6 +35,7 @@ use modeling_module::operation::{
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::tool::hole::{self, HoleType};
+use modeling_module::tool::pattern::{PatternKind, PatternObjects};
 use modeling_module::tool::{chamfer, revolve};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
@@ -1116,9 +1117,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "ptype" => Message::Draft(DraftMessage::SetPatternKind(match arg {
-                "mirror" => crate::params::PatternKind::Mirror,
-                "linear" => crate::params::PatternKind::Linear,
-                "circular" => crate::params::PatternKind::Circular,
+                "mirror" => PatternKind::Mirror,
+                "linear" => PatternKind::Linear,
+                "circular" => PatternKind::Circular,
                 _ => return None,
             })),
             "dtype" => Message::Draft(DraftMessage::SetDatumType(match arg {
@@ -1150,8 +1151,8 @@ impl PartWorkspace {
                 _ => return None,
             }),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
-                "features" => crate::params::PatternObjects::Features,
-                "bodies" => crate::params::PatternObjects::Bodies,
+                "features" => PatternObjects::Features,
+                "bodies" => PatternObjects::Bodies,
                 _ => return None,
             })),
             "psecond" => Message::Draft(DraftMessage::SetSecondDirection(match arg {

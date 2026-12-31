@@ -25,11 +25,11 @@ use modeling_module::operation::{
     loft::{Loft, LoftPoint},
     move_face::{MoveFace, MoveFaceKind},
     offset_face::OffsetFace,
-    pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis},
+    pattern::{Axis, AxisRef, Pattern, PatternSource},
     point::PointRef,
     rib::Rib,
     scale::{Scale, ScaleCenter},
-    sketch::{Plane, PlaneFrame, Point2D, ResolvedFrame, Sketch, SketchEntity, SketchPlane},
+    sketch::{PlaneFrame, Point2D, Sketch, SketchEntity, SketchPlane},
     split::{Split, SplitTool},
     sweep::{CurveChain, PathCurve, Sweep},
     thicken::Thicken,
@@ -50,6 +50,7 @@ use modeling_module::tool::{
     flange,
     hole::{self, HoleInput},
     inputs::{in_held_order, repicked_axis, StepInput},
+    pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
     StepTool,
 };
@@ -148,16 +149,21 @@ impl PickField {
             StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
             StepInput::Hole(HoleInput::References) => Self::References,
-            StepInput::Datum(DatumInput::Plane) => Self::Plane,
-            StepInput::Revolve(RevolveInput::Axis) | StepInput::Datum(DatumInput::Axis) => {
-                Self::Axis
+            StepInput::Datum(DatumInput::Plane) | StepInput::Pattern(PatternInput::Plane) => {
+                Self::Plane
             }
-            StepInput::Datum(DatumInput::SecondAxis) => Self::SecondAxis,
+            StepInput::Revolve(RevolveInput::Axis)
+            | StepInput::Datum(DatumInput::Axis)
+            | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis) => Self::Axis,
+            StepInput::Datum(DatumInput::SecondAxis)
+            | StepInput::Pattern(PatternInput::SecondDirection) => Self::SecondAxis,
             StepInput::Datum(DatumInput::SecondPlane) => Self::SecondPlane,
             StepInput::Datum(DatumInput::Points) => Self::Points,
             StepInput::Datum(DatumInput::Point) => Self::Point,
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
             StepInput::Shell => Self::Faces,
+            StepInput::Pattern(PatternInput::Features) => Self::Features,
+            StepInput::Pattern(PatternInput::Bodies) => Self::Bodies,
         }
     }
 
@@ -752,19 +758,13 @@ impl PickField {
             Self::Sections => {
                 "Pick at least two sections: a region per sketch, or a sketch's Point at either end."
             },
-            Self::Features => "Pick a face of each step to copy.",
             Self::Bodies if matches!(operation, ModelingOperation::Split(_)) => {
                 "Pick the bodies to split."
             }
             Self::Bodies if matches!(operation, ModelingOperation::Scale(_)) => {
                 "Pick the bodies to scale."
             }
-            Self::Bodies => "Pick the bodies to copy.",
             Self::Axis => match operation {
-                ModelingOperation::Pattern(Pattern::Linear { .. }) => {
-                    "Pick the direction to pattern along."
-                }
-                ModelingOperation::Pattern(_) => "Pick the axis to pattern around.",
                 ModelingOperation::Coil(_) => "Pick the axis for the coil.",
                 ModelingOperation::MoveFace(m) => match m.kind {
                     MoveFaceKind::Along => "Pick the direction to move the faces along.",
@@ -772,7 +772,6 @@ impl PickField {
                 },
                 _ => "",
             },
-            Self::SecondAxis => "Pick the direction the rows run along.",
             Self::Plane if matches!(operation, ModelingOperation::Draft(_)) => {
                 "Pick the neutral plane."
             }
@@ -864,20 +863,6 @@ impl PickField {
             }
             ModelingOperation::Sweep(_) => vec![Self::Profiles, Self::Path],
             ModelingOperation::Loft(_) => vec![Self::Sections, Self::Centerline],
-            ModelingOperation::Pattern(p) => {
-                let mut fields = vec![
-                    match p.source() {
-                        PatternSource::Features(_) => Self::Features,
-                        PatternSource::Bodies { .. } => Self::Bodies,
-                    },
-                    match p {
-                        Pattern::Mirror { .. } => Self::Plane,
-                        Pattern::Linear { .. } | Pattern::Circular { .. } => Self::Axis,
-                    },
-                ];
-                fields.extend(p.second().map(|_| Self::SecondAxis));
-                fields
-            }
             ModelingOperation::Flange(_) => vec![Self::Edges],
             ModelingOperation::DeleteFace(_)
             | ModelingOperation::OffsetFace(_)
@@ -1136,23 +1121,6 @@ impl PickField {
                 l.points.clear();
             }
             (Self::Centerline, ModelingOperation::Loft(l)) => l.centerline.curves.clear(),
-            (Self::Features, ModelingOperation::Pattern(p)) => {
-                *p.source_mut() = PatternSource::Features(Vec::new());
-            }
-            (Self::Bodies, ModelingOperation::Pattern(p)) => {
-                if let PatternSource::Bodies { bodies, .. } = p.source_mut() {
-                    bodies.clear();
-                }
-            }
-            (Self::Plane, ModelingOperation::Pattern(Pattern::Mirror { plane, .. })) => {
-                *plane = SketchPlane::World(Plane::YZ);
-            }
-            (Self::Axis, ModelingOperation::Pattern(Pattern::Circular { axis, .. })) => {
-                *axis = Axis::world(WorldAxis::Z);
-            }
-            (Self::Axis, ModelingOperation::Pattern(Pattern::Linear { direction, .. })) => {
-                *direction = Axis::world(WorldAxis::X);
-            }
             (Self::MoveBody, ModelingOperation::Move(m)) => m.body = None,
             (Self::AlignFrom, operation) => {
                 if let Some(align) = align_of_mut(operation) {
@@ -1754,9 +1722,7 @@ impl PickField {
                         features.push(pick.name.step);
                     }
                 }
-                let current = p.source_steps();
-                features.sort_by_key(|f| current.iter().position(|c| c == f).unwrap_or(usize::MAX));
-                *p.source_mut() = PatternSource::Features(features);
+                pattern::take_features(p, features);
             }
             (Self::Bodies, ModelingOperation::Pattern(p)) => {
                 let PatternSource::Bodies { bodies, .. } = p.source_mut() else {
@@ -2555,7 +2521,6 @@ pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
 
 const fn plane_of_mut(operation: &mut ModelingOperation) -> Option<&mut SketchPlane> {
     match operation {
-        ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
         ModelingOperation::ReferenceImage(i) => Some(&mut i.plane),
         _ => None,
     }
@@ -2729,23 +2694,9 @@ fn put_axis(
         return;
     }
     let axis = repicked_axis(axis_in(field, operation), reference, model);
-    if field == PickField::SecondAxis {
-        if let ModelingOperation::Pattern(pattern) = operation {
-            if let Some(second) = pattern.second_mut() {
-                second.direction = axis;
-            }
-        }
-        return;
-    }
     match operation {
         ModelingOperation::Coil(c) => c.axis = Some(axis),
         ModelingOperation::MoveFace(m) => m.axis = Some(axis),
-        ModelingOperation::Pattern(
-            Pattern::Linear {
-                direction: current, ..
-            }
-            | Pattern::Circular { axis: current, .. },
-        ) => *current = axis,
         _ => {}
     }
 }
@@ -5130,41 +5081,9 @@ impl PartWorkspace {
             ModelingOperation::Chamfer(c) => {
                 chamfer::size_to_edges(c, model, last.chamfer, rounding);
             }
-            ModelingOperation::Pattern(Pattern::Linear {
-                source: PatternSource::Bodies { bodies, .. },
-                direction,
-                spacing,
-                ..
-            }) => {
-                if let Some(apart) = Self::spacing_of_bodies(cx, bodies, direction) {
-                    *spacing = apart;
-                }
-            }
-            ModelingOperation::Pattern(Pattern::Linear {
-                source: PatternSource::Features(source_steps),
-                direction,
-                count,
-                spacing,
-                ..
-            }) => {
-                let built = Self::model_in_view(cx);
-                let body = built.body_of_steps(source_steps).unwrap_or(&built.shape);
-                if let (Some(body), Some(feature)) =
-                    (body.exact_box(), built.steps_bounds(source_steps))
-                {
-                    let normal = source_steps
-                        .first()
-                        .and_then(|step| Self::placement_normal(cx, &built, *step));
-                    let (fitted, fitted_spacing) =
-                        modeling_module::operation::pattern::fitted_linear(
-                            body, feature, normal, *count, rounding,
-                        );
-                    // An origin axis follows the fit, an axis picked on the model stays.
-                    if matches!(direction.reference, AxisRef::World(_)) {
-                        *direction = fitted;
-                    }
-                    *spacing = fitted_spacing;
-                }
+            ModelingOperation::Pattern(pattern) => {
+                let view = Self::model_in_view(cx);
+                Self::pattern_fit(cx, &view, &Self::steps(cx)).size_to_source(pattern);
             }
             _ => {}
         }
@@ -5254,43 +5173,6 @@ impl PartWorkspace {
             cx.request(workspace::Request::Notice(
                 "Pick an edge where two walls meet.".into(),
             ));
-        }
-    }
-
-    /// Normal of the plane `step` was placed on, for steps placed on one.
-    pub(crate) fn placement_normal(
-        cx: &ViewCx<'_>,
-        built: &BuiltModel,
-        step: Uuid,
-    ) -> Option<[f64; 3]> {
-        let frame_of = |frames: &[(Uuid, ResolvedFrame)], id: Uuid| {
-            frames
-                .iter()
-                .find(|(f, _)| *f == id)
-                .map(|(_, f)| f.normal.into())
-        };
-        match Self::step(cx, step)?.operation {
-            ModelingOperation::Extrude(e) => frame_of(&built.sketch_frames, e.sketch_id),
-            ModelingOperation::Hole(Hole {
-                points: Some(points),
-                ..
-            }) => frame_of(&built.sketch_frames, points.sketch),
-            ModelingOperation::Hole(h) if h.on_cylinder().is_some() => built
-                .cylinder_seat(h.on_cylinder()?)
-                .ok()
-                .map(|seat| seat.out.into()),
-            ModelingOperation::Hole(h) => match h.plane.base() {
-                SketchPlane::World(plane) => Some(ResolvedFrame::world(*plane).normal.into()),
-                SketchPlane::Datum(id) => frame_of(&built.datum_frames, *id),
-                SketchPlane::Face {
-                    reference,
-                    frame_hint,
-                } => built
-                    .face_frame(reference, frame_hint)
-                    .map(|f| f.normal.into()),
-                SketchPlane::Offset { .. } => None,
-            },
-            _ => None,
         }
     }
 }

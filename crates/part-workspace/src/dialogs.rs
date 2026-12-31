@@ -8,9 +8,7 @@ use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
-use crate::params::{
-    CoilSizeKind, DatumGroup, DatumType, ExtentKind, PatternKind, SweepExtentKind,
-};
+use crate::params::{CoilSizeKind, DatumGroup, DatumType, ExtentKind, SweepExtentKind};
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
@@ -41,6 +39,7 @@ use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::hole::{self, HoleType};
+use modeling_module::tool::pattern::{PatternKind, PatternObjects};
 use modeling_module::tool::{inputs, revolve};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -811,7 +810,6 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
-                use crate::params::PatternObjects;
                 use modeling_module::operation::pattern::Pattern;
                 let kind = |label, kind, active| {
                     icara::segment_button(
@@ -1937,13 +1935,6 @@ impl PartWorkspace {
             ModelingOperation::Scale(s) if s.center == ScaleCenter::Vertex(None) => {
                 Some(PickField::Vertex)
             }
-            ModelingOperation::Pattern(p) => match p.source() {
-                PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
-                PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {
-                    Some(PickField::Bodies)
-                }
-                _ => None,
-            },
             ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
             ModelingOperation::Coil(c)
                 if c.section == CoilSection::Sketch && c.profile.is_none() =>

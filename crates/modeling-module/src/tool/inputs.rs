@@ -5,8 +5,9 @@ use super::datum::DatumInput;
 use super::extrude::ExtrudeInput;
 use super::fillet::FilletInput;
 use super::hole::HoleInput;
+use super::pattern::PatternInput;
 use super::revolve::RevolveInput;
-use super::{chamfer, datum, extrude, fillet, hole, revolve, StepDialog};
+use super::{chamfer, datum, extrude, fillet, hole, pattern, revolve, StepDialog};
 use crate::body::Body;
 use crate::built_model::BuiltModel;
 use crate::operation::pattern::{Axis, AxisRef};
@@ -26,6 +27,7 @@ pub enum StepInput {
     Chamfer,
     Shell,
     Hole(HoleInput),
+    Pattern(PatternInput),
     Datum(DatumInput),
 }
 
@@ -44,6 +46,7 @@ impl StepInput {
             ModelingOperation::Revolve(_) => all(&RevolveInput::ALL, Self::Revolve),
             ModelingOperation::Fillet(f) => all(&fillet::inputs(f), Self::Fillet),
             ModelingOperation::Hole(h) => all(&hole::inputs(h, end_face_pending), Self::Hole),
+            ModelingOperation::Pattern(p) => all(&pattern::inputs(p), Self::Pattern),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -59,6 +62,7 @@ impl StepInput {
             (Self::Extrude(input), _) => input.hint(),
             (Self::Revolve(input), _) => input.hint(),
             (Self::Hole(input), _) => input.hint(),
+            (Self::Pattern(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -82,6 +86,9 @@ impl StepInput {
             }
             (Self::Hole(input), ModelingOperation::Hole(h)) => {
                 hole::clear(h, input);
+            }
+            (Self::Pattern(input), ModelingOperation::Pattern(p)) => {
+                pattern::clear(p, input);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
@@ -144,6 +151,9 @@ impl StepInput {
                     hole::end_on_datum(h, id);
                 }
             }
+            (Self::Pattern(PatternInput::Plane), ModelingOperation::Pattern(p)) => {
+                pattern::take_plane(p, plane);
+            }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_plane(d, input, plane);
             }
@@ -162,6 +172,9 @@ impl StepInput {
         match (self, operation) {
             (Self::Revolve(RevolveInput::Axis), ModelingOperation::Revolve(r)) => {
                 revolve::take_axis(r, reference, model);
+            }
+            (Self::Pattern(input), ModelingOperation::Pattern(p)) => {
+                pattern::take_axis(p, input, reference, model);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_axis(d, input, reference, model);
@@ -183,6 +196,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Hole(h) => {
             hole::missing(h, dialog.end_face_pending).map(StepInput::Hole)
         }
+        ModelingOperation::Pattern(p) => pattern::missing(p).map(StepInput::Pattern),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),
