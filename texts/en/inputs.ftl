@@ -11,11 +11,11 @@ inputs-extrude-profiles = Pick the regions or faces to extrude.
 # Hint in the Extrude dialog after its Extent was set to To face, until the face it ends on is picked.
 inputs-extrude-end-face = Pick the face or plane to extrude up to.
 
-# Note in the Extrude dialog after the Flip button was pressed, which runs the extrude the other way.
+# Notice in the Extrude dialog after the Flip button was pressed, which runs the extrude the other way.
 # The extrude ends on the next body, and there is none on that side. Flip is the label of the button.
 inputs-extrude-flip-meets-no-body = The profile meets no body the other way, so Flip changes nothing.
 
-# Note in the Extrude dialog after the Flip button was pressed, which runs the extrude the other way.
+# Notice in the Extrude dialog after the Flip button was pressed, which runs the extrude the other way.
 # The extrude ends on the next body, and a part of the profile would run past it on that side.
 inputs-extrude-flip-misses-body = Part of the profile misses the body the other way, so Flip changes nothing.
 
