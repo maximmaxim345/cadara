@@ -293,6 +293,13 @@ Splitting an object into its parts is one command in a slicer and the user
 sees the need for it. Bodies wrongly taken apart have lost where they
 belong, and nothing in the slicer brings that back.
 
+## Mesh accuracy
+
+STL, 3MF, OBJ and 3D print check each body at the chosen quality, after moving it
+into place. An open mesh, a flat triangle or a volume change above 0.1% from
+rounding stops the export before it replaces a file. A thin part far from the
+origin can lose its thickness this way.
+
 ## OBJ
 
 - OBJ is for renderers, game engines and the slicers that take it. Each body
