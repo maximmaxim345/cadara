@@ -49,7 +49,7 @@ pub use profile::profile_changes;
 pub use project::{plan_projection, plan_selected};
 pub use read::inspect;
 pub(crate) use size::check_counts;
-pub use size::{counts_by_formula, curve_count, MOST_CURVES};
+pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
 pub(crate) use spline::has_spline;
 
 fn problem(message: &'static str) -> Error {

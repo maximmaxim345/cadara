@@ -548,7 +548,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
-| `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
+| `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
 | `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns and edit feature numbers, formulas, parameters and folders |
 | `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
@@ -654,9 +654,15 @@ sketch past that. Each result reports the `solver` and lists under
 with the full `count`. No edit adds a Fix to make a sketch look
 constrained, only a copy brings those of its original along and names them.
 
-- `delete` takes points and curves, or one pattern, fillet or chamfer on
-  its own. Delete the pattern instead of a copy. A polygon can only be
-  deleted in the app.
+- `delete` takes points, curves and polygons, or one pattern, fillet or
+  chamfer on its own. Name a polygon by its own ID. Delete the pattern
+  instead of a copy.
+- `pattern` copies `curves` with a `layout`. The copies stay linked to
+  their sources and add no freedom. An `offset` does not follow a chain on
+  its own, so name each curve of it. Its positive distance lies outside a
+  closed chain, or left of the first curve of an open one. `edit_pattern`
+  replaces the curves, the layout or both and keeps the kind. A side of a
+  polygon that is the line of the layout is not copied with the others.
 - `corner` rounds or cuts the points where two curves meet. Its sizes are
   dimensions of the sketch, listed under `sizes`. `edit_corner` changes
   the corners or the sizes. `release_corner` leaves plain curves.
@@ -670,8 +676,7 @@ constrained, only a copy brings those of its original along and names them.
   since `solver` counts them, so a copy it calls `fully_constrained` may
   only be held by them. When it is scaled its
   dimensions scale too and lose their formulas. A move that scales a
-  dimension with a formula is refused. A polygon can be moved, but only
-  copied in the app.
+  dimension with a formula is refused.
 - `driven_dimension` measures what the sketch already defines. It refuses
   a measure that is still free, which needs a driving dimension.
 - `resize` sets the radius of a circle, or the short one of an ellipse,
@@ -688,15 +693,15 @@ constrained, only a copy brings those of its original along and names them.
   because the font is a file of the project. A turn or scale of such a text
   needs `about`.
 
-For a rounded corner:
+For three holes in a row and a rounded corner:
 
 ```json
+{"action":"pattern","sketch":{"ref":"plate"},"curves":[{"ref":"hole"}],"layout":{"kind":"linear","line":{"ref":"edge"},"count":3,"spacing_mm":20}}
 {"action":"corner","sketch":{"ref":"plate"},"corners":[{"ref":"corner"}],"shape":{"kind":"fillet","radius_mm":4}}
 ```
 
-The height of a text is a plain number. When the app gave it a formula,
-change it there. Mirrors, patterns and offsets of a sketch are made and
-changed in the app.
+The numbers of a pattern and the height of a text are plain numbers. When
+the app gave one a formula, change it there.
 
 #### Solids and patterns
 

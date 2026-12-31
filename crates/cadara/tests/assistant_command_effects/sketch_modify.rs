@@ -141,6 +141,7 @@ impl<'a> Drawing<'a> {
 pub fn run(bench: &mut Bench, document: DocumentId) {
     corners(&mut Drawing::new(bench, document, "Corners"));
     moves(&mut Drawing::new(bench, document, "Moves"));
+    moved_sources(&mut Drawing::new(bench, document, "Moved sources"));
     copies(&mut Drawing::new(bench, document, "Copies"));
     patterns(&mut Drawing::new(bench, document, "Patterns"));
     texts(&mut Drawing::new(bench, document, "Texts"));
@@ -295,6 +296,26 @@ fn moves(d: &mut Drawing<'_>) {
     d.run(json!({"action":"resize","entity":free,"radius_mm":3}));
 }
 
+/// Moving the source of a pattern off a point that stays.
+fn moved_sources(d: &mut Drawing<'_>) {
+    let (_, corners, _) = d.polygon(0., 0.);
+    let p = d.points(&[[40., 0.], [60., -50.], [60., 50.], [90., 60.]]);
+    let source = d.line(corners[0], p[0]);
+    let axis = d.line(p[1], p[2]);
+    let mirror = d.run(json!({"action":"pattern","curves":[source],
+        "layout":{"kind":"mirror","line":axis}}));
+    let copy = |d: &Drawing<'_>, point| {
+        let sketch = d.read();
+        sketch.pattern(mirror).unwrap().copy_id(mirror, point, 1)
+    };
+    // A line stands on the copy of the point the source leaves, and goes over to the new one.
+    let far = copy(d, corners[0]);
+    let held = d.line(far, p[3]);
+    d.run(json!({"action":"transform","geometry":[source],"move_mm":[2,3]}));
+    let ends = d.read().entity(held).expect("it stays").points();
+    assert!(!ends.contains(&far), "it went over");
+}
+
 fn copies(d: &mut Drawing<'_>) {
     let block = d.block([0., 0.], json!("20 mm + 20 mm"));
     let c = &block.corners;
@@ -302,12 +323,18 @@ fn copies(d: &mut Drawing<'_>) {
         "shape":{"kind":"fillet","radius_mm":3}}));
     d.driven(c[2], c[3]);
     d.run(json!({"action":"construction","entity":block.lines[3],"construction":true}));
+    let (_, _, polygon) = d.polygon(100., 0.);
+    let circle = {
+        use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
+        polygon_part(polygon, PolygonPart::Circle)
+    };
+    assert!(d.read().construction.contains(&circle), "drawn dashed");
     let p = d.points(&[[200., 0.], [210., 10.], [220., 0.], [240., 0.], [260., 0.]]);
     let spline = d.run(json!({"action":"spline","through":p[..3]}));
     let carrier = d.line(p[3], p[4]);
     let text = d.run(json!({"action":"text","curve":carrier,"content":"Ab","height_mm":4}));
     let mut geometry = block.lines;
-    geometry.extend([spline, text, p[0]]);
+    geometry.extend([polygon, spline, text, p[0]]);
     d.run(json!({"action":"transform","geometry":geometry,"move_mm":[0,100],"copy":true}));
     d.run(
         json!({"action":"transform","geometry":geometry,"move_mm":[0,300],
@@ -346,7 +373,9 @@ fn patterns(d: &mut Drawing<'_>) {
         "layout":{"kind":"linear","line":source,"count":2,"spacing_mm":30}}));
     assert!(d.read().polygon(lost).is_none());
     d.run(json!({"action":"resize","entity":circle,"radius_mm":3}));
+    let lost = d.polygon_on_copy(round, p[6], 1);
     d.run(json!({"action":"delete","geometry":[round]}));
+    assert!(d.read().polygon(lost).is_none());
 }
 
 fn texts(d: &mut Drawing<'_>) {
@@ -376,6 +405,9 @@ fn deletes(d: &mut Drawing<'_>) {
     d.run(json!({"action":"delete","geometry":[block.lines[0]]}));
     d.run(json!({"action":"delete","geometry":[c[2]]}));
 
+    let (center, _, polygon) = d.polygon(100., 0.);
+    d.run(json!({"action":"delete","geometry":[polygon]}));
+    assert!(d.read().polygon(polygon).is_none(), "with {center}");
     let p = d.points(&[[200., 0.], [210., 10.], [220., 0.], [230., 0.]]);
     let spline = d.run(json!({"action":"spline","through":p}));
     d.run(json!({"action":"delete","geometry":[p[1]]}));

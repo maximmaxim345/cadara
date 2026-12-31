@@ -29,10 +29,8 @@ const FILLET: Uuid = Uuid::from_u128(31);
 const TEXT: Uuid = Uuid::from_u128(32);
 
 fn sketch() -> Sketch {
-    let mut part = PersistentData::default();
     let id = Uuid::from_u128;
-    let edits = [
-        (1, json!({"action":"create","name":"Profile","plane":"xy"})),
+    drawn(&[
         (10, json!({"action":"point","xy_mm":[-50,0]})),
         (11, json!({"action":"point","xy_mm":[0,0]})),
         (12, json!({"action":"point","xy_mm":[40,0]})),
@@ -65,17 +63,25 @@ fn sketch() -> Sketch {
             32,
             json!({"action":"text","curve":LINE,"content":"Lid","height_mm":4}),
         ),
-    ];
-    for (seed, mut edit) in edits {
+    ])
+}
+
+/// The sketch that `edits` draw, each with its seed.
+pub(super) fn drawn(edits: &[(u128, Value)]) -> Sketch {
+    let mut part = PersistentData::default();
+    let create = json!({"action":"create","name":"Profile","plane":"xy"});
+    for (seed, mut edit) in [(1, create)].into_iter().chain(edits.iter().cloned()) {
         if seed != 1 {
             edit["sketch"] = json!(FIRST);
         }
         if edit["action"] == "point" {
             edit["fixed"] = json!(false);
         }
-        let edit = serde_json::from_value(edit).unwrap();
+        let read = serde_json::from_value(edit.clone()).unwrap();
         let model = part.build();
-        let (writes, ..) = design::sketch_edit::plan(&part, &model, &edit, id(seed)).unwrap();
+        let seed = Uuid::from_u128(seed);
+        let (writes, ..) = design::sketch_edit::plan(&part, &model, &read, seed)
+            .unwrap_or_else(|e| panic!("{e:?} {edit}"));
         for tx in writes {
             part.apply(tx);
         }
@@ -113,11 +119,20 @@ fn namesakes() -> Sketch {
 /// Each command with one of its targets, which it names by `target`.
 fn commands(target: impl Fn(Uuid) -> Value) -> Vec<(Uuid, Value)> {
     let fillet = json!({"kind":"fillet","radius_mm":3});
+    let offset = json!({"kind":"offset","distance_mm":2});
     vec![
         (LONE, json!({"action":"delete","geometry":[target(LONE)]})),
         (
             FREE_CIRCLE,
             json!({"action":"resize","entity":target(FREE_CIRCLE),"radius_mm":4}),
+        ),
+        (
+            LINE,
+            json!({"action":"pattern","curves":[target(LINE)],"layout":offset}),
+        ),
+        (
+            PATTERN,
+            json!({"action":"edit_pattern","pattern":target(PATTERN),"layout":offset}),
         ),
         (
             CORNER,
@@ -171,6 +186,7 @@ fn a_later_edit_names_what_a_modify_command_made_or_changed() {
     let len = w.project.log_len();
     let item = || json!({"ref":"item"});
     let fillet = json!({"kind":"fillet","radius_mm":3});
+    let offset = json!({"kind":"offset","distance_mm":2});
     let cases = [
         (
             json!({"action":"transform","geometry":[LINE],"move_mm":[1,60],"copy":true}),
@@ -180,6 +196,17 @@ fn a_later_edit_names_what_a_modify_command_made_or_changed() {
         (
             json!({"action":"transform","geometry":[LONE],"move_mm":[1,1]}),
             json!({"action":"move_point","point":item(),"xy_mm":[-52,2]}),
+            true,
+        ),
+        (
+            json!({"action":"pattern","curves":[LINE],"layout":offset}),
+            json!({"action":"edit_pattern","pattern":item(),
+                "layout":{"kind":"offset","distance_mm":3}}),
+            true,
+        ),
+        (
+            json!({"action":"pattern","curves":[LINE],"layout":offset}),
+            json!({"action":"delete","geometry":[item()]}),
             true,
         ),
         (
@@ -215,7 +242,7 @@ fn a_later_edit_names_what_a_modify_command_made_or_changed() {
         ),
         (
             json!({"action":"delete","geometry":[PATTERN]}),
-            json!({"action":"delete","geometry":[item()]}),
+            json!({"action":"edit_pattern","pattern":item(),"layout":offset}),
             false,
         ),
         (
@@ -282,6 +309,9 @@ fn modify_commands_refuse_the_wrong_sketch_and_the_items_of_another() {
             json!({"action":"move_point","sketch":SECOND,"point":id,"xy_mm":xy})
         } else if [LINE, FREE_CIRCLE, SIZED_CIRCLE].contains(&id) {
             json!({"action":"construction","sketch":SECOND,"entity":id,"construction":true})
+        } else if id == PATTERN {
+            json!({"action":"edit_pattern","sketch":SECOND,"pattern":id,
+                "layout":{"kind":"offset","distance_mm":3}})
         } else if id == FILLET {
             json!({"action":"edit_corner","sketch":SECOND,"fillet":id,
                 "shape":{"kind":"fillet","radius_mm":4}})
@@ -291,41 +321,6 @@ fn modify_commands_refuse_the_wrong_sketch_and_the_items_of_another() {
         let own = run(first, json!(SECOND), edit.clone());
         assert!(own.is_ok(), "{edit}: {own:?}");
     }
-    assert_eq!(w.project.log_len(), len);
-}
-
-#[test]
-fn what_history_cannot_check_is_refused_with_a_reason() {
-    let (mut w, doc) = opened();
-    let len = w.project.log_len();
-    let item = |name: &str| json!({ "ref": name });
-    let offset = json!({"kind":"offset","distance_mm":2});
-    let polygon = json!({"action":"regular_polygon","x_mm":90,"y_mm":0,
-        "radius_mm":6,"sides":5,"fit":"inscribed"});
-    let mut run = |edit: Value| {
-        let ops: Vec<Value> = [("shape", polygon.clone()), ("edited", edit)]
-            .into_iter()
-            .map(|(name, mut edit)| {
-                edit["sketch"] = json!(SECOND);
-                json!({"op":"sketch_edit","document":doc,"as":name,"edit":edit})
-            })
-            .collect();
-        w.batch(doc, &json!(ops), true, Uuid::new_v4())
-    };
-    for edit in [
-        json!({"action":"pattern","curves":[LINE],"layout":offset}),
-        json!({"action":"edit_pattern","pattern":PATTERN,"layout":offset}),
-        json!({"action":"delete","geometry":[item("shape")]}),
-        json!({"action":"transform","geometry":[item("shape")],"move_mm":[20,0],"copy":true}),
-    ] {
-        let ran = run(edit.clone());
-        assert!(
-            matches!(&ran, Err(Error::Operation { index: 1, source })
-                if matches!(&**source, Error::Design(reason) if reason.contains("window of the app"))),
-            "{edit}: {ran:?}"
-        );
-    }
-    run(json!({"action":"transform","geometry":[item("shape")],"move_mm":[20,0]})).unwrap();
     assert_eq!(w.project.log_len(), len);
 }
 

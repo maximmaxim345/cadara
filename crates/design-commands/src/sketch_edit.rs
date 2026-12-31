@@ -1,7 +1,6 @@
 //! Typed sketch operations. All sketch coordinates are in the plane's local XY frame.
 use super::{part_edit, Exposure, Selection, SelectionKind};
 use serde::Deserialize;
-use texts::untranslated;
 use uuid::Uuid;
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -628,6 +627,8 @@ impl Action {
             | Self::Extend
             | Self::Delete
             | Self::Resize
+            | Self::Pattern
+            | Self::EditPattern
             | Self::Corner
             | Self::EditCorner
             | Self::ReleaseCorner
@@ -636,9 +637,6 @@ impl Action {
             | Self::Text
             | Self::EditText
             | Self::Project => Exposure::Open,
-            Self::Pattern | Self::EditPattern => Exposure::Reserved(untranslated(
-                "Patterns and offsets of a sketch can only be made in the window of the app so far.",
-            )),
         }
     }
 }

@@ -3339,8 +3339,12 @@ These descriptions never read a project or identify a connection. Only
    are written.
    `typed/permissions/profiles.rs` reconstructs polygons and slots with
    the same geometry builders as the planner, using the recorded sizes
-   and IDs. A batch of literal Extrude changes keeps its separate
-   validation path.
+   and IDs. It checks a sketch pattern by its own fields and by what the
+   tool of patterns takes as a line, a center and a curve, a deleted
+   polygon by what goes with it and a copied polygon against those its
+   sketch had before the batch. `design/batch/unproven.rs` tells the
+   assistant why a move or copy cannot be checked that way. A batch of
+   literal Extrude changes keeps its separate validation path.
 8. For each batch the new session's user UUID derives from the project,
    branch and request UUID. This lets History recognize a past edit after
    reopening without saving access credentials or changing the format.

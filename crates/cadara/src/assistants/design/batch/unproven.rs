@@ -11,14 +11,17 @@ use modeling_module::{
     persistent_data::{ModelingTransaction, PersistentData},
 };
 use texts::untranslated;
+use uuid::Uuid;
 
-/// Refuses the `writes` that `edit`, which deletes or moves geometry of `part`, may not make yet.
+/// Refuses the `writes` that `edit`, which moves geometry of `part`, may not make. `original` is
+/// the Part before the batch.
 pub fn check(
+    original: Option<&PersistentData>,
     part: &PersistentData,
     edit: &Edit,
     writes: &[ModelingTransaction],
 ) -> Result<(), Error> {
-    if !matches!(edit, Edit::Delete { .. } | Edit::Transform { .. }) {
+    if !matches!(edit, Edit::Transform { .. }) {
         return Ok(());
     }
     let reason = writes.iter().find_map(|write| {
@@ -29,40 +32,36 @@ pub fn check(
         else {
             return None;
         };
-        let step = part.steps().iter().find(|step| step.id == *step_id)?;
-        let ModelingOperation::Sketch(sketch) = &step.operation else {
-            return None;
-        };
-        refusal(sketch, change)
+        let before = original.and_then(|part| sketch(part, *step_id));
+        refusal(before, sketch(part, *step_id)?, change)
     });
     reason.map_or(Ok(()), |reason| Err(problem(reason)))
 }
 
-fn refusal(sketch: &Sketch, change: &SketchChange) -> Option<&'static str> {
+fn sketch(part: &PersistentData, id: Uuid) -> Option<&Sketch> {
+    let step = part.steps().iter().find(|step| step.id == id)?;
+    match &step.operation {
+        ModelingOperation::Sketch(sketch) => Some(sketch),
+        _ => None,
+    }
+}
+
+fn refusal(
+    original: Option<&Sketch>,
+    sketch: &Sketch,
+    change: &SketchChange,
+) -> Option<&'static str> {
     match change {
-        SketchChange::DeletePolygon { id } => {
-            let polygon = sketch.polygon(*id)?;
-            sketch.point_position(polygon.center).map(|_| {
-                untranslated("A polygon can only be deleted in the window of the app so far.")
+        SketchChange::SetPolygon { id, polygon } if sketch.polygon(*id).is_none() => {
+            let mut before = original.iter().flat_map(|sketch| &sketch.polygons);
+            let had = before.any(|(_, p)| p.sides == polygon.sides && p.fit == polygon.fit);
+            (!had).then(|| {
+                untranslated("Copy a polygon in a batch after the one that made it.")
             })
         }
-        SketchChange::SetPolygon { id, .. } if sketch.polygon(*id).is_none() => {
-            Some(untranslated(
-                "A polygon can only be copied in the window of the app so far. Draw another one with regular_polygon instead.",
-            ))
-        }
-        SketchChange::SetPolygon { .. } => Some(RECENTERED),
-        SketchChange::SetPattern { id, pattern } => {
-            let same = sketch.pattern(*id).is_some_and(|stored| {
-                stored.sources == pattern.sources
-                    && stored.kind.references() == pattern.kind.references()
-            });
-            (!same).then(|| {
-                untranslated(
-                    "This takes the curves of a pattern off a point its copies hold to, which only the window of the app can do so far. Move everything on that point together.",
-                )
-            })
-        }
+        SketchChange::SetPolygon { .. } => Some(untranslated(
+            "This takes a polygon over to another center, which only the window of the app can do. Move everything on that point together.",
+        )),
         SketchChange::AddEntity {
             entity: SketchEntity::Spline { through, .. },
             ..
@@ -77,7 +76,3 @@ fn refusal(sketch: &Sketch, change: &SketchChange) -> Option<&'static str> {
         _ => None,
     }
 }
-
-const RECENTERED: &str = untranslated(
-    "This takes a polygon over to another center, which only the window of the app can do. Move everything on that point together.",
-);

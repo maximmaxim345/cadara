@@ -163,7 +163,8 @@ impl Trial<'_> {
         };
         let planned = planned?;
         if let Operation::SketchEdit { edit, .. } = op {
-            unproven::check(part, edit, &planned.0)?;
+            let original = self.original.open_data_by_id::<ModelingModule>(data);
+            unproven::check(original.map(|p| p.persistent), part, edit, &planned.0)?;
         }
         Ok(planned)
     }

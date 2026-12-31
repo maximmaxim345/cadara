@@ -76,6 +76,15 @@ pub fn curve_count(stored: &Sketch) -> usize {
         .fold(copied(stored), usize::saturating_add)
 }
 
+/// A stored sketch without the curves its patterns made, to count with other patterns.
+#[must_use]
+pub fn without_copies(stored: &Sketch) -> Sketch {
+    let made = made(stored);
+    let mut sources = stored.clone();
+    sources.entities.retain(|(id, _)| !made.contains(id));
+    sources
+}
+
 /// Whether a parameter can change how many copies a pattern of the sketch `step` makes.
 #[must_use]
 pub fn counts_by_formula(step: &Step) -> bool {

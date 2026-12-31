@@ -27,6 +27,8 @@ mod profiles;
 mod sketch_modify;
 #[path = "assistant_typed_access/sketch_project.rs"]
 mod sketch_project;
+#[path = "assistant_typed_access/sketch_receipts.rs"]
+mod sketch_receipts;
 #[path = "assistant_typed_access/undeclared.rs"]
 mod undeclared;
 

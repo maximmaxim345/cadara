@@ -17,7 +17,7 @@ use uuid::Uuid;
 #[test]
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
-        ("sketch_edit", schema::sketch(), 35),
+        ("sketch_edit", schema::sketch(), 37),
         ("part_edit", schema::part(), 27),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 28),
@@ -829,8 +829,74 @@ fn deleting_and_resizing_name_geometry_of_one_sketch() {
 }
 
 #[test]
-fn edits_of_corners_and_texts_need_a_change() {
+fn sketch_patterns_bound_their_copies_and_name_every_field() {
+    let sketch = schema::sketch();
+    let line = json!({"ref":"rail"});
+    let pattern = Sample::new(
+        &sketch,
+        json!({"action":"pattern","sketch":{"ref":"profile"},"curves":[{"ref":"slot"}],
+            "layout":{"kind":"mirror","line":line}}),
+    );
+    pattern.targets("curves", 1, 64);
+    let row = |count: u32, second: Value| json!({"kind":"linear","line":line,"count":count,"spacing_mm":-8,"second":second});
+    let second = |count: u32| json!({"line":line,"count":count,"spacing_mm":4});
+    for (layout, valid) in [
+        (json!({"kind":"offset","distance_mm":-3}), true),
+        (json!({"kind":"offset","distance_mm":0}), false),
+        (json!({"kind":"offset","distance_mm":1_000_001}), false),
+        (json!({"kind":"offset","distance_mm":3,"line":line}), false),
+        (
+            json!({"kind":"linear","line":line,"count":2,"spacing_mm":8}),
+            true,
+        ),
+        (
+            json!({"kind":"linear","line":line,"count":1,"spacing_mm":8}),
+            false,
+        ),
+        (
+            json!({"kind":"linear","line":line,"count":2.5,"spacing_mm":8}),
+            false,
+        ),
+        (row(20, second(25)), true),
+        (row(20, second(26)), false),
+        (row(2, Value::Null), false),
+        (row(2, json!([line, 2, 4])), false),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":360}),
+            true,
+        ),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":-60,"per_copy":true}),
+            true,
+        ),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":361}),
+            false,
+        ),
+        (
+            json!({"kind":"circular","center":line,"count":6,"angle_deg":0}),
+            false,
+        ),
+        (json!({"line":line}), false),
+        (json!({"kind":"spiral"}), false),
+    ] {
+        pattern.check_field("layout", layout, valid);
+    }
+}
+
+#[test]
+fn edits_of_patterns_corners_and_texts_need_a_change() {
     for (edit, field, value) in [
+        (
+            json!({"action":"edit_pattern","sketch":{"ref":"s"},"pattern":{"ref":"p"}}),
+            "layout",
+            json!({"kind":"offset","distance_mm":2}),
+        ),
+        (
+            json!({"action":"edit_pattern","sketch":{"ref":"s"},"pattern":{"ref":"p"}}),
+            "curves",
+            json!([{"ref":"c"}]),
+        ),
         (
             json!({"action":"edit_corner","sketch":{"ref":"s"},"fillet":{"ref":"f"}}),
             "shape",

@@ -14,7 +14,11 @@ use modeling_module::{
 use module::DataSection;
 use project::{BranchId, DataId, LogEntry, Project};
 use std::collections::BTreeMap;
+use texts::untranslated;
 use uuid::Uuid;
+
+/// How many writes of a batch History checks at most.
+const MOST_CHECKS: usize = desktop_mcp::policy::MAX_OPERATIONS;
 
 const fn numeric_edit(tx: &Part) -> Option<(Uuid, &ModelingChange)> {
     match tx {
@@ -222,7 +226,13 @@ fn one_override(
         && super::assembly::override_effect(part, &part.overridden(old), &outer, source, next)
 }
 
-fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
+/// Takes one of the checks `left` for a batch, or leaves `None` there when all are used.
+fn take_check(left: &mut Option<usize>) -> Option<()> {
+    *left = left.and_then(|left| left.checked_sub(1));
+    left.map(|_| ())
+}
+
+fn replacements(view: &ProjectView, changes: &[Change], left: &mut Option<usize>) -> Option<()> {
     let primary = |data| {
         view.owner_of(data)
             .and_then(|owner| view.open_document(owner))
@@ -230,7 +240,6 @@ fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
     };
     let mut parts = BTreeMap::<DataId, PersistentData>::new();
     let mut assemblies = BTreeMap::<DataId, Assembly>::new();
-    let mut remaining = desktop_mcp::policy::MAX_OPERATIONS;
     let mut iter = changes.iter().enumerate().peekable();
     while let Some((index, change)) = iter.next() {
         if !matches!(change, Change::Transaction { id, .. } if primary(*id)) {
@@ -240,7 +249,7 @@ fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
             let initial = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let part = parts.entry(data).or_insert_with(|| initial.clone());
             if let Some((step, edit)) = numeric_edit(tx) {
-                remaining = remaining.checked_sub(1)?;
+                take_check(left)?;
                 let following = iter
                     .peek()
                     .and_then(|(_, c)| c.transaction::<ModelingModule>())
@@ -254,14 +263,14 @@ fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
             } else if let Some((id, field)) =
                 number_expression(tx).filter(|&(id, field)| checked_expression(part, id, field))
             {
-                remaining = remaining.checked_sub(1)?;
+                take_check(left)?;
                 let mut next = part.clone();
                 apply_expression(&mut next, id, field, tx)?;
                 placed_budget(view, &assemblies, data, part, &next)?;
                 *part = next;
-            } else if profiles::checks(tx, &changes[index..]) {
-                remaining = remaining.checked_sub(1)?;
-                let count = profiles::check(part, data, tx, &changes[index..])?;
+            } else if profiles::checks(tx, &changes[index..]) || profiles::reshapes(part, tx) {
+                take_check(left)?;
+                let count = profiles::check(initial, part, data, tx, &changes[index..])?;
                 let mut next = part.clone();
                 profiles::apply(&mut next, tx)?;
                 for _ in 1..count {
@@ -281,7 +290,7 @@ fn replacements(view: &ProjectView, changes: &[Change]) -> Option<()> {
             let initial = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let assembly = assemblies.entry(data).or_insert_with(|| initial.clone());
             if let Some((instance, next)) = override_edit(tx) {
-                remaining = remaining.checked_sub(1)?;
+                take_check(left)?;
                 let item = assembly.instance(instance)?;
                 let original = view
                     .open_data_by_id::<ModelingModule>(item.source)?
@@ -316,10 +325,18 @@ pub(in super::super) fn check_replacements(
     view: &ProjectView,
     changes: &[Change],
 ) -> Result<(), super::Error> {
-    if needs_replay(changes) && replacements(view, changes).is_none() {
-        return Err(super::Error::Denied);
+    let mut left = Some(MOST_CHECKS);
+    if !needs_replay(changes) || replacements(view, changes, &mut left).is_some() {
+        return Ok(());
     }
-    Ok(())
+    // An operation can write several patterns or polygons.
+    if left.is_none() {
+        return Err(super::Error::Design(
+            untranslated("This batch changes too many patterns, polygons and numbers for History to check. Split it into smaller batches.")
+                .into(),
+        ));
+    }
+    Err(super::Error::Denied)
 }
 
 pub(in super::super::super) fn allowed_steps(
@@ -339,5 +356,5 @@ pub(in super::super::super) fn allowed_steps(
     };
     project
         .view_at_history(&modules::registry(), branch, heads, project.user())
-        .is_ok_and(|view| replacements(&view, changes).is_some())
+        .is_ok_and(|view| replacements(&view, changes, &mut Some(MOST_CHECKS)).is_some())
 }

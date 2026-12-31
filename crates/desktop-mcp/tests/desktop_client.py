@@ -1174,7 +1174,7 @@ async def sketch_rows(call, doc, sketch):
 
 
 async def sketch_modify_workflow(call):
-    """Round, move and label a bracket outline, changing each result once."""
+    """Round, repeat, move and label a bracket outline, changing each result once."""
     doc, start = await new_profile_part(call, "Bracket outline")
     outline = {"ref": "outline"}
     made = await apply_edits(
@@ -1189,6 +1189,7 @@ async def sketch_modify_workflow(call):
     ids = {key: obj["id"] for key, obj in made["aliases"].items()}
     sketch = ids["outline"]
     frame, = [r for r in made["operations"] if "corners" in r]
+    axes = (await call("sketch", document=doc, sketch=sketch))["result"]
 
     async def edit(action, alias=None, **fields):
         read = await call("inspect", document=doc, section="steps")
@@ -1199,6 +1200,26 @@ async def sketch_modify_workflow(call):
 
     async def rows():
         return (await sketch_rows(call, doc, sketch))[0]
+
+    offset = await edit("pattern", "rim", curves=frame["lines"],
+                        layout=dict(kind="offset", distance_mm=5))
+    assert offset["copies"] == 1 and offset["sources"] == frame["lines"]
+    changed = await edit("edit_pattern", pattern=offset["object"],
+                         layout=dict(kind="offset", distance_mm=-4))
+    assert changed["object"] == offset["object"] and not changed["removed"]
+    holes = await edit("pattern", curves=[ids["bore"]],
+                       layout=dict(kind="linear", line=axes["x_axis"], count=3, spacing_mm=20))
+    assert holes["copies"] == 2 and holes["solver"]["dof"] == 3, holes
+    held = await rows()
+    copies = [r["curve"] for r in held.values() if (r.get("pattern") or {}).get("id") == holes["object"]]
+    assert sorted(round(held[c["center"]]["xy_mm"][0]) for c in copies) == [30, 50], copies
+    ring = await edit("pattern", curves=[ids["bore"]],
+                      layout=dict(kind="circular", center=axes["origin"], count=2, angle_deg=360))
+    mirror = await edit("pattern", curves=[ids["bore"]],
+                        layout=dict(kind="mirror", line=axes["y_axis"]))
+    for pattern in [ring, mirror, offset]:
+        gone = await edit("delete", geometry=[pattern["object"]])
+        assert gone["removed"]["patterns"]["ids"] == [pattern["object"]], gone
 
     rounded = await edit("corner", corners=frame["corners"][:2], shape=dict(kind="fillet", radius_mm=4))
     assert len(rounded["corners"]) == 2 and rounded["solver"]["dof"] == 3
