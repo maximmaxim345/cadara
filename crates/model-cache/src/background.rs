@@ -368,11 +368,20 @@ impl ModelCache {
         data: DataId,
         placed: crate::Placed,
     ) -> bool {
-        let build = crate::placed_build(view, data, placed, false);
-        build.map_or_else(
-            || self.shown_landed(view, data),
-            |build| self.has_landed(view, (data, build)),
-        )
+        self.foreground(view, data, Some(placed))
+            .is_none_or(|build| self.has_landed(view, (data, build)))
+    }
+
+    /// The model the viewport draws, with the instance's overrides when they apply.
+    fn foreground(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Build> {
+        placed
+            .and_then(|at| crate::placed_build(view, data, at, false))
+            .or_else(|| crate::shown_build(&self.kinds, view, data))
     }
 
     fn has_landed(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> bool {
@@ -415,7 +424,18 @@ impl ModelCache {
     /// walks, also for another request it serves first.
     #[must_use]
     pub fn progress(&self, view: &ProjectView, data: DataId) -> Option<Progress> {
-        let key = (data, crate::shown_build(&self.kinds, view, data)?);
+        self.progress_at(view, data, None)
+    }
+
+    /// Like [`Self::progress`], for the foreground model while editing in place.
+    #[must_use]
+    pub fn progress_at(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Progress> {
+        let key = (data, self.foreground(view, data, placed)?);
         let running = self.running();
         // History shows no notice of a live build, which its Stop leaves alone.
         let shows = |run: &Running| !view.is_read_only_copy() || run.asked_by_copy(view);
@@ -996,7 +1016,18 @@ impl ModelCache {
     /// the first time it is asked after each failure.
     #[must_use]
     pub fn take_failure(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
-        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
+        self.take_failure_at(view, data, None)
+    }
+
+    /// Like [`Self::take_failure`], for the foreground model while editing in place.
+    #[must_use]
+    pub fn take_failure_at(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> bool {
+        let Some(build) = self.foreground(view, data, placed) else {
             return false;
         };
         let key = (data, build);

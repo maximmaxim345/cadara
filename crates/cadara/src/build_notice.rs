@@ -26,9 +26,10 @@ impl App {
     /// running of the mesh its view waits for, else of the steps it leaves out. A `shielded`
     /// notice keeps presses from what lies under it, its Stop takes its own either way.
     pub(crate) fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
-        let data = self.tab()?.data;
+        let tab = self.tab()?;
+        let data = tab.data;
         let view = self.shown_view();
-        let Some(progress) = self.model_cache.progress(view, data) else {
+        let Some(progress) = self.model_cache.progress_at(view, data, tab.placed()) else {
             let content = self.mesh_running().or_else(|| self.left_out_notice())?;
             return Some(notice(content, shielded));
         };

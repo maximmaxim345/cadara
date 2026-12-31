@@ -1253,6 +1253,30 @@ fn cancelling_both_previews_restarts_the_replica_once_and_resends_neither() {
 }
 
 #[test]
+fn the_foreground_override_has_its_own_progress_and_failure_notice() {
+    let (f, leg, table) = table_with_an_overridden_leg();
+    let placed = model_cache::Placed {
+        host: table,
+        instance: Uuid::from_u128(1),
+    };
+    let (wire, cache) = remote();
+    let view = f.view();
+    let _ = cache.shown_ready(&view, leg).unwrap();
+    let _ = cache.placed_ready(&view, leg, placed).unwrap();
+    let request = waiting(&wire);
+    assert!(cache.progress(&view, leg).is_none());
+    assert!(cache.progress_at(&view, leg, Some(placed)).is_some());
+
+    wire.restart();
+    assert!(cache.land(request, None));
+
+    assert!(!cache.take_failure(&view, leg));
+    assert!(cache.take_failure_at(&view, leg, Some(placed)));
+    assert!(!cache.take_failure_at(&view, leg, Some(placed)));
+    assert!(cache.progress_at(&view, leg, Some(placed)).is_none());
+}
+
+#[test]
 fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it_changes() {
     let (mut f, _, table) = table_with_an_overridden_leg();
     let (wire, cache) = remote();

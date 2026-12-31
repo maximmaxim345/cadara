@@ -58,7 +58,8 @@ Worker and stopping a build.
 - A build running longer than 0.3 s names itself in a notice at the bottom,
   and from 2 s on offers Stop (`docs/specs/pending-nodes.md`, "Stopping a
   build"). While the mesh of the model it made takes longer than 0.3 s, the
-  notice says "Drawing the new model".
+  notice says "Drawing the new model". While editing in place, progress,
+  Stop and failure notices follow the part with its instance overrides.
 
 Like Fusion 360, an edit recomputes only from the edited feature on.
 

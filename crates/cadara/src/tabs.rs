@@ -104,6 +104,14 @@ impl Tab {
             .unwrap_or((self.document, self.data))
     }
 
+    /// The instance whose overrides the foreground model uses.
+    pub fn placed(&self) -> Option<model_cache::Placed> {
+        self.host.as_ref().map(|host| model_cache::Placed {
+            host: host.at.host,
+            instance: host.at.instance,
+        })
+    }
+
     /// Where the tab's part is edited in place, `None` in its own tab.
     pub fn in_place(&self) -> Option<workspace::InPlace> {
         self.host.as_ref().map(|host| host.at.clone())
