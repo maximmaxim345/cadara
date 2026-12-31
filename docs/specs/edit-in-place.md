@@ -337,7 +337,9 @@ takes the draft with it.
 - Inside a placed assembly every step of the way counts. When the Pedestal is
   removed from the lamp the notice names it, "Pedestal was removed, so editing
   in place ended.", and when its document is deleted, "Pedestal was deleted, so
-  editing in place ended.". When the Pedestal is moved, the part goes along as
+  editing in place ended.". When something else takes its place in the lamp,
+  as after a merge, it reads "Pedestal was replaced, so editing in place
+  ended.". When the Pedestal is moved, the part goes along as
   when its joints move it (section 3.1).
 
 - When Leg 2 is removed while it is edited in place (an Undo of its

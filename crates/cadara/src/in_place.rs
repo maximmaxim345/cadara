@@ -33,7 +33,7 @@ impl App {
         let Ok(place) = Place::of(&view, tab.data, way) else {
             return;
         };
-        let source = place.source;
+        let source = place.source();
         let (Some(document), Some(part)) = (
             view.owner_of(source),
             crate::workspaces::kinds().workspace(&view, &cache, source),
@@ -44,7 +44,7 @@ impl App {
         // is stored, so the Design tree can show why it fails.
         let (placement, camera) = shown_placement(&tab.viewport, way)
             .unwrap_or_else(|| (place.stored, shown_camera(&tab.viewport)));
-        let names = place.names(&view);
+        let (names, sources) = (place.names(&view), place.sources);
         let drafted = crate::workspaces::kinds().has_draft(&view, source);
         self.close_drawer();
         self.with_workspace(WorkspaceState::leave);
@@ -74,6 +74,7 @@ impl App {
             placement,
             camera,
             names,
+            sources,
             drafted,
             explained: std::collections::BTreeSet::new(),
         }));
@@ -294,14 +295,13 @@ impl App {
                 format!("{part} was deleted, so editing in place ended.")
             });
         }
-        let last = placed.len().checked_sub(1)?;
         let (gone, how) = match Place::of(view, host.at.around, &host.at.way) {
-            Ok(place) if place.source == tab.data => return None,
-            Ok(_) => (last, "removed"),
+            // Another assembly in its place may hold an instance with the id of the next one.
+            Ok(place) => (place.replaced(&host.sources)?, "replaced"),
             Err(Gone::Instance(at)) => (at, "removed"),
             Err(Gone::Assembly(at)) => (at, "deleted"),
         };
-        let name = &placed[gone.min(last)];
+        let name = placed.get(gone).or_else(|| placed.last())?;
         Some(format!("{name} was {how}, so editing in place ended."))
     }
 }
@@ -331,7 +331,8 @@ enum Gone {
 /// What the instances of a way lead to, as the project holds them.
 struct Place {
     at: workspace::InPlace,
-    source: project::DataId,
+    /// What each of the instances places, the part last.
+    sources: Vec<project::DataId>,
     /// Where it lies in the outermost assembly by the placements the instances store.
     stored: Isometry3<f64>,
 }
@@ -343,19 +344,38 @@ impl Place {
         around: project::DataId,
         way: &[uuid::Uuid],
     ) -> Result<Self, Gone> {
-        let mut place = None;
+        let mut host = around;
+        let mut sources = Vec::with_capacity(way.len());
         let mut stored = Isometry3::identity();
         for (index, id) in way.iter().enumerate() {
-            let host = place.as_ref().map_or(around, |(_, source)| *source);
+            host = sources.last().copied().unwrap_or(around);
             let assembly = view
                 .open_data_by_id::<assembly_module::AssemblyModule>(host)
                 .ok_or_else(|| Gone::Assembly(index.saturating_sub(1)))?;
             let instance = (assembly.persistent.instance(*id)).ok_or(Gone::Instance(index))?;
             stored *= modeling_module::occurrence::isometry(&instance.placement);
-            place = Some((workspace::InPlace::at(around, way, host), instance.source));
+            sources.push(instance.source);
         }
-        let (at, source) = place.ok_or(Gone::Instance(0))?;
-        Ok(Self { at, source, stored })
+        if sources.is_empty() {
+            return Err(Gone::Instance(0));
+        }
+        let at = workspace::InPlace::at(around, way, host);
+        Ok(Self {
+            at,
+            sources,
+            stored,
+        })
+    }
+
+    /// The part itself.
+    fn source(&self) -> project::DataId {
+        *self.sources.last().expect("checked in `Self::of`")
+    }
+
+    /// The first of the instances that places something else than `before`.
+    fn replaced(&self, before: &[project::DataId]) -> Option<usize> {
+        let mut placed = self.sources.iter().zip(before);
+        placed.position(|(now, before)| now != before)
     }
 
     fn names(&self, view: &project::ProjectView) -> Names {
@@ -372,7 +392,7 @@ impl Place {
         }
         Names {
             placed,
-            part: documents::source_name(view, self.source),
+            part: documents::source_name(view, self.source()),
         }
     }
 }
