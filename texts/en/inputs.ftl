@@ -49,6 +49,14 @@ inputs-hole-references = Pick up to two straight edges to place the hole from.
 # Hint in the Hole dialog after its Extent was set to To face, until the face it ends on is picked.
 inputs-hole-end-face = Pick the face or plane to drill to.
 
+# Notice after a click on a round face while the Hole dialog makes a hexagon or a D shaft, two of its
+# hole types. A D shaft is round with one flat side.
+inputs-hole-pocket-face = Hexagon and D shaft are for flat faces. Pick a flat face, or another type.
+
+# Notice after a click on a face the Hole dialog can't drill into, neither flat nor a cylinder. The
+# point is one the user draws in a sketch.
+inputs-hole-other-face = Hole takes flat faces and cylinders. For another face, sketch a point on a plane and pick that point.
+
 # Hint in the Pattern dialog while it copies steps and none is picked. A step is one entry of the
 # Design tree, such as a hole.
 inputs-pattern-features = Pick a face of each step to copy.

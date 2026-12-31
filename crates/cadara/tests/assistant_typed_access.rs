@@ -15,6 +15,8 @@ pub mod authority;
 mod bodies;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "assistant_typed_access/created.rs"]
+mod created;
 #[path = "assistant_typed_access/datums.rs"]
 mod datums;
 #[path = "assistant_typed_access/explosion_history.rs"]

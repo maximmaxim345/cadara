@@ -52,10 +52,6 @@ fn permitted(change: &Change) -> bool {
                                 ..Sketch::default()
                             }
                 }
-                ModelingOperation::Hole(_)
-                | ModelingOperation::Fillet(_)
-                | ModelingOperation::Chamfer(_)
-                | ModelingOperation::Shell(_) => true,
                 _ => modeling::solid(c),
             },
             // These features accept picks on creation only. A number edit
@@ -135,50 +131,6 @@ fn permitted(change: &Change) -> bool {
 
 pub(in super::super) fn allowed(changes: &[Change]) -> bool {
     (1..=MAX_WRITES).contains(&changes.len()) && changes.iter().all(permitted)
-}
-
-/// Beyond the declared step and name: exactly the asked size and as many picks
-/// as the command names, in one set. Which geometry they mean is checked in
-/// [`profiles`].
-fn matches_picked(edit: &PartEdit, tx: &Part) -> bool {
-    use modeling_module::operation::{
-        chamfer::ChamferTarget, fillet::FilletTarget, ModelingOperation as Feature,
-    };
-    let Part::Create(created) = tx else {
-        return false;
-    };
-    match (edit, &created.operation) {
-        (
-            PartEdit::Fillet {
-                edges, radius_mm, ..
-            },
-            Feature::Fillet(f),
-        ) => {
-            f.radius.to_bits() == radius_mm.to_bits()
-                && f.end.is_none()
-                && f.more_sets.is_empty()
-                && matches!(&f.target, FilletTarget::Edges(refs) if refs.len() == edges.len())
-        }
-        (
-            PartEdit::Chamfer {
-                edges, distance_mm, ..
-            },
-            Feature::Chamfer(f),
-        ) => {
-            f.distance.to_bits() == distance_mm.to_bits()
-                && f.uneven.is_none()
-                && matches!(&f.target, ChamferTarget::Edges(refs) if refs.len() == edges.len())
-        }
-        (
-            PartEdit::Shell {
-                faces,
-                thickness_mm,
-                ..
-            },
-            Feature::Shell(f),
-        ) => f.thickness.to_bits() == (-thickness_mm).to_bits() && f.faces.len() == faces.len(),
-        _ => false,
-    }
 }
 
 // Beyond the declared parameter: its expression as older steps read it and
@@ -296,7 +248,25 @@ fn proven(
             | PartEdit::SetFlatPattern { .. }
             | PartEdit::RenameBody { .. }
             | PartEdit::SetMaterial { .. }
-            | PartEdit::RemoveMaterial { .. } => {
+            | PartEdit::RemoveMaterial { .. }
+            | PartEdit::Hole { .. }
+            | PartEdit::DeleteFace { .. }
+            | PartEdit::OffsetFace { .. }
+            | PartEdit::MoveFace { .. }
+            | PartEdit::Draft { .. }
+            | PartEdit::Thicken { .. }
+            | PartEdit::Split { .. }
+            | PartEdit::Rib { .. }
+            | PartEdit::Coil { .. }
+            | PartEdit::Thread { .. }
+            | PartEdit::Gear { .. }
+            | PartEdit::Lid { .. }
+            | PartEdit::ContourFlange { .. }
+            | PartEdit::Flange { .. }
+            | PartEdit::ConvertToSheet { .. }
+            | PartEdit::Fillet { .. }
+            | PartEdit::Chamfer { .. }
+            | PartEdit::Shell { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }
@@ -305,10 +275,6 @@ fn proven(
             | PartEdit::RenameParameter { .. } => {
                 matches_parameter(view, primary, edit, seed, group)
             }
-            PartEdit::Fillet { .. } | PartEdit::Chamfer { .. } | PartEdit::Shell { .. } => group
-                .iter()
-                .filter_map(Change::transaction::<ModelingModule>)
-                .all(|(_, tx)| matches_picked(edit, tx)),
             // The declaration says everything these write, but for the plane
             // and the size of a hole, which are the planner's word.
             PartEdit::ThroughHole { .. }

@@ -1,7 +1,7 @@
 //! Copy a whole body or the material changed by one earlier feature.
 use super::{
     create_feature, id, problem, profiles, solids, step, whole, wire, BuiltModel, Edit, Error,
-    ModelingOperation, PersistentData, Step, Target, Tx, WorldAxis,
+    ModelingOperation, PersistentData, Step, Target, Tx,
 };
 use design_commands::valid_distance_mm;
 use modeling_module::{
@@ -9,7 +9,7 @@ use modeling_module::{
     expression::{Parameter, Values},
     inputs::ProjectInputs,
     number::Input,
-    operation::pattern::{Pattern, PatternSource},
+    operation::pattern::{Pattern, PatternSource, WorldAxis},
     persistent_data::WalkCache,
     profile::{build_profile, too_busy_for_regions},
     session_data::{Rollback, ShownSession},
@@ -509,7 +509,7 @@ fn source(
     }
 }
 
-const fn axis(direction: wire::Axis) -> WorldAxis {
+pub(super) const fn axis(direction: wire::Axis) -> WorldAxis {
     match direction {
         wire::Axis::X => WorldAxis::X,
         wire::Axis::Y => WorldAxis::Y,

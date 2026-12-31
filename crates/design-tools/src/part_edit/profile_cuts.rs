@@ -207,11 +207,7 @@ struct Checks<'a> {
 impl<'a> Checks<'a> {
     fn new(view: &'a ProjectView, data: DataId, model: &'a BuiltModel) -> Self {
         Self {
-            inputs: Inputs {
-                view,
-                outer: model_cache::outer_parameters(view, data),
-                model,
-            },
+            inputs: Inputs::of(view, data, model),
             cache: WalkCache::default(),
             faces: None,
             profiles: BTreeMap::new(),

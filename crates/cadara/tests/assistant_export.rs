@@ -22,7 +22,7 @@ use model_cache::ModelCache;
 use project::{Change, ChangeBuilder, DocumentId, ModuleRegistry, Project};
 use serde_json::{json, Value};
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 use uuid::Uuid;
@@ -160,7 +160,7 @@ impl Window {
         .unwrap()
     }
 
-    fn pause_sync(&mut self, id: Uuid, handle: Uuid) -> (Sender<()>, Receiver<Completion>) {
+    fn pause_sync(&mut self, id: Uuid, handle: Uuid) -> (Sender<()>, authority::Worker) {
         let Dispatch::Run(work) = self
             .begin(id, "export_file", json!({"handle":handle}))
             .unwrap()

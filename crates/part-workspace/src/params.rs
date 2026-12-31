@@ -1014,16 +1014,16 @@ impl PartWorkspace {
 
     /// The sketch plane on the selected face, when exactly one is selected.
     pub(crate) fn picked_face_sketch_plane(cx: &ViewCx<'_>) -> Option<SketchPlane> {
-        Some(crate::sketch_plane::for_sketch(
-            crate::sketch_plane::face_plane(Self::picked_face_ref(cx)?),
-        ))
+        Some(crate::sketch_plane::for_sketch(SketchPlane::on_face(
+            Self::picked_face_ref(cx)?,
+        )))
     }
 
     /// A `SetPlane(Face)` message when exactly one face is selected.
     #[cfg(debug_driver)]
     pub(crate) fn picked_face_plane(cx: &ViewCx<'_>) -> Option<Message> {
         Some(Message::Draft(DraftMessage::SetPlane(
-            crate::sketch_plane::face_plane(Self::picked_face_ref(cx)?),
+            SketchPlane::on_face(Self::picked_face_ref(cx)?),
         )))
     }
 

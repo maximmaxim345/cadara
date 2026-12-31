@@ -242,14 +242,15 @@ connection's actual access. These requests take no project or grant.
 | --- | --- |
 | `{}` | Catalog version, groups, guide names, tools, page size and access requirements |
 | `{"group":"part"}` | Up to 32 actions. Pass `next_offset` as `offset` with the same group until null |
-| `{"guide":"part"}` | Workflow and the full `operation_schema` for one `part_edit` |
+| `{"guide":"part"}` | Workflow and the `operation_schema` for one `part_edit`. An action of a long guide may only name its inputs, with a `description` that says to ask for it by `action` |
 | `{"guide":"sketch","action":"rectangle"}` | Just the schema for the rectangle edit. Use the edit name, without a group prefix |
 | `{"guide":"sketch","action":"constrain","relation":"tangent"}` | Only the tangent relation and its enclosing edit. In an edit, send a relation object with `"kind":"tangent"` and its two operands |
 | `{"tool":"change_extrude"}` | The same tool definition and input schema as in `tools/list` |
 
-Treat `operation_schema` as one JSON Schema. The guide defines repeated
-parts once under `$defs`, such as the targets under `$defs.target`. Wherever you see `{"$ref":"#/$defs/target"}`,
-supply a UUID or a reference to an earlier output such as `{"ref":"rim"}`.
+Treat `operation_schema` as one JSON Schema. The guide defines what
+repeats once under `$defs`, such as `target` or the picks `faces`.
+Wherever you see `{"$ref":"#/$defs/target"}`, supply a UUID or a
+reference to an earlier output such as `{"ref":"rim"}`.
 Keep `$defs` when validating a single edit. Send names for `op`, `action`
 and `kind`. Numbers and positional arrays cannot select an action.
 
@@ -552,7 +553,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine, split or transform bodies, change picked faces, add ribs, coils, threads, gears, lids and sheet metal, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
 | `assembly` | `assembly_edit` | Place whole documents and again the Parts modeled in the Assembly, move free roots, ground, override parameters, edit the parameters of the Assembly and formulas on its numbers, pattern placements and fill holes, make placed Assemblies flexible and move the joints inside them, join origins or picked geometry, set limits, drive joints, link motion by amounts or gear teeth and make, suggest, copy and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -779,6 +780,14 @@ the app gave one a formula, change it there.
   and a tube uses two.
   The command does not create paths across multiple sketches, guides,
   twists, tapers or partial sweeps.
+- An `extrude` has a `depth_mm` or an `end`: `through` everything, the `next`
+  place its whole profile meets the body, a `face` or a `datum`. A `revolve`
+  turns about a world `axis` or `around` any other one, and `second_angle_deg`
+  also turns it the other way. `more_sets` gives a `fillet` edges with radii of
+  their own. `second` gives a `chamfer` another distance or an angle on the
+  other face of each edge, and `flip` swaps the two. An `extrude` with an
+  `end` takes neither `symmetric` nor `taper_deg`. One to the `next` place
+  keeps the side it landed on, also when another wall grows later.
 - For `combine`, give a target, 1 to 16 distinct tools and `keep_tools`.
   Choose `add`, `subtract` or `intersect`. Use `move` to translate a body
   along the Part axes. To scale up to 16 bodies, choose `origin` for
@@ -788,6 +797,51 @@ the app gave one a formula, change it there.
   same batch, use its alias. When a cut consumes its tools, each one
   must remove material. Moving a tool clear of the target in an earlier
   step can invalidate the cut even if another tool still hits.
+- For `hole`, `place` says where it drills: a `face` with a point of it in
+  Part coordinates (`at_mm`), flat or a cylinder, the center of a round
+  `edge`, which the hole then follows, or up to 64 `points` of one sketch.
+  On a flat face, `from_edges` holds it at a distance from one or two
+  straight edges. `shape` is `round`, `hexagon` or `d_shaft` with its sizes,
+  or `sized` for a metric screw, a heat set insert, a wood screw, a hex nut
+  or a D shaft. The refusal of an unknown size lists the sizes. Only a metric
+  screw takes a `fit`, and `tapped` drills its tap hole and marks its
+  thread. `head` adds a `counterbore` or a `countersink`, whose sizes follow
+  the screw or the diameter when you leave them out. `end` is `through`,
+  `blind`, a `face` or a `datum`. `flip` drills out of the face.
+- `delete_face`, `offset_face`, `move_face`, `draft` and `thicken` take 1 to
+  32 `faces` of any body, also an imported one. `connected` adds the other
+  faces of the hole, pocket or boss the only picked face belongs to when a
+  face is deleted or moved. A `movement` goes `along` the normal of the first
+  face or a `direction`, or it is a `turn` about an `axis`. A draft narrows
+  the body the way its `neutral` plane faces, `flip` the other way.
+- An axis or direction is of kind `origin`, `edge`, `face`, `line` of a
+  sketch or `datum`. A plane is of kind `origin`, `face` or `datum`.
+- `split` cuts up to 16 bodies along a plane or the whole surface of a picked
+  face. `rib` and `contour_flange` take one `curve` of an open sketch chain,
+  which comes along to its ends. `coil` winds a round or square wire, or all
+  closed regions of a sketch, around an axis, and its `rise` is a pitch or a
+  height. `thread` takes round faces, each a rod or a hole, and `form` is a
+  metric `screw`, a `custom` size or a `jar_lid`. `gear` sits on the origin,
+  a face, a round edge or a sketch point, and `form` is `outside`, a `ring`
+  or a `rack`. `lid` covers the hollow body around the `rim`, and `snap_mm`
+  makes it snap in.
+- `flange` bends a wall up at each picked edge of a sheet, on the side of the
+  edge. `convert_to_sheet` makes a hollow body of flat walls a sheet, with
+  `face` the wall that stays in place. Leave `bends` out for the edges that
+  bend best, all others are ripped open.
+- A size you leave out gets the value the dialog starts with.
+- These steps, like `hole`, are the ones their dialogs make from the same
+  picks and numbers, and they are refused in the dialogs' words. Only a coil
+  of a sketch names all its regions where the dialog lists the picked ones,
+  so a region drawn later joins the coil.
+- A `coil` of a sketch has a limit, also after a later change of its turns or
+  its sketch. With one region, the sides of its outline times the turns are at
+  most 400. With 2 to 16 regions, regions times all their sides times turns
+  are at most 120. An outline counts as at least 4 sides, a circle too, and a
+  spline as many as it has points. The sketch has to solve, without projected
+  edges, text or formulas on sketch patterns, since the regions are counted
+  before the build. A larger coil a person made stays, and you can only make
+  it smaller.
 - For `linear_pattern`, `circular_pattern` or `mirror`, pick a `step` in
   the Part. Use `"source":"body"` for separate copies of one whole body.
   Use `"source":"feature"` to repeat material added or cut by an Extrude
@@ -854,6 +908,8 @@ before the batch.
 - Use `geometry` on the Part and give `fillet` or `chamfer` the selected
   `edges`. Give `shell` the `faces` to leave open. Use 1 to 32 distinct
   selections from one snapshot and make this the first edit to the Part.
+  An edit that takes faces and edges needs both from one snapshot, so pass
+  `snapshot` of the first reply to the second query.
 - For `create_joint`, read the Assembly's faces or edges with the direct
   Part placement as the path. Supply one pick per selected side in `picks`.
   Omit a side to use its origin. Use `repick_snap` to change one side.
@@ -904,7 +960,28 @@ Both examples show the `operations` array. The window checks the proposed
 changes in order and rebuilds affected models and drawings before accepting
 one change across all documents. Inspect the aliases, operation results,
 affected documents and diagnostics. Use `inspect` to check the resulting
-geometry. New build errors or broken dimensions prevent delivery. The
+geometry.
+
+Read `no_effect` first. The reply has it only when a new step left its Part
+as it was, such as a hole beside the body, a cut that misses or an added
+block inside another one. Each row gives the `operation` by its zero-based
+index, the `document`, the `step` and the reason as `message`. Such a step
+is saved like any other. Change its inputs or remove it. The rows are about
+the Part as the whole batch leaves it, so a later operation can give a step
+an effect or take it away.
+
+`diagnostics` lists what the affected documents report after the batch. For a
+Part the batch edits, the row of a step has the `message` its dialog shows.
+Its `severity` is `error`, `warning` or, for a step the batch made, `note`:
+something the step did that needs no change, such as a coil that touches no
+body and becomes a separate part. A document that only uses the edited Part
+gets a row without a message, and so do further rows once all messages
+together pass 16 KiB.
+
+New build errors or broken dimensions prevent delivery. When a step of an
+edited Part fails, the refusal is the message of that step, at the
+operation that made or changed it. For any other step the message starts
+with the name of the step. The
 finished model and its placements must still make each swept cut and
 keep neighboring spline points distinct, including the closing pair.
 A repair can leave existing issues. Each missing joint snap counts separately.
@@ -933,11 +1010,14 @@ in total. Keep one job per grant. Repeat a chunk only with identical
 contents. Finalizing starts a background check and commits on success
 unless this was a trial. Read status until the job finishes, then get
 the result. The job expires five minutes after the first chunk. Stopping
-access discards pending work. A lost reply can also mean the change
-already committed. Retry the last write verbatim on the same connection
-or use `snapshot` with `lookup` after reconnecting. A committed receipt
-carries the past `request_id` and `committed_revision`. After another
-edit only the acknowledgement remains. Read again before writing.
+access discards pending work. Cancelling, expiry and stopping access also
+end the build before its next step. One step that is being built, such as a
+large cut, still runs to its end and counts as a running request until then.
+A lost reply can also mean the change already committed. Retry the last
+write verbatim on the same connection or use `snapshot` with `lookup` after
+reconnecting. A committed receipt carries the past `request_id` and
+`committed_revision`. After another edit only the acknowledgement remains.
+Read again before writing.
 
 ### Inspection sections
 

@@ -1,9 +1,15 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod bodies;
+mod coils;
 mod combine_changes;
 mod datum;
+mod dialog;
+mod faces;
 pub(crate) mod field;
 mod flat;
+mod forms;
+mod holes;
+mod outcome;
 mod parameters;
 mod pattern_changes;
 mod patterns;
@@ -11,9 +17,11 @@ mod placements;
 mod profile_cuts;
 pub(crate) mod profiles;
 mod selected;
+mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
+pub use outcome::{complaint, named, without_effect};
 pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
 pub(crate) use pattern_changes::missing_copies;
@@ -25,8 +33,10 @@ pub use placements::{
 pub use profile_cuts::check_profile_result;
 pub(crate) use profile_cuts::missing_regions;
 pub(crate) use selected::picked;
-pub use selected::{check_region_picks, plan_selected};
+pub use selected::{check_region_picks, plan_in, plan_selected};
 pub use sweep::check_sweep_result;
+
+use dialog::{New, Picks};
 
 use super::wire::{
     part_edit::{self as wire, Edit, Field, Mode},
@@ -34,15 +44,16 @@ use super::wire::{
 };
 use modeling_module::{
     expression::{AngleUnit, Expression, LengthUnit, Units},
+    inputs::{NoProject, ProjectInputs},
     number::{Input, Number, Unit},
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
         hole::Hole,
-        pattern::{AxisRef, WorldAxis},
+        pattern::AxisRef,
         revolve::Revolve,
         sketch::{Point2D, Sketch},
     },
-    persistent_data::BuiltModel,
+    persistent_data::{BuiltModel, NextSide},
 };
 use serde_json::{json, Value};
 
@@ -55,13 +66,12 @@ use modeling_module::{
         expressions, extrude,
         folders::{self, MoveRefusal, RowMove},
         hole,
+        inputs::StepSwitch,
         kind::Kind,
         revolve, steps, units, StepDialog, StepTool, Writes,
     },
-    ModelingModule,
 };
 use module::{tool::Write, DataSection};
-use project::{DataId, ProjectView};
 use uuid::Uuid;
 
 pub(super) fn step(part: &PersistentData, id: Uuid) -> Result<&Step, Error> {
@@ -79,6 +89,16 @@ pub(super) fn create(
     name: &str,
     operation: ModelingOperation,
 ) -> Result<Vec<Tx>, Error> {
+    accept(part, &draft(part, id, name, operation)?, id, None)
+}
+
+/// The session with the dialog of a new `operation` open.
+fn draft(
+    part: &PersistentData,
+    id: Uuid,
+    name: &str,
+    operation: ModelingOperation,
+) -> Result<SessionData, Error> {
     if part
         .steps()
         .iter()
@@ -99,11 +119,21 @@ pub(super) fn create(
         };
         session.apply(change);
     }
-    let tool = StepTool::new(part, &session);
+    Ok(session)
+}
+
+/// Accepts the new step `id` open in `session`, which `landed` on that side as a To next extrude.
+fn accept(
+    part: &PersistentData,
+    session: &SessionData,
+    id: Uuid,
+    landed: Option<NextSide>,
+) -> Result<Vec<Tx>, Error> {
+    let tool = StepTool::new(part, session);
     if tool.refusal(&StepDialog::default()).is_some() {
         return Err(Error::Invalid);
     }
-    let writes = tool.accept().into_persistent();
+    let writes = tool.accept_landed(landed).into_persistent();
     if !matches!(&writes[..],[Tx::Create(created)] if created.id==id) {
         return Err(Error::Failed);
     }
@@ -202,13 +232,8 @@ fn profile<'a>(
     Ok(sketch)
 }
 
-fn feature(
-    part: &PersistentData,
-    model: &BuiltModel,
-    edit: &Edit,
-    seed: Uuid,
-    regions: RegionSelection,
-) -> Result<Vec<Tx>, Error> {
+fn feature(new: New, edit: &Edit, regions: RegionSelection) -> Result<Vec<Tx>, Error> {
+    let New { part, model, .. } = new;
     let (name, op) = match edit {
         Edit::Extrude {
             name,
@@ -217,22 +242,32 @@ fn feature(
             depth_mm,
             symmetric,
             taper_deg,
+            end,
             ..
         } => {
+            if end.is_some() && (*symmetric || *taper_deg != 0.) {
+                return Err(problem(texts::untranslated(
+                    "An Extrude with an end goes one way without taper. Leave out symmetric and taper_deg, or give depth_mm in place of end.",
+                )));
+            }
             let mode = mode(*choice);
-            let depth = *depth_mm;
-            let extent = if *symmetric {
-                ExtrudeExtent::Symmetric { depth }
-            } else {
-                ExtrudeExtent::Blind { depth }
-            };
             let mut extrude = Extrude {
                 taper: taper_deg.to_radians(),
                 ..Extrude::default()
             };
             extrude::take_regions(&mut extrude, profile(part, model, sketch)?.0, regions);
-            extrude.set_extent(extent);
+            match (*depth_mm, end) {
+                (Some(depth), None) if *symmetric => {
+                    extrude.set_extent(ExtrudeExtent::Symmetric { depth });
+                }
+                (Some(depth), None) => extrude.set_extent(ExtrudeExtent::Blind { depth }),
+                (None, Some(end)) => end_extrude(new, &mut extrude, end)?,
+                _ => return Err(Error::Invalid),
+            }
             extrude.set_mode(mode, mode == ExtrudeMode::NewBody);
+            if extrude.extent.ends_on_next() {
+                return to_next(new, name, extrude);
+            }
             (name, ModelingOperation::Extrude(extrude))
         }
         Edit::Revolve {
@@ -242,25 +277,36 @@ fn feature(
             axis,
             angle_deg,
             symmetric,
+            around,
+            second_angle_deg,
             ..
         } => {
             let mode = mode(*choice);
-            let axis = AxisRef::World(match axis {
-                wire::Axis::X => WorldAxis::X,
-                wire::Axis::Y => WorldAxis::Y,
-                wire::Axis::Z => WorldAxis::Z,
-            });
             let mut revolve = Revolve {
                 angle: angle_deg.to_radians(),
                 ..Revolve::default()
             };
             revolve::take_regions(&mut revolve, profile(part, model, sketch)?.0, regions);
+            let axis = match (axis, around) {
+                (Some(axis), None) => Some(AxisRef::World(patterns::axis(*axis))),
+                (None, Some(around)) => new.axis(around)?,
+                _ => return Err(Error::Invalid),
+            };
+            let Some(axis) = axis else {
+                return Err(Error::Design(revolve::RevolveInput::Axis.hint().to_owned()));
+            };
             revolve::take_axis(&mut revolve, axis, model);
             revolve.set_mode(mode, mode == ExtrudeMode::NewBody);
             if *symmetric {
                 revolve::set_extent(&mut revolve, revolve::ExtentKind::Symmetric);
             }
-            (name, ModelingOperation::Revolve(revolve))
+            let mut operation = ModelingOperation::Revolve(revolve);
+            if let Some(angle) = second_angle_deg {
+                let two = revolve::RevolveSwitch::Extent(revolve::ExtentKind::TwoSides);
+                StepSwitch::Revolve(two).set(&mut operation);
+                Number::SecondAngle.set(&mut operation, *angle);
+            }
+            (name, operation)
         }
         Edit::ThroughHole {
             name,
@@ -282,7 +328,33 @@ fn feature(
         }
         _ => return Err(Error::Invalid),
     };
-    create_feature(part, seed, name, op)
+    create_feature(part, new.id, name, op)
+}
+
+/// Ends `extrude` at `end` in place of a depth.
+fn end_extrude(new: New, extrude: &mut Extrude, end: &wire::ExtrudeEnd) -> Result<(), Error> {
+    match end {
+        wire::ExtrudeEnd::Through {} => extrude.set_extent(ExtrudeExtent::ThroughAll),
+        wire::ExtrudeEnd::Next { flip } => extrude.set_extent(ExtrudeExtent::to_next(*flip)),
+        wire::ExtrudeEnd::Face { face } => {
+            extrude::end_on_face(extrude, new.picks.shape(face)?);
+        }
+        wire::ExtrudeEnd::Datum { step } => {
+            let datum = id(step)?;
+            new.datum(datum)?;
+            extrude::end_on_datum(extrude, datum);
+        }
+    }
+    Ok(())
+}
+
+/// Like Accept of the dialog, which waits for the build that says which side the step takes.
+fn to_next(new: New, name: &str, extrude: Extrude) -> Result<Vec<Tx>, Error> {
+    let operation = ModelingOperation::Extrude(extrude);
+    let session = draft(new.part, new.id, name, operation)?;
+    let shown = session.shown().draft.ok_or(Error::Failed)?;
+    let built = new.part.build_drafted(shown, new.inputs, None);
+    accept(new.part, &session, new.id, built.next_side(new.id))
 }
 
 fn create_feature(
@@ -499,6 +571,7 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
 }
 
 /// The batch executor validates the final rebuilt Part and all its dependents.
+/// Reads nothing outside `part`. For one of a project use [`plan_in`].
 ///
 /// # Errors
 /// Reject stale or ambiguous targets, malformed units, invalid changes and no-ops.
@@ -513,30 +586,14 @@ pub fn plan(
     if !edit.selections().is_empty() {
         return Err(Error::Invalid);
     }
-    plan_with_regions(part, model, edit, seed, RegionSelection::All)
-}
-
-/// The same for the Part `data` of `view`, also for an edit that takes something from the project
-/// around it, such as a material.
-///
-/// # Errors
-/// Returns why the edit can not be made.
-pub fn plan_in(
-    view: &ProjectView,
-    data: DataId,
-    model: &BuiltModel,
-    edit: &Edit,
-    seed: Uuid,
-) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    let part = view
-        .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?
-        .persistent;
-    if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
-        let library = materials::library_in(view).and_then(|id| materials::library(view, id));
-        return checked(part, model, bodies::assign(part, model, library, edit)?);
-    }
-    plan(part, model, edit, seed)
+    plan_with(
+        part,
+        model,
+        edit,
+        seed,
+        RegionSelection::All,
+        (Picks::default(), &NoProject),
+    )
 }
 
 /// The writes of one edit with its object and reply, once they keep to what a Part may hold.
@@ -556,20 +613,28 @@ fn checked(
     Ok((writes, id, result))
 }
 
-fn plan_with_regions(
+fn plan_with(
     part: &PersistentData,
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
     regions: RegionSelection,
+    (picks, inputs): (Picks, &dyn ProjectInputs),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
     let mut report = None;
+    let new = New {
+        part,
+        model,
+        id: seed,
+        picks,
+        inputs,
+    };
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
-            (seed, feature(part, model, edit, seed, regions)?)
+            (seed, feature(new, edit, regions)?)
         }
         Edit::Sweep { .. } => (seed, sweep::create(part, model, edit, seed)?),
         Edit::LinearPattern { .. } | Edit::CircularPattern { .. } | Edit::Mirror { .. } => {
@@ -577,6 +642,21 @@ fn plan_with_regions(
         }
         Edit::Loft { .. } | Edit::Combine { .. } | Edit::Move { .. } | Edit::Scale { .. } => {
             (seed, solids::create(part, model, edit, seed)?)
+        }
+        Edit::Hole { .. } => (seed, holes::create(new, edit)?),
+        Edit::DeleteFace { .. }
+        | Edit::OffsetFace { .. }
+        | Edit::MoveFace { .. }
+        | Edit::Draft { .. }
+        | Edit::Thicken { .. } => (seed, faces::create(new, edit)?),
+        Edit::Split { .. }
+        | Edit::Rib { .. }
+        | Edit::Coil { .. }
+        | Edit::Thread { .. }
+        | Edit::Gear { .. }
+        | Edit::Lid { .. } => (seed, forms::create(new, edit)?),
+        Edit::ContourFlange { .. } | Edit::Flange { .. } | Edit::ConvertToSheet { .. } => {
+            (seed, sheets::create(new, edit)?)
         }
         Edit::Number {
             step, field, unit, ..

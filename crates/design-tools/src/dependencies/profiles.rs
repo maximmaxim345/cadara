@@ -1,7 +1,7 @@
 //! An earlier edit can move a cut or a fit point after its immediate build.
 //! Compare the result of the complete batch in each effective placement.
 use super::{
-    AssemblyModule, BuiltModel, DataId, Issue, ModelingModule, PlanError, ProjectView, Uuid,
+    text, AssemblyModule, BuiltModel, DataId, Issue, ModelingModule, PlanError, ProjectView, Uuid,
     MAX_DIAGNOSTICS,
 };
 use assembly_module::assembly::Instance;
@@ -28,8 +28,14 @@ impl Source<'_> {
             Issue {
                 summary: json!({"severity":"error", "kind":kind, "step":step}),
                 evidence: detail,
+                message: None,
             }
         }
+    }
+
+    /// What the model says, which stays private for a placed source.
+    fn says(&self, message: &str) -> Option<String> {
+        self.instance.is_none().then(|| text(message))
     }
 
     // Several placements may use the same effective dimensions. Run the
@@ -92,14 +98,19 @@ impl Source<'_> {
                     } else {
                         &warning.message
                     };
-                    issues.push(self.issue("sweep", warning.step, json!(detail)));
+                    let issue = self.issue("sweep", warning.step, json!(detail));
+                    issues.push(issue.saying(self.says(&warning.message)));
                 }
                 // The same warning text can describe a different repaired
                 // outline. Its proposed acceptance records the new keys.
-                Some(profile) => issues.push(self.issue(profile, warning.step, json!(warning))),
-                None if self.instance.is_none() => issues.push(Issue::visible(
-                    json!({"severity":"warning","step":warning.step}),
-                )),
+                Some(profile) => {
+                    let issue = self.issue(profile, warning.step, json!(warning));
+                    issues.push(issue.saying(self.says(&warning.message)));
+                }
+                None if self.instance.is_none() => {
+                    let summary = json!({"severity":"warning","step":warning.step});
+                    issues.push(Issue::visible(summary).saying(self.says(&warning.message)));
+                }
                 None => {}
             }
         }

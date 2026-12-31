@@ -618,6 +618,21 @@ pub fn run() -> Bench {
         json!({"action":"through_hole","name":"Bore","plane":"xy","centers_mm":[[5.5,0.5]],"diameter_mm":0.2}),
     );
 
+    let doc = next(b);
+    let top = [5.5, 0.5, 1.];
+    let [face] = b.near(doc, [(SubshapeKind::Face, top)]);
+    edit(
+        b,
+        doc,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":face,"at_mm":top},
+            "shape":{"kind":"round","diameter_mm":0.2},"end":{"kind":"blind","depth_mm":0.3}}),
+    );
+
+    faces(b);
+    forms(b);
+    sheets(b);
+    options(b);
+
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
         ("chamfer", SubshapeKind::Edge, "edges", "distance_mm"),
@@ -655,6 +670,244 @@ pub fn run() -> Bench {
     timeline(b, doc, block);
     parameters(b, doc);
     bench
+}
+
+/// The commands that change picked faces, each on a cube of its own.
+fn faces(b: &mut Bench) {
+    let (side, top) = ([6., 0.5, 0.5], [5.5, 0.5, 1.]);
+    for (at, inputs) in [
+        (top, json!({"action":"offset_face","offset_mm":0.2})),
+        (
+            side,
+            json!({"action":"move_face","movement":{"kind":"along","distance_mm":0.2,
+                "direction":{"kind":"origin","axis":"x"}}}),
+        ),
+        (
+            side,
+            json!({"action":"draft","neutral":{"kind":"origin","plane":"xy"},"angle_deg":5}),
+        ),
+        (
+            top,
+            json!({"action":"thicken","mode":"new_body","thickness_mm":0.1}),
+        ),
+    ] {
+        let doc = next(b);
+        let mut edit = inputs;
+        edit["name"] = json!("Change");
+        edit["faces"] = json!(b.near(doc, [(SubshapeKind::Face, at)]));
+        b.run("part_edit", doc, edit);
+    }
+
+    let doc = next(b);
+    let [face] = b.near(doc, [(SubshapeKind::Face, top)]);
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":face,"at_mm":top},
+            "shape":{"kind":"round","diameter_mm":0.2},"end":{"kind":"through"}}),
+    );
+    let wall = b.near(doc, [(SubshapeKind::Face, [5.5, 0.5, 0.5])]);
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"delete_face","name":"Close","faces":wall}),
+    );
+}
+
+/// A block around a point of the plane.
+fn plate(b: &mut Bench, doc: DocumentId, mode: &str, at: [f64; 2], size: [f64; 3]) -> Uuid {
+    let sketch = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"create","name":"Outline","plane":"xy"}),
+    );
+    b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"rectangle","sketch":sketch,"anchor":"center","xy_mm":at,"width_mm":size[0],"height_mm":size[1]}),
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"extrude","name":"Plate","sketch":sketch,"mode":mode,"depth_mm":size[2]}),
+    )
+}
+
+/// A plate with a room open at its top.
+fn tray(b: &mut Bench, doc: DocumentId, size: [f64; 3], wall: f64) {
+    plate(b, doc, "new_body", [20., 20.], size);
+    let top = b.near(doc, [(SubshapeKind::Face, [20., 20., size[2]])]);
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"shell","name":"Room","faces":top,"thickness_mm":wall}),
+    );
+}
+
+/// A sketch with one line, and the line.
+fn stroke(b: &mut Bench, doc: DocumentId, offset: f64, ends: [[f64; 2]; 2]) -> [Uuid; 2] {
+    let sketch = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"create","name":"Stroke","plane":"xy","offset_mm":offset}),
+    );
+    let [start, end] = ends.map(|at| {
+        b.run(
+            "sketch_edit",
+            doc,
+            json!({"action":"point","sketch":sketch,"xy_mm":at}),
+        )
+    });
+    let line = b.run(
+        "sketch_edit",
+        doc,
+        json!({"action":"line","sketch":sketch,"start":start,"end":end}),
+    );
+    [sketch, line]
+}
+
+/// The commands for steps with a form of their own.
+fn forms(b: &mut Bench) {
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+    let doc = next(b);
+    let block = body(b, doc, [0., 0.]);
+    edit(
+        b,
+        doc,
+        json!({"action":"split","name":"Halves","body_steps":[block],"by":{"kind":"origin","plane":"yz"}}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [25., 1.], [10., 2., 3.]);
+    plate(b, doc, "add", [21., 5.], [2., 10., 3.]);
+    let [sketch, line] = stroke(b, doc, 1.5, [[24., 7.], [27., 4.]]);
+    edit(
+        b,
+        doc,
+        json!({"action":"rib","name":"Web","sketch":sketch,"curve":line,"thickness_mm":1}),
+    );
+
+    let doc = next(b);
+    edit(
+        b,
+        doc,
+        json!({"action":"coil","name":"Spring","mode":"new_body","axis":{"kind":"origin","axis":"z"},
+            "section":{"kind":"circle","diameter_mm":1,"coil_diameter_mm":8},"revolutions":2,
+            "rise":{"kind":"pitch","pitch_mm":3}}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [20., 20., 10.]);
+    let top = [20., 20., 10.];
+    let [face] = b.near(doc, [(SubshapeKind::Face, top)]);
+    edit(
+        b,
+        doc,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":face,"at_mm":top},
+            "shape":{"kind":"round","diameter_mm":8},"end":{"kind":"through"}}),
+    );
+    let wall = b.near(doc, [(SubshapeKind::Face, [20., 20., 5.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"thread","name":"Turns","faces":wall}),
+    );
+
+    let doc = next(b);
+    edit(
+        b,
+        doc,
+        json!({"action":"gear","name":"Wheel","new_body":true,"center":{"kind":"origin"},
+            "form":{"kind":"outside"},"teeth":10,"module_mm":1,"width_mm":2}),
+    );
+
+    let doc = next(b);
+    tray(b, doc, [40., 30., 20.], 3.);
+    let [rim] = b.near(doc, [(SubshapeKind::Face, [20., 20., 20.])]);
+    edit(b, doc, json!({"action":"lid","name":"Cover","rim":rim}));
+}
+
+/// The sheet metal commands.
+fn sheets(b: &mut Bench) {
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+    let doc = next(b);
+    let [sketch, line] = stroke(b, doc, 0., [[20., 20.], [50., 20.]]);
+    edit(
+        b,
+        doc,
+        json!({"action":"contour_flange","name":"Strip","mode":"new_body","sketch":sketch,"curve":line,"width_mm":20}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [40., 25., 2.]);
+    let edges = b.near(doc, [(SubshapeKind::Edge, [20., 7.5, 2.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"flange","name":"Wall","edges":edges,"length_mm":10}),
+    );
+
+    let doc = next(b);
+    tray(b, doc, [40., 25., 10.], 0.5);
+    let [face] = b.near(doc, [(SubshapeKind::Face, [20., 7.5, 5.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"convert_to_sheet","name":"Sheet","face":face}),
+    );
+}
+
+/// What Extrude, Revolve, Fillet and Chamfer take besides one size.
+fn options(b: &mut Bench) {
+    let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [20., 20., 10.]);
+    let slot = profile(b, doc, 0., [20., 20.], 4.);
+    edit(
+        b,
+        doc,
+        json!({"action":"extrude","name":"Slot","sketch":slot,"mode":"subtract","end":{"kind":"through"}}),
+    );
+    let post = profile(b, doc, 0., [40., 20.], 4.);
+    let [top] = b.near(doc, [(SubshapeKind::Face, [20., 20., 10.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"extrude","name":"Post","sketch":post,"mode":"new_body","end":{"kind":"face","face":top}}),
+    );
+
+    let doc = next(b);
+    let [sketch, line] = stroke(b, doc, 0., [[0., 0.], [0., 30.]]);
+    let turned = profile(b, doc, 0., [20., 20.], 4.);
+    edit(
+        b,
+        doc,
+        json!({"action":"revolve","name":"Bend","sketch":turned,"mode":"new_body","angle_deg":90,
+            "second_angle_deg":45,"around":{"kind":"line","sketch":sketch,"line":line}}),
+    );
+
+    let doc = next(b);
+    plate(b, doc, "new_body", [20., 20.], [20., 20., 10.]);
+    let [front, back] = b.near(
+        doc,
+        [
+            (SubshapeKind::Edge, [20., 10., 10.]),
+            (SubshapeKind::Edge, [20., 30., 10.]),
+        ],
+    );
+    edit(
+        b,
+        doc,
+        json!({"action":"fillet","name":"Rims","edges":[front],"radius_mm":1,
+            "more_sets":[{"edges":[back],"radius_mm":2}]}),
+    );
+    let [side] = b.near(doc, [(SubshapeKind::Edge, [10., 20., 0.])]);
+    edit(
+        b,
+        doc,
+        json!({"action":"chamfer","name":"Foot","edges":[side],"distance_mm":1,
+            "second":{"kind":"angle","angle_deg":30},"flip":true}),
+    );
 }
 
 fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {

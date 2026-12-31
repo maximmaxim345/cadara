@@ -2118,6 +2118,71 @@ mod extrude {
         assert_eq!(literal_depth(&target.saved(&f.project)), Some(5.));
     }
 
+    /// A job that is cancelled or runs out of time stops its build, one a client waits for doesn't.
+    #[test]
+    fn the_build_of_an_abandoned_job_stops() {
+        #[derive(PartialEq, Debug)]
+        enum End {
+            Waits,
+            Cancelled,
+            Expired,
+            Gone,
+        }
+        for end in [End::Waits, End::Cancelled, End::Expired, End::Gone] {
+            let mut f = Fixture::new();
+            let target = TargetStep::add(&mut f, "Plate");
+            target.make_literal(&mut f, 5.);
+            let mut auth = Authority::default();
+            let writer = f.admit(&mut auth, "A", Role::Main);
+            let read = f.read(&mut auth, writer);
+            let request = Uuid::new_v4();
+            let operations = json!([{"op":"change_extrude","document":target.document,"step":target.step,"distance_mm":7}]);
+            let chunk = json!({"revision":read["revision"],"request_id":request,"index":0,"operations":operations});
+            let staged = f.invoke(&mut auth, writer, "stage_chunk", chunk).unwrap();
+            let job = &staged["result"]["job"];
+            let call = Call::parse("finalize_batch", json!({"grant":read["grant"],"revision":read["revision"],"request_id":request,"job":job,"chunks":1})).unwrap();
+            let id: Uuid = serde_json::from_value(job.clone()).unwrap();
+
+            let (go, wait) = std::sync::mpsc::channel::<()>();
+            let (tell, built) = std::sync::mpsc::channel();
+            let document = project::DocumentId::from_uuid(target.document);
+            let worker = f
+                .work(&mut auth, writer, call)
+                .spawn(
+                    cache(),
+                    LengthUnit::default(),
+                    move |project, _, cache, _| {
+                        wait.recv().unwrap();
+                        let view = Arc::new(project.create_view(&modules::registry()).unwrap());
+                        let data = view.open_document(document).unwrap().primary();
+                        tell.send(cache.built(&view, data).is_ok()).unwrap();
+                        Err(Error::Failed)
+                    },
+                )
+                .unwrap();
+            auth.background.push((writer, id, worker));
+            match end {
+                End::Waits | End::Gone => {}
+                End::Cancelled => {
+                    f.invoke(&mut auth, writer, "cancel_job", json!({"job":job}))
+                        .unwrap();
+                }
+                End::Expired => {
+                    let late = std::time::Instant::now() + std::time::Duration::from_secs(300);
+                    auth.retain(|_, grant| {
+                        grant.unwrap().expire_job(late);
+                        true
+                    });
+                }
+            }
+            auth.drop_abandoned(|_| end != End::Gone);
+            let waits = end == End::Waits;
+            assert_eq!(auth.background.len(), usize::from(waits), "{end:?}");
+            go.send(()).unwrap();
+            assert_eq!(built.recv().unwrap(), waits, "{end:?}");
+        }
+    }
+
     #[test]
     fn staged_cancellation_and_oversize_never_apply() {
         let mut f = Fixture::new();

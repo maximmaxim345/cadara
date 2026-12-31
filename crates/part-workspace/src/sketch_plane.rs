@@ -11,7 +11,6 @@ use modeling_module::operation::point::PointRef;
 use modeling_module::operation::sketch::{Plane, PlaneFrame, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::SessionChange;
-use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
 use modeling_workspace::viewport::shared::Shared;
@@ -24,15 +23,6 @@ pub enum PlanePick {
     First,
     /// The sketch keeps its plane until another one is picked.
     Change,
-}
-
-/// A sketch plane on a planar model face, its origin at the face centroid.
-pub fn face_plane(reference: TopoRef) -> SketchPlane {
-    let origin_hint = reference.fingerprint.centroid;
-    SketchPlane::Face {
-        reference: Box::new(reference),
-        frame_hint: PlaneFrame::new(origin_hint, [1.0, 0.0, 0.0]),
-    }
 }
 
 /// `plane` as a sketch takes it: on a face, its origin is the world origin projected onto the face.
@@ -132,7 +122,7 @@ impl PartWorkspace {
             PlaneCandidate::Datum(id) => SketchPlane::Datum(id),
             PlaneCandidate::Face(face) => {
                 let face = face.reference();
-                face_plane(self.place_pick(&cx.read(), &face).unwrap_or(face))
+                SketchPlane::on_face(self.place_pick(&cx.read(), &face).unwrap_or(face))
             }
         };
         if let Some(field) = self.active_field.filter(|f| {
@@ -191,13 +181,7 @@ impl PartWorkspace {
         }
         let field = self.active_field.unwrap_or(PickField::Plane);
         if field.mode_is_axis() {
-            let model = Self::model_in_view(&cx.read());
-            let axis = model.datum_axes.iter().any(|(id, _)| *id == datum);
-            let reference = if axis {
-                AxisRef::DatumAxis(datum)
-            } else {
-                AxisRef::Datum(datum)
-            };
+            let reference = Self::model_in_view(&cx.read()).datum_axis(datum);
             self.set_axis_field(cx, field, reference);
         } else if field.mode_is_points() {
             cx.viewport

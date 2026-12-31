@@ -1,5 +1,7 @@
 //! Reconstruct derived body identities and solver writes on the same intermediate
 //! model. A step ID alone does not identify a piece or a sketch correction.
+#[path = "steps.rs"]
+mod steps;
 use super::super::PlacedSource;
 use super::{
     AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
@@ -280,14 +282,17 @@ fn sweep(c: &Create, sweep: &Sweep) -> bool {
         && sweep.profile_sketch != c.id
 }
 
+fn named(c: &Create) -> bool {
+    c.name.len() <= MAX_TEXT_BYTES
+        && !c.name.trim().is_empty()
+        && !c.name.chars().any(char::is_control)
+        && desktop_mcp::policy::text(&c.name) == c.name
+}
+
 // Region references are checked against the sketch as it stood at this
 // point in History by permissions::profiles, after earlier writes replay.
 fn profile(c: &Create) -> bool {
-    if c.name.len() > MAX_TEXT_BYTES
-        || c.name.trim().is_empty()
-        || c.name.chars().any(char::is_control)
-        || desktop_mcp::policy::text(&c.name) != c.name
-    {
+    if !named(c) {
         return false;
     }
     let source = |sketch: Uuid, regions: &RegionSelection| {
@@ -298,6 +303,7 @@ fn profile(c: &Create) -> bool {
                 RegionSelection::Regions(picks) => (1..=MAX_PICKS).contains(&picks.len()),
             }
     };
+    let turn = |angle: f64| (0.001_f64.to_radians()..=std::f64::consts::TAU).contains(&angle.abs());
     match &c.operation {
         Feature::Extrude(e) => {
             source(e.sketch_id, &e.regions)
@@ -306,21 +312,34 @@ fn profile(c: &Create) -> bool {
                 && e.faces.is_empty()
                 && e.faces_oriented
                 && e.ends_on_plane
-                && match e.extent {
+                && match &e.extent {
                     ExtrudeExtent::Blind { depth } => {
                         valid_distance_mm(depth.abs())
                             && Number::Taper.accepts(e.taper.to_degrees())
                     }
-                    ExtrudeExtent::Symmetric { depth } => valid_distance_mm(depth) && e.taper == 0.,
-                    _ => false,
+                    ExtrudeExtent::Symmetric { depth } => {
+                        valid_distance_mm(*depth) && e.taper == 0.
+                    }
+                    ExtrudeExtent::ThroughAll
+                    | ExtrudeExtent::UpToNext
+                    | ExtrudeExtent::UpToNextBackward
+                    | ExtrudeExtent::UpToFace(_) => e.taper == 0.,
+                    ExtrudeExtent::UpToDatum(step) => e.taper == 0. && steps::other(c, *step),
+                    ExtrudeExtent::TwoSides { .. } => false,
                 }
         }
         Feature::Revolve(r) => {
             source(r.sketch_id, &r.regions)
-                && r.axis.as_ref().is_some_and(world)
+                && steps::axis(c, r.axis.as_ref())
+                && r.axis
+                    .as_ref()
+                    .is_some_and(|axis| *axis == Axis::picked(axis.reference.clone()))
                 && r.owns_faces == (r.mode == ExtrudeMode::NewBody)
-                && matches!(r.extent, RevolveExtent::OneSide | RevolveExtent::Symmetric)
-                && (0.001_f64.to_radians()..=std::f64::consts::TAU).contains(&r.angle.abs())
+                && match r.extent {
+                    RevolveExtent::OneSide | RevolveExtent::Symmetric => true,
+                    RevolveExtent::TwoSides { second_angle } => turn(second_angle),
+                }
+                && turn(r.angle)
         }
         _ => false,
     }
@@ -342,6 +361,12 @@ pub(super) fn solid(c: &Create) -> bool {
                     | Feature::Loft(_)
                     | Feature::Pattern(_)
                     | Feature::Sweep(_)
+                    | Feature::Thicken(_)
+                    | Feature::Split(_)
+                    | Feature::Coil(_)
+                    | Feature::Gear(_)
+                    | Feature::Lid(_)
+                    | Feature::ContourFlange(_)
             )
     {
         return false;
@@ -391,7 +416,7 @@ pub(super) fn solid(c: &Create) -> bool {
                 && s.factor.to_bits() != 1f64.to_bits()
         }
         Feature::Datum(d) => datum::missing(d).is_none(),
-        _ => false,
+        _ => steps::added(c),
     }
 }
 
@@ -410,39 +435,22 @@ pub(super) fn matches(
         return false;
     };
     let view = Arc::new(view.clone());
-    let Ok(model) = cache.built(&view, primary) else {
-        return false;
-    };
     let expected = match op {
         // Recreate even the omitted selection. No other command may turn
         // All into a subset or substitute a different valid pick or probe.
-        Operation::PartEdit {
-            document,
-            edit:
-                edit @ (PartEdit::Extrude { .. }
-                | PartEdit::Revolve { .. }
-                | PartEdit::Datum { .. }
-                | PartEdit::EditDatum { .. }
-                | PartEdit::SetFlatPattern { .. }),
-            ..
-        } => {
-            if edit.selections().is_empty() {
-                design_tools::part_edit::plan(part.persistent, &model, edit, seed)
-            } else {
-                design_tools::part_edit::plan_selected(&view, cache, *document, edit, seed, keys)
-            }
-        }
         // Even editing a single number of a pattern writes back its entire
         // definition, including the source, axis and optional second row.
-        Operation::PartEdit { edit, .. } => {
-            design_tools::part_edit::plan_in(&view, primary, &model, edit, seed)
+        Operation::PartEdit { document, edit, .. } => {
+            design_tools::part_edit::plan_in(&view, cache, *document, edit, seed, keys)
         }
-        Operation::SketchEdit { document, edit, .. } => {
-            if edit.selections().is_empty() {
-                design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
-            } else {
-                design_tools::sketch_edit::plan_selected(&view, cache, *document, edit, seed, keys)
-            }
+        Operation::SketchEdit { document, edit, .. } if !edit.selections().is_empty() => {
+            design_tools::sketch_edit::plan_selected(&view, cache, *document, edit, seed, keys)
+        }
+        Operation::SketchEdit { edit, .. } => {
+            let Ok(model) = cache.built(&view, primary) else {
+                return false;
+            };
+            design_tools::sketch_edit::plan(part.persistent, &model, edit, seed)
         }
         _ => return false,
     };

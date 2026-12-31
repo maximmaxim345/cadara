@@ -5,10 +5,12 @@
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::{part_edit::Edit, sketch_edit};
 use design_tools::{part_edit, sketch_edit as sketch_planner, PlanError};
+use model_cache::ModelCache;
 use modeling_module::expression::Expression;
 use modeling_module::persistent_data::{ModelingTransaction as T, PersistentData, Reorder};
 use modeling_module::ModelingModule;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 const NEW: Uuid = Uuid::from_u128(1);
@@ -114,7 +116,11 @@ fn made(part: &mut WorkspaceHarness, act: impl FnOnce(&mut WorkspaceHarness)) ->
 /// What the command `edit` writes to the part as it is, a new row or folder with the id `new`.
 fn planned(part: &WorkspaceHarness, edit: Value, new: Uuid) -> Result<Vec<T>, PlanError> {
     let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
-    let planned = part_edit::plan_in(part.view(), part.data(), &part.built(), &edit, new);
+    let view = part.view();
+    let document = view.owner_of(part.data()).expect("the part is open");
+    let cache = ModelCache::new(modules::kinds());
+    let (document, keys) = (document.uuid(), BTreeMap::new());
+    let planned = part_edit::plan_in(view, &cache, document, &edit, new, &keys);
     planned.map(|(writes, _, _)| writes)
 }
 

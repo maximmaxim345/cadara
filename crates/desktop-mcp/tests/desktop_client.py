@@ -775,6 +775,170 @@ async def datum_workflow(call, doc):
     print("datum_workflow passed. Placed planes, an axis and a point, moved them and refused a stale pick.")
 
 
+async def step_commands(call, doc):
+    """Add each step to the same 40 x 25 x 12 mm Bracket, check its volume and remove it."""
+    top, side = [20, 12.5, 12], [40, 12.5, 6]
+
+    def tan(degrees):
+        return math.tan(math.radians(degrees))
+
+    async def add(action, fields):
+        page = await call("geometry", document=doc, query="faces")
+        edges = await call("geometry", document=doc, query="edges", snapshot=page["snapshot"])
+
+        def near(rows):
+            def pick(center):
+                found, = [r["selection"] for r in rows["result"]["items"]
+                          if math.dist(r["centroid_mm"], center) < 1e-6]
+                return found
+            return pick
+
+        edit = dict(action=action, name="Step", **fields(near(page), near(edges)))
+        result = await call("batch", revision=page["revision"], operations=[
+            dict(op="part_edit", document=doc, edit=edit)])
+        return result["result"]["operations"][0]["object"]
+
+    async def check(action, expected):
+        size = await call("inspect", document=doc, section="geometry")
+        volume = sum(r["volume_mm3"] for r in size["result"]["items"])
+        assert math.isclose(volume, expected, rel_tol=1e-6), (action, volume, expected)
+        assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
+        return size["revision"]
+
+    async def edit_step(revision, *edits):
+        await call("batch", revision=revision, operations=[
+            dict(op="part_edit", document=doc, edit=edit) for edit in edits])
+
+    # The inputs of a step, the volume it leaves, and a number of it with the volume that leaves.
+    cases = [
+        ("offset_face", lambda face, edge: dict(faces=[face(top)], offset_mm=3), 15000,
+         ("offset", "mm", -2, 10000)),
+        ("move_face", lambda face, edge: dict(faces=[face(side)], movement=dict(
+            kind="along", distance_mm=5, direction=dict(kind="origin", axis="x"))), 13500,
+         ("travel", "mm", -4, 10800)),
+        ("draft", lambda face, edge: dict(
+            faces=[face(side)], neutral=dict(kind="origin", plane="xy"), angle_deg=5),
+         12000 - 1800 * tan(5), ("draft_angle", "deg", 10, 12000 - 1800 * tan(10))),
+        ("thicken", lambda face, edge: dict(faces=[face(top)], mode="new_body", thickness_mm=2),
+         14000, ("thickness", "mm", 1, 13000)),
+    ]
+    for action, fields, expected, (field, unit, value, changed) in cases:
+        step = await add(action, fields)
+        revision = await check(action, expected)
+        await edit_step(revision, dict(
+            action="number", step=step, field=field, unit=unit, value=value))
+        revision = await check(action, changed)
+        await edit_step(revision, dict(action="remove", step=step))
+
+    async def rebuild(*edits):
+        page = await call("inspect", document=doc, section="steps")
+        result = await call("batch", revision=page["revision"], operations=[
+            dict(op=op, document=doc, edit=edit, **({"as": alias} if alias else {}))
+            for op, alias, edit in edits])
+        # Creating a sketch reports just the sketch.
+        return [row.get("object", row.get("sketch")) for row in result["result"]["operations"]]
+
+    def sketch(action, alias=None, **fields):
+        return "sketch_edit", alias, dict(action=action, **fields)
+
+    def part(action, alias=None, **fields):
+        return "part_edit", alias, dict(action=action, name="Step", **fields)
+
+    async def total():
+        size = await call("inspect", document=doc, section="geometry")
+        assert not (await call("inspect", document=doc, section="issues"))["result"]["items"]
+        return sum(r["volume_mm3"] for r in size["result"]["items"])
+
+    async def drop(*steps):
+        await rebuild(*[("part_edit", None, dict(action="remove", step=step)) for step in steps])
+        assert math.isclose(await total(), 12000, rel_tol=1e-9)
+
+    def about(volume, expected, tolerance):
+        assert abs(volume - expected) <= tolerance * expected, (volume, expected)
+
+    around_z = dict(kind="origin", axis="z")
+    bore = await add("hole", lambda face, edge: dict(
+        place=dict(kind="face", face=face(top), at_mm=[10, 10, 12], from_edges=[
+            dict(edge=edge([0, 12.5, 12]), distance_mm=8)]),
+        shape=dict(kind="round", diameter_mm=6), end=dict(kind="through")))
+    await check("hole", 12000 - math.pi * 9 * 12)
+    turns = await add("thread", lambda face, edge: dict(faces=[face([8, 10, 6])]))
+    assert await total() != 12000 - math.pi * 9 * 12
+    await rebuild(("part_edit", None, dict(action="remove", step=turns)))
+    closed = await add("delete_face", lambda face, edge: dict(faces=[face([8, 10, 6])]))
+    await check("delete_face", 12000)
+    await drop(closed, bore)
+
+    # A wire of 1 mm wound twice around 20 mm, and a gear with 20 teeth of module 1.
+    spring, = await rebuild(part("coil", mode="new_body", axis=around_z, revolutions=2,
+                                 section=dict(kind="circle", diameter_mm=1, coil_diameter_mm=20),
+                                 rise=dict(kind="pitch", pitch_mm=3)))
+    about(await total() - 12000, 2 * math.hypot(20 * math.pi, 3) * math.pi / 4, 0.02)
+    await drop(spring)
+    wheel, = await rebuild(part("gear", new_body=True, center=dict(kind="origin"),
+                                form=dict(kind="outside"), teeth=20, module_mm=1, width_mm=5))
+    about(await total() - 12000, math.pi * 100 * 5, 0.1)
+    await drop(wheel)
+
+    # A plate on the origin, cut in half.
+    made = await rebuild(
+        sketch("create", "outline", name="Outline", plane="xy"),
+        sketch("rectangle", sketch=dict(ref="outline"), anchor="center", xy_mm=[0, -40],
+               width_mm=20, height_mm=10),
+        part("extrude", "plate", sketch=dict(ref="outline"), mode="new_body", depth_mm=4),
+        part("split", body_steps=[dict(ref="plate")], by=dict(kind="origin", plane="yz")))
+    size = await call("inspect", document=doc, section="geometry")
+    assert sum(r["bodies"] for r in size["result"]["items"]) == 3
+    await drop(made[3], made[2], made[0])
+
+    def line(plane, start, end):
+        return [sketch("create", "stroke", name="Stroke", plane=plane),
+                sketch("point", "start", sketch=dict(ref="stroke"), xy_mm=start),
+                sketch("point", "end", sketch=dict(ref="stroke"), xy_mm=end),
+                sketch("line", "line", sketch=dict(ref="stroke"), start=dict(ref="start"),
+                       end=dict(ref="end"))]
+
+    chain = dict(sketch=dict(ref="stroke"), curve=dict(ref="line"))
+    made = await rebuild(*line("xy", [0, -60], [30, -60]), part(
+        "contour_flange", mode="new_body", width_mm=20, thickness_mm=2, bend_radius_mm=2, **chain))
+    about(await total() - 12000, 1200, 1e-6)
+    await drop(made[4], made[0])
+
+    # A wall 20 mm high on the back edge of the top, and a rib across their corner.
+    made = await rebuild(
+        sketch("create", "wall", name="Wall", plane="yz"),
+        sketch("rectangle", sketch=dict(ref="wall"), anchor="corner", xy_mm=[23, 0],
+               width_mm=2, height_mm=32),
+        part("extrude", sketch=dict(ref="wall"), mode="add", depth_mm=40),
+        *line("yz", [8, 14], [21, 27]), part("rib", thickness_mm=3, side="one", **chain))
+    walled = 12000 + 40 * 2 * 20
+    assert walled < await total() < walled + 3 * 13 * 13
+    await drop(made[7], made[3], made[2], made[0])
+
+    hollow = await add("shell", lambda face, edge: dict(faces=[face(top)], thickness_mm=2))
+    cup = await total()
+    cover = await add("lid", lambda face, edge: dict(rim=face(top)))
+    assert await total() > cup + 40 * 25 * 1
+    await drop(cover, hollow)
+
+    walls = await add("shell", lambda face, edge: dict(faces=[face(top)], thickness_mm=0.5))
+    bent = await add("convert_to_sheet", lambda face, edge: dict(face=face(side)))
+    await total()
+    await drop(bent, walls)
+
+    # A sheet 2 mm thick with a wall bent up at its front edge.
+    made = await rebuild(
+        sketch("create", "sheet", name="Sheet", plane="xy"),
+        sketch("rectangle", sketch=dict(ref="sheet"), anchor="corner", xy_mm=[0, -60],
+               width_mm=40, height_mm=25),
+        part("extrude", sketch=dict(ref="sheet"), mode="new_body", depth_mm=2))
+    wall = await add("flange", lambda face, edge: dict(
+        edges=[edge([20, -60, 2])], length_mm=20, angle_deg=90, bend_radius_mm=2))
+    about(await total() - 14000, 40 * (math.pi / 2 * 3 + 16) * 2, 1e-6)
+    await drop(wall, made[2], made[0])
+    print("step_commands passed. Added, checked, changed and removed each step.")
+
+
 async def sketch_workflow(call, doc):
     """Continue desktop_workflow on the 40 x 25 x 12 mm Bracket."""
     async def read(section, **kwargs):
@@ -2041,14 +2205,23 @@ async def exercise(tmp, app, extra_workflow=None):
             if "operation_schema" in guide:
                 schema = guide["operation_schema"]
                 Draft202012Validator.check_schema(schema)
-                editors[f"{group}_edit"] = Draft202012Validator(schema)
                 expanded = inline_targets(schema)
-                for variant in expanded["properties"]["edit"]["oneOf"]:
+                variants = expanded["properties"]["edit"]["oneOf"]
+                for at, variant in enumerate(variants):
                     action = variant["properties"]["action"]["const"]
                     single = await call("capabilities", guide=group, action=action)
+                    if {} in variant["properties"].values():
+                        # A long guide only names the inputs of this action.
+                        whole, = inline_targets(single["operation_schema"])[
+                            "properties"]["edit"]["oneOf"]
+                        assert whole["properties"].keys() == variant["properties"].keys()
+                        assert whole["required"] == variant["required"]
+                        variants[at] = whole
+                        continue
                     expected = {**expanded, "properties": {**expanded["properties"], "edit": {
                         **expanded["properties"]["edit"], "oneOf": [variant]}}}
                     assert inline_targets(single["operation_schema"]) == expected
+                editors[f"{group}_edit"] = Draft202012Validator(expanded)
             offset = 0
             while offset is not None:
                 page = await call("capabilities", group=group, offset=offset)
@@ -2106,6 +2279,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(part_commands, box)
         await run_case(part_tree_workflow, box)
         await run_case(datum_workflow, box)
+        await run_case(step_commands, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
         await run_case(curve_workflow, box)

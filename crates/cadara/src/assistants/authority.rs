@@ -161,8 +161,8 @@ pub struct Authority {
     // Keep the cards in arrival order so an incoming connection cannot
     // displace the approval or Stop button under the pointer.
     connections: Vec<Connection>,
-    pub workers: Vec<(Uuid, Receiver<Completion>)>,
-    pub background: Vec<(Uuid, Uuid, Receiver<Completion>)>,
+    pub workers: Vec<(Uuid, Worker)>,
+    pub background: Vec<(Uuid, Uuid, Worker)>,
     // One strong reference per dispatched job. Only this window issues
     // them. Jobs retain their place across Stop and disable until they exit.
     slots: Arc<()>,
@@ -214,8 +214,9 @@ impl Authority {
 
     pub fn clear(&mut self) {
         self.connections.clear();
-        // Drop the reply channels. Counted kernel jobs keep their slots,
-        // but cannot deliver old results after re-enabling the listener.
+        // Drop the reply channels, which stops their builds. Counted kernel
+        // jobs keep their slots until they end, but cannot deliver old
+        // results after re-enabling the listener.
         self.workers.clear();
         self.background.clear();
     }
@@ -637,6 +638,18 @@ impl Authority {
         }
     }
 
+    /// Drop the workers of jobs that were cancelled or ran out of time, and of
+    /// channels that are not `live`, which stops their builds.
+    pub fn drop_abandoned(&mut self, live: impl Fn(Uuid) -> bool) {
+        let background = std::mem::take(&mut self.background);
+        self.background = background
+            .into_iter()
+            .filter(|(channel, job, _)| {
+                live(*channel) && self.get(*channel).is_some_and(|grant| grant.running(*job))
+            })
+            .collect();
+    }
+
     pub fn complete(&mut self, channel: Uuid, id: Uuid, result: Result<Value, Error>) {
         if let Some(grant) = self.connection_mut(channel).and_then(|c| c.grant.as_mut()) {
             grant.complete(id, result);
@@ -681,6 +694,27 @@ pub struct Work {
     project: Project,
 }
 
+/// Where the answer of a call arrives. Dropped, nobody takes it anymore, so
+/// the builds for it stop.
+pub struct Worker {
+    done: Receiver<Completion>,
+    cache: Arc<ModelCache>,
+}
+
+impl std::ops::Deref for Worker {
+    type Target = Receiver<Completion>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.done
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.cache.stop_builds();
+    }
+}
+
 pub struct Completion {
     file: Option<Result<Arc<export::Staged>, Error>>,
     token: Option<Uuid>,
@@ -718,7 +752,7 @@ impl Work {
         execute: impl FnOnce(&mut Project, &Tool, &ModelCache, LengthUnit) -> Result<Value, Error>
             + Send
             + 'static,
-    ) -> Result<Receiver<Completion>, Error> {
+    ) -> Result<Worker, Error> {
         self.spawn_with_sync(
             cache,
             new_document_length,
@@ -735,11 +769,15 @@ impl Work {
             + Send
             + 'static,
         sync: impl FnOnce(&cap_std::fs::File) -> std::io::Result<()> + Send + 'static,
-    ) -> Result<Receiver<Completion>, Error> {
+    ) -> Result<Worker, Error> {
         Arc::get_mut(&mut cache)
             .ok_or(Error::Failed)?
             .inherit_halts(&self.halts);
-        let (send, receive) = channel();
+        let (send, done) = channel();
+        let worker = Worker {
+            done,
+            cache: Arc::clone(&cache),
+        };
         workspace_kit::background::spawn_kernel_work(move || {
             let _ = send.send(self.run_with_cache(
                 &cache,
@@ -748,7 +786,7 @@ impl Work {
                 |project, tool| execute(project, tool, &cache, new_document_length),
             ));
         });
-        Ok(receive)
+        Ok(worker)
     }
 
     fn run_with_cache(

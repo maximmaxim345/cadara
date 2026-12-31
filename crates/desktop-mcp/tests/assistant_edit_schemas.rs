@@ -18,7 +18,7 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 37),
+        ("part_edit", schema::part(), 52),
         ("drawing_edit", schema::drawing(), 17),
         ("assembly_edit", schema::assembly(), 58),
     ] {
@@ -1179,4 +1179,378 @@ fn a_datum_takes_the_inputs_and_the_number_of_its_kind() {
         false,
         false,
     );
+}
+
+fn selection(kind: &str, snapshot: Uuid, document: Uuid) -> Value {
+    json!({"snapshot":snapshot,"document":document,"id":Uuid::new_v4(),"kind":kind,"path":[]})
+}
+
+#[test]
+fn a_hole_takes_one_place_shape_and_end_with_picks_of_one_reading() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let hole = Sample::new(
+        &part,
+        json!({"action":"hole","name":"Bore","place":{"kind":"face","face":pick("face"),
+            "at_mm":[1,2,3],"from_edges":[{"edge":pick("edge"),"distance_mm":4}]},
+            "shape":{"kind":"round","diameter_mm":5},"end":{"kind":"through"}}),
+    );
+    for (field, value, valid) in [
+        ("place", json!({"kind":"edge","edge":pick("edge")}), true),
+        ("place", json!({"kind":"edge","edge":pick("face")}), false),
+        ("place", json!({"kind":"face","face":pick("face")}), false),
+        (
+            "place",
+            json!({"kind":"points","sketch":{"ref":"plate"},"points":[{"ref":"a"},{"ref":"b"}]}),
+            true,
+        ),
+        (
+            "place",
+            json!({"kind":"points","sketch":{"ref":"plate"},"points":[{"ref":"a"},{"ref":"a"}]}),
+            false,
+        ),
+        (
+            "place",
+            json!({"kind":"points","sketch":{"ref":"plate"},"points":[]}),
+            false,
+        ),
+        (
+            "shape",
+            json!({"kind":"sized","standard":"metric_screw","size":"M5","fit":"tapped"}),
+            true,
+        ),
+        (
+            "shape",
+            json!({"kind":"sized","standard":"wood_screw","size":"4 mm","fit":"tapped"}),
+            false,
+        ),
+        (
+            "shape",
+            json!({"kind":"sized","standard":"hex_nut","size":"M3","fit":null}),
+            false,
+        ),
+        ("head", json!({"kind":"counterbore"}), true),
+        ("head", json!({"kind":"countersink","angle_deg":90}), true),
+        ("head", json!({"kind":"countersink","depth_mm":1}), false),
+        ("head", Value::Null, false),
+        (
+            "end",
+            json!({"kind":"blind","depth_mm":3,"flat":true}),
+            true,
+        ),
+        ("end", json!({"kind":"face","face":pick("face")}), true),
+        (
+            "end",
+            json!({"kind":"face","face":selection("face", Uuid::new_v4(), document)}),
+            false,
+        ),
+        ("end", json!({"kind":"datum","step":{"ref":"plane"}}), true),
+    ] {
+        hole.check_field(field, value, valid);
+    }
+}
+
+#[test]
+fn a_face_step_takes_faces_with_a_plane_or_an_axis() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let moved = Sample::new(
+        &part,
+        json!({"action":"move_face","name":"Shift","faces":[pick("face")],
+            "movement":{"kind":"along","distance_mm":-3}}),
+    );
+    for (field, value, valid) in [
+        ("connected", json!(true), true),
+        ("faces", json!([]), false),
+        ("faces", json!([pick("edge")]), false),
+        (
+            "movement",
+            json!({"kind":"along","distance_mm":1,"direction":{"kind":"edge","edge":pick("edge")}}),
+            true,
+        ),
+        (
+            "movement",
+            json!({"kind":"along","distance_mm":1,"direction":null}),
+            false,
+        ),
+        (
+            "movement",
+            json!({"kind":"along","distance_mm":1,"direction":{"kind":"edge",
+                "edge":selection("edge", Uuid::new_v4(), document)}}),
+            false,
+        ),
+        (
+            "movement",
+            json!({"kind":"turn","angle_deg":10,"axis":{"kind":"line","sketch":{"ref":"a"},"line":{"ref":"b"}}}),
+            true,
+        ),
+        ("movement", json!({"kind":"turn","angle_deg":10}), false),
+        (
+            "movement",
+            json!({"kind":"turn","angle_deg":10,"axis":{"kind":"origin","axis":"w"}}),
+            false,
+        ),
+    ] {
+        moved.check_field(field, value, valid);
+    }
+    let drafted = Sample::new(
+        &part,
+        json!({"action":"draft","name":"Taper","faces":[pick("face")],
+            "neutral":{"kind":"origin","plane":"xy"},"angle_deg":3}),
+    );
+    for (value, valid) in [
+        (json!({"kind":"face","face":pick("face")}), true),
+        (json!({"kind":"face","face":pick("edge")}), false),
+        (json!({"kind":"datum","step":{"ref":"plane"}}), true),
+        (json!({"kind":"datum"}), false),
+        (Value::Null, false),
+    ] {
+        drafted.check_field("neutral", value, valid);
+    }
+}
+
+#[test]
+fn a_step_with_a_form_of_its_own_takes_that_form() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let origin = json!({"kind":"origin","axis":"z"});
+    for (command, fields) in [
+        (
+            json!({"action":"split","name":"Halves","body_steps":[{"ref":"block"}],
+                "by":{"kind":"origin","plane":"yz"}}),
+            vec![
+                ("by", json!({"kind":"face","face":pick("face")}), true),
+                ("by", json!({"kind":"face","face":pick("edge")}), false),
+                ("body_steps", json!([]), false),
+            ],
+        ),
+        (
+            json!({"action":"rib","name":"Web","sketch":{"ref":"s"},"curve":{"ref":"c"}}),
+            vec![
+                ("thickness_mm", json!(4), true),
+                ("thickness_mm", Value::Null, false),
+                ("side", json!("one"), true),
+                ("side", json!("left"), false),
+            ],
+        ),
+        (
+            json!({"action":"coil","name":"Spring","mode":"new_body","axis":origin,
+                "section":{"kind":"circle","diameter_mm":2},"revolutions":5,
+                "rise":{"kind":"pitch","pitch_mm":4}}),
+            vec![
+                ("rise", json!({"kind":"height","height_mm":20}), true),
+                ("rise", json!({"kind":"height","pitch_mm":20}), false),
+                (
+                    "section",
+                    json!({"kind":"square","side_mm":2,"coil_diameter_mm":20}),
+                    true,
+                ),
+                (
+                    "section",
+                    json!({"kind":"sketch","sketch":{"ref":"s"}}),
+                    true,
+                ),
+                ("section", json!({"kind":"sketch"}), false),
+                ("axis", json!({"kind":"face","face":pick("face")}), true),
+            ],
+        ),
+        (
+            json!({"action":"thread","name":"Turns","faces":[pick("face")]}),
+            vec![
+                ("form", json!({"kind":"screw","size":"M10"}), true),
+                ("form", json!({"kind":"custom","diameter_mm":9}), false),
+                ("form", json!({"kind":"jar_lid"}), true),
+                ("run", json!({"kind":"distance","length_mm":8}), true),
+                ("run", json!({"kind":"distance"}), false),
+                ("faces", json!([pick("edge")]), false),
+            ],
+        ),
+        (
+            json!({"action":"gear","name":"Wheel","center":{"kind":"origin"},
+                "form":{"kind":"outside"},"teeth":20,"module_mm":1,"width_mm":5}),
+            vec![
+                (
+                    "center",
+                    json!({"kind":"point","sketch":{"ref":"s"},"point":{"ref":"p"}}),
+                    true,
+                ),
+                ("center", json!({"kind":"edge","edge":pick("edge")}), true),
+                ("center", json!({"kind":"edge","edge":pick("face")}), false),
+                ("form", json!({"kind":"ring","rim_mm":4}), true),
+                ("form", json!({"kind":"rack","rim_mm":4}), false),
+                ("teeth", json!(20.5), false),
+            ],
+        ),
+        (
+            json!({"action":"lid","name":"Cover","rim":pick("face")}),
+            vec![
+                ("rim", pick("edge"), true),
+                ("rim", pick("body"), false),
+                ("snap_mm", json!(0.4), true),
+                ("snap_mm", Value::Null, false),
+            ],
+        ),
+    ] {
+        let sample = Sample::new(&part, command);
+        for (field, value, valid) in fields {
+            sample.check_field(field, value, valid);
+        }
+    }
+}
+
+#[test]
+fn a_sheet_metal_step_takes_its_edges_and_sizes() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = |kind| selection(kind, snapshot, document);
+    let far = selection("edge", Uuid::new_v4(), document);
+    for (command, fields) in [
+        (
+            json!({"action":"contour_flange","name":"Strip","mode":"new_body",
+                "sketch":{"ref":"s"},"curve":{"ref":"c"},"width_mm":20}),
+            vec![
+                ("side", json!("symmetric"), true),
+                ("side", json!("both"), false),
+                ("bend_radius_mm", json!(3), true),
+                ("mode", json!("cut"), false),
+            ],
+        ),
+        (
+            json!({"action":"flange","name":"Wall","edges":[pick("edge")],"length_mm":20}),
+            vec![
+                ("edges", json!([]), false),
+                ("edges", json!([pick("face")]), false),
+                ("position", json!("flush"), true),
+                ("relief", json!({"kind":"none"}), true),
+                (
+                    "relief",
+                    json!({"kind":"round","width_mm":2,"depth_mm":3}),
+                    true,
+                ),
+                ("relief", json!({"kind":"none","width_mm":2}), false),
+                ("start_inset_mm", json!(0), true),
+            ],
+        ),
+        (
+            json!({"action":"convert_to_sheet","name":"Sheet","face":pick("face")}),
+            vec![
+                ("bends", json!([pick("edge")]), true),
+                ("bends", json!([pick("face")]), false),
+                ("bends", json!([far]), false),
+                ("bends", Value::Null, false),
+                ("face", pick("edge"), false),
+            ],
+        ),
+    ] {
+        let sample = Sample::new(&part, command);
+        for (field, value, valid) in fields {
+            sample.check_field(field, value, valid);
+        }
+    }
+}
+
+#[test]
+fn an_extrude_ends_at_a_depth_or_somewhere_and_a_revolve_turns_around_one_axis() {
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let face = selection("face", snapshot, document);
+    let region = selection("region", snapshot, document);
+    let other = selection("region", Uuid::new_v4(), document);
+    let sketch = json!({"ref":"s"});
+    let extrude = json!({"action":"extrude","name":"Post","mode":"add","sketch":sketch});
+    let revolve =
+        json!({"action":"revolve","name":"Collar","mode":"add","sketch":sketch,"angle_deg":90});
+    let line = json!({"kind":"line","sketch":sketch,"line":{"ref":"l"}});
+    let to_face = json!({"kind":"face","face":face});
+    for (edit, fields, valid) in [
+        (&extrude, json!({"depth_mm":5}), true),
+        (&extrude, json!({"end":{"kind":"through"}}), true),
+        (&extrude, json!({"end":{"kind":"next","flip":true}}), true),
+        (
+            &extrude,
+            json!({"end":{"kind":"datum","step":{"ref":"top"}}}),
+            true,
+        ),
+        (&extrude, json!({"end":to_face,"regions":[region]}), true),
+        (&extrude, json!({"end":to_face,"regions":[other]}), false),
+        (&extrude, json!({}), false),
+        (
+            &extrude,
+            json!({"depth_mm":5,"end":{"kind":"through"}}),
+            false,
+        ),
+        // Refused later, with the reason.
+        (
+            &extrude,
+            json!({"end":{"kind":"through"},"symmetric":true}),
+            true,
+        ),
+        (
+            &extrude,
+            json!({"end":{"kind":"through"},"taper_deg":3}),
+            true,
+        ),
+        (
+            &extrude,
+            json!({"depth_mm":null,"end":{"kind":"through"}}),
+            false,
+        ),
+        (&revolve, json!({"axis":"x"}), true),
+        (&revolve, json!({"around":line}), true),
+        (&revolve, json!({"axis":"x","second_angle_deg":30}), true),
+        (
+            &revolve,
+            json!({"axis":"x","second_angle_deg":30,"symmetric":true}),
+            false,
+        ),
+        (&revolve, json!({"axis":"x","around":line}), false),
+        (&revolve, json!({}), false),
+    ] {
+        let mut edit = edit.clone();
+        for (field, value) in fields.as_object().unwrap() {
+            edit[field] = value.clone();
+        }
+        check_operation(
+            &json!({"op":"part_edit","document":document,"edit":edit}),
+            valid,
+        );
+    }
+}
+
+#[test]
+fn a_fillet_takes_more_radii_and_a_chamfer_a_second_size() {
+    let part = schema::part();
+    let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
+    let pick = || selection("edge", snapshot, document);
+    let first = pick();
+    let fillet = Sample::new(
+        &part,
+        json!({"action":"fillet","name":"Rim","edges":[first],"radius_mm":2}),
+    );
+    let set = |edges: Value| json!({"edges":edges,"radius_mm":3});
+    for (sets, valid) in [
+        (json!([]), true),
+        (json!([set(json!([pick()]))]), true),
+        (json!([set(json!([]))]), false),
+        (json!([set(json!([first]))]), false),
+        (json!([{"edges":[pick()]}]), false),
+        (Value::from(vec![set(json!([pick()])); 9]), false),
+    ] {
+        fillet.check_field("more_sets", sets, valid);
+    }
+    let chamfer = Sample::new(
+        &part,
+        json!({"action":"chamfer","name":"Rim","edges":[first],"distance_mm":2}),
+    );
+    for (second, valid) in [
+        (json!({"kind":"distance","distance_mm":3}), true),
+        (json!({"kind":"angle","angle_deg":30}), true),
+        (json!({"kind":"angle","distance_mm":3}), false),
+        (Value::Null, false),
+    ] {
+        chamfer.check_field("second", second, valid);
+    }
+    chamfer.check_field("flip", json!(true), false);
 }

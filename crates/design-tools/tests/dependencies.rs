@@ -37,7 +37,7 @@ fn check(cache: &ModelCache, before: &Arc<ProjectView>, after: &Arc<ProjectView>
     } else {
         assert!(matches!(
             strict,
-            Err(DependencyError::Plan(PlanError::Design(_)))
+            Err(DependencyError::Plan(PlanError::Design(_)) | DependencyError::Step { .. })
         ));
     }
     trial
@@ -72,17 +72,29 @@ fn the_step_and_its_placement_are_reported_without_the_formula() {
     assert!(trial
         .introduced
         .contains(&json!({"document":doc,"kind":"source"})));
-    assert!(trial
-        .diagnostics
-        .contains(&json!({"document":source,"severity":"error","step":step})));
-    assert!(trial
-        .diagnostics
-        .iter()
-        .all(|row| row.get("private").is_none()));
-    assert!(!format!("{trial:?}").contains("private_length"));
+    // The edit is about this Part, so its step fails in the words of the model.
+    let mut own = trial.diagnostics.clone();
+    own.retain(|row| row["document"] == json!(source));
+    let [row] = own.as_slice() else {
+        panic!("one step fails: {own:?}");
+    };
+    let words = row["message"].as_str().expect("the model says why");
+    assert!(words.contains("private_length"), "{words}");
+    assert_eq!(
+        *row,
+        json!({"document":source,"severity":"error","step":step,"message":words})
+    );
+    let strict = dependents(&cache, &before, &after).unwrap_err();
+    assert_eq!(strict.to_string(), words);
+    // Those that only read it stay with what they are.
+    let mut others = trial.diagnostics.clone();
+    others.retain(|row| row["document"] != json!(source));
+    assert!(!others.is_empty());
+    assert!(!format!("{others:?}{:?}", trial.introduced).contains("private_length"));
+    assert!(others.iter().all(|row| row.get("message").is_none()));
     f.part_change(part, depth("other_private_length"));
     let changed = check(&cache, &after, &f.view());
-    assert_eq!(changed.diagnostics, trial.diagnostics);
+    assert_eq!(changed.diagnostics.len(), trial.diagnostics.len());
     assert!(changed
         .introduced
         .contains(&json!({"document":source,"kind":"step","step":step})));

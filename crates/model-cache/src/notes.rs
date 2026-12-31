@@ -52,6 +52,13 @@ impl ModelCache {
         self.halts().extend(snapshot);
     }
 
+    /// Lets go of every build of this cache for good, for a cache whose answers nobody takes
+    /// anymore. A build that runs ends before its next step, the kernel finishes the one it is on.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn stop_builds(&self) {
+        self.building.end();
+    }
+
     /// Notes that the build in `claim` starts `step`, or with `None` that it ended.
     pub(crate) fn note(&self, claim: Option<u64>, step: Option<PartStep>) {
         let (Some(hears), Some(claim)) = (&self.notes, claim) else {

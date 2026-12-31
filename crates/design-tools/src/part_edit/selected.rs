@@ -1,19 +1,22 @@
 //! Resolve the desktop's evidence against the Part as it stands at this
 //! operation in the batch, before constructing the same draft as a manual pick.
 use super::super::inspection::{GeometryKey, Inspection, Source};
+use super::super::wire::{part_edit::ChamferSecond, Selection};
 use super::{
-    checked, create_feature, datum, flat, id, plan_with_regions, profiles, step, wire, Edit, Error,
-    ModelingOperation, PersistentData, Sketch, Tx,
+    bodies, checked, create_feature, datum, dialog::Picks, flat, id, pattern_changes::Inputs,
+    plan_with, profiles, step, wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData,
+    Sketch, Tx,
 };
-use design_commands::Selection;
 use model_cache::{ModelCache, PartStep};
 use modeling_module::{
     inputs::{Halt, ProjectInputs, WalkedStep},
+    number::Number,
     operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
     profile::{build_profile, too_busy_for_regions, RegionRef},
     tool::{
-        chamfer,
+        chamfer::{self, ChamferSwitch, SizeKind},
         fillet::{self, FilletInput},
+        kind::Kind,
         shell,
     },
     topo::name::{RefSelector, SubshapeKind, TopoRef},
@@ -77,6 +80,7 @@ pub fn check_region_picks(
 
 /// The Part a command edits, with what its picks were in it.
 pub struct Picked<'a> {
+    pub data: DataId,
     pub part: &'a PersistentData,
     pub inspection: Inspection<'a>,
     pub keys: Vec<&'a GeometryKey>,
@@ -86,11 +90,11 @@ pub struct Picked<'a> {
 ///
 /// # Errors
 /// Reject picks of another document and those the host did not bind.
-pub fn picked<'a>(
+pub fn picked<'a, 'b>(
     view: &'a Arc<ProjectView>,
     cache: &ModelCache,
     document: Uuid,
-    picks: &[Selection],
+    picks: impl IntoIterator<Item = &'b Selection>,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Picked<'a>, Error> {
     let root = DocumentId::from_uuid(document);
@@ -100,7 +104,7 @@ pub fn picked<'a>(
         .ok_or(Error::Invalid)?
         .persistent;
     let keys = picks
-        .iter()
+        .into_iter()
         .map(|pick| {
             if pick.document != document {
                 return Err(Error::Stale);
@@ -111,6 +115,7 @@ pub fn picked<'a>(
     let inspection =
         Inspection::open(view, cache, root, Source::Definition(data)).map_err(|_| Error::Stale)?;
     Ok(Picked {
+        data,
         part,
         inspection,
         keys,
@@ -157,6 +162,40 @@ fn found_by<'a>(
     earlier.map(Some).map_err(|_| Error::Stale)
 }
 
+/// Plan `edit` for the Part of `document` as it stands in `view`.
+///
+/// `keys` holds the handles the host bound to its picks. The edit may also take something from the
+/// project around the Part, such as a material.
+///
+/// # Errors
+/// Like [`super::plan`] and [`plan_selected`].
+pub fn plan_in(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    document: Uuid,
+    edit: &Edit,
+    seed: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    if !edit.selections().is_empty() {
+        return plan_selected(view, cache, document, edit, seed, keys);
+    }
+    let root = DocumentId::from_uuid(document);
+    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    let model = crate::inspection::build(cache, view, data)?;
+    if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
+        let library = materials::library_in(view).and_then(|id| materials::library(view, id));
+        return checked(part, &model, bodies::assign(part, &model, library, edit)?);
+    }
+    let inputs = Inputs::of(view, data, &model);
+    let all = RegionSelection::All;
+    plan_with(part, &model, edit, seed, all, (Picks::default(), &inputs))
+}
+
 /// Prepare a new feature from handles bound to this grant by the host.
 ///
 /// # Errors
@@ -173,30 +212,45 @@ pub fn plan_selected(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
-    let selections = edit.selections();
+    let picks = edit.selections();
     let Picked {
+        data,
         part,
         inspection,
-        keys,
-    } = picked(view, cache, document, &selections, keys)?;
-    if let Edit::Extrude { sketch, .. } | Edit::Revolve { sketch, .. } = edit {
-        if keys.is_empty() {
-            return Err(Error::Invalid);
-        }
+        keys: found,
+    } = picked(view, cache, document, picks.iter().copied(), keys)?;
+    if found.is_empty() {
+        return Err(Error::Invalid);
+    }
+    let picks = Picks::new(&inspection, keys);
+    let inputs = Inputs::of(view, data, inspection.model());
+    if let Edit::Extrude {
+        sketch,
+        regions: Some(regions),
+        ..
+    }
+    | Edit::Revolve {
+        sketch,
+        regions: Some(regions),
+        ..
+    } = edit
+    {
+        // The regions are the first of the picks.
         let sketch = id(sketch)?;
         let source = region_source(part, sketch)?;
         let refs = inspection
-            .pick_regions(sketch, &source, &keys)
+            .pick_regions(sketch, &source, &found[..regions.len()])
             .map_err(|_| Error::Stale)?;
-        return plan_with_regions(
+        return plan_with(
             part,
             inspection.model(),
             edit,
             seed,
             RegionSelection::Regions(refs),
+            (picks, &inputs),
         );
     }
-    if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &keys[..]) {
+    if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &found[..]) {
         let mut base = inspection
             .placed_subshape(key, SubshapeKind::Face)
             .map_err(|_| Error::Stale)?;
@@ -207,9 +261,7 @@ pub fn plan_selected(
     }
     if matches!(edit, Edit::Datum { .. } | Edit::EditDatum { .. }) {
         let pick = |pick: &Selection, kind| {
-            let place = selections.iter().position(|other| other == pick);
-            let key = keys[place.ok_or(Error::Stale)?];
-            let placed = inspection.placed_subshape(key, kind);
+            let placed = inspection.placed_subshape(keys.get(&pick.id).ok_or(Error::Stale)?, kind);
             placed.map_err(|_| Error::Stale)
         };
         let shown = inspection.model();
@@ -226,54 +278,110 @@ pub fn plan_selected(
         let made = datum::plan(part, &inputs, edit, seed)?;
         return checked(part, shown, made);
     }
-    let kind = match edit {
-        Edit::Fillet { .. } | Edit::Chamfer { .. } => SubshapeKind::Edge,
-        Edit::Shell { .. } => SubshapeKind::Face,
-        _ => return Err(Error::Invalid),
-    };
-    let mut picks = Vec::with_capacity(keys.len());
-    for key in keys {
-        let placed = inspection
-            .placed_subshape(key, kind)
-            .map_err(|_| Error::Stale)?;
-        if picks.contains(&placed) {
-            return Err(Error::Invalid);
+    match edit {
+        Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. } => {
+            let (name, operation) = finish(inspection.model(), edit, seed, picks)?;
+            let writes = create_feature(part, seed, name, operation)?;
+            Ok((writes, seed, json!({"object":seed})))
         }
-        picks.push(placed);
+        _ => plan_with(
+            part,
+            inspection.model(),
+            edit,
+            seed,
+            RegionSelection::All,
+            (picks, &inputs),
+        ),
     }
-    let (name, operation) = on_picks(edit, picks)?;
-    let writes = create_feature(part, seed, name, operation)?;
-    Ok((writes, seed, json!({"object":seed})))
 }
 
-/// The name and the inputs of a feature made of the edges or faces `picks`.
-fn on_picks(edit: &Edit, picks: Vec<TopoRef>) -> Result<(&str, ModelingOperation), Error> {
+/// The shapes `selections` stand for, where none can be twice.
+fn distinct(picks: Picks, selections: &[Selection]) -> Result<Vec<TopoRef>, Error> {
+    let mut shapes = Vec::with_capacity(selections.len());
+    for pick in selections {
+        let shape = picks.shape(pick)?;
+        if shapes.contains(&shape) {
+            return Err(Error::Invalid);
+        }
+        shapes.push(shape);
+    }
+    Ok(shapes)
+}
+
+/// The name and operation of a new Fillet, Chamfer or Shell.
+fn finish<'a>(
+    model: &BuiltModel,
+    edit: &'a Edit,
+    seed: Uuid,
+    picks: Picks,
+) -> Result<(&'a String, ModelingOperation), Error> {
     Ok(match edit {
         Edit::Fillet {
-            name, radius_mm, ..
-        } => (name, {
+            name,
+            edges,
+            radius_mm,
+            more_sets,
+        } => {
             let mut fillet = Fillet {
                 radius: *radius_mm,
                 ..Fillet::default()
             };
-            fillet::take_edges(&mut fillet, FilletInput::Edges, picks);
-            ModelingOperation::Fillet(fillet)
-        }),
+            fillet::take_edges(&mut fillet, FilletInput::Edges, distinct(picks, edges)?);
+            for (index, set) in (1_u32..).zip(more_sets) {
+                let id = Uuid::new_v5(&seed, &index.to_be_bytes());
+                let resolved = fillet.clone();
+                fillet::add_set(&mut fillet, id, &resolved);
+                let before = fillet.clone();
+                let input = FilletInput::SetEdges(id);
+                fillet::take_edges(&mut fillet, input, distinct(picks, &set.edges)?);
+                fillet::take_from_others(&mut fillet, &before, input, Some(model));
+                let mut operation = ModelingOperation::Fillet(fillet);
+                Number::RadiusOf(id).set(&mut operation, set.radius_mm);
+                let ModelingOperation::Fillet(sized) = operation else {
+                    return Err(Error::Failed);
+                };
+                fillet = sized;
+            }
+            (name, ModelingOperation::Fillet(fillet))
+        }
         Edit::Chamfer {
-            name, distance_mm, ..
+            name,
+            edges,
+            distance_mm,
+            second,
+            flip,
         } => {
             let mut chamfer = Chamfer {
                 distance: *distance_mm,
                 ..Chamfer::default()
             };
-            chamfer::take_edges(&mut chamfer, picks);
-            (name, ModelingOperation::Chamfer(chamfer))
+            chamfer::take_edges(&mut chamfer, distinct(picks, edges)?);
+            let (kind, sized) = match second {
+                None => (SizeKind::Equal, None),
+                Some(ChamferSecond::Distance { distance_mm }) => {
+                    (SizeKind::Two, Some((Number::SecondDistance, *distance_mm)))
+                }
+                Some(ChamferSecond::Angle { angle_deg }) => {
+                    (SizeKind::Angle, Some((Number::ChamferAngle, *angle_deg)))
+                }
+            };
+            chamfer::set_size_kind(&mut chamfer, kind, *distance_mm, None, &[]);
+            chamfer::follow_sides(&mut chamfer, &[], model);
+            chamfer.switch(ChamferSwitch::Flipped(*flip));
+            let mut operation = ModelingOperation::Chamfer(chamfer);
+            if let Some((number, value)) = sized {
+                number.set(&mut operation, value);
+            }
+            operation.place_new_picks(None, model.placing());
+            (name, operation)
         }
         Edit::Shell {
-            name, thickness_mm, ..
+            name,
+            faces,
+            thickness_mm,
         } => {
             let mut shell = Shell {
-                faces: picks,
+                faces: distinct(picks, faces)?,
                 ..Shell::default()
             };
             shell::wall_inside(&mut shell, *thickness_mm);

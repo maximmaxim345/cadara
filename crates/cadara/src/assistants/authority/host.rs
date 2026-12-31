@@ -237,10 +237,8 @@ impl App {
         }
         // A cancellation already read from the channel wins over a ready job.
         // Never change a grant's version while another reply is half sent.
+        auth.drop_abandoned(|channel| listener.is_live(channel));
         for (channel, job, worker) in std::mem::take(&mut auth.background) {
-            if !listener.is_live(channel) {
-                continue;
-            }
             if listener.sending(channel) {
                 auth.background.push((channel, job, worker));
                 continue;

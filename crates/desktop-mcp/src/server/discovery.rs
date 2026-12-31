@@ -13,6 +13,9 @@ use texts::untranslated;
 
 pub const NAME: &str = "capabilities";
 const VERSION: u32 = 1;
+/// How long the workflow and the schema of a guide may be. A reply holds them twice, once escaped,
+/// and has to stay within 64 KiB.
+const MAX_GUIDE_BYTES: usize = 28_000;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -69,6 +72,53 @@ fn action_schema(guide: &str, action: &str) -> Option<Value> {
     (variants.len() == 1).then_some(schema)
 }
 
+fn shared(mut schema: Value) -> Value {
+    design_commands::schema::share_targets(&mut schema);
+    schema
+}
+
+/// The guide `name` whose `steps` come with the schema of its edits. While that is too long, its
+/// longest action only names its inputs, and the client asks for that action.
+fn guide(name: &str, steps: &[String]) -> Value {
+    let mut guide = json!({"version":VERSION,"guide":name,"steps":steps});
+    let Some(mut schema) = super::tools::operation_schema(name) else {
+        return guide;
+    };
+    loop {
+        guide["operation_schema"] = shared(schema.clone());
+        if guide.to_string().len() <= MAX_GUIDE_BYTES {
+            return guide;
+        }
+        let shared = guide["operation_schema"]["properties"]["edit"]["oneOf"].as_array();
+        let lengths = shared.into_iter().flatten().map(|v| v.to_string().len());
+        let longest = lengths.enumerate().max_by_key(|(_, length)| *length);
+        let variants = schema["properties"]["edit"]["oneOf"].as_array_mut();
+        let Some(variant) = longest.and_then(|(at, _)| variants?.get_mut(at)) else {
+            return guide;
+        };
+        let before = variant.clone();
+        shorten(name, variant);
+        if *variant == before {
+            return guide;
+        }
+    }
+}
+
+/// Has an action of the guide `guide` only name its inputs.
+fn shorten(guide: &str, variant: &mut Value) {
+    let action = variant["properties"]["action"]["const"].clone();
+    let action = action.as_str().unwrap_or_default();
+    let ask = untranslated("Ask capabilities for the inputs with guide");
+    let words = format!("{ask} {guide} {} {action}.", untranslated("and action"));
+    variant["description"] = json!(words);
+    let inputs = variant["properties"].as_object_mut();
+    for (name, input) in inputs.into_iter().flatten() {
+        if name != "action" {
+            *input = json!({});
+        }
+    }
+}
+
 fn relation_variants(schema: &mut Value) -> Option<&mut Vec<Value>> {
     schema["properties"]["edit"]["oneOf"][0]["properties"]["relation"]["oneOf"].as_array_mut()
 }
@@ -123,7 +173,7 @@ fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {
             "next":untranslated("Use guide with a group name. Only supported or partial actions have tools. Check status for the current grant. A preview is optional.")
         }),
         Query::Action { guide, action } => json!({
-            "version":VERSION,"guide":guide,"action":action,"operation_schema":action_schema(&guide,&action)?
+            "version":VERSION,"guide":guide,"action":action,"operation_schema":shared(action_schema(&guide,&action)?)
         }),
         Query::Relation(relation) => {
             let mut schema = action_schema(SKETCH, CONSTRAIN)?;
@@ -132,15 +182,9 @@ fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {
             if variants.len() != 1 {
                 return None;
             }
-            json!({"version":VERSION,"guide":SKETCH,"action":CONSTRAIN,"relation":relation,"operation_schema":schema})
+            json!({"version":VERSION,"guide":SKETCH,"action":CONSTRAIN,"relation":relation,"operation_schema":shared(schema)})
         }
-        Query::Guide(name) => {
-            let mut guide = json!({"version":VERSION,"guide":name,"steps":find(&name)?.steps});
-            if let Some(schema) = super::tools::operation_schema(&name) {
-                guide["operation_schema"] = schema;
-            }
-            guide
-        }
+        Query::Guide(name) => guide(&name, &find(&name)?.steps),
         Query::Tool(name) => json!({
             "version":VERSION, "tool": catalog.iter().find(|t| t.name == name)?
         }),
@@ -169,10 +213,7 @@ pub fn describe(arguments: Value, catalog: &[Tool]) -> CallToolResult {
             "next":next
         }));
     };
-    if let Some(mut result) = lookup(query, catalog) {
-        if let Some(schema) = result.get_mut("operation_schema") {
-            design_commands::schema::share_targets(schema);
-        }
+    if let Some(result) = lookup(query, catalog) {
         return CallToolResult::structured(result);
     }
     let (error, next) = if relation {

@@ -1493,7 +1493,7 @@ pub fn split_plane_of(split: &Split) -> Option<SketchPlane> {
     Some(match split.tool.as_ref()? {
         SplitTool::World(plane) => SketchPlane::World(*plane),
         SplitTool::Datum(id) => SketchPlane::Datum(*id),
-        SplitTool::Face(face) => crate::sketch_plane::face_plane((**face).clone()),
+        SplitTool::Face(face) => SketchPlane::on_face((**face).clone()),
     })
 }
 
@@ -2789,11 +2789,7 @@ impl PartWorkspace {
                 let cylinder = built.place_on_cylinder(&face.reference(), *at).is_some();
                 let pocket =
                     matches!(&operation, ModelingOperation::Hole(hole) if hole.is_pocket());
-                match (cylinder, pocket) {
-                    (true, false) => None,
-                    (true, true) => Some("Hexagon and D shaft are for flat faces. Pick a flat face, or another type."),
-                    (false, _) => Some("Hole takes flat faces and cylinders. For another face, sketch a point on a plane and pick that point."),
-                }
+                hole::refused_face(cylinder, pocket)
             }
             _ => None,
         };

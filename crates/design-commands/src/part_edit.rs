@@ -6,8 +6,18 @@ use super::datum::{self, Datum, DatumInput, DatumKind};
 use super::sketch_edit::{coordinate, length, text, Plane, Target};
 use super::{Exposure, Selection, SelectionKind};
 use serde::{Deserialize, Serialize};
-use std::borrow::Cow;
 use uuid::Uuid;
+
+mod inputs;
+mod options;
+mod planes;
+mod sheets;
+mod solids;
+pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
+pub use options::{ChamferSecond, ExtrudeEnd, FilletSet, MAX_FILLET_SETS};
+pub use planes::{AxisPick, FaceMovement, PlanePick};
+pub use sheets::{FlangePosition, Relief, WidthSide};
+pub use solids::{CoilRise, CoilSection, GearCenter, GearForm, RibSide, ThreadForm, ThreadRun};
 
 /// Number of instances including the source in one Part pattern.
 pub const MAX_PATTERN_COUNT: u32 = 32;
@@ -23,9 +33,14 @@ pub enum PatternSource {
 
 /// Maximum number of distinct regions, openings or edges on one feature.
 pub const MAX_PICKS: usize = 32;
+/// The most centers or sketch points of one Hole.
+pub const MAX_HOLES: usize = 64;
 
 /// Maximum number of Loft sections, Sweep curves, Combine tools or bodies to scale together.
 pub const MAX_SOLID_INPUTS: usize = 16;
+
+/// Maximum number of faces one step may change, with those that come along with the picks.
+pub const MAX_STEP_FACES: usize = 256;
 
 // Aliases can resolve to the same step. Check uniqueness both on the
 // supplied command and after substituting its document's step IDs.
@@ -196,13 +211,19 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::regions"))]
         regions: Option<Vec<Selection>>,
         mode: Mode,
-        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
-        depth_mm: f64,
+        /// Give this or an end.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        depth_mm: Option<f64>,
         #[serde(default)]
         symmetric: bool,
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::taper))]
         taper_deg: f64,
+        /// In place of a depth. An Extrude with an end is neither symmetric nor tapered.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ExtrudeEnd", default))]
+        end: Option<ExtrudeEnd>,
     },
     Revolve {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -213,11 +234,21 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::regions"))]
         regions: Option<Vec<Selection>>,
         mode: Mode,
-        axis: Axis,
+        /// Give this or around.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Axis", default))]
+        axis: Option<Axis>,
         #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360), transform = crate::schema::signed_angle))]
         angle_deg: f64,
         #[serde(default)]
         symmetric: bool,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "AxisPick", default))]
+        around: Option<AxisPick>,
+        /// Also turns this far the other way.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        second_angle_deg: Option<f64>,
     },
     LinearPattern {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -324,6 +355,10 @@ pub enum Edit {
         edges: Vec<Selection>,
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         radius_mm: f64,
+        /// More edges with other radii in the same step.
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(length(max = 8)))]
+        more_sets: Vec<FilletSet>,
     },
     Chamfer {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -332,6 +367,13 @@ pub enum Edit {
         edges: Vec<Selection>,
         #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
         distance_mm: f64,
+        /// Omit for the same distance on both faces.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ChamferSecond", default))]
+        second: Option<ChamferSecond>,
+        /// Swaps the faces of an uneven chamfer.
+        #[serde(default)]
+        flip: bool,
     },
     Shell {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
@@ -511,6 +553,266 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
         body_steps: Vec<Target>,
     },
+    Hole {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        place: HolePlace,
+        shape: HoleShape,
+        /// Omit for the head of its size, else none.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "HoleHead", default))]
+        head: Option<HoleHead>,
+        end: HoleEnd,
+        /// Drills out of the face instead of into it.
+        #[serde(default)]
+        flip: bool,
+    },
+    DeleteFace {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Also takes the other faces of the hole, pocket or boss of the pick. Only with one pick.
+        #[serde(default)]
+        connected: bool,
+    },
+    OffsetFace {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// The faces these run smoothly into come along.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Out of the body, negative into it.
+        #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
+        offset_mm: f64,
+    },
+    MoveFace {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Also takes the other faces of the hole, pocket or boss of the pick. Only with one pick.
+        #[serde(default)]
+        connected: bool,
+        movement: FaceMovement,
+    },
+    Draft {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Keeps its outline. The faces narrow the body the way it faces.
+        neutral: PlanePick,
+        /// Negative widens the body.
+        #[cfg_attr(feature = "schema", schemars(range(min = -89, max = 89)))]
+        angle_deg: f64,
+        #[serde(default)]
+        flip: bool,
+    },
+    Thicken {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: f64,
+        /// Grows into the body instead of out of it.
+        #[serde(default)]
+        inside: bool,
+    },
+    Split {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// The steps that create the bodies to cut.
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        body_steps: Vec<Target>,
+        /// A face cuts along its whole surface, also a round one.
+        by: PlanePick,
+    },
+    Rib {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        sketch: Target,
+        /// One curve of an open chain, which comes along to its ends.
+        curve: Target,
+        /// Omit for a tenth of the length of the chain.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: Option<f64>,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        side: RibSide,
+        /// Fills the other side of the chain than the one the body lies nearer on.
+        #[serde(default)]
+        flip: bool,
+    },
+    Coil {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        axis: AxisPick,
+        section: CoilSection,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 100)))]
+        revolutions: f64,
+        rise: CoilRise,
+        /// Winds along the axis the other way.
+        #[serde(default)]
+        flip: bool,
+    },
+    Thread {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// Round faces, each a rod or a hole.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::faces"))]
+        faces: Vec<Selection>,
+        /// Omit for the one that fits the first face.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ThreadForm", default))]
+        form: Option<ThreadForm>,
+        /// Omit for the one that suits its form.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "ThreadRun", default))]
+        run: Option<ThreadRun>,
+        /// Moves the thread away from its partner. Omit for what prints well.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        play_mm: Option<f64>,
+        #[serde(default)]
+        left_handed: bool,
+        /// Starts at the other end of the faces.
+        #[serde(default)]
+        flip: bool,
+    },
+    Gear {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// Keeps it a body of its own instead of joining it.
+        #[serde(default)]
+        new_body: bool,
+        center: GearCenter,
+        form: GearForm,
+        /// A ring needs more.
+        #[cfg_attr(feature = "schema", schemars(range(min = 8, max = 200)))]
+        teeth: u32,
+        /// The pitch diameter over the number of teeth.
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.5, max = 20)))]
+        module_mm: f64,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        width_mm: f64,
+        /// Between the teeth of two gears.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        play_mm: Option<f64>,
+        #[serde(default)]
+        #[cfg_attr(feature = "schema", schemars(range(min = -360, max = 360)))]
+        turn_deg: f64,
+    },
+    Lid {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// A flat face around the opening of a hollow body, or one of its edges.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::shape"))]
+        rim: Selection,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        lip_height_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        lip_thickness_mm: Option<f64>,
+        /// Between the lip and the wall.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        gap_mm: Option<f64>,
+        /// Adds a ridge this high to the lip that snaps into the body.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        snap_mm: Option<f64>,
+    },
+    ContourFlange {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[serde(deserialize_with = "crate::string_enum")]
+        mode: Mode,
+        sketch: Target,
+        /// One curve of the open chain the outside of the sheet follows.
+        curve: Target,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        width_mm: f64,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        side: WidthSide,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        thickness_mm: Option<f64>,
+        /// Inside the bends.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        bend_radius_mm: Option<f64>,
+        /// Lays the sheet on the other side of the chain.
+        #[serde(default)]
+        flip: bool,
+    },
+    Flange {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// Straight edges of a sheet, on the side it bends to.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges"))]
+        edges: Vec<Selection>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        length_mm: f64,
+        /// Omit for 90.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 2, max = 170)))]
+        angle_deg: Option<f64>,
+        /// Inside the bend.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        bend_radius_mm: Option<f64>,
+        #[serde(default, deserialize_with = "crate::string_enum")]
+        position: FlangePosition,
+        /// Leaves the start of each edge free.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        start_inset_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1_000_000)))]
+        end_inset_mm: Option<f64>,
+        /// Beside a bend with an inset. Omit for square.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Relief", default))]
+        relief: Option<Relief>,
+        /// Between two flanges that meet at a corner.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        corner_gap_mm: Option<f64>,
+    },
+    ConvertToSheet {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        /// The flat face of the wall that stays in place.
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::face"))]
+        face: Selection,
+        /// The edges between two walls to bend, all others are ripped. Omit for those that bend best.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::edges", default))]
+        bends: Option<Vec<Selection>>,
+        /// Inside the bends.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        bend_radius_mm: Option<f64>,
+        /// Between ripped walls.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        corner_gap_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        relief_mm: Option<f64>,
+    },
 }
 }
 
@@ -555,7 +857,22 @@ impl Action {
             | Self::SetFlatPattern
             | Self::RenameBody
             | Self::SetMaterial
-            | Self::RemoveMaterial => Exposure::Open,
+            | Self::RemoveMaterial
+            | Self::Hole
+            | Self::DeleteFace
+            | Self::OffsetFace
+            | Self::MoveFace
+            | Self::Draft
+            | Self::Thicken
+            | Self::Split
+            | Self::Rib
+            | Self::Coil
+            | Self::Thread
+            | Self::Gear
+            | Self::Lid
+            | Self::ContourFlange
+            | Self::Flange
+            | Self::ConvertToSheet => Exposure::Open,
         }
     }
 }
@@ -572,23 +889,91 @@ impl Edit {
         }
     }
 
+    /// Every pick of the command, whatever input it is for.
     #[must_use]
-    pub fn selections(&self) -> Cow<'_, [Selection]> {
-        Cow::Borrowed(match self {
+    pub fn selections(&self) -> Vec<&Selection> {
+        match self {
+            Self::Extrude { regions, end, .. } => {
+                let end = end.as_ref().and_then(ExtrudeEnd::selection);
+                regions.iter().flatten().chain(end).collect()
+            }
+            Self::Revolve {
+                regions, around, ..
+            } => {
+                let axis = around.as_ref().and_then(AxisPick::selection);
+                regions.iter().flatten().chain(axis).collect()
+            }
+            Self::Fillet {
+                edges, more_sets, ..
+            } => {
+                let more = more_sets.iter().flat_map(|set| &set.edges);
+                edges.iter().chain(more).collect()
+            }
+            Self::Chamfer { edges, .. } | Self::Flange { edges, .. } => edges.iter().collect(),
+            Self::Shell { faces, .. }
+            | Self::DeleteFace { faces, .. }
+            | Self::OffsetFace { faces, .. }
+            | Self::Thicken { faces, .. }
+            | Self::Thread { faces, .. } => faces.iter().collect(),
+            Self::MoveFace {
+                faces, movement, ..
+            } => {
+                let axis = movement.axis().and_then(AxisPick::selection);
+                faces.iter().chain(axis).collect()
+            }
+            Self::Draft { faces, neutral, .. } => faces.iter().chain(neutral.selection()).collect(),
             Self::Datum { .. } | Self::EditDatum { .. } => {
-                return Cow::Owned(self.datum().map_or_default(|d| d.selections()));
+                self.datum().map_or_default(Datum::selections)
             }
-            Self::Extrude { regions, .. } | Self::Revolve { regions, .. } => {
-                regions.as_deref().unwrap_or_default()
-            }
-            Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges,
-            Self::Shell { faces, .. } => faces,
             Self::SetFlatPattern {
                 base: Some(FlatBase::Face { face }),
                 ..
-            } => std::slice::from_ref(face),
-            _ => &[],
-        })
+            } => vec![face],
+            Self::Hole { place, end, .. } => {
+                let mut picks = place.selections();
+                picks.extend(end.selection());
+                picks
+            }
+            Self::Split { by, .. } => by.selection().into_iter().collect(),
+            Self::Coil { axis, .. } => axis.selection().into_iter().collect(),
+            Self::Gear { center, .. } => center.selection().into_iter().collect(),
+            Self::Lid { rim, .. } => vec![rim],
+            Self::ConvertToSheet { face, bends, .. } => std::iter::once(face)
+                .chain(bends.iter().flatten())
+                .collect(),
+            Self::LinearPattern { .. }
+            | Self::CircularPattern { .. }
+            | Self::Mirror { .. }
+            | Self::Loft { .. }
+            | Self::Sweep { .. }
+            | Self::Combine { .. }
+            | Self::Move { .. }
+            | Self::Scale { .. }
+            | Self::ThroughHole { .. }
+            | Self::Number { .. }
+            | Self::Expression { .. }
+            | Self::Rename { .. }
+            | Self::Suppress { .. }
+            | Self::Remove { .. }
+            | Self::Reorder { .. }
+            | Self::Group { .. }
+            | Self::Ungroup { .. }
+            | Self::RenameFolder { .. }
+            | Self::AddParameter { .. }
+            | Self::EditParameter { .. }
+            | Self::RenameParameter { .. }
+            | Self::RemoveParameter { .. }
+            | Self::JoinFolder { .. }
+            | Self::LeaveFolder { .. }
+            | Self::MoveFolder { .. }
+            | Self::SetUnits { .. }
+            | Self::SetFlatPattern { .. }
+            | Self::RenameBody { .. }
+            | Self::SetMaterial { .. }
+            | Self::RemoveMaterial { .. }
+            | Self::Rib { .. }
+            | Self::ContourFlange { .. } => Vec::new(),
+        }
     }
 
     #[must_use]
@@ -733,41 +1118,99 @@ impl Edit {
         }
     }
 
-    fn check(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+    fn check_profile(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        let regions =
+            |held: Option<&[Selection]>| held.is_none_or(|r| picks(r, &[SelectionKind::Region]));
+        inputs::one_snapshot(&self.selections())
+            && match self {
+                Self::Extrude {
+                    name,
+                    sketch,
+                    regions: held,
+                    depth_mm,
+                    symmetric,
+                    taper_deg,
+                    end,
+                    ..
+                } => {
+                    text(name)
+                        && visit(sketch)
+                        && regions(held.as_deref())
+                        && match (depth_mm, end) {
+                            (Some(depth), None) => {
+                                length(depth.abs())
+                                    && (!*symmetric || *depth > 0.)
+                                    && taper_deg.abs() < 90.
+                                    && (!*symmetric || *taper_deg == 0.)
+                            }
+                            // An end with either is refused with its reason later.
+                            (None, Some(end)) => taper_deg.abs() < 90. && end.check(&mut visit),
+                            _ => false,
+                        }
+                }
+                Self::Revolve {
+                    name,
+                    sketch,
+                    regions: held,
+                    axis,
+                    angle_deg,
+                    symmetric,
+                    around,
+                    second_angle_deg,
+                    ..
+                } => {
+                    let turn = |angle: f64| (0.001..=360.).contains(&angle.abs());
+                    text(name)
+                        && visit(sketch)
+                        && regions(held.as_deref())
+                        && turn(*angle_deg)
+                        && second_angle_deg.is_none_or(|angle| !*symmetric && turn(angle))
+                        && match (axis, around) {
+                            (Some(_), None) => true,
+                            (None, Some(around)) => around.check(&mut visit),
+                            _ => false,
+                        }
+                }
+                _ => false,
+            }
+    }
+
+    fn check_edges(&self) -> bool {
         match self {
-            Self::Extrude {
+            Self::Fillet {
                 name,
-                sketch,
-                regions,
-                depth_mm,
-                symmetric,
-                taper_deg,
-                ..
+                edges,
+                radius_mm,
+                more_sets,
             } => {
                 text(name)
-                    && visit(sketch)
-                    && regions
-                        .as_deref()
-                        .is_none_or(|r| picks(r, &[SelectionKind::Region]))
-                    && length(depth_mm.abs())
-                    && (!*symmetric || *depth_mm > 0.)
-                    && taper_deg.abs() < 90.
-                    && (!*symmetric || *taper_deg == 0.)
+                    && length(*radius_mm)
+                    && picks(edges, &[SelectionKind::Edge])
+                    && more_sets.len() <= MAX_FILLET_SETS
+                    && more_sets.iter().all(FilletSet::valid)
+                    && inputs::one_snapshot(&self.selections())
+                    && inputs::different(&self.selections())
             }
-            Self::Revolve {
+            Self::Chamfer {
                 name,
-                sketch,
-                regions,
-                angle_deg,
-                ..
+                edges,
+                distance_mm,
+                second,
+                flip,
             } => {
                 text(name)
-                    && visit(sketch)
-                    && regions
-                        .as_deref()
-                        .is_none_or(|r| picks(r, &[SelectionKind::Region]))
-                    && (0.001..=360.).contains(&angle_deg.abs())
+                    && length(*distance_mm)
+                    && picks(edges, &[SelectionKind::Edge])
+                    && second.as_ref().is_none_or(ChamferSecond::valid)
+                    && (second.is_some() || !*flip)
             }
+            _ => false,
+        }
+    }
+
+    fn check(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Extrude { .. } | Self::Revolve { .. } => self.check_profile(visit),
             Self::Mirror { .. }
             | Self::LinearPattern { .. }
             | Self::CircularPattern { .. }
@@ -783,20 +1226,11 @@ impl Edit {
                 ..
             } => {
                 text(name)
-                    && (1..=64).contains(&centers_mm.len())
+                    && (1..=MAX_HOLES).contains(&centers_mm.len())
                     && centers_mm.iter().flatten().copied().all(coordinate)
                     && length(*diameter_mm)
             }
-            Self::Fillet {
-                name,
-                edges,
-                radius_mm,
-            } => text(name) && length(*radius_mm) && picks(edges, &[SelectionKind::Edge]),
-            Self::Chamfer {
-                name,
-                edges,
-                distance_mm,
-            } => text(name) && length(*distance_mm) && picks(edges, &[SelectionKind::Edge]),
+            Self::Fillet { .. } | Self::Chamfer { .. } => self.check_edges(),
             Self::Shell {
                 name,
                 faces,
@@ -821,6 +1255,21 @@ impl Edit {
             | Self::Group { .. }
             | Self::AddParameter { .. }
             | Self::SetFlatPattern { .. } => self.check_tree(visit),
+            Self::Hole { .. }
+            | Self::DeleteFace { .. }
+            | Self::OffsetFace { .. }
+            | Self::MoveFace { .. }
+            | Self::Draft { .. }
+            | Self::Thicken { .. }
+            | Self::Split { .. }
+            | Self::Rib { .. }
+            | Self::Coil { .. }
+            | Self::Thread { .. }
+            | Self::Gear { .. }
+            | Self::Lid { .. }
+            | Self::ContourFlange { .. }
+            | Self::Flange { .. }
+            | Self::ConvertToSheet { .. } => self.check_step(visit),
             Self::SetUnits { .. } => true,
             Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
                 solid_inputs(body_steps, 1, visit)
@@ -878,6 +1327,247 @@ impl Edit {
                         }
                         Some(FlatBase::Largest {}) | None => true,
                     }
+            }
+            _ => false,
+        }
+    }
+
+    /// The sketch whose points or curves a new step names besides other steps.
+    #[must_use]
+    pub const fn drawn_in(&self) -> Option<&Target> {
+        match self {
+            Self::Hole { place, .. } => place.drawn_in(),
+            Self::MoveFace { movement, .. } => match movement.axis() {
+                Some(axis) => axis.drawn_in(),
+                None => None,
+            },
+            Self::Rib { sketch, .. } | Self::ContourFlange { sketch, .. } => Some(sketch),
+            Self::Revolve {
+                around: Some(axis), ..
+            }
+            | Self::Coil { axis, .. } => axis.drawn_in(),
+            Self::Gear { center, .. } => center.drawn_in(),
+            _ => None,
+        }
+    }
+
+    /// The steps a dialog fills from picks of several kinds. A size of zero or less passes, since
+    /// the tool refuses it in the words of its dialog.
+    fn check_step(&mut self, visit: impl FnMut(&mut Target) -> bool) -> bool {
+        inputs::one_snapshot(&self.selections())
+            && match self {
+                Self::ContourFlange { .. } | Self::Flange { .. } | Self::ConvertToSheet { .. } => {
+                    self.check_sheet(visit)
+                }
+                Self::Split { .. }
+                | Self::Rib { .. }
+                | Self::Coil { .. }
+                | Self::Thread { .. }
+                | Self::Gear { .. }
+                | Self::Lid { .. } => self.check_form(visit),
+                _ => self.check_faces(visit),
+            }
+    }
+
+    fn check_faces(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Hole {
+                name,
+                place,
+                shape,
+                head,
+                end,
+                ..
+            } => {
+                text(name)
+                    && place.check(&mut visit)
+                    && shape.valid()
+                    && head.as_ref().is_none_or(HoleHead::valid)
+                    && end.check(&mut visit)
+            }
+            Self::DeleteFace { name, faces, .. } => {
+                text(name) && picks(faces, &[SelectionKind::Face])
+            }
+            Self::OffsetFace {
+                name,
+                faces,
+                offset_mm: value,
+            } => text(name) && picks(faces, &[SelectionKind::Face]) && inputs::size(*value),
+            Self::MoveFace {
+                name,
+                faces,
+                movement,
+                ..
+            } => text(name) && picks(faces, &[SelectionKind::Face]) && movement.check(&mut visit),
+            Self::Draft {
+                name,
+                faces,
+                neutral,
+                angle_deg,
+                ..
+            } => {
+                text(name)
+                    && picks(faces, &[SelectionKind::Face])
+                    && neutral.check(&mut visit)
+                    && inputs::size(*angle_deg)
+            }
+            Self::Thicken {
+                name,
+                faces,
+                thickness_mm,
+                ..
+            } => text(name) && picks(faces, &[SelectionKind::Face]) && inputs::size(*thickness_mm),
+            _ => false,
+        }
+    }
+
+    fn check_form(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::Split {
+                name,
+                body_steps,
+                by,
+            } => text(name) && solid_inputs(body_steps, 1, &mut visit) && by.check(&mut visit),
+            Self::Rib {
+                name,
+                sketch,
+                curve,
+                thickness_mm,
+                ..
+            } => {
+                text(name)
+                    && visit(sketch)
+                    && visit(curve)
+                    && sketch != curve
+                    && inputs::sizes([*thickness_mm])
+            }
+            Self::Coil {
+                name,
+                axis,
+                section,
+                revolutions,
+                rise,
+                ..
+            } => {
+                text(name)
+                    && axis.check(&mut visit)
+                    && section.check(&mut visit)
+                    && inputs::size(*revolutions)
+                    && rise.valid()
+            }
+            Self::Thread {
+                name,
+                faces,
+                form,
+                run,
+                play_mm,
+                ..
+            } => {
+                text(name)
+                    && picks(faces, &[SelectionKind::Face])
+                    && form.as_ref().is_none_or(ThreadForm::valid)
+                    && run.as_ref().is_none_or(ThreadRun::valid)
+                    && inputs::sizes([*play_mm])
+            }
+            Self::Gear {
+                name,
+                center,
+                form,
+                module_mm,
+                width_mm,
+                play_mm,
+                turn_deg,
+                ..
+            } => {
+                text(name)
+                    && center.check(&mut visit)
+                    && form.valid()
+                    && inputs::size(*module_mm)
+                    && inputs::size(*width_mm)
+                    && inputs::sizes([*play_mm])
+                    && coordinate(*turn_deg)
+            }
+            Self::Lid {
+                name,
+                rim,
+                thickness_mm,
+                lip_height_mm,
+                lip_thickness_mm,
+                gap_mm,
+                snap_mm,
+            } => {
+                let sizes = [
+                    thickness_mm,
+                    lip_height_mm,
+                    lip_thickness_mm,
+                    gap_mm,
+                    snap_mm,
+                ];
+                text(name)
+                    && inputs::pick(rim, &[SelectionKind::Face, SelectionKind::Edge])
+                    && inputs::sizes(sizes.map(|size| *size))
+            }
+            _ => false,
+        }
+    }
+
+    fn check_sheet(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::ContourFlange {
+                name,
+                sketch,
+                curve,
+                width_mm,
+                thickness_mm,
+                bend_radius_mm,
+                ..
+            } => {
+                text(name)
+                    && visit(sketch)
+                    && visit(curve)
+                    && sketch != curve
+                    && inputs::size(*width_mm)
+                    && inputs::sizes([*thickness_mm, *bend_radius_mm])
+            }
+            Self::Flange {
+                name,
+                edges,
+                length_mm,
+                angle_deg,
+                bend_radius_mm,
+                start_inset_mm,
+                end_inset_mm,
+                relief,
+                corner_gap_mm,
+                ..
+            } => {
+                let sizes = [
+                    *angle_deg,
+                    *bend_radius_mm,
+                    *start_inset_mm,
+                    *end_inset_mm,
+                    *corner_gap_mm,
+                ];
+                text(name)
+                    && picks(edges, &[SelectionKind::Edge])
+                    && inputs::size(*length_mm)
+                    && inputs::sizes(sizes)
+                    && relief.as_ref().is_none_or(Relief::valid)
+            }
+            Self::ConvertToSheet {
+                name,
+                face,
+                bends,
+                bend_radius_mm,
+                corner_gap_mm,
+                relief_mm,
+            } => {
+                text(name)
+                    && inputs::pick(face, &[SelectionKind::Face])
+                    && bends
+                        .as_deref()
+                        .is_none_or(|bends| picks(bends, &[SelectionKind::Edge]))
+                    && inputs::sizes([*bend_radius_mm, *corner_gap_mm, *relief_mm])
             }
             _ => false,
         }

@@ -1255,9 +1255,12 @@ functions beside it. `src/tool/inputs.rs` has one table of the kinds, at
 and a switch of any kind, and what asks a step of any kind, without a
 catch-all arm. The hints are in `texts/en/inputs.ftl`. The Part dialogs and
 the assistant commands of `design-tools` build their steps with these
-functions. Reading the view's picks into references stays in
-`crates/part-workspace/src/selection.rs` (section 3.8), and turning a button
-of a dialog into the switch it sets in `switches.rs` there.
+functions. `NewDraft` (`design-tools/src/part_edit/dialog.rs`) fills a new
+step for a command the way its dialog does: the start values, the picks, the
+size they give, the switches, then the typed numbers. Reading the view's
+picks into references stays in `crates/part-workspace/src/selection.rs`
+(section 3.8), and turning a button of a dialog into the switch it sets in
+`switches.rs` there.
 `src/tool/sizes.rs` and `src/tool/last_sizes.rs` size a new step from the
 part and from the sizes accepted last. Tests: `tests/step_tools/`, where
 `every_input.rs` fills and empties every input and sets every switch of
@@ -3384,7 +3387,8 @@ grants or polling subscription are needed for ordinary startup or the web.
 The helper answers `capabilities` locally. Its `server/discovery.rs` embeds
 one [inventory and guide per area](../crates/desktop-mcp/catalog/README.md).
 Detailed tool lookup and `tools/list` use the same `server/tools.rs` catalog.
-The four editor guides can describe one action or a whole operation.
+The four editor guides can describe one action or a whole operation. In a
+guide too long for one reply, the longest actions only name their inputs.
 A catalog row names the commands behind it, and the tool and access it
 serves follow from them. `desktop-mcp/tests/catalog_commands.rs` fails for
 an open command without a row and for a row without its command.
@@ -3455,7 +3459,9 @@ These descriptions never read a project or identify a connection. Only
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
    without switching the user's branch or replacing drafts. A stopped
-   connection loses its pending results. Its worker still counts toward
+   connection loses its pending results. Dropping the `Worker` of a call, also
+   of a cancelled or expired job, ends the builds of its cache before their
+   next step (`ModelCache::stop_builds`). Its thread still counts toward
    the concurrency limit and safe kernel shutdown until it finishes.
 
 6. `authority/scope.rs` retains issued selection tuples and evidence per
@@ -3544,10 +3550,13 @@ in two independent replicas and rebuild. `dependencies` compares the
 affected models, placement overrides and drawing dimensions. It checks
 affected patterns and cuts at their own steps, before later features
 can obscure missing copies or consumed tools. It keeps the evidence for
-each failure separate from the compact diagnosis given to a caller.
-The edit
-path refuses a new failure. A trial instead lists it and retains the
-other sample. No temporary edit enters the original project log.
+each failure separate from the compact diagnosis given to a caller. Only
+for a Part the edit itself changes does the diagnosis carry what the model
+says about a step. After the last operation `part_edit::without_effect`
+compares the bodies before and after each new step
+(`ModelCache::before_step`), so a batch can report one that does nothing.
+The edit path refuses a new failure. A trial instead lists it and retains
+the other sample. No temporary edit enters the original project log.
 
 `design_tools::sketch_edit::image` prepares strokes in the committed
 sketch's own plane. The desktop's `design/sketch_image.rs` maps them to

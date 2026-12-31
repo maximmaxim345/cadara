@@ -364,6 +364,48 @@ fn check_editor(guide: &Value, tools: &[Value]) {
     assert_eq!(fields["action"]["enum"], json!(names));
 }
 
+/// A guide too long for one reply only names the inputs of its longest actions. Asked for by name,
+/// each comes whole.
+fn check_brief_actions(client: &mut Client, window: &mut Listener, guide: &Value) {
+    let name = guide["guide"].as_str().unwrap();
+    let variants = guide["operation_schema"]["properties"]["edit"]["oneOf"].as_array();
+    let mut brief = 0;
+    for variant in variants.into_iter().flatten() {
+        let inputs = variant["properties"].as_object().unwrap();
+        if inputs.values().all(|input| *input != json!({})) {
+            continue;
+        }
+        brief += 1;
+        let action = variant["properties"]["action"]["const"].as_str().unwrap();
+        let words = variant["description"].as_str().unwrap();
+        assert!(words.contains(&format!("guide {name} and action {action}.")));
+        let query = json!({"guide":name,"action":action});
+        let whole = discover(client, window, query, false);
+        let whole = &whole["operation_schema"]["properties"]["edit"]["oneOf"][0];
+        assert_eq!(whole["required"], variant["required"], "{action}");
+        let known = whole["properties"].as_object().unwrap();
+        assert!(known.keys().eq(inputs.keys()), "{action}");
+        assert!(known.values().all(|input| *input != json!({})), "{action}");
+    }
+    assert_eq!(brief > 0, name == "part", "{name} shortens {brief}");
+}
+
+/// Every guide, whole or of one action, leaves room for the rest of a reply.
+fn check_lengths(client: &mut Client, window: &mut Listener, guide: &Value) {
+    let name = &guide["guide"];
+    let fits = |guide: &Value, of: &Value| {
+        let length = guide.to_string().len();
+        assert!(length <= 28_000, "{name} {of} has {length} bytes");
+    };
+    fits(guide, &Value::Null);
+    let actions = guide["operation_schema"]["properties"]["edit"]["oneOf"].as_array();
+    for variant in actions.into_iter().flatten() {
+        let action = &variant["properties"]["action"]["const"];
+        let query = json!({"guide":name,"action":action});
+        fits(&discover(client, window, query, false), action);
+    }
+}
+
 fn check_action_guide(client: &mut Client, window: &mut Listener, guide: &Value) {
     relation::check(client, window, guide);
     let query = |action| json!({"guide":"sketch", "action":action});
@@ -438,6 +480,8 @@ fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {
         let guide = discover(client, window, json!({"guide":group}), false);
         assert!(!guide["steps"].as_array().unwrap().is_empty());
         check_editor(&guide, tools);
+        check_lengths(client, window, &guide);
+        check_brief_actions(client, window, &guide);
         if group == "sketch" {
             check_action_guide(client, window, &guide);
         }
