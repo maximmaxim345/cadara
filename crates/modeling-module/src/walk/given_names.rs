@@ -24,6 +24,12 @@ pub(super) struct NamesRead {
     bodies: bool,
 }
 
+impl NamesRead {
+    pub(super) fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 impl GivenNames {
     pub(super) fn of(part: &PersistentData, steps: &[Step]) -> Self {
         Self {

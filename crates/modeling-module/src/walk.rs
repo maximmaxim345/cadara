@@ -299,6 +299,9 @@ impl PersistentData {
         if let Some(cache) = cache.filter(|cache| cache.keeps()) {
             cache.keep(&state, links);
         }
+        if !state.called.read().is_empty() {
+            sources.names_read();
+        }
         let mut built = state.into_built(hidden);
         built.threads = plan
             .steps

@@ -1287,8 +1287,14 @@ cut edge (`later_picks` in `src/dependencies.rs`, `naming.md` section 21),
 and the full walk state after it (`Link::after`, so memory per open
 part grows with steps times model size). `Walking::resume` restores the
 state after the longest prefix whose links match the planned steps by
-equality of the resolved `Step` and those flags, the reserved part numbers
-and the suppressed steps. `WalkedStep` (`src/inputs.rs`, a hash of the
+equality of the resolved `Step` but its name (`Step::applies_like`) and those
+flags, the reserved part numbers and the suppressed steps. A walk takes the
+names of steps and bodies for its messages from `Names`
+(`src/walk/given_names.rs`), which notes what it read, and after each step
+the texts of its messages are searched for step names as well, so one taken
+some other way counts too. A link holds while the names its messages read up
+to there are the same. A walk that read any says so
+(`ProjectInputs::names_read`). `WalkedStep` (`src/inputs.rs`, a hash of the
 values of a step and the steps before it) does not decide reuse: it names a
 step for Stop, halts and progress. When a walk goes past the reused prefix,
 or ends inside the chain before its last link, it first deep copies every
@@ -1683,8 +1689,10 @@ registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`),
 (`ModelCache::new`, `in_background`, `remote`, `Replica::new`). A kind
 builds through `KindBuild` (the view, the session or not, the inputs and
 `prepare`), says when the session changes what it shows, records what a
-build reads (a part's build reads `persistent_part(WALKED)`, the steps,
-parameters and units, so a body name or material changes no build), gives the model that stands in for a first build, and writes
+build reads (a part's build reads `persistent_part(WALKED)`, the steps but
+their names, parameters and units, and only one whose messages name a step or
+body also `persistent_part(NAMES)`, so any other build holds through a rename
+and a material change), gives the model that stands in for a first build, and writes
 and reads its build for the web worker. A `Shown` is the model plus what
 the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the

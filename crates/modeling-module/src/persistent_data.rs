@@ -92,9 +92,14 @@ impl Step {
     }
 }
 
-/// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but the names and
-/// the materials of the bodies, so a build holds through a rename and a material change.
+/// The part of the data a walk reads ([`DataSection::part_eq`]): all of it but names and materials.
+///
+/// So a build holds through a rename and a material change. A walk whose messages name a step or
+/// body reads [`NAMES`] too.
 pub const WALKED: &str = "walked";
+
+/// What the steps and bodies are called ([`DataSection::part_eq`]).
+pub const NAMES: &str = "names";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistentData {
@@ -854,6 +859,13 @@ impl DataSection for PersistentData {
     }
 
     fn part_eq(&self, other: &Self, part: &str) -> bool {
+        if part == NAMES {
+            let names = |data: &'_ Self| -> Vec<_> {
+                let steps = data.steps.iter();
+                steps.map(|step| (step.id, step.name.clone())).collect()
+            };
+            return self.body_names == other.body_names && names(self) == names(other);
+        }
         if part != WALKED {
             return self == other;
         }
@@ -866,7 +878,10 @@ impl DataSection for PersistentData {
             units,
             folders: _,
         } = self;
-        *steps == other.steps && *parameters == other.parameters && *units == other.units
+        steps.len() == other.steps.len()
+            && (steps.iter().zip(&other.steps)).all(|(step, other)| step.applies_like(other))
+            && *parameters == other.parameters
+            && *units == other.units
     }
 }
 

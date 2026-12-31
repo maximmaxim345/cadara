@@ -71,6 +71,10 @@ pub trait ProjectInputs {
         false
     }
 
+    /// Notes that messages of the walk name steps or bodies, so its result holds only while those
+    /// keep their names.
+    fn names_read(&self) {}
+
     /// The parameters among `names` of the assembly the built part sits inline in.
     fn outer_parameters(&self, _names: &[String]) -> Vec<crate::expression::Parameter> {
         Vec::new()

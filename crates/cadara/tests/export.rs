@@ -14,7 +14,7 @@ use modeling_module::operation::sketch::{
     Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint,
 };
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMaterial};
+use modeling_module::persistent_data::{Create, ModelingTransaction, RenameBody, SetBodyMaterial};
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
@@ -531,6 +531,53 @@ fn three_mf_solids(file: Vec<u8>) -> Vec<(String, [f64; 3])> {
             (name.unwrap().to_owned(), min)
         })
         .collect()
+}
+
+#[test]
+fn an_export_right_after_a_rename_holds_the_new_body_name() {
+    let mut f = fixture();
+    let part = f.cube("/cube");
+    let view = f.view();
+    let cube = view.open_data_by_id::<ModelingModule>(part).unwrap();
+    let ModelingOperation::Extrude(mut second) = cube.persistent.steps()[1].operation.clone()
+    else {
+        panic!("a cube is an extruded sketch");
+    };
+    second.picked_mode = Some(ExtrudeMode::NewBody);
+    second.extent = ExtrudeExtent::Blind { depth: 2.0 };
+    f.step(part, 3, ModelingOperation::Extrude(second));
+    let assembly = f.document::<AssemblyModule>("/table");
+    f.place(assembly, 1, part, "", Placement::default());
+    let cache = Arc::new(ModelCache::new(modules::kinds()));
+    let built = cache.built(&f.view(), part).unwrap();
+    for name in ["Bolt", "Nut"] {
+        let rename = ModelingTransaction::RenameBody(RenameBody {
+            id: built.bodies[1].id.clone(),
+            new_name: name.into(),
+        });
+        let view = f.view();
+        let renamed = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        let mut cb = ChangeBuilder::from(&renamed);
+        renamed.apply_persistent(rename, &mut cb);
+        f.project.apply_changes(cb, &f.reg).unwrap();
+        assert!(Arc::ptr_eq(&built, &cache.built(&f.view(), part).unwrap()));
+        let product = assembly_product(&cache, &f.view(), assembly).unwrap();
+        for format in [Format::Step, Format::ThreeMf] {
+            let choices = Choices {
+                format,
+                ..Choices::default()
+            };
+            let file = folder("renamed").join(format!("{format:?}"));
+            write(&product, choices, &file, &Progress::default()).unwrap();
+            let bytes = std::fs::read(&file).unwrap();
+            let written = match format {
+                Format::Step => String::from_utf8(bytes).unwrap(),
+                _ => three_mf_model(bytes),
+            };
+            assert!(written.contains(name), "{format:?} without {name}");
+            std::fs::remove_dir_all(file.parent().unwrap()).unwrap();
+        }
+    }
 }
 
 #[test]

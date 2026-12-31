@@ -267,6 +267,29 @@ fn a_later_edit_costs_its_own_step() {
 }
 
 #[test]
+fn a_rename_builds_nothing_and_shows_at_once() {
+    let mut bench = Bench::new(Role::Main);
+    bench.show();
+    let document = bench.document;
+    let edit = |edit: Value| json!([{"op":"part_edit","document":document,"edit":edit}]);
+    let renames = [
+        edit(json!({"action":"rename","step":BASE,"name":"Plate"})),
+        edit(json!({"action":"rename_body","body_step":BASE,"name":"Bracket"})),
+    ];
+    let renamed = bench.cost(|b| {
+        for rename in &renames {
+            b.write(rename, true);
+            b.write(rename, false);
+        }
+        let steps = b.look("inspect", json!({"document":document,"section":"steps"}));
+        assert!(steps.to_string().contains("Plate"), "{steps}");
+        b.look("render", picture(document));
+        b.show();
+    });
+    assert_eq!(asked(renamed), Work::default());
+}
+
+#[test]
 fn the_window_takes_what_an_assistant_built_on_its_branch_whenever_it_goes_there() {
     let mut bench = Bench::new(Role::Own);
     let before = bench.show();

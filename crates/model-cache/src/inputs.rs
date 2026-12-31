@@ -253,6 +253,12 @@ impl ProjectInputs for Inputs<'_> {
         self.cache.building.ended()
     }
 
+    fn names_read(&self) {
+        let names = Read::Names(self.host);
+        self.note(names);
+        names.repeat(self.tracked, &self.cache.kinds);
+    }
+
     fn halted(&self, step: WalkedStep) -> Option<Halt> {
         let building = &self.cache.building;
         if building.ended() || (self.ends_early && building.stopped()) {

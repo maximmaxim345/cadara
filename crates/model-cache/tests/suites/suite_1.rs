@@ -29,6 +29,8 @@ mod parameters;
 mod parts_list;
 #[path = "../remote.rs"]
 mod remote;
+#[path = "../renamed.rs"]
+mod renamed;
 #[path = "../resolved_materials.rs"]
 mod resolved_materials;
 #[path = "../shelf.rs"]
