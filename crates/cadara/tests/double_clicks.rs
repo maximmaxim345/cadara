@@ -66,3 +66,26 @@ fn a_double_click_on_the_name_of_a_parameter_edits_the_name() {
     double_click(&mut shell, name.center());
     assert_eq!(shell.typed_text().as_deref(), Some("length"));
 }
+
+#[test]
+fn a_double_click_on_the_title_renames_the_document() {
+    let mut shell = part();
+    let named = [
+        shell.text_bounds("Untitled 1"),
+        shell.top_text_bounds("Untitled 1"),
+    ];
+    let title = (named.into_iter().flatten())
+        .find(|bounds| bounds.y > 80.0)
+        .expect("the title lies below the tabs and the tools");
+    shell.page_click(title.center());
+    assert!(shell.shows_text("Rename"), "one click opens the menu");
+    shell.page_key("Escape");
+    std::thread::sleep(Duration::from_millis(400));
+
+    double_click(&mut shell, title.center());
+    assert_eq!(shell.typed_text().as_deref(), Some("Untitled 1"));
+    assert!(!shell.shows_text("Rename"), "{:?}", shell.texts());
+    shell.page_type("Arm");
+    shell.page_key("Enter");
+    assert_eq!(shell.shown_document().as_deref(), Some("Arm"));
+}
