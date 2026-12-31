@@ -1322,7 +1322,12 @@ impl AssemblyWorkspace {
     }
 
     /// Entries of the menu of a copy's row.
-    pub(crate) fn copy_menu(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<icara::MenuItem<Message>> {
+    pub(crate) fn copy_menu(
+        &self,
+        cx: &ViewCx<'_>,
+        id: Uuid,
+        in_view: bool,
+    ) -> Vec<icara::MenuItem<Message>> {
         use icara::menu_item;
         let Some(copy) = self
             .built(cx)
@@ -1333,18 +1338,24 @@ impl AssemblyWorkspace {
         let free = Self::draft(cx).is_none();
         let when = |message| free.then_some(Message::Row(message));
         let hidden = Self::session(cx).hidden.contains(&id);
-        let mut items = vec![menu_item(
+        let [edit, open] = Self::source_items(cx, copy.of, true);
+        let (mut items, last) = if in_view {
+            (vec![edit, open], Vec::new())
+        } else {
+            (Vec::new(), vec![open, edit])
+        };
+        items.push(menu_item(
             if hidden { "Show" } else { "Hide" },
             Some(Message::Row(RowMessage::ToggleHidden(id))),
-        )];
+        ));
         if self.can_leave_out(cx, id) {
             items.push(menu_item("Leave out", when(RowMessage::LeaveOut(id))).shortcut("Del"));
         }
         items.extend([
             menu_item("Take out of pattern", when(RowMessage::TakeOut(id))),
             menu_item("Edit pattern", when(RowMessage::EditPattern(copy.pattern))),
-            menu_item("Open", Some(Message::Row(RowMessage::Open(copy.of)))),
         ]);
+        items.extend(last);
         items
     }
 }

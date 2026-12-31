@@ -1247,7 +1247,10 @@ row's menu. `dump` logs the selected and the hidden parts inside and the
 unfolded rows (`debug dump inside: selected=["Bolt 2 in Gearbox"] hidden=[]
 unfolded=["Gearbox"]`). `msg picklist`, `msg pickhover:<n>` and
 `msg pickchoose:<n>` drive the pick list as in a Part (see Steps), with the
-same `debug dump pick list:` line, and `dump` logs the suggestion bar
+same `debug dump pick list:` line. While no dialog or tool is open the list is
+part of the menu of the part under the cursor, and `dump` logs the menu's
+entries too (`debug dump part menu: ["Bolt 2", "Open Gearbox", ...]`, with
+"(greyed)" behind those that do nothing). `dump` logs the suggestion bar
 (`debug dump suggestions:`).
 
 A part drags with `move`/`press`/`move`/`release` on it while no dialog is

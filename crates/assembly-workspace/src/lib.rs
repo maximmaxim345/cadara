@@ -30,6 +30,7 @@ mod overlay;
 mod overrides;
 mod panels;
 mod parameters;
+mod part_menu;
 mod pattern_handles;
 mod patterns;
 mod picker;
@@ -40,6 +41,8 @@ mod slide;
 mod suggestions;
 mod tool_help;
 mod views;
+
+texts::area!(pub(crate) words, "assembly");
 
 pub use boundary::{Message, PickerMessage};
 pub use picker::placeable;
@@ -80,6 +83,8 @@ pub struct AssemblyWorkspace {
     outlines: workspace_kit::export::OutlineCache,
     /// Open row menu and where it opens.
     menu: Option<(panels::RowTarget, iced::Point)>,
+    /// The menu of a part in the view, open while the view's pick list is about one.
+    part_menu: part_menu::PartMenu,
     /// Inline rename in progress in the Parts, Joints or Views panel.
     renaming: Option<(panels::RowTarget, String)>,
     /// Instance waiting for the confirmation to delete it with its joints, or inline part with its instances.
@@ -210,6 +215,7 @@ impl AssemblyWorkspace {
             export: None,
             outlines: workspace_kit::export::OutlineCache::default(),
             menu: None,
+            part_menu: part_menu::PartMenu::default(),
             renaming: None,
             confirm_delete: None,
             field: None,

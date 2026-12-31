@@ -92,17 +92,19 @@ Shift.
   pick list (`picking.md`) at the press point (everything under it:
   face, edge, body, in an Assembly the part and each placed Assembly around
   it, sketch region, sketch curve). With a mouse the same
-  press and hold works, and so does a right click that doesn't travel.
+  press and hold works, and so does a right click that doesn't travel. On a
+  part of an Assembly it opens the part's menu, which holds the pick list
+  under `Select other` (`edit-in-place.md` section 1.1).
 - Double click or double tap within 300 ms and 10 px: on empty space it
   fits the scene, on a sketch region or curve it opens that sketch, on a
   face it opens the step that made the face and on a datum plane its
   Datum step, like a double click on its Design tree row
-  (`ViewRequest::OpenStep`). It opens
+  (`ViewRequest::OpenStep`). On a part of an Assembly it edits the part in
+  place (`ViewRequest::OpenPlaced`, `edit-in-place.md` section 1). It opens
   what lies where the first of the two was, and leaves the selection as that
-  made it. In sketch mode and while a
-  field picks it is two clicks, except that with Select a double click on a
-  polygon, a fillet or chamfer, or a pattern's or offset's copies or the
-  sources only it copies opens its dialog
+  made it. In sketch mode and while a field picks it is two clicks, except
+  that with Select a double click on a polygon, a fillet or chamfer, or a
+  pattern's or offset's copies or the sources only it copies opens its dialog
   (`ViewRequest::OpenShape`).
 
 ### 1.2 Mouse
@@ -116,8 +118,8 @@ Shift.
 | Shift + left drag | Orbit (one-button mice, touchpad click and drag), also from a sketch curve |
 | Middle drag | Pan |
 | Wheel (line deltas) | Zoom at the cursor |
-| Right click without travel, or press and hold | Pick list |
-| Double click | Fit on empty space, edit on a sketch or face |
+| Right click without travel, or press and hold | Pick list, on a part of an Assembly its menu |
+| Double click | Fit on empty space, edit on a sketch or face or a part of an Assembly |
 | Shift while dragging a handle | Fine, no snap steps |
 
 ### 1.3 Touchpad
@@ -137,7 +139,7 @@ along both axes at once, which a shifted or tilted wheel never sends.
 | Pinch | Zoom at the cursor |
 | Click and drag | Pan, on a handle drags it |
 | Shift + click and drag, two-finger click and drag | Orbit |
-| Two-finger tap (right click) | Pick list |
+| Two-finger tap (right click) | Pick list, on a part of an Assembly its menu |
 
 - There is no setting to swap pan and orbit in 0.1.
 - Pixel deltas arrive in physical pixels and move the view by logical
@@ -165,8 +167,8 @@ along both axes at once, which a shifted or tilted wheel never sends.
 | Two fingers moving together | Orbit around the pivot under their midpoint |
 | Two fingers pinching | Zoom at the midpoint |
 | Two fingers twisting | Roll the view about their midpoint |
-| Long press | Pick list |
-| Double tap | Fit on empty space, edit on a sketch or face |
+| Long press | Pick list, on a part of an Assembly its menu |
+| Double tap | Fit on empty space, edit on a sketch or face or a part of an Assembly |
 | Two-finger tap | Undo, with a notice naming what was undone (`Workspace::undo` names it) |
 
 - Two fingers orbit, zoom and roll at once, like a map: the change of
@@ -633,7 +635,7 @@ constraints) have their own checks.
 | A pattern's copy | Joint, Move (greyed, its tip says what holds it), Edit pattern, Leave out, Take out, Open, Hide or Show |
 | A pattern row | Edit pattern, Hide copies or Show copies, Delete |
 | A joint or motion link row | Edit, Delete |
-| A part inside a placed Assembly (`assembly.md` section 16) | Open, Open the Assembly it is in, Hide or Show |
+| A part inside a placed Assembly (`assembly.md` section 16) | Open the Assembly it is in, Open, Hide or Show |
 | A joint's motion plays | Stop |
 
 - The tiles of a sketch keep their places once something is drawn, so a

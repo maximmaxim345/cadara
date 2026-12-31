@@ -6,6 +6,7 @@ use crate::explode::ExplodeMessage;
 use crate::export::ExportMessage;
 use crate::joints::SnapField;
 use crate::panels::RowTarget;
+use crate::part_menu::PartMenuMessage;
 use crate::positions::PositionMessage;
 use crate::slide::SlideMessage;
 use crate::tool_help;
@@ -91,6 +92,7 @@ pub enum Message {
     OpenMenu(RowTarget, iced::Point),
     CloseMenu,
     PickList(PickListMessage),
+    PartMenu(PartMenuMessage),
     /// Makes a new part of this assembly and opens it.
     NewPart,
     AddJoint,
@@ -255,6 +257,8 @@ pub enum RowMessage {
     ToggleInside(Vec<Uuid>),
     /// Opens the document of a part or assembly inside a placed one.
     OpenInside(Vec<Uuid>),
+    /// Opens the assembly placing a part inside a placed one, with that part selected.
+    OpenAround(Vec<Uuid>),
     /// Opens an inline part in its tab.
     OpenPart(DataId),
     /// Opens a part or an assembly in its tab with all its comments.
@@ -436,6 +440,7 @@ impl AssemblyWorkspace {
                     | Row::SelectInside(_)
                     | Row::ToggleInside(_)
                     | Row::OpenInside(_)
+                    | Row::OpenAround(_)
                     | Row::SelectJoint(_)
                     | Row::PressOutsideJoints(_)
                     | Row::HoverJoint(_)
@@ -478,6 +483,7 @@ impl AssemblyWorkspace {
             | Message::OpenMenu(..)
             | Message::CloseMenu
             | Message::PickList(_)
+            | Message::PartMenu(_)
             | Message::ParamMenu(..)
             | Message::TogglePartsPanel
             | Message::ToggleJointsPanel
@@ -568,6 +574,7 @@ impl AssemblyWorkspace {
                 self.params.menu = None;
             }
             Message::PickList(message) => workspace_kit::pick_list::update(cx.viewport, &message),
+            Message::PartMenu(message) => self.update_part_menu(cx, message),
             Message::Params(message) => return self.update_parameters(cx, message),
             Message::ParamMenu(name, at) => self.params.menu = Some((name, at)),
             Message::FoldLookUp(panel) => cx.shared.look_ups.fold(panel),
@@ -1395,7 +1402,7 @@ impl AssemblyWorkspace {
             self.comment_card(cx),
             self.insert_picker(cx),
             self.menu_layer(cx)
-                .or_else(|| Self::pick_list_layer(cx))
+                .or_else(|| self.pick_list_layer(cx))
                 .or_else(|| self.parameter_menu(cx))
                 .or_else(|| self.delete_dialog(cx))
                 .or_else(|| self.delete_parameter_dialog(cx))
@@ -1573,11 +1580,13 @@ impl AssemblyWorkspace {
         self.drop_gone_selection(&cx.read());
         self.sync_export(&cx.read());
         self.unfold_to_selection(&cx.read());
+        let placed_menu = self.bar_shown(&cx.read());
         cx.viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
-                if !s.inbox.pick_list_offered {
+                if !s.inbox.pick_list_offered || s.inbox.placed_menu != placed_menu {
                     s.inbox.pick_list_offered = true;
+                    s.inbox.placed_menu = placed_menu;
                 }
             });
         self.sync_manipulator(&cx.read());
@@ -1891,7 +1900,9 @@ impl Workspace for AssemblyWorkspace {
         }
         self.place_inserted(cx);
         let row = self.follow_edited_parameter(cx);
-        iced::Task::batch([row, self.catch_up(cx)])
+        self.open_double_clicked(cx);
+        let run = self.follow_part_menu(cx);
+        iced::Task::batch([row, run, self.catch_up(cx)])
     }
 
     fn shortcut(
@@ -2061,7 +2072,11 @@ impl Workspace for AssemblyWorkspace {
     }
 
     fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
-        self.select_named(&cx.read(), object)
+        let found = self.select_named(&cx.read(), object);
+        if let Some(notice) = Self::selection_notice(&cx.read(), object).filter(|_| found) {
+            cx.request(workspace::Request::Notice(notice));
+        }
+        found
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
