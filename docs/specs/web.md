@@ -104,6 +104,9 @@ tab bar's menu shows no key beside `Close` and `Reopen closed document`
 there. The menu and the document switcher reopen a closed document
 (`projects.md`, Document tabs).
 
+Ctrl/Cmd with `+`, `-` and `0` zoom the page, as on any other page. The app
+gets none of them and draws at the new size.
+
 ## Ray traced view
 
 [Ray traced](ray-traced-view.md) requires WebGPU with compute support.

@@ -34,6 +34,7 @@ pub fn install() {
     let Some(window) = web_sys::window() else {
         return;
     };
+    leave_zoom_to_the_browser(&window);
     add_safe_area_probe(&window);
     listen(&window, "resize", |_| fit_canvas());
     if let Some(viewport) = window.visual_viewport() {
@@ -241,6 +242,29 @@ fn listen(
     let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |event| handler(event));
     let _ = target.add_event_listener_with_callback(kind, closure.as_ref().unchecked_ref());
     closure.forget();
+}
+
+/// Whether the browser zooms the page at this key. The app has no shortcut on any of them.
+fn is_page_zoom(key: &str, command: bool, alt: bool) -> bool {
+    command && !alt && matches!(key, "+" | "=" | "-" | "_" | "0")
+}
+
+/// winit keeps every key at the canvas from the browser, so nobody could zoom the page by keyboard.
+/// The window sees a key before the canvas does and lets none of those through to it.
+fn leave_zoom_to_the_browser(window: &web_sys::Window) {
+    let before =
+        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(|event: web_sys::KeyboardEvent| {
+            let command = event.ctrl_key() || event.meta_key();
+            if is_page_zoom(&event.key(), command, event.alt_key()) {
+                event.stop_propagation();
+            }
+        });
+    let _ = window.add_event_listener_with_callback_and_bool(
+        "keydown",
+        before.as_ref().unchecked_ref(),
+        true,
+    );
+    before.forget();
 }
 
 /// The canvas of the app, which iced puts straight into the body. The loading page has one of its own
