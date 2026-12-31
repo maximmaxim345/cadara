@@ -284,7 +284,7 @@ fn releasing_the_lamp_drops_all_it_built_around_the_draft_and_keeps_what_is_comm
     assert_eq!(alive().count(), 3, "the cache keeps them");
     lamp.cache.retain(&lamp.f.view());
     assert_eq!(alive().count(), 3, "also while the draft is open");
-    lamp.cache.release_hosting(lamp.lamp, &FIRST);
+    lamp.cache.release_hosting(lamp.lamp, &FIRST, lamp.pedestal);
     assert_eq!(alive().count(), 0);
     let again = lamp.cache.built(&lamp.f.view(), lamp.pedestal).unwrap();
     assert!(Arc::ptr_eq(&own, &again));
@@ -300,7 +300,7 @@ fn closing_the_draft_lets_the_pedestal_built_with_it_go() {
     let _ = lamp.around_first();
     lamp.cache.retain(&lamp.f.view());
     // The host's older build still holds it for an undo, until the lamp is released.
-    lamp.cache.release_hosting(lamp.lamp, &FIRST);
+    lamp.cache.release_hosting(lamp.lamp, &FIRST, lamp.pedestal);
     assert!(drafted.upgrade().is_none());
 }
 
@@ -318,13 +318,38 @@ fn a_plinth_edited_in_two_places_keeps_its_build_until_both_end() {
     let (shown, _) = (lamp.cache.placed_tracked(&tracked, lamp.plinth, at)).unwrap();
     let edited = Arc::downgrade(shown.model());
     drop(shown);
-    lamp.cache.release_hosting(lamp.lamp, &second);
+    lamp.cache
+        .release_hosting(lamp.lamp, &second, lamp.pedestal);
     assert!(
         edited.upgrade().is_some(),
         "the pedestal's tab edits it too"
     );
-    lamp.cache.release_hosting(lamp.pedestal, &second[1..]);
+    lamp.cache
+        .release_hosting(lamp.pedestal, &second[1..], lamp.pedestal);
     assert!(edited.upgrade().is_none());
+}
+
+#[test]
+fn a_plinth_left_goes_though_another_assembly_places_one_under_the_same_id() {
+    let mut lamp = Lamp::new();
+    let stool = lamp.f.assembly();
+    lamp.f.place(stool, 2, lamp.plinth, 0.0);
+    lamp.set_overrides(stool, 2, "7 mm");
+    let instance = Uuid::from_u128(2);
+    let edited = |host| {
+        let _ = lamp.behind(host, &[instance]);
+        let (tracked, _) = TrackedProjectView::new(lamp.f.view());
+        let at = model_cache::Placed { host, instance };
+        let (shown, _) = (lamp.cache.placed_tracked(&tracked, lamp.plinth, at)).unwrap();
+        Arc::downgrade(shown.model())
+    };
+    let (in_the_pedestal, in_the_stool) = (edited(lamp.pedestal), edited(stool));
+    let release = |host| lamp.cache.release_hosting(host, &[instance], host);
+    release(lamp.pedestal);
+    assert!(in_the_pedestal.upgrade().is_none());
+    assert!(in_the_stool.upgrade().is_some(), "that one is still edited");
+    release(stool);
+    assert!(in_the_stool.upgrade().is_none());
 }
 
 #[test]

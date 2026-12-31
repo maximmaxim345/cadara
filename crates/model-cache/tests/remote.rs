@@ -871,6 +871,45 @@ fn an_assembly_places_the_part_its_replica_left_a_step_out_of() {
 }
 
 #[test]
+fn an_assembly_left_while_the_replica_builds_around_the_part_edited_in_it_keeps_nothing() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (inner, outer) = (f.assembly(), f.assembly());
+    f.place(inner, 1, part, 0.0);
+    f.place(inner, 2, part, 3.0);
+    f.place(outer, 11, inner, 0.0);
+    let extrude = uuid::Uuid::from_u128(2);
+    f.open_depth_draft(part, extrude, 2.0);
+    let way = [11, 1].map(uuid::Uuid::from_u128);
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let ask = |view: &Arc<project::ProjectView>| {
+        let (tracked, _) = project::TrackedProjectView::new(Arc::clone(view));
+        cache.hosting_tracked(&tracked, outer, &way, part).unwrap()
+    };
+    let _ = ask(&f.view());
+    f.type_depth(part, extrude, 3.0);
+    let view = f.view();
+    assert!(!ask(&view).1, "the last build stands in");
+
+    cache.release_hosting(outer, &way, inner);
+    assert!(cache.idle());
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert!(cache.hosted(outer, &way, part).is_none());
+
+    // Back in on the same state while the replica still builds it.
+    let _ = ask(&view);
+    f.type_depth(part, extrude, 4.0);
+    let view = f.view();
+    assert!(!ask(&view).1);
+    cache.release_hosting(outer, &way, inner);
+    let _ = ask(&view);
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+    assert!(ask(&view).1, "it takes that build");
+    assert_eq!(serve(&f, &wire, &mut replica, &cache), 0, "built once");
+}
+
+#[test]
 fn a_state_opened_again_takes_the_build_released_while_it_ran() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;

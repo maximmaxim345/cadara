@@ -494,30 +494,34 @@ impl ModelCache {
         self.tracked(view, host, Some(Build::Hosting { way, edited }))
     }
 
-    /// Drops the builds of `host` drawn behind the instance `way` leads to, the builds of the
-    /// part edited there with that instance's overrides unless another host shows it edited, and
-    /// the drafted builds no entry left places, once nothing draws that host any more. A build of
-    /// them still running keeps its result when it lands, until [`Self::retain`] finds its data
-    /// gone.
-    pub fn release_hosting(&self, host: DataId, way: &[Uuid]) {
-        let mut entries = self.lock();
-        entries.retain(|&(data, build), _| match build {
-            Build::Hosting { way: hosted, .. } => data != host || hosted.instances() != way,
-            _ => true,
-        });
-        let edited: HashSet<Uuid> = entries
-            .keys()
-            .filter_map(|(_, build)| match build {
-                Build::Hosting { way, .. } => way.instances().last().copied(),
+    /// Drops the builds of `host` drawn behind the instance `way` leads to, which `within` holds,
+    /// the builds of the part edited there with that instance's overrides unless another host shows
+    /// it edited, and the drafted builds no entry left places, once nothing draws that host any
+    /// more. A build of them still running keeps nothing.
+    pub fn release_hosting(&self, host: DataId, way: &[Uuid], within: DataId) {
+        let left = |&(data, build): &(DataId, Build)| match build {
+            Build::Hosting { way: hosted, .. } => data == host && hosted.instances() == way,
+            _ => false,
+        };
+        let edited: HashSet<Placed> = (self.lock().iter())
+            .filter(|(key, _)| !left(key))
+            .filter_map(|(&(data, build), kept)| match build {
+                Build::Hosting { way, .. } => placed_by(&kept.first()?.view, data, way.instances()),
                 _ => None,
             })
             .collect();
-        entries.retain(|(_, build), _| match build {
-            Build::InPlace { instance, .. } => {
-                way.last() != Some(instance) || edited.contains(instance)
-            }
-            _ => true,
+        let placed = way.last().map(|&instance| Placed {
+            host: within,
+            instance,
         });
+        let placed = placed.filter(|placed| !edited.contains(placed));
+        let gone = |key: &(DataId, Build)| match key.1 {
+            Build::InPlace { host, instance, .. } => placed == Some(Placed { host, instance }),
+            _ => left(key),
+        };
+        self.end_unshown(gone);
+        let mut entries = self.lock();
+        entries.retain(|key, _| !gone(key));
         // An assembly dropped here may have been the last to place another.
         loop {
             let placed: HashSet<(DataId, Build)> = entries
@@ -1401,6 +1405,16 @@ fn placed_build(
         instance: placed.instance,
         before_draft,
     })
+}
+
+/// The instance `way` leads to from `host`, `None` once one on the way is gone.
+fn placed_by(view: &ProjectView, host: DataId, way: &[Uuid]) -> Option<Placed> {
+    let (&instance, around) = way.split_last()?;
+    let host = around.iter().try_fold(host, |within, id| {
+        let assembly = view.open_data_by_id::<AssemblyModule>(within)?;
+        Some(assembly.persistent.instance(*id)?.source)
+    })?;
+    Some(Placed { host, instance })
 }
 
 /// The overrides of the instance at `placed`, `None` when its assembly no longer holds it.

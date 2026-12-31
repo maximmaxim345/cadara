@@ -131,7 +131,7 @@ pub struct Running {
     pub(crate) answered: bool,
     /// Its number among the builds [`ModelCache`] started on threads.
     run: u64,
-    /// The replica builds it for a copy no tab shows any more, so nothing takes the result.
+    /// The replica builds it for what no tab shows any more, so nothing takes the result.
     released: bool,
     /// Its thread ends the build at the next step, since nothing takes the result.
     ended: bool,
@@ -164,6 +164,7 @@ impl Running {
     /// Notes `view` for after the build, unless it is the one built to its end.
     pub(crate) fn ask(&mut self, view: &Arc<ProjectView>) {
         if !self.ended && Arc::ptr_eq(&self.view, view) {
+            self.released = false;
             return;
         }
         if view.is_read_only_copy() {
@@ -588,6 +589,27 @@ impl ModelCache {
     fn end_walk(&self, key: (DataId, Build), view: &Arc<ProjectView>) {
         self.building.let_go(key, view, None);
         self.drop_notes_let_go();
+    }
+
+    /// Ends the running builds that are `gone` as nothing shows them any more, and starts none
+    /// waiting for one. A replica builds what it was asked to its end.
+    pub(crate) fn end_unshown(&self, gone: impl Fn(&(DataId, Build)) -> bool) {
+        let mut running = self.running();
+        for (_, run) in running.iter_mut().filter(|(key, _)| gone(key)) {
+            run.next = None;
+            run.copies.clear();
+            run.released = true;
+        }
+        let ended: Vec<_> = running
+            .extract_if(|key, run| gone(key) && run.request().is_none())
+            .collect();
+        drop(running);
+        for (key, run) in &ended {
+            self.let_go(*key, &run.view);
+        }
+        if !ended.is_empty() {
+            self.notify_landed();
+        }
     }
 
     /// Ends the builds running for read only copies and starts none waiting for one. A replica

@@ -175,7 +175,7 @@ fn releasing_a_host_drops_its_build_and_the_drafted_part_it_placed() {
     let host = Arc::downgrade(&built);
     drop(built);
     assert!(host.upgrade().is_some(), "the cache keeps the host");
-    cache.release_hosting(table, &[Uuid::from_u128(1)]);
+    cache.release_hosting(table, &[Uuid::from_u128(1)], table);
     assert!(host.upgrade().is_none(), "the host's build is gone");
     assert!(drafted.upgrade().is_none(), "the drafted leg is gone");
     assert!(
@@ -314,7 +314,7 @@ fn releasing_a_host_drops_the_part_built_with_the_instance_s_overrides() {
     let kept = Arc::downgrade(shown.model());
     drop(shown);
     assert!(kept.upgrade().is_some(), "the cache keeps the build");
-    cache.release_hosting(table, &[Uuid::from_u128(3)]);
+    cache.release_hosting(table, &[Uuid::from_u128(3)], table);
     assert!(kept.upgrade().is_none(), "releasing the host drops it");
 }
 

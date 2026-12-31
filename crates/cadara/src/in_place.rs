@@ -163,7 +163,7 @@ impl App {
         tab.doc_rename = None;
         let path = tab.path.clone();
         if let Some(cache) = self.model_cache_of(&path) {
-            cache.release_hosting(host.at.around, &host.at.way);
+            cache.release_hosting(host.at.around, &host.at.way, host.at.host);
         }
         if shown {
             self.with_workspace(WorkspaceState::enter);
