@@ -232,6 +232,11 @@ pub struct SuggestionBar<M> {
 }
 
 impl<M> SuggestionBar<M> {
+    /// What the actions are called, in their order.
+    pub fn labels(&self) -> impl Iterator<Item = &str> {
+        self.suggestions.iter().map(|action| action.label.as_str())
+    }
+
     /// The same bar sending `f` of its messages.
     pub fn map<B>(self, f: impl Fn(M) -> B) -> SuggestionBar<B> {
         SuggestionBar {

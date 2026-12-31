@@ -350,6 +350,10 @@
               "mouse": "Click [Revolve] in the toolbar. Click the long upright side, the line it turns around. Then press Enter.",
               "touch": "Tap [Revolve]. Tap the long upright side, the line it turns around. Then tap [Accept]."
             },
+            "finished-bar": {
+              "mouse": "Click [Revolve]. Click the long upright side, the line it turns around. Then press Enter.",
+              "touch": "Tap [Revolve]. Tap the long upright side, the line it turns around. Then tap [Accept]."
+            },
             "finished-phone": {
               "mouse": "Click [More], then [Revolve]. Click the long upright side, the line it turns around. Then press Enter.",
               "touch": "Tap [More], then [Revolve]. Tap the long upright side, the line it turns around. Then tap [Accept]."

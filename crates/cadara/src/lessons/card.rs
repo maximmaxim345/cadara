@@ -147,9 +147,18 @@ fn words<'a>(
     let case = case(guide, facts, other.is_none());
     // Nothing is left to do in this step, so no line points anywhere.
     let idle = case == "unread";
+    // The tools the bar shows need no way through More.
+    let slots = page.bar_place(0.0, false).0.slots;
+    let in_bar = |words: &&Words| {
+        let shown = &facts.offered[..slots.min(facts.offered.len())];
+        controls(&words.now())
+            .iter()
+            .any(|name| shown.contains(name))
+    };
     let on_phone = || match case {
         "" => said.when.get("phone"),
-        case => said.when.get(&format!("{case}-phone")),
+        case => (said.when.get(&format!("{case}-bar")).filter(in_bar))
+            .or_else(|| said.when.get(&format!("{case}-phone"))),
     };
     let text = (page.class == SizeClass::Phone)
         .then(on_phone)
