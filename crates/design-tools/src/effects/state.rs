@@ -116,7 +116,9 @@ impl State {
         }
     }
 
-    /// Whether anything a new item could be mistaken for has its ID.
+    /// Whether anything a new item could be mistaken for has its ID. The copies
+    /// of an Assembly pattern that fills holes are missing, since only a build
+    /// knows them.
     #[must_use]
     pub fn taken(&self, write: &Write) -> bool {
         let id = write.id;
@@ -130,8 +132,10 @@ impl State {
                     Item::Polygon,
                 ];
                 let drawn = |step| {
-                    sketch(part, step)
-                        .is_none_or(|s| items.into_iter().any(|item| in_sketch(s, item, id)))
+                    sketch(part, step).is_none_or(|s| {
+                        s.fillet(id).is_some()
+                            || items.into_iter().any(|item| in_sketch(s, item, id))
+                    })
                 };
                 part.steps().iter().any(|s| s.id == id)
                     || part.folder(id).is_some()
@@ -139,11 +143,16 @@ impl State {
                     || write.within.is_some_and(drawn)
             }
             Self::Assembly(assembly) => {
+                let copied =
+                    |pattern| (assembly.copies_of(pattern)).is_some_and(|c| c.contains(&id));
+                let mut exploded = assembly.explosions().iter().flat_map(|e| &e.steps);
                 assembly.instance(id).is_some()
                     || assembly.joint(id).is_some()
                     || assembly.pattern(id).is_some()
                     || assembly.motion_link(id).is_some()
                     || assembly.explosion(id).is_some()
+                    || exploded.any(|step| step.id == id)
+                    || assembly.patterns().iter().any(|p| copied(p.id))
             }
             Self::Drawing(drawing) => {
                 drawing.sheet(id).is_some()
