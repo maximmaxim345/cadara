@@ -42,7 +42,9 @@ use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
 use modeling_module::step_error::WalkError;
 use modeling_module::tool::sizes::Rounding;
 use modeling_module::tool::{
-    chamfer, contour_flange,
+    chamfer,
+    combine::{self, CombineInput},
+    contour_flange,
     convert_to_sheet::size_to_walls,
     datum::{self, DatumInput},
     extrude::{self, ExtrudeInput},
@@ -171,6 +173,8 @@ impl PickField {
             StepInput::Sweep(SweepInput::GuideRail) => Self::GuideRail,
             StepInput::Loft(LoftInput::Sections) => Self::Sections,
             StepInput::Loft(LoftInput::Centerline) => Self::Centerline,
+            StepInput::Combine(CombineInput::Target) => Self::Target,
+            StepInput::Combine(CombineInput::Tools) => Self::Tools,
         }
     }
 
@@ -793,8 +797,6 @@ impl PickField {
                 "Pick the side of a rod or the wall of a hole."
             }
             Self::MoveBody => "Pick a face of the body to move.",
-            Self::Target => "Pick the body to keep.",
-            Self::Tools => "Pick the other bodies.",
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
             }
@@ -867,7 +869,6 @@ impl PickField {
                 vec![Self::MoveBody, Self::AlignFrom, Self::AlignTo]
             }
             ModelingOperation::Move(_) => vec![Self::MoveBody],
-            ModelingOperation::Combine(_) => vec![Self::Target, Self::Tools],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::Split(_) => vec![Self::Bodies, Self::Splitter],
             ModelingOperation::Draft(_) => vec![Self::Faces, Self::Plane],
@@ -1110,8 +1111,6 @@ impl PickField {
                     crate::align::repick(align, None, |align| align.to = None);
                 }
             }
-            (Self::Target, ModelingOperation::Combine(c)) => c.target = None,
-            (Self::Tools, ModelingOperation::Combine(c)) => c.tools.clear(),
             (Self::Bodies, ModelingOperation::Split(s)) => s.bodies.clear(),
             (Self::Splitter, ModelingOperation::Split(s)) => s.tool = None,
             (Self::Curve, ModelingOperation::Rib(r)) => r.curve.curves.clear(),
@@ -1913,9 +1912,7 @@ impl PickField {
                     .iter()
                     .map(|face| to_pick(face, SubshapeKind::Face))
                     .collect();
-                c.tools
-                    .retain(|tool| context.body_now(tool).as_ref() != Some(&body.id));
-                c.target = Some(body.id.clone());
+                combine::take_target(c, body.id.clone(), context.model);
             }
             (Self::Tools, ModelingOperation::Combine(c)) => {
                 if let Some(target) = &c.target {

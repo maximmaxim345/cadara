@@ -1,6 +1,7 @@
 //! The inputs of every step kind in one type, so a dialog asks one function what a step is made of,
 //! what Accept still waits for and how a pick enters the step.
 
+use super::combine::CombineInput;
 use super::datum::DatumInput;
 use super::extrude::ExtrudeInput;
 use super::fillet::FilletInput;
@@ -9,7 +10,9 @@ use super::loft::LoftInput;
 use super::pattern::PatternInput;
 use super::revolve::RevolveInput;
 use super::sweep::SweepInput;
-use super::{chamfer, datum, extrude, fillet, hole, loft, pattern, revolve, sweep, StepDialog};
+use super::{
+    chamfer, combine, datum, extrude, fillet, hole, loft, pattern, revolve, sweep, StepDialog,
+};
 use crate::body::Body;
 use crate::built_model::BuiltModel;
 use crate::operation::pattern::{Axis, AxisRef};
@@ -32,6 +35,7 @@ pub enum StepInput {
     Pattern(PatternInput),
     Sweep(SweepInput),
     Loft(LoftInput),
+    Combine(CombineInput),
     Datum(DatumInput),
 }
 
@@ -53,6 +57,7 @@ impl StepInput {
             ModelingOperation::Pattern(p) => all(&pattern::inputs(p), Self::Pattern),
             ModelingOperation::Sweep(s) => all(sweep::inputs(s), Self::Sweep),
             ModelingOperation::Loft(_) => all(&LoftInput::ALL, Self::Loft),
+            ModelingOperation::Combine(_) => all(&CombineInput::ALL, Self::Combine),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -71,6 +76,7 @@ impl StepInput {
             (Self::Pattern(input), _) => input.hint(),
             (Self::Sweep(input), _) => input.hint(),
             (Self::Loft(input), ModelingOperation::Loft(l)) => input.hint(l),
+            (Self::Combine(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -103,6 +109,9 @@ impl StepInput {
             }
             (Self::Loft(input), ModelingOperation::Loft(l)) => {
                 loft::clear(l, input);
+            }
+            (Self::Combine(input), ModelingOperation::Combine(c)) => {
+                combine::clear(c, input);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
@@ -213,6 +222,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Pattern(p) => pattern::missing(p).map(StepInput::Pattern),
         ModelingOperation::Sweep(s) => sweep::missing(s).map(StepInput::Sweep),
         ModelingOperation::Loft(l) => loft::missing(l).map(StepInput::Loft),
+        ModelingOperation::Combine(c) => combine::missing(c).map(StepInput::Combine),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

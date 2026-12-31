@@ -14,7 +14,7 @@ use modeling_module::{
     },
     placement::Placement,
     profile::build_profile,
-    tool::loft,
+    tool::{combine, loft},
 };
 use texts::untranslated;
 use uuid::Uuid;
@@ -66,6 +66,7 @@ pub(super) fn check_cutter(target: &Body, tool: &Body) -> Result<(), Error> {
 }
 
 fn combine(
+    model: &BuiltModel,
     target: &Body,
     tools: &[&Body],
     mode: wire::CombineMode,
@@ -76,17 +77,18 @@ fn combine(
             check_cutter(target, tool)?;
         }
     }
-    Ok(Combine {
-        target: Some(target.id.clone()),
-        tools: tools.iter().map(|tool| tool.id.clone()).collect(),
+    let mut combine = Combine {
         mode: match mode {
             wire::CombineMode::Add => CombineMode::Join,
             wire::CombineMode::Subtract => CombineMode::Cut,
             wire::CombineMode::Intersect => CombineMode::Intersect,
         },
         keep_tools,
-        gap: 0.,
-    })
+        ..Combine::default()
+    };
+    combine::take_target(&mut combine, target.id.clone(), model);
+    combine.tools = tools.iter().map(|tool| tool.id.clone()).collect();
+    Ok(combine)
 }
 
 fn section(part: &PersistentData, model: &BuiltModel, target: &Target) -> Result<Uuid, Error> {
@@ -150,7 +152,7 @@ pub(super) fn create(
                 .iter()
                 .map(|t| current_body(part, model, t))
                 .collect::<Result<Vec<_>, _>>()?;
-            let combine = combine(target, &tools, *mode, *keep_tools)?;
+            let combine = combine(model, target, &tools, *mode, *keep_tools)?;
             (name, ModelingOperation::Combine(combine))
         }
         Edit::Move {
