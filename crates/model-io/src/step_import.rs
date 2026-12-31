@@ -167,11 +167,12 @@ pub fn counts(outline: &Outline) -> Counts {
         parts: documents.made.len() - assemblies,
         placed: documents.leaves(&documents.top, &|_| 1),
         assemblies: assemblies + usize::from(documents.root.is_none()),
-        bodies: documents.leaves(&documents.top, &|part| match outline.products[part.product]
-            .content
-        {
-            OutlineContent::Part { solids } => solids,
-            OutlineContent::Assembly(_) => 0,
+        bodies: documents.leaves(&documents.top, &|part| {
+            let product = &outline.products[part.product];
+            match product.content {
+                OutlineContent::Part { solids } if !product.damaged => solids,
+                _ => 0,
+            }
         }),
     }
 }

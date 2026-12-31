@@ -394,14 +394,6 @@ impl Shape {
         logged(ffi::Shape_is_valid(&self.0)).unwrap_or(false)
     }
 
-    /// Whether the points of every vertex, edge and face are numbers, `false` when the kernel can't
-    /// tell. Many of its operations crash on a shape where one is not. Far cheaper than
-    /// [`Self::is_valid`], which healthy shapes may fail.
-    #[must_use]
-    pub fn is_finite(&self) -> bool {
-        logged(ffi::Shape_is_finite(&self.0)).unwrap_or(false)
-    }
-
     /// Where each of `points` lies against the shape's solids, `None` when the kernel cannot classify them.
     #[must_use]
     pub fn classify_points(&self, points: &[[f64; 3]], tolerance: f64) -> Option<Vec<PointState>> {

@@ -596,3 +596,89 @@ fn a_sweep_runs_along_an_imported_rim_unless_its_edges_meet_loosely() {
         }
     }
 }
+
+/// Three rods of an assembly, the one in the middle damaged when asked.
+fn rods(damaged: bool) -> Vec<u8> {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = |(name, radius): (&str, f64)| Product {
+        name: name.into(),
+        content: Content::Part(Shape::cylinder(&base, radius, 2.0).unwrap(), None),
+    };
+    let rods = [("Left", 1.0), ("Middle", 7.5), ("Right", 3.0)];
+    let file = occara::step::write(&Product {
+        name: "Rods".into(),
+        content: Content::Assembly(
+            rods.map(|r| (occara::step::IDENTITY, rod(r)))
+                .into_iter()
+                .collect(),
+        ),
+    });
+    let file = String::from_utf8(file.unwrap()).unwrap();
+    let point = "CARTESIAN_POINT('',(7.5,";
+    assert!(file.contains(point));
+    let odd = if damaged {
+        "CARTESIAN_POINT('',(1E400,"
+    } else {
+        point
+    };
+    file.replacen(point, odd, 1).into_bytes()
+}
+
+#[test]
+fn the_other_parts_of_a_file_keep_their_names_beside_a_damaged_one() {
+    let build = |damaged| {
+        let (files, id) = attached(rods(damaged));
+        imported(id).build_with(&files)
+    };
+    let (healthy, built) = (build(false), build(true));
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["Damaged parts of the file come in without a shape: Middle. Export the file again from the program it comes from."]
+    );
+    let ids = |built: &BuiltModel| -> Vec<_> {
+        let bodies = built.bodies.iter();
+        bodies
+            .map(|body| (body.id.clone(), body.default_name()))
+            .collect()
+    };
+    let [left, _, right] = &ids(&healthy)[..] else {
+        panic!("the file has three bodies");
+    };
+    assert_eq!(ids(&built), [left.clone(), right.clone()]);
+    let face = TopoName {
+        step: Uuid::from_u128(IMPORT),
+        kind: SubshapeKind::Face,
+        tag: NameTag::Imported { body: 2, index: 0 },
+        parents: vec![],
+    };
+    let fingerprint = |built: &BuiltModel| built.names.resolve(&face)[0].fingerprint;
+    assert_eq!(fingerprint(&built), fingerprint(&healthy));
+}
+
+#[test]
+fn a_step_that_imports_the_damaged_part_of_a_file_says_so_and_the_others_build() {
+    let (files, attachment) = attached(rods(true));
+    let errors = |product: &str| {
+        let mut pd = PersistentData::default();
+        let import = Import {
+            attachment,
+            file_name: "rods.step".into(),
+            placed_as_written: true,
+            part: Some(FilePart {
+                product: product.into(),
+                nth: 0,
+                scale: Scale::default(),
+            }),
+            names: None,
+            format: FileFormat::Step,
+        };
+        add(&mut pd, IMPORT, ModelingOperation::Import(import));
+        let built = pd.build_with(&files);
+        let errors = built.errors.into_iter().map(|error| error.error);
+        errors.collect::<Vec<_>>()
+    };
+    assert_eq!(errors("Middle"), [WalkError::Import(ImportError::Damaged)]);
+    assert_eq!(errors("Right"), []);
+}

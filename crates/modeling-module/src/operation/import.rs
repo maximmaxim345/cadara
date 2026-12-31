@@ -13,6 +13,8 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+texts::area!(words, "import");
+
 mod away;
 mod kept;
 pub(crate) mod names;
@@ -138,6 +140,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
             },
         }],
         missing_files: Vec::new(),
+        damaged: Vec::new(),
         distorts: false,
     }
 }
@@ -265,6 +268,8 @@ pub struct Outline {
     pub skipped: usize,
     /// Names of the other files parts of this one lie in.
     pub missing_files: Vec<String>,
+    /// Names of the damaged parts, empty for those without one. They come in without a shape.
+    pub damaged: Vec<String>,
     /// How the file was read. One without a unit was read in millimeters, as `size` and `corner` are.
     pub format: FileFormat,
     /// How many faces all solids have.
@@ -277,6 +282,8 @@ pub struct OutlineProduct {
     pub name: String,
     /// How many products of the same name come before it.
     pub nth: u32,
+    /// Whether it is a part whose solids have no shape, since the file is damaged there.
+    pub damaged: bool,
     pub content: OutlineContent,
 }
 
@@ -320,6 +327,7 @@ impl Outline {
             OutlineProduct {
                 name: name.to_owned(),
                 nth: count(nth),
+                damaged: is_damaged(product),
                 content: match &product.content {
                     TreeContent::Part { solids, .. } => OutlineContent::Part {
                         solids: solids.len(),
@@ -349,6 +357,7 @@ impl Outline {
             corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
+            damaged: tree.damaged.clone(),
             format,
             faces: tree
                 .flat
@@ -522,10 +531,32 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
     Ok(tree)
 }
 
+/// Says that the parts of these names come in without a shape. The empty name stands for those
+/// without one.
+#[must_use]
+pub fn damaged_parts(names: &[String]) -> String {
+    let unnamed = words::import_unnamed_parts();
+    let listed = names.iter().map(|name| match name.as_str() {
+        "" => unnamed,
+        name => name,
+    });
+    words::import_damaged_parts(listed.collect::<Vec<_>>().join(", "))
+}
+
+/// Whether `product` is a part whose solids have no shape, since the file is damaged there.
+fn is_damaged(product: &TreeProduct) -> bool {
+    let TreeContent::Part { solids, .. } = &product.content else {
+        return false;
+    };
+    let faceless = |solid: &TreeSolid| solid.shape.faces().next().is_none();
+    !solids.is_empty() && solids.iter().all(faceless)
+}
+
 /// The solids an import brings in with the names of their parts and their colors.
 pub(crate) type Solids = [StepSolid];
 
-/// The solids of `part` where the part has them, or with `None` every one where the file places it.
+/// The solids of `part` where the part has them, or with `None` every one where the file places it,
+/// also the damaged ones ([`StepSolid::is_damaged`]).
 pub(crate) fn solids(
     contents: &FileContents,
     part: Option<&FilePart>,
@@ -540,6 +571,9 @@ pub(crate) fn solids(
     };
     if solids.is_empty() {
         return Err(ImportError::NoSolids);
+    }
+    if is_damaged(product) {
+        return Err(ImportError::Damaged);
     }
     solids
         .iter()

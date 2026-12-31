@@ -55,6 +55,29 @@ impl Random {
     }
 }
 
+/// A part with splines, in curves, in surfaces and on them.
+pub const SPLINES: &str = include_str!("../../../modeling-module/tests/data/wavy-disc.step");
+
+/// The numbers in the entities of `file`, but for their references to each other.
+pub fn numbers(file: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = file.as_bytes();
+    let in_number = |byte: u8| byte.is_ascii_digit() || b"+-.E".contains(&byte);
+    let mut numbers = Vec::new();
+    let (mut at, mut quoted) = (file.find("DATA;").expect("a STEP file") + 5, false);
+    while at < bytes.len() {
+        let start = at;
+        at += 1;
+        quoted ^= bytes[start] == b'\'';
+        let starts = bytes[start].is_ascii_digit() || b"+-".contains(&bytes[start]);
+        if quoted || !starts || !b"(, ".contains(&bytes[start - 1]) {
+            continue;
+        }
+        at += bytes[at..].iter().take_while(|b| in_number(**b)).count();
+        numbers.push(start..at);
+    }
+    numbers
+}
+
 /// Where `file` names an entity, such as `#12`.
 fn references(file: &str) -> Vec<std::ops::Range<usize>> {
     file.match_indices('#')

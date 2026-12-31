@@ -129,10 +129,16 @@ fn a_file_that_crashes_the_kernel_is_damaged() {
     }
 }
 
-/// The kernel reads and draws it, but a fillet on it crashes.
+/// The kernel reads and draws the first, but a fillet on it crashes. The second has the
+/// number only in a curve on the surface of a spline.
 #[test]
 fn a_file_with_points_that_are_no_numbers_is_damaged() {
     assert_eq!(read(&altered(336)), Err(ImportError::Damaged));
+    let on_surface = "#65 = CARTESIAN_POINT('',(0.,";
+    assert!(altered::SPLINES.contains(on_surface));
+    let odd = "#65 = CARTESIAN_POINT('',(1E400,";
+    let spline = altered::SPLINES.replacen(on_surface, odd, 1);
+    assert_eq!(read(&spline), Err(ImportError::Damaged));
 }
 
 /// The kernel's own check calls its solid invalid.

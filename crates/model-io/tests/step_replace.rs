@@ -37,6 +37,7 @@ fn product(name: &str, content: OutlineContent) -> OutlineProduct {
     OutlineProduct {
         name: name.into(),
         nth: 0,
+        damaged: false,
         content,
     }
 }
@@ -67,6 +68,7 @@ fn file(products: Vec<OutlineProduct>) -> Outline {
         corner: [0.0; 3],
         skipped: 0,
         missing_files: Vec::new(),
+        damaged: Vec::new(),
         format: FileFormat::Step,
         faces: 0,
     }

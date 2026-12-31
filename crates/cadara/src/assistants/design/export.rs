@@ -121,7 +121,7 @@ pub fn checked_step(
     let checked = step::read_tree(&bytes, &watch).map_err(|error| match error {
         step::StepReadError::Stopped => Error::Cancelled,
         step::StepReadError::NoMemory => Error::Failed,
-        step::StepReadError::NotFinite => invalid_step(),
+        step::StepReadError::Damaged => invalid_step(),
         step::StepReadError::Kernel(_) => invalid_step(),
     })?;
     if watch.stopped() {

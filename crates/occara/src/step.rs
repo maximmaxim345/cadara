@@ -18,6 +18,7 @@ fn srgb(codes: &[u8]) -> Option<Srgb> {
 /// The solids of a STEP file, flattened out of its assemblies in file order.
 #[derive(Debug, Clone)]
 pub struct StepModel {
+    /// Those that are damaged have no faces, so the others keep their position in the file.
     pub solids: Vec<StepSolid>,
     /// Shells and faces outside any solid, which are left out.
     pub skipped: usize,
@@ -33,6 +34,14 @@ pub struct StepSolid {
     pub color: Option<Srgb>,
 }
 
+impl StepSolid {
+    /// Whether it only stands for a damaged solid of the file.
+    #[must_use]
+    pub fn is_damaged(&self) -> bool {
+        self.shape.faces().next().is_none()
+    }
+}
+
 /// Error returned when bytes cannot be read as STEP.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StepReadError {
@@ -42,9 +51,8 @@ pub enum StepReadError {
     Stopped,
     #[error("Reading the file took more memory than there is.")]
     NoMemory,
-    /// The kernel crashes on such shapes in many places.
-    #[error("The file places shapes at points that are no numbers.")]
-    NotFinite,
+    #[error("Every part of the file is damaged.")]
+    Damaged,
 }
 
 /// The products of a STEP file and where it places them.
@@ -58,6 +66,9 @@ pub struct StepTree {
     pub flat: StepModel,
     /// Names of the other files parts of this one lie in, without their folders. Their parts are left out.
     pub missing_files: Vec<String>,
+    /// Names of the damaged parts, empty for those without one. Their solids have no faces, as the
+    /// kernel hangs or crashes on shapes with numbers that are none or too large.
+    pub damaged: Vec<String>,
     /// Whether the file mirrors or scales what it places, which [`read_tree_as_kernel`] reads wrong.
     pub distorts: bool,
 }
@@ -92,6 +103,7 @@ pub struct TreeProduct {
 #[derive(Debug, Clone)]
 pub enum TreeContent {
     Part {
+        /// Without faces when the part is damaged.
         solids: Vec<TreeSolid>,
         /// Shells and faces outside any solid.
         skipped: usize,
@@ -264,40 +276,34 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             skipped: ffi::StepModel_skipped(&model),
         },
         distorts: ffi::StepTree_distorts(&tree),
+        damaged: ffi::StepModel_damaged(&model)
+            .into_iter()
+            .map(|name| given_name(name).unwrap_or_default())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect(),
         missing_files: ffi::StepTree_missing_files(&tree)
             .iter()
             .filter_map(|file| file.rsplit(['/', '\\']).next())
             .map(str::to_owned)
             .collect(),
     };
-    if is_finite(&tree) {
-        Ok(tree)
-    } else {
-        Err(StepReadError::NotFinite)
+    if !tree.damaged.is_empty() && tree.flat.solids.iter().all(StepSolid::is_damaged) {
+        return Err(StepReadError::Damaged);
     }
+    Ok(tree)
 }
 
-/// Whether every shape and placement lies at points that are numbers.
-fn is_finite(tree: &StepTree) -> bool {
-    let placed = |occurrences: &[Occurrence]| {
-        occurrences.iter().all(|occurrence| {
-            let numbers = occurrence.location.iter().flatten();
-            numbers.chain([&occurrence.scale]).all(|n| n.is_finite())
-        })
-    };
-    placed(&tree.roots)
-        && tree.products.iter().all(|product| match &product.content {
-            TreeContent::Part { solids, .. } => solids.iter().all(|solid| solid.shape.is_finite()),
-            TreeContent::Assembly(occurrences) => placed(occurrences),
-        })
-}
-
-/// What the product at `parent` places, or the file for the number of products.
+/// What the product at `parent` places, or the file for the number of products, without what it
+/// places nowhere since it is damaged.
 fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, cxx::Exception> {
     (0..ffi::StepTree_occurrences(tree, parent)?)
         .map(|index| {
             let placement = ffi::StepTree_occurrence_placement(tree, parent, index)?;
-            Ok(Occurrence {
+            if placement.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(Occurrence {
                 name: given_name(ffi::StepTree_occurrence_name(tree, parent, index)?),
                 product: ffi::StepTree_occurrence_product(tree, parent, index)?,
                 location: std::array::from_fn(|row| {
@@ -305,8 +311,9 @@ fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, c
                 }),
                 scale: placement[12],
                 color: srgb(&ffi::StepTree_occurrence_color(tree, parent, index)?),
-            })
+            }))
         })
+        .filter_map(Result::transpose)
         .collect()
 }
 

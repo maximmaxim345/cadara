@@ -147,15 +147,18 @@ impl ImportNames {
         serde_json::to_vec(self).expect("numbers serialize to JSON")
     }
 
-    /// The names of each of `solids`, `None` when they are of other solids.
+    /// The names of each of `solids`, `None` when they are of other solids. One without faces is
+    /// damaged and may have had any.
     pub(crate) fn of<'a>(
         &self,
         solids: impl ExactSizeIterator<Item = &'a Shape>,
     ) -> Option<&[BodyNames]> {
         let fits = |(names, solid): (&BodyNames, &Shape)| {
-            names.faces.count() == solid.faces().count()
-                && names.edges.count() == solid.edges().count()
-                && names.vertices.count() == solid.vertices().count()
+            let faces = solid.faces().count();
+            faces == 0
+                || names.faces.count() == faces
+                    && names.edges.count() == solid.edges().count()
+                    && names.vertices.count() == solid.vertices().count()
         };
         (self.bodies.len() == solids.len() && self.bodies.iter().zip(solids).all(fits))
             .then_some(&self.bodies)

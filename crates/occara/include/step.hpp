@@ -18,6 +18,7 @@ namespace occara::step {
 using StepColor = std::optional<std::array<std::uint8_t, 3>>;
 
 struct StepModel {
+  // Those that are damaged have no faces.
   std::vector<occara::shape::Shape> solids;
   // Part name of each solid, empty when the file names none.
   std::vector<std::string> names;
@@ -25,6 +26,8 @@ struct StepModel {
   std::vector<StepColor> colors;
   // Shells and faces outside any solid, which are not imported.
   std::size_t skipped = 0;
+  // Part names of the damaged solids, each once.
+  std::vector<std::string> damaged;
 };
 
 // A product placed at the top of the file or in an assembly.
@@ -35,11 +38,15 @@ struct StepOccurrence {
   TopLoc_Location placement;
   // Color of all it places, over what that has itself.
   StepColor color;
+  // Whether `placement` says where, which the numbers of a damaged file may not.
+  bool placed = true;
 };
 
 struct StepTreeProduct {
   std::string name;
   bool assembly = false;
+  // Whether a number of its solids is none or too large to work with. None has faces then.
+  bool damaged = false;
   // Solids of a part, where the part has them.
   std::vector<occara::shape::Shape> solids;
   // Color of each solid: its own, else that of the part, else the one most of its surface has.

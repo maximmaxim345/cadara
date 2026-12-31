@@ -465,3 +465,81 @@ fn a_product_the_kernel_named_after_its_shape_has_no_name() {
     assert_eq!(names, [Some("Pair"), None]);
     assert_eq!(tree.flat.solids[0].name.as_deref(), Some("SOLID"));
 }
+
+/// Three rods beside each other, the one in the middle of a radius nothing else has.
+fn three_rods() -> Edited {
+    let at = |x: f64| {
+        [
+            [1.0, 0.0, 0.0, x],
+            [0.0, 1.0, 0.0, 77.25],
+            [0.0, 0.0, 1.0, 0.0],
+        ]
+    };
+    let rods = [("Left", 1.0), ("Middle", 7.5), ("Right", 3.0)];
+    let rods = (rods.iter().zip([0.0, 20.0, 40.0])).map(|((name, r), x)| (at(x), part(name, *r)));
+    Edited::new(&assembly("Rods", rods.collect()))
+}
+
+/// The faces of each solid of the whole file.
+fn faces(tree: &StepTree) -> Vec<usize> {
+    let solids = tree.flat.solids.iter();
+    solids.map(|solid| solid.shape.faces().count()).collect()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone() {
+    wasm_libc::init();
+    for odd in ["1E400", "1E308", "1E100", "2E10"] {
+        let mut file = three_rods();
+        let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
+        file.text.replace_range(point..point + 3, odd);
+        let tree = file.read();
+        assert_eq!(tree.damaged, ["Middle"], "{odd}");
+        assert_eq!(faces(&tree), [3, 0, 3], "{odd}");
+        assert!(tree.flat.solids[1].is_damaged());
+        assert_eq!(tree.flat.solids[1].name.as_deref(), Some("Middle"));
+        assert_eq!(tree.products.len(), 4);
+        let TreeContent::Assembly(placed) = &tree.products[0].content else {
+            panic!("the first product places the others");
+        };
+        assert_eq!(placed.len(), 3, "it is still placed");
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_placed_nowhere_a_number_says_comes_in_without_its_shape_alone() {
+    wasm_libc::init();
+    let mut file = three_rods();
+    let y = file.text.match_indices("(20.,77.25,").next().unwrap().0;
+    file.text.replace_range(y + 5..y + 10, "1E400");
+    let tree = file.read();
+    assert_eq!(tree.damaged, ["Middle"]);
+    assert_eq!(faces(&tree), [3, 0, 3]);
+    let TreeContent::Assembly(placed) = &tree.products[tree.roots[0].product].content else {
+        panic!("the rods lie in an assembly");
+    };
+    assert_eq!(placed.len(), 2, "it has no place in the assembly");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_file_is_damaged_when_all_its_parts_are() {
+    wasm_libc::init();
+    let mut file = Edited::new(&part("Wheel", 7.5));
+    let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
+    file.text.replace_range(point..point + 3, "1E400");
+    let read = read_tree(file.text.as_bytes(), &ReadWatch::new());
+    assert_eq!(read.unwrap_err(), StepReadError::Damaged);
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_as_far_away_as_a_map_puts_it_is_not_damaged() {
+    wasm_libc::init();
+    let far = [
+        [1.0, 0.0, 0.0, 6.9e8],
+        [0.0, 1.0, 0.0, 5.3e9],
+        [0.0, 0.0, 1.0, 5e5],
+    ];
+    let tree = Edited::new(&assembly("Site", vec![(far, part("House", 9e6))])).read();
+    assert!(tree.damaged.is_empty(), "{:?}", tree.damaged);
+    assert_eq!(faces(&tree), [3]);
+}

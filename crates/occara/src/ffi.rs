@@ -816,8 +816,6 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_valid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
-        fn Shape_is_finite(shape: &Shape) -> Result<bool>;
-        #[namespace = "occara::shape"]
         fn Shape_classify_points(
             shape: &Shape,
             points: &[f64],
@@ -1265,6 +1263,8 @@ pub mod ffi {
         fn StepModel_color(model: &StepModel, index: usize) -> Result<Vec<u8>>;
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
+        #[namespace = "occara::step"]
+        fn StepModel_damaged(model: &StepModel) -> Vec<String>;
         #[namespace = "occara::step"]
         type StepWriter;
         #[namespace = "occara::step"]

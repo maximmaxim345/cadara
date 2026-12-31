@@ -10,7 +10,7 @@ use crate::{App, Message};
 use model_io::step_import::replace::GoneItem;
 use model_io::step_import::{self, Counts};
 use modeling_module::expression::LengthUnit;
-use modeling_module::operation::import::FileFormat;
+use modeling_module::operation::import::{damaged_parts, FileFormat};
 use project::FolderPath;
 use uuid::Uuid;
 use workspace_kit::step_file::StepFile;
@@ -460,6 +460,9 @@ fn left_out(outline: &modeling_module::operation::import::Outline) -> Vec<String
     if !outline.missing_files.is_empty() {
         let files = workspace_kit::documents::and_list(&outline.missing_files);
         lines.push(format!("Parts in other files are left out: {files}."));
+    }
+    if !outline.damaged.is_empty() {
+        lines.push(damaged_parts(&outline.damaged));
     }
     lines
 }

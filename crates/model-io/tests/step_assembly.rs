@@ -260,6 +260,7 @@ fn product(name: &str, content: OutlineContent) -> OutlineProduct {
     OutlineProduct {
         name: name.into(),
         nth: 0,
+        damaged: false,
         content,
     }
 }
@@ -421,4 +422,43 @@ fn an_imported_part_holds_its_solids_where_the_part_has_them() {
     assert_eq!(built.bodies[0].label.as_deref(), Some("Bolt"));
     let (min, _) = built.shape.bounding_box().unwrap();
     assert!(min[2].abs() < 0.1, "{min:?}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_damaged_part_becomes_a_document_whose_step_says_so_beside_the_others() {
+    wasm_libc::init();
+    let shifted = |x: f64| {
+        [
+            [1.0, 0.0, 0.0, x],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]
+    };
+    let file = Product {
+        name: "Pair".into(),
+        content: Content::Assembly(vec![
+            (IDENTITY, part("Good", common::cube(10.0))),
+            (shifted(50.0), part("Bad", common::cube(7.5))),
+        ]),
+    };
+    let file = String::from_utf8(occara::step::write(&file).unwrap()).unwrap();
+    assert!(file.contains("7.5,"));
+    let (contents, outline) = read(file.replacen("7.5,", "1E400,", 1).as_bytes());
+    assert_eq!(outline.damaged, ["Bad"]);
+    let made = counts(&outline);
+    assert_eq!((made.parts, made.bodies), (2, 1));
+
+    let mut project = Project::new();
+    let top = import_as(&mut project, "pair.step", contents, &outline);
+    let view = Arc::new(project.create_view(&modules::registry()).unwrap());
+    assert_eq!(names(&view), ["/pair/Bad", "/pair/Good", "/pair/Pair"]);
+    let cache = ModelCache::new(modules::kinds());
+    assert_eq!(cache.built(&view, top).unwrap().shape.solids().len(), 1);
+    let bad = view
+        .documents()
+        .find(|document| document.name() == "Bad")
+        .unwrap();
+    let built = cache.built(&view, bad.primary()).unwrap();
+    let errors: Vec<_> = built.errors.iter().map(|e| e.error.to_string()).collect();
+    assert!(errors[0].contains("probably damaged"), "{errors:?}");
 }

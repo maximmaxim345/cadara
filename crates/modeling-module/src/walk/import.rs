@@ -5,7 +5,7 @@ use crate::operation::import::{self, Import, ImportNames};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::shape::{Compound, Shape};
+use occara::shape::{Compound, OperationError, Shape};
 use occara::step::{StepTree, TreeContent};
 use uuid::Uuid;
 
@@ -39,11 +39,11 @@ impl WalkState<'_> {
                 pick_again: None,
             });
         }
+        let whole = (names.iter().zip(&solids)).filter(|(_, solid)| !solid.is_damaged());
         // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
-        let Ok(copies) = solids
-            .iter()
-            .map(|solid| solid.shape.deep_copy())
-            .collect::<Result<Vec<_>, _>>()
+        let Ok(copies) = whole
+            .map(|(names, solid)| Ok((names, solid, solid.shape.deep_copy()?)))
+            .collect::<Result<Vec<_>, OperationError>>()
         else {
             self.fail(step, ImportError::Kernel);
             return;
@@ -52,12 +52,12 @@ impl WalkState<'_> {
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for ((names, solid), shape) in names.iter().zip(solids).zip(copies) {
+        for (names, solid, shape) in copies {
             name_solid(&mut self.names, step, names, &shape);
             if let Some(first) = names.faces.iter().next() {
                 let face = |name| imported(step, SubshapeKind::Face, name);
                 let given = Given {
-                    label: solid.name,
+                    label: solid.name.clone(),
                     color: solid.color.map(|color| FileColor {
                         color,
                         file: import.file_name.clone(),
@@ -121,6 +121,9 @@ fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
             "Parts in other files were left out: {}.",
             tree.missing_files.join(", ")
         ));
+    }
+    if import.part.is_none() && !tree.damaged.is_empty() {
+        messages.push(import::damaged_parts(&tree.damaged));
     }
     messages
 }

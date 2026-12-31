@@ -44,12 +44,15 @@ fn described(tree: &StepTree) -> String {
         .map(|s| (&s.name, measured(&s.shape), s.color))
         .collect();
     format!(
-        "{products:#?} {:?} {solids:#?} {} {:?} {}",
-        tree.roots, tree.flat.skipped, tree.missing_files, tree.distorts
+        "{products:#?} {:?} {solids:#?} {} {:?} {:?} {}",
+        tree.roots, tree.flat.skipped, tree.missing_files, tree.damaged, tree.distorts
     )
 }
 
 fn measured(solid: &occara::shape::Shape) -> (usize, usize, String) {
+    if solid.faces().next().is_none() {
+        return (0, 0, "damaged".into());
+    }
     let volume = solid.volume();
     let counts = (solid.faces().count(), solid.edges().count());
     (counts.0, counts.1, format!("{volume:.9}"))
@@ -69,6 +72,28 @@ fn a_kept_read_holds_everything_the_file_does() {
         );
         assert!(later.kept_read().is_none(), "the bytes are dropped");
     }
+}
+
+#[test]
+fn a_kept_read_holds_which_parts_are_damaged_and_their_place_among_the_others() {
+    let frame = String::from_utf8(FILES[1].to_vec()).unwrap();
+    let point = frame
+        .find("CARTESIAN_POINT('',(4.")
+        .expect("a part has one");
+    let mut damaged = frame;
+    let at = point + "CARTESIAN_POINT('',(".len();
+    damaged.replace_range(at..at + 2, "1E400");
+    let damaged = damaged.as_bytes();
+    let read = contents(&large(damaged));
+    let read = read.as_ref().as_ref().unwrap();
+    assert_eq!(read.damaged.len(), 1);
+    let later = large(damaged);
+    later.keep_read(kept_of(damaged));
+    let loaded = contents(&later);
+    assert_eq!(
+        described(loaded.as_ref().as_ref().unwrap()),
+        described(read)
+    );
 }
 
 #[test]

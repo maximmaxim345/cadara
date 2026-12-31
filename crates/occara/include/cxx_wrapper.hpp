@@ -448,46 +448,6 @@ inline bool Shape_is_valid(const Shape& s) {
     return BRepCheck_Analyzer(s.shape).IsValid();
 }
 
-// Whether every vertex, edge and face lies at points that are numbers a length can have.
-inline bool Shape_is_finite(const Shape& s) {
-    const auto finite = [](const gp_Pnt& point) {
-        // False for a coordinate that is no number too.
-        return point.XYZ().Modulus() < Precision::Infinite();
-    };
-    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> parts;
-    TopExp::MapShapes(s.shape, parts);
-    for (int i = 1; i <= parts.Extent(); ++i) {
-        const TopoDS_Shape& part = parts(i);
-        TopLoc_Location location;
-        double first = 0.0, last = 0.0;
-        if (part.ShapeType() == TopAbs_VERTEX && !finite(BRep_Tool::Pnt(TopoDS::Vertex(part)))) {
-            return false;
-        }
-        if (part.ShapeType() == TopAbs_EDGE) {
-            const auto curve = BRep_Tool::Curve(TopoDS::Edge(part), location, first, last);
-            const auto bounded = !Precision::IsInfinite(first) && !Precision::IsInfinite(last);
-            if (!curve.IsNull() && bounded) {
-                for (const double at : {first, (first + last) / 2.0, last}) {
-                    if (!finite(curve->Value(at))) {
-                        return false;
-                    }
-                }
-            }
-        }
-        if (part.ShapeType() == TopAbs_FACE) {
-            const auto surface = BRep_Tool::Surface(TopoDS::Face(part), location);
-            if (!surface.IsNull()) {
-                double u, v, u_end, v_end;
-                surface->Bounds(u, u_end, v, v_end);
-                if (!finite(surface->Value(Precision::IsInfinite(u) ? 0.0 : u, Precision::IsInfinite(v) ? 0.0 : v))) {
-                    return false;
-                }
-            }
-        }
-    }
-    return true;
-}
-
 // The state of `point` from the faces a ray from it crosses, TopAbs_UNKNOWN when the ray grazes a face or an edge.
 inline TopAbs_State ray_state(IntCurvesFace_ShapeIntersector& faces, const gp_Pnt& point, const gp_Dir& direction, double tolerance) {
     faces.Perform(gp_Lin(point, direction), -tolerance, RealLast());
@@ -1947,11 +1907,16 @@ inline rust::Vec<std::uint8_t> StepTree_occurrence_color(const StepTree& tree, s
 }
 
 // The rows of the rigid part of the placement, its last column the translation, then its scale.
+// Nothing for one whose numbers are damaged.
 inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std::size_t parent,
                                                        std::size_t index) {
-    const gp_Trsf trsf = StepTree_placed(tree, parent).at(index).placement.Transformation();
-    const gp_Mat& turned = trsf.HVectorialPart();
+    const StepOccurrence& occurrence = StepTree_placed(tree, parent).at(index);
     rust::Vec<double> values;
+    if (!occurrence.placed) {
+        return values;
+    }
+    const gp_Trsf trsf = occurrence.placement.Transformation();
+    const gp_Mat& turned = trsf.HVectorialPart();
     for (int row = 1; row <= 3; ++row) {
         for (int column = 1; column <= 3; ++column) {
             values.push_back(turned.Value(row, column));
@@ -1984,6 +1949,14 @@ inline rust::Vec<std::uint8_t> StepModel_color(const StepModel& model, std::size
 
 inline std::size_t StepModel_skipped(const StepModel& model) {
     return model.skipped;
+}
+
+inline rust::Vec<rust::String> StepModel_damaged(const StepModel& model) {
+    rust::Vec<rust::String> names;
+    for (const std::string& name : model.damaged) {
+        names.push_back(rust::String::lossy(name));
+    }
+    return names;
 }
 
 inline std::unique_ptr<StepWriter> StepWriter_new() {
