@@ -1,6 +1,7 @@
 //! Views on a sheet, and the room a new side view finds beside the one it belongs to.
 
 use super::place::{fine, over, way_clear};
+use super::sheet::check_scale;
 use super::{written, DrawingTool, Refusal, Writes};
 use crate::{
     Area, Direction, Drawing, DrawingTransaction, Finite, Scale, Sheet, Shows, Side, View,
@@ -11,6 +12,9 @@ use project::DataId;
 use uuid::Uuid;
 
 /// Millimeters of paper between a view and a new side view of it, which leave room for dimensions.
+///
+/// What a drag or a command offers as a gap is theirs to bound. A drawing takes any, and the sheet
+/// shows a side view where it lies.
 pub const SIDE_GAP: f64 = 20.0;
 /// In the order a new side view tries them.
 const SIDES: [Side; 4] = [Side::Right, Side::Above, Side::Left, Side::Below];
@@ -223,7 +227,8 @@ impl DrawingTool<'_> {
     /// Adds `view` to `sheet`, after what `moved` for it.
     ///
     /// # Errors
-    /// Refuses an id in use, a sheet that is gone, and the side of a view that is Iso or not on it.
+    /// Refuses an id in use, a sheet that is gone, a scale out of bounds, and the side of a view
+    /// that is Iso or not on it.
     pub fn add_view(
         &self,
         sheet: Uuid,
@@ -232,6 +237,7 @@ impl DrawingTool<'_> {
     ) -> Result<Writes, Refusal> {
         self.check_unused(view.id)?;
         let on = self.sheet(sheet)?;
+        view.scale.map_or(Ok(()), check_scale)?;
         if let Some(of) = view.side_of() {
             if !on.views().iter().any(|view| view.id == of) {
                 return Err(Refusal::Gone);
@@ -251,8 +257,8 @@ impl DrawingTool<'_> {
     /// Sets the fields of `edit` of the view `id`.
     ///
     /// # Errors
-    /// Refuses a view that is gone, fields only the other kind of view has, and Iso for a view with
-    /// sides.
+    /// Refuses a view that is gone, fields only the other kind of view has, another scale that is
+    /// out of bounds, and Iso for a view with sides.
     pub fn edit_view(&self, id: Uuid, edit: ViewEdit) -> Result<Writes, Refusal> {
         let (_, view) = self.drawing.view(id).ok_or(Refusal::Gone)?;
         let other = match view.shows {
@@ -264,6 +270,9 @@ impl DrawingTool<'_> {
         }
         if edit.direction == Some(Direction::Iso) && self.has_sides(id) {
             return Err(Refusal::HasSides);
+        }
+        if let Some(Some(scale)) = edit.scale.filter(|new| *new != view.scale) {
+            check_scale(scale)?;
         }
         Ok(written(
             (edit.changes()).map(|change| DrawingTransaction::EditView { id, change }),

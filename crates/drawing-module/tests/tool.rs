@@ -9,9 +9,10 @@ use drawing_module::tool::{
     SheetChoice, ViewEdit, Writes,
 };
 use drawing_module::{
-    Area, Direction, Drawing, DrawingTransaction, Finite, Paper, Scale, Shows, Side, TitleField,
-    View,
+    Area, Direction, Drawing, DrawingTransaction, Finite, LengthUnit, Paper, Scale, Sheet,
+    SheetChange, Shows, Side, TitleField, View, ViewChange,
 };
+use module::DataSection;
 use uuid::Uuid;
 
 const SHEET: Uuid = Uuid::from_u128(1);
@@ -152,6 +153,81 @@ fn numbers_out_of_bounds_are_refused() {
     for (paper, model) in [(0, 1), (1, 0), (1001, 1), (1, 1001)] {
         assert_eq!(scale(paper, model), Err(Refusal::Scale), "{paper}:{model}");
     }
+}
+
+#[test]
+fn an_edit_keeps_the_bounds_of_paper_scales_and_names() {
+    let drawing = drawn();
+    let tool = DrawingTool::new(&drawing);
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    let custom = |width: f64, height: f64| Paper::Custom {
+        width: finite(width),
+        height: finite(height),
+    };
+    let set = |paper| tool.set_sheet(SHEET, &opened, &opened.on(paper));
+    for [width, height] in [[0.0, 210.0], [297.0, 1.0], [9000.0, 210.0]] {
+        assert_eq!(set(custom(width, height)), Err(Refusal::PaperSide));
+    }
+    assert!(set(custom(50.0, 5000.0)).is_ok());
+
+    let tiny = Scale::new(1, 5000).unwrap();
+    let mut now = opened;
+    now.scale = tiny;
+    let refused = Err(Refusal::Scale);
+    assert_eq!(tool.set_sheet(SHEET, &opened, &now), refused);
+    let scaled = |scale| ViewEdit {
+        scale: Some(Some(scale)),
+        ..ViewEdit::default()
+    };
+    assert_eq!(tool.edit_view(FRONT, scaled(tiny)), refused);
+    let mut view = front(99, data_id(1));
+    view.scale = Some(tiny);
+    assert_eq!(tool.add_view(SHEET, view, None), refused);
+
+    let sheet = |name: &str| {
+        let mut sheet = Sheet::new(name, Paper::A4, Scale::FULL);
+        sheet.id = Uuid::from_u128(98);
+        sheet
+    };
+    let add = |sheet| tool.add_sheet(sheet, front(99, data_id(1)));
+    assert!(add(sheet("Detail")).is_ok());
+    assert_eq!(add(sheet(" ")), Err(Refusal::NoName));
+    assert_eq!(add(sheet("Sheet 1")), Err(Refusal::NameTaken));
+    let mut flat = sheet("Detail");
+    flat.paper = custom(0.0, 210.0);
+    assert_eq!(add(flat), Err(Refusal::PaperSide));
+    let mut same = sheet("Detail");
+    same.id = OTHER;
+    assert_eq!(add(same), Err(Refusal::Taken), "its first view has that id");
+    assert_eq!(tool.rename_sheet(SHEET, "  "), Err(Refusal::NoName));
+    let named = tool.new_sheet(OTHER, Some(" "), Some([80.0; 3]));
+    assert_eq!(named, Err(Refusal::NoName));
+}
+
+#[test]
+fn a_drawing_saved_out_of_bounds_stays_editable() {
+    let mut drawing = drawn();
+    let tiny = Scale::new(1, 5000).unwrap();
+    let paper = Paper::Custom {
+        width: finite(9000.0),
+        height: finite(210.0),
+    };
+    for change in [SheetChange::SetPaper(paper), SheetChange::SetScale(tiny)] {
+        drawing.apply(DrawingTransaction::EditSheet { id: SHEET, change });
+    }
+    let change = ViewChange::SetScale(Some(tiny));
+    drawing.apply(DrawingTransaction::EditView { id: FRONT, change });
+    let tool = DrawingTool::new(&drawing);
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    let mut now = opened;
+    now.length = LengthUnit::Inches;
+    assert_eq!(count(tool.set_sheet(SHEET, &opened, &now)), 1);
+    let hidden = ViewEdit {
+        scale: Some(Some(tiny)),
+        hidden: Some(true),
+        ..ViewEdit::default()
+    };
+    assert!(tool.edit_view(FRONT, hidden).is_ok());
 }
 
 #[test]
@@ -395,6 +471,7 @@ fn every_refusal_says_why() {
         R::Gone,
         R::Taken,
         R::NameTaken,
+        R::NoName,
         R::NoShape,
         R::NotBuilt,
         R::NoSource,

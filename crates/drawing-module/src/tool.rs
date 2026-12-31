@@ -84,6 +84,8 @@ pub enum Refusal {
     Taken,
     /// Another sheet has that name.
     NameTaken,
+    /// A sheet without a name.
+    NoName,
     /// The model has no shape to draw.
     NoShape,
     /// The model of the first view has no shape yet, which gives the first sheet its scale.
@@ -124,6 +126,7 @@ impl Refusal {
             Self::Gone => texts::untranslated("The drawing no longer holds this."),
             Self::Taken => texts::untranslated("The drawing already holds something of this id."),
             Self::NameTaken => texts::untranslated("Another sheet has this name."),
+            Self::NoName => texts::untranslated("Give the sheet a name."),
             Self::NoShape => words::drawing_no_shape(),
             Self::NotBuilt => words::drawing_not_built(),
             Self::NoSource => words::drawing_no_source(),

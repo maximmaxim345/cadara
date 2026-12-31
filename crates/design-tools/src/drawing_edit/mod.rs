@@ -79,6 +79,7 @@ const fn refused(why: Refusal) -> Error {
         Refusal::Gone => Error::Stale,
         Refusal::Taken
         | Refusal::NameTaken
+        | Refusal::NoName
         | Refusal::NoShape
         | Refusal::NotBuilt
         | Refusal::NoSource

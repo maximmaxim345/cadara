@@ -6,7 +6,8 @@ use crate::{
 };
 use uuid::Uuid;
 
-/// The lines a dialog and a command offer a note.
+/// The lines a dialog and a command offer a note. Like the digits they offer a dimension it is no
+/// rule of a drawing, which shows a note of more lines as well, so the tool takes one.
 pub const NOTE_LINES: usize = 8;
 
 /// The fields of a dimension to set, the others stay.
@@ -26,7 +27,7 @@ pub struct NoteEdit {
 }
 
 impl DrawingTool<'_> {
-    /// Whether the sheet on screen has a view to measure in.
+    /// Whether `sheet` has a view to measure in.
     ///
     /// # Errors
     /// Returns [`Refusal::NoView`] for `None` and a sheet without views.

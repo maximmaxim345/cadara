@@ -7,15 +7,25 @@
 mod common;
 
 use cadara_lib::harness::ShellHarness;
-use common::drawing::{drawing, number, on_screen, serial, showing};
+use common::drawing::{
+    drawing, number, on_screen, serial, showing, source_of, with_exploded_view, LID_OFF,
+};
 use design_tools::commands::drawing_edit::{base_view_id, Edit};
 use design_tools::drawing_edit::{candidates, plan};
+use design_tools::PlanError;
+use drawing_module::tool::{Refusal, LARGEST_SCALE, NOTE_LINES, PAPER_SIDES, TITLE_LETTERS};
 use drawing_module::{
-    Direction, Drawing, DrawingModule, DrawingTransaction as Tx, Finite, NoteChange, SheetChange,
-    Shows, Side, View, ViewChange,
+    Direction, Drawing, DrawingModule, DrawingTransaction as Tx, Finite, Measures, NoteChange,
+    SheetChange, Shows, Side, View, ViewChange,
 };
 use iced::Point;
 use model_cache::ModelCache;
+use modeling_module::operation::extrude::ExtrudeExtent;
+use modeling_module::operation::hole::Hole;
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, Delete, ModelingTransaction};
+use modeling_module::ModelingModule;
 use project::ProjectView;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -78,32 +88,40 @@ impl Edited {
     }
 
     /// That a command adds the same dimension of one edge with its number `at` a place, or where it
-    /// goes without one. The commands name an edge by a pick from their list, one of which is the
-    /// clicked one.
+    /// goes without one.
     fn adds_dimension(&self, at: Option<[f64; 2]>) {
         let [Tx::AddDimension(new)] = &self.written[..] else {
             panic!("a dimension: {:?}", self.written)
         };
+        let mut command = json!({"action": "add_dimension", "view": new.view});
+        if let Some(at) = at {
+            command["at_mm"] = json!(at);
+        }
+        self.agrees_on_picks(new.view, new.measures.items().count(), command, new.id);
+    }
+
+    /// That `command` writes the same with some `count` picks in `view`. The commands name an edge
+    /// by a pick from their list, one of which is the clicked one.
+    fn agrees_on_picks(&self, view: Uuid, count: usize, mut command: Value, new: Uuid) {
         let cache = ModelCache::new(modules::kinds());
         let listed = candidates(&self.before, &cache, self.document, Uuid::from_u128(5), 0);
         let listed = listed.expect("the views have edges");
-        let picks = listed["items"].as_array().expect("a list").iter();
-        let sheet = self.drawing.sheets()[0].id;
-        let mut planned = picks
-            .filter(|row| row["view"] == json!(new.view))
-            .filter_map(|row| {
-                let mut command = json!({
-                    "action": "add_dimension",
-                    "sheet": sheet,
-                    "view": new.view,
-                    "picks": [row["selection"]],
-                });
-                if let Some(at) = at {
-                    command["at_mm"] = json!(at);
-                }
-                let command: Edit = serde_json::from_value(command).expect("a command");
-                plan(&self.before, &cache, self.document, &command, new.id).ok()
-            });
+        let rows = listed["items"].as_array().expect("a list").iter();
+        let rows = rows.filter(|row| row["view"] == json!(view));
+        let picks: Vec<&Value> = rows.map(|row| &row["selection"]).collect();
+        let sets: Vec<Vec<&Value>> = match count {
+            1 => picks.iter().map(|pick| vec![*pick]).collect(),
+            _ => (picks.iter())
+                .flat_map(|first| picks.iter().map(move |second| vec![*first, *second]))
+                .filter(|pair| pair[0] != pair[1])
+                .collect(),
+        };
+        command["sheet"] = json!(self.drawing.sheets()[0].id);
+        let mut planned = sets.iter().filter_map(|picks| {
+            command["picks"] = json!(picks);
+            let command: Edit = serde_json::from_value(command.clone()).expect("a command");
+            plan(&self.before, &cache, self.document, &command, new).ok()
+        });
         assert!(
             planned.any(|planned| planned.writes == self.written),
             "one of {listed:#} measures {:?}",
@@ -614,4 +632,177 @@ fn the_number_of_a_new_dimension_goes_to_the_same_side() {
     place(&mut shell, Direction::Top, [200.0, high + 27.0]);
     assert!(placed(&mut shell) > 50.0);
     assert!(placed(&mut shell) < 0.0, "on the first one");
+}
+
+#[test]
+fn an_exploded_view_is_shown_and_ended_alike() {
+    let _serial = serial();
+    let (mut shell, _) = with_exploded_view();
+    let [plate, plates] = ["Plate", "Two plates"].map(|name| document_of(&shell, name));
+    let made = edited(&mut shell, &["editview:0", "viewexploded:0", "accept"]);
+    let view = made.view(0);
+    let command = |explosion: Value| {
+        json!({
+            "action": "set_explosion",
+            "view": view,
+            "source_document": plates,
+            "explosion": explosion,
+        })
+    };
+    made.agrees(command(json!(LID_OFF)));
+    let made = edited(&mut shell, &["editview:0", "viewexploded:off", "accept"]);
+    made.agrees(command(json!("assembled")));
+
+    // Another source ends the exploded view of the last one, so its own comes after it.
+    edited(&mut shell, &["editview:0", "viewsource:0", "accept"]);
+    let dialog = ["editview:0", "viewsource:1", "viewexploded:0", "accept"];
+    let made = edited(&mut shell, &dialog);
+    assert_eq!(made.written.len(), 2, "{:?}", made.written);
+    made.agrees(json!({
+        "action": "edit_view",
+        "view": view,
+        "source_document": plates,
+        "explosion": LID_OFF,
+    }));
+    let made = edited(&mut shell, &["editview:0", "viewsource:0", "accept"]);
+    made.agrees(json!({"action": "edit_view", "view": view, "source_document": plate}));
+}
+
+#[test]
+fn a_side_view_turns_to_another_side_alike_and_keeps_its_view_from_iso() {
+    let _serial = serial();
+    let mut shell = new_drawing();
+    edited(&mut shell, &["selectview:0", "sideview", "accept"]);
+    let made = edited(&mut shell, &["editview:1", "viewside:left", "accept"]);
+    made.agrees(json!({"action": "edit_view", "view": made.view(1), "side": "left"}));
+
+    // The dialog says why it does not take it, and the command refuses it too.
+    let before = drawing(&shell);
+    shell.workspace_msg("editview:0");
+    let why = Refusal::HasSides.text();
+    assert!(shell.shows_text(why), "{:#?}", shell.texts());
+    shell.workspace_msg("cancel");
+    assert_eq!(drawing(&shell), before);
+    let command = json!({
+        "action": "edit_view",
+        "sheet": before.sheets()[0].id,
+        "view": made.view(0),
+        "direction": "iso",
+    });
+    let command: Edit = serde_json::from_value(command).expect("a command");
+    let view = shell.project_view().expect("a tab is on screen");
+    let cache = ModelCache::new(modules::kinds());
+    let refused = plan(&view, &cache, made.document, &command, Uuid::from_u128(1)).err();
+    assert!(matches!(refused, Some(PlanError::Invalid)), "{refused:?}");
+}
+
+#[test]
+fn an_angle_is_the_same() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let made = edited_by(&mut shell, |shell| {
+        shell.workspace_msg("dimension");
+        // Two edges with a corner between them, then the place of the number.
+        let places = [[10.0, 25.0], [40.0, 0.0], [30.0, 15.0]];
+        click(shell, "Top", &places);
+        shell.key("Escape");
+    });
+    let [Tx::AddDimension(new)] = &made.written[..] else {
+        panic!("a dimension: {:?}", made.written)
+    };
+    assert!(matches!(new.measures, Measures::Angle { .. }));
+    let sheet = made.drawing.sheets()[0].id;
+    let places = made.drawing.places(sheet, |_| [0.0; 2]);
+    let (_, middle) = *(places.iter().find(|(id, _)| *id == new.view)).expect("it is placed");
+    // The place of an angle counts from its corner.
+    let corner = [40.0, 25.0];
+    let at = [0, 1].map(|axis| middle[axis] + corner[axis] + new.at[axis].get());
+    made.adds_dimension(Some(at));
+}
+
+/// Drills a hole 6 mm wide through the middle of the plate as the step `step`, or takes it out.
+fn drill(shell: &mut ShellHarness, step: u128, out: bool) {
+    let part = source_of(shell, "Plate");
+    let (id, name) = (Uuid::from_u128(step), "Hole 1".to_owned());
+    let change = if out {
+        ModelingTransaction::Delete(Delete { id, name })
+    } else {
+        ModelingTransaction::Create(Create {
+            id,
+            before: None,
+            name,
+            operation: ModelingOperation::Hole(Hole {
+                plane: SketchPlane::World(Plane::XY),
+                centers: vec![Point2D::new(0.0, 0.0)],
+                extent: ExtrudeExtent::ThroughAll,
+                drill: None,
+                ..Hole::new(6.0)
+            }),
+            part_number: None,
+            folder: None,
+            joins_touching: true,
+        })
+    };
+    shell.change_project(|view, cb| {
+        let part = view.open_data_by_id::<ModelingModule>(part);
+        (part.expect("the project holds the part")).apply_persistent(change, cb);
+    });
+    shell.settle();
+}
+
+#[test]
+fn a_doubted_dimension_is_confirmed_and_a_lost_one_picked_again_alike() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    drill(&mut shell, 7, false);
+    let made = edited_by(&mut shell, |shell| {
+        shell.workspace_msg("dimension");
+        click(shell, "Top", &[[3.0, 0.0], [10.0, 12.0]]);
+        shell.key("Escape");
+    });
+    let [Tx::AddDimension(new)] = &made.written[..] else {
+        panic!("a dimension: {:?}", made.written)
+    };
+    drill(&mut shell, 7, true);
+    drill(&mut shell, 8, false);
+    let made = edited(&mut shell, &["looksright:0"]);
+    made.agrees(json!({"action": "confirm_dimension", "dimension": new.id}));
+
+    drill(&mut shell, 8, true);
+    let made = edited_by(&mut shell, |shell| {
+        shell.workspace_msg("pickagain:0");
+        click(shell, "Top", &[[-21.0, 10.0]]);
+        shell.workspace_msg("accept");
+    });
+    let command = json!({"action": "repick_dimension", "dimension": new.id});
+    made.agrees_on_picks(new.view, 1, command, new.id);
+}
+
+#[test]
+fn commands_keep_the_bounds_of_the_tool() {
+    let id = Uuid::from_u128(1);
+    let valid = |command: Value| {
+        let command: Edit = serde_json::from_value(command).expect("a command");
+        command.valid()
+    };
+    let paper = |side: f64| {
+        let paper = json!({"width_mm": side, "height_mm": 210});
+        valid(json!({"action": "set_sheet", "sheet": id, "paper": paper}))
+    };
+    let [shortest, longest] = PAPER_SIDES;
+    assert!(paper(shortest) && paper(longest));
+    assert!(!paper(shortest - 0.1) && !paper(longest + 0.1));
+    let scale =
+        |model: u32| valid(json!({"action": "set_sheet", "sheet": id, "scale": [1, model]}));
+    assert!(scale(LARGEST_SCALE) && !scale(LARGEST_SCALE + 1) && !scale(0));
+    let title = |letters: usize| {
+        let text = "a".repeat(letters);
+        valid(json!({"action": "set_title", "sheet": id, "field": "title", "text": text}))
+    };
+    assert!(title(TITLE_LETTERS) && !title(TITLE_LETTERS + 1));
+    let note = |lines: usize| {
+        let text = vec!["a"; lines].join("\n");
+        valid(json!({"action": "add_note", "sheet": id, "text": text}))
+    };
+    assert!(note(NOTE_LINES) && !note(NOTE_LINES + 1));
 }

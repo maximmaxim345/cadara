@@ -3,15 +3,23 @@
 
 use std::path::{Path, PathBuf};
 
-/// What names a change where one is built. Reading one, as the names of undo steps do, needs none.
+/// The types a change is built from. The workspace names none of them, under no alias either,
+/// since an alias, an import or a call of a trait names one first.
 const BUILDS: [&str; 7] = [
-    "DrawingTransaction::[A-Z]",
-    "DrawingTransaction as",
+    "DrawingTransaction",
     "SheetChange",
     "ViewChange",
     "DimensionChange",
     "NoteChange",
+    "DataSection",
     "new_transaction",
+];
+
+/// Where the name of a change is allowed, for the names of undo steps: two imports and one call.
+const READS: [&str; 3] = [
+    "use drawing_module::{Drawing, DrawingModule, DrawingTransaction, Scale, TitleField};",
+    "let named = DrawingTransaction::naming(changes)?;",
+    "use module::DataSection;",
 ];
 
 fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -25,15 +33,15 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
     }
 }
 
-/// How often `code` builds a change by `name`.
-fn count(code: &str, name: &str) -> usize {
-    let (name, variant) = (name.strip_suffix("[A-Z]")).map_or((name, false), |name| (name, true));
-    code.match_indices(name)
-        .filter(|(at, _)| {
-            let next = code[at + name.len()..].chars().next();
-            !variant || next.is_some_and(char::is_uppercase)
-        })
-        .count()
+/// The lines of `source` that name a change, but for comments and, in the file that `reads` the
+/// names of undo steps, the lines of [`READS`].
+fn named(source: &str, reads: bool) -> Vec<(usize, &str)> {
+    (1..)
+        .zip(source.lines().map(str::trim))
+        .filter(|(_, line)| !line.starts_with("//"))
+        .filter(|(_, line)| BUILDS.iter().any(|name| line.contains(name)))
+        .filter(|(_, line)| !(reads && READS.contains(line)))
+        .collect()
 }
 
 #[test]
@@ -45,27 +53,37 @@ fn every_change_of_a_drawing_comes_from_the_tool() {
     let mut built = Vec::new();
     for file in &files {
         let source = std::fs::read_to_string(file).expect("a source is text");
-        for (line, code) in (1..).zip(source.lines()) {
-            let code = code.split("//").next().unwrap_or_default();
-            for name in BUILDS {
-                for _ in 0..count(code, name) {
-                    built.push(format!("{}:{line}: {}", file.display(), code.trim()));
-                }
-            }
+        let reads = *file == root.join("boundary.rs");
+        for (line, code) in named(&source, reads) {
+            built.push(format!("{}:{line}: {code}", file.display()));
         }
     }
     assert!(
         built.is_empty(),
-        "{} changes built outside of `drawing_module::tool`:\n{}",
+        "{} lines name a change outside of `drawing_module::tool`:\n{}",
         built.len(),
         built.join("\n")
     );
 }
 
 #[test]
-fn a_built_change_is_counted_and_a_read_one_is_not() {
-    let counted = |code| -> usize { BUILDS.iter().map(|name| count(code, name)).sum() };
-    assert_eq!(counted("commit(DrawingTransaction::RemoveNote(id))"), 1);
-    assert_eq!(counted("let change = ViewChange::SetPlace(at);"), 1);
-    assert_eq!(counted("let named = DrawingTransaction::naming(all)?;"), 0);
+fn a_change_is_found_however_it_is_named() {
+    for code in [
+        "commit(DrawingTransaction::RemoveNote(id))",
+        "let change = ViewChange::SetPlace(at);",
+        "use drawing_module::DrawingTransaction::{AddNote, RemoveNote};",
+        "use drawing_module::DrawingTransaction::*;",
+        "use drawing_module::DrawingTransaction as Tx;",
+        "type Tx = DrawingTransaction;",
+        "commit(DrawingTransaction::\n    RemoveNote(id))",
+        "commit(<Drawing as DataSection>::Args::RemoveSheet(id))",
+        "open(\"https://example.org\"); commit(DrawingTransaction::RemoveNote(id))",
+    ] {
+        assert_eq!(named(code, true).len(), 1, "{code}");
+    }
+    for code in READS {
+        assert!(named(code, true).is_empty(), "{code}");
+        assert_eq!(named(code, false).len(), 1, "{code}");
+    }
+    assert!(named("// A `ViewChange` comes from the tool.", false).is_empty());
 }

@@ -43,6 +43,22 @@ pub fn paper_side(millimeters: f64) -> Result<Finite, Refusal> {
         .ok_or(Refusal::PaperSide)
 }
 
+/// # Errors
+/// Returns [`Refusal::PaperSide`] for a side outside of [`PAPER_SIDES`].
+fn check_paper(paper: Paper) -> Result<(), Refusal> {
+    if let Paper::Custom { width, height } = paper {
+        paper_side(width.get())?;
+        paper_side(height.get())?;
+    }
+    Ok(())
+}
+
+/// # Errors
+/// Returns [`Refusal::Scale`] over [`LARGEST_SCALE`].
+pub(super) fn check_scale(of: Scale) -> Result<(), Refusal> {
+    scale(of.paper.get(), of.model.get()).map(|_| ())
+}
+
 /// `paper` to `model`.
 ///
 /// # Errors
@@ -158,11 +174,14 @@ impl DrawingTool<'_> {
     /// The name of a new sheet: the one `wanted`, or the next number that is free.
     ///
     /// # Errors
-    /// Returns [`Refusal::NameTaken`] when another sheet has the one `wanted`.
+    /// Refuses an empty one and one another sheet has.
     pub fn sheet_name(&self, wanted: Option<&str>) -> Result<String, Refusal> {
         let sheets = self.drawing.sheets();
         let used = |name: &str| sheets.iter().any(|sheet| sheet.name.trim() == name);
         if let Some(name) = wanted.map(str::trim) {
+            if name.is_empty() {
+                return Err(Refusal::NoName);
+            }
             return if used(name) {
                 Err(Refusal::NameTaken)
             } else {
@@ -203,13 +222,21 @@ impl DrawingTool<'_> {
     /// Adds a sheet of [`Self::new_sheet`] with its first view.
     ///
     /// # Errors
-    /// Refuses ids in use and a side view, which has nothing to belong to there.
-    pub fn add_sheet(&self, sheet: Sheet, first: View) -> Result<Writes, Refusal> {
+    /// Refuses ids in use, a side view, which has nothing to belong to there, and a name, paper or
+    /// scale no sheet takes.
+    pub fn add_sheet(&self, mut sheet: Sheet, first: View) -> Result<Writes, Refusal> {
         self.check_unused(sheet.id)?;
         self.check_unused(first.id)?;
-        if first.side_of().is_some() || first.id == sheet.id {
+        if first.id == sheet.id {
+            return Err(Refusal::Taken);
+        }
+        if first.side_of().is_some() {
             return Err(Refusal::OtherKind);
         }
+        sheet.name = self.sheet_name(Some(&sheet.name))?;
+        check_paper(sheet.paper)?;
+        check_scale(sheet.scale)?;
+        first.scale.map_or(Ok(()), check_scale)?;
         let id = sheet.id;
         Ok(written([
             DrawingTransaction::AddSheet(sheet),
@@ -221,10 +248,11 @@ impl DrawingTool<'_> {
     }
 
     /// Sets what differs between `opened` and `now` on the sheet `id`. On other paper its views
-    /// and notes keep their share of the room above the title block.
+    /// and notes keep their share of the room above the title block. What stays as it was is not
+    /// checked, so a sheet saved out of bounds can still be edited.
     ///
     /// # Errors
-    /// Returns [`Refusal::Gone`] without that sheet.
+    /// Refuses a sheet that is gone and paper or a scale out of bounds.
     pub fn set_sheet(
         &self,
         id: Uuid,
@@ -235,6 +263,7 @@ impl DrawingTool<'_> {
         let sheet = |change| DrawingTransaction::EditSheet { id, change };
         let mut changes = Vec::new();
         if now.paper != opened.paper {
+            check_paper(now.paper)?;
             changes.push(sheet(SheetChange::SetPaper(now.paper)));
         }
         if now.landscape != opened.landscape {
@@ -244,6 +273,7 @@ impl DrawingTool<'_> {
             changes.extend(moved(old, now));
         }
         if now.scale != opened.scale {
+            check_scale(now.scale)?;
             changes.push(sheet(SheetChange::SetScale(now.scale)));
         }
         if now.angle != opened.angle {
@@ -290,7 +320,7 @@ impl DrawingTool<'_> {
     }
 
     /// # Errors
-    /// Refuses a sheet that is gone and a name another one has.
+    /// Refuses a sheet that is gone, an empty name and one another sheet has.
     pub fn rename_sheet(&self, id: Uuid, name: &str) -> Result<Writes, Refusal> {
         let sheet = self.sheet(id)?;
         if sheet.name.trim() == name.trim() {
