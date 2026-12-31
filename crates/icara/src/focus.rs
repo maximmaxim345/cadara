@@ -81,6 +81,8 @@ pub enum Part {
     View,
     /// The tabs of the open documents.
     Tabs,
+    /// The button beside the tabs for those who work along.
+    Share,
 }
 
 /// A part of the window the ring stays in, the topmost one last.

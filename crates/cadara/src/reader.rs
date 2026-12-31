@@ -206,6 +206,8 @@ impl Shown<'_> {
             Some(Area::Part(Part::Suggestions)) => (Role::Toolbar, Some("Suggestions")),
             Some(Area::Part(Part::View)) => (Role::Group, Some("View")),
             Some(Area::Part(Part::Tabs)) => (Role::TabList, Some("Documents")),
+            // Its one button says it all.
+            Some(Area::Part(Part::Share)) => (Role::Group, None),
             Some(Area::Part(Part::Panel(_) | Part::Card) | Area::Popover) | None => {
                 (Role::Group, None)
             }
