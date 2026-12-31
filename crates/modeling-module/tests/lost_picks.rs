@@ -5,6 +5,7 @@ use modeling_module::operation::extrude::{
     Extrude, ExtrudeChange, ExtrudeExtent, ExtrudeMode, RegionSelection,
 };
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
+use modeling_module::operation::flange::Flange;
 use modeling_module::operation::gear::{Gear, GearCenter};
 use modeling_module::operation::hole::{Hole, HoleTip};
 use modeling_module::operation::lid::Lid;
@@ -29,7 +30,7 @@ use uuid::Uuid;
 
 mod common;
 use common::add;
-use common::hollow::{converted, DOWN};
+use common::hollow::{converted, shell, DOWN, UP};
 
 const SKETCH: u128 = 100;
 const EXTRUDE: u128 = 200;
@@ -1788,4 +1789,92 @@ fn a_sheet_from_a_face_a_notch_cut_says_what_keeps_it_from_being_one() {
         panic!("{errors:?}");
     };
     assert!(warnings(&built).contains(&CUT_FACE));
+}
+
+const FROM_PLACE: &str = "A pick was repaired from its position, check it.";
+
+/// Looks right on `built`, the last build of `pd`, which has to leave the part as it is.
+#[track_caller]
+fn keep_what_was_found(pd: &mut PersistentData, built: &BuiltModel) {
+    let warning = built.warnings.iter().find(|w| w.step == id(STEP));
+    let accept = warning.expect("the edge was found").accept.clone();
+    let [ModelingTransaction::ReplaceReferences { .. }, ModelingTransaction::Edit { .. }] =
+        accept.as_slice()
+    else {
+        panic!("one piece takes the place of the edge and an edit stores all, not {accept:?}");
+    };
+    // Builds before this one read the first write as one edge for one, so it may not mean more now.
+    let edges = |pd: &PersistentData| match &pd.steps().last().expect("the step").operation {
+        ModelingOperation::Flange(flange) => flange.edges.len(),
+        ModelingOperation::ConvertToSheet(convert) => convert.bends.len(),
+        other => panic!("{other:?} has no numbered edges"),
+    };
+    let count = edges(pd);
+    let mut writes = accept.into_iter();
+    pd.apply(writes.next().expect("matched above"));
+    assert_eq!(edges(pd), count);
+    writes.for_each(|write| pd.apply(write));
+    assert_eq!(edges(pd), count + 1);
+    let after = pd.build();
+    assert_eq!(after.errors, built.errors);
+    assert_eq!(warnings(&after), [""; 0]);
+    let volume = built.shape.volume();
+    assert!((after.shape.volume() - volume).abs() < 1e-6);
+}
+
+#[test]
+fn a_flange_on_an_edge_a_notch_cut_bends_and_keeps_every_piece() {
+    let mut pd = prism(Plane::XY, &PLATE, 2.0);
+    let front = picked(&pd, [40.0, 0.0, 2.0]);
+    let back = picked(&pd, [40.0, 50.0, 2.0]);
+    let flange = Flange {
+        edges: vec![front, back.clone()],
+        ..Flange::default()
+    };
+    add(&mut pd, STEP, ModelingOperation::Flange(flange));
+    assert_eq!(pd.build().warnings, []);
+    redraw(&mut pd, 0, 4, &NOTCH);
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    assert_eq!(warnings(&built), [FROM_PLACE]);
+    let bent = built.shape.volume() - NOTCHED / HIGH * 2.0;
+    keep_what_was_found(&mut pd, &built);
+    let ModelingOperation::Flange(flange) = &pd.steps()[2].operation else {
+        panic!("the step is a flange");
+    };
+    assert_eq!(flange.edges.len(), 3);
+    assert_eq!(flange.edges[2], back);
+    // Both pieces of the front stand up, 60 of its 80, beside the 80 of the back.
+    let per_length = bent / 140.0;
+    assert!(per_length > 30.0 && per_length < 50.0, "{per_length}");
+}
+
+#[test]
+fn a_sheet_bent_along_an_edge_a_notch_cut_keeps_every_piece() {
+    let mut pd = plate();
+    shell(&mut pd, &[UP]);
+    let mut convert = converted(&pd, DOWN);
+    let was = pd.build();
+    let placed = |pick: &TopoRef| {
+        let sub = was.names.resolve_single(pick).expect("just picked");
+        let [_, placed] = picks(&was, sub);
+        placed
+    };
+    convert.bends = convert.bends.iter().map(placed).collect();
+    let count = convert.bends.len();
+    add(&mut pd, STEP, ModelingOperation::ConvertToSheet(convert));
+    let whole = pd.build();
+    assert_eq!(whole.errors, []);
+    assert_eq!(whole.warnings, []);
+    redraw(&mut pd, 0, 4, &NOTCH);
+    let built = pd.build();
+    // The walls of the notch hang on no bend yet, the ones beside it do.
+    let errors: Vec<&WalkError> = built.errors.iter().map(|e| &e.error).collect();
+    assert_eq!(errors, [&ConvertError::LooseWall.into()]);
+    assert_eq!(warnings(&built), [FROM_PLACE]);
+    keep_what_was_found(&mut pd, &built);
+    let ModelingOperation::ConvertToSheet(convert) = &pd.steps()[3].operation else {
+        panic!("the step makes a sheet");
+    };
+    assert_eq!(convert.bends.len(), count + 1);
 }

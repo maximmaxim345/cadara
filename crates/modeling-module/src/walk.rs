@@ -1310,6 +1310,11 @@ impl<'a> WalkState<'a> {
                 }
             }
         }
+        let every_piece = step.operation.every_piece(&replacements);
+        let every_piece = every_piece.map(|change| ModelingTransaction::Edit {
+            step_id: step.id,
+            change,
+        });
         self.warnings.push(StepWarning {
             step: step.id,
             message: message.into(),
@@ -1319,6 +1324,7 @@ impl<'a> WalkState<'a> {
                     replacements,
                 })
                 .into_iter()
+                .chain(every_piece)
                 .collect(),
             pick_again,
         });

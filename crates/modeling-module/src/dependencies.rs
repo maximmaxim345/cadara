@@ -574,7 +574,9 @@ impl ModelingOperation {
             | Self::OffsetFace(_)
             | Self::MoveFace(_)
             | Self::Thread(_)
-            | Self::Thicken(_) => true,
+            | Self::Thicken(_)
+            | Self::Flange(_) => true,
+            Self::ConvertToSheet(convert) => convert.bends.contains(reference),
             Self::Chamfer(chamfer) => {
                 let ChamferTarget::Edges(edges) = &chamfer.target;
                 edges.contains(reference)

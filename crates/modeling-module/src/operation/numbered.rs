@@ -1,6 +1,9 @@
 //! Picked edges with the numbers that keep the names of what is built at them apart, as the pieces of a split
 //! edge share a name.
 
+use super::{
+    convert_to_sheet::ConvertToSheetChange, flange::FlangeChange, ModelingChange, ModelingOperation,
+};
 use crate::topo::name::TopoRef;
 
 /// Every edge that ever got a number with it, the picked `edges` too. A picked one that isn't in `twins` has number 0.
@@ -55,5 +58,41 @@ fn number(given: &mut Vec<(TopoRef, u32)>, edges: &[TopoRef]) {
         let taken: Vec<u32> = of_name.map(|(_, number)| *number).collect();
         let free = (0..=u32::MAX).find(|number| !taken.contains(number));
         given.push((edge.clone(), free.unwrap_or(u32::MAX)));
+    }
+}
+
+impl ModelingOperation {
+    /// What stores every piece `replacements` has of a cut edge of a step that numbers its edges, to be
+    /// written behind them. `ReplaceReferences` puts one edge in place of one there, and has to go on
+    /// doing so: builds that share Part version 78 would else read one project as two shapes.
+    pub(crate) fn every_piece(
+        &self,
+        replacements: &[(TopoRef, TopoRef)],
+    ) -> Option<ModelingChange> {
+        let (edges, set): (_, fn(Vec<TopoRef>) -> ModelingChange) = match self {
+            Self::Flange(flange) => (&flange.edges, |edges| {
+                ModelingChange::Flange(FlangeChange::SetEdges(edges))
+            }),
+            Self::ConvertToSheet(convert) => (&convert.bends, |bends| {
+                ModelingChange::ConvertToSheet(ConvertToSheetChange::SetBends(bends))
+            }),
+            _ => return None,
+        };
+        let mut stored: Vec<TopoRef> = Vec::new();
+        let mut is_cut = false;
+        for edge in edges {
+            let pieces = replacements.iter().filter(|(from, _)| from == edge);
+            let mut pieces: Vec<&TopoRef> = pieces.map(|(_, to)| to).collect();
+            is_cut |= pieces.len() > 1;
+            if pieces.is_empty() {
+                pieces.push(edge);
+            }
+            for piece in pieces {
+                if !stored.contains(piece) {
+                    stored.push(piece.clone());
+                }
+            }
+        }
+        is_cut.then(|| set(stored))
     }
 }
