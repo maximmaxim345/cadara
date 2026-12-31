@@ -148,7 +148,9 @@ fn a_projection_refuses_picks_from_before_an_edit_of_its_part() {
         let mut ops: Vec<Value> = ops.into_iter().cloned().collect();
         ops[last]["as"] = json!("last");
         let ops: Vec<&Value> = ops.iter().collect();
-        assert_eq!(p.run(&ops, false), Err(Error::Stale.at(last)));
+        let refused = p.run(&ops, false).unwrap_err();
+        assert!(matches!(&refused, Error::Operation { index, .. } if *index == last));
+        assert!(refused.to_string().contains("picks no longer count"));
     }
     assert_eq!(p.w.project.log_len(), len);
     p.run(&[&deeper], false).unwrap();

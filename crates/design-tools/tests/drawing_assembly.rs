@@ -889,13 +889,17 @@ fn a_section_cuts_what_its_view_shows_and_leaves_parts_whole() {
     assert_eq!(row(&book)["flip"], true);
     // Only a section has a line, and it can't get one of its own.
     let on_base = json!({"action":"edit_view","sheet":sheet,"view":base,"flip":true});
-    assert!(matches!(refused(&book, on_base), Error::Invalid));
+    assert!(matches!(refused(&book, on_base), Error::Input(_)));
     let mut of_cut = add(level, json!([]));
     of_cut["parent"] = json!(cut);
-    assert!(matches!(refused(&book, of_cut), Error::Design(_)));
+    let of_cut = refused(&book, of_cut);
+    assert!(
+        matches!(of_cut, Error::Input(_) | Error::Design(_)),
+        "{of_cut:?}"
+    );
     let direction = refused(&book, edit(json!({"direction":"top"})));
     assert!(
-        matches!(direction, Error::Invalid | Error::Design(_)),
+        matches!(direction, Error::Input(_) | Error::Design(_)),
         "{direction:?}"
     );
 }

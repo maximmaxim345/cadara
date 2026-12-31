@@ -221,7 +221,9 @@ impl Editor<'_> {
         let added = |entity: Entity| {
             let ids = entity.points();
             if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "The curve names one point twice. Give a different point for each place.",
+                )));
             }
             Ok((
                 self.seed,

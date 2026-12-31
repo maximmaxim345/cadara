@@ -3,6 +3,7 @@ use super::{
     editor, id, modify::LISTED, problem, reserved, wire, Change, Edit, Editor, Entity, Error,
     PersistentData, SubshapeKind, TopoRef, Tx,
 };
+use crate::input;
 use crate::{inspection::GeometryKey, part_edit};
 use design_commands::SelectionKind;
 use model_cache::ModelCache;
@@ -87,14 +88,18 @@ pub fn plan_selected(
         let kind = match pick.kind {
             SelectionKind::Edge => SubshapeKind::Edge,
             SelectionKind::Face => SubshapeKind::Face,
-            _ => return Err(Error::Invalid),
+            _ => {
+                return Err(input(untranslated(
+                    "picks takes edges and faces of geometry, no other kind of selection.",
+                )))
+            }
         };
         let shape = found
             .inspection
             .placed_subshape(key, kind)
             .map_err(|_| Error::Stale)?;
         if placed.contains(&(kind, shape.clone())) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("picks names one edge or face twice.")));
         }
         placed.push((kind, shape));
     }

@@ -3,9 +3,9 @@
 use super::{
     problem, target, Assembly, DataId, Dialog, DraftItem, Edit, Error, Split, Target, Tx, Uuid,
 };
+use crate::input;
 use crate::part_edit::{check_budget, check_values, needs_placement_check};
 use crate::wire::assembly_edit::{NumberField, MAX_PATTERN_COUNT};
-use crate::wire::text;
 use assembly_module::{
     assembly::{Instance, InstanceChange},
     freedom::Freedom,
@@ -21,6 +21,7 @@ use assembly_module::{
         ItemTool,
     },
 };
+use design_commands::quoted;
 use modeling_module::{
     expression::{parameter_literal, valid_name, Expression, Parameter, Units},
     persistent_data::{ModelingTransaction, PersistentData, TypedNote},
@@ -178,13 +179,13 @@ fn parameter_writes(
         }
         Edit::RemoveParameter { parameter } => {
             let old = found(assembly, parameter)?;
-            parameter_literal(&old.name, parameters).ok_or(Error::Invalid)?;
+            parameter_literal(&old.name, parameters).ok_or_else(|| input(untranslated("This parameter has no value to leave in the formulas that use it. Fix it with edit_parameter first.")))?;
             let writes = tool.delete(&old.name).map_err(|stays| match stays {
                 Stays::TooLong(_) => Error::TooLarge,
                 Stays::Unsolved { part, .. } => Error::Design(format!(
                     "{} {} {}",
                     untranslated("A sketch in"),
-                    text(&part),
+                    quoted(&part),
                     untranslated("reads this parameter and its sizes contradict each other. Ask the user to fix that sketch, or keep the parameter."),
                 )),
             })?;

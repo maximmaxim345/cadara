@@ -431,13 +431,9 @@ fn a_pattern_about_a_side_of_its_own_polygon_copies_the_others() {
     let (id, _) = f.edit(json!({"action":"pattern","curves":[side(3)],"layout":mirror(side(1))}));
     check(&f, id, &[side(1)]);
     // The same input again changes nothing.
-    assert_eq!(
-        f.refused(
-            json!({"action":"edit_pattern","pattern":id,"curves":[side(3)],
-            "layout":mirror(side(1))})
-        ),
-        "Invalid"
-    );
+    let again =
+        json!({"action":"edit_pattern","pattern":id,"curves":[side(3)],"layout":mirror(side(1))});
+    assert!(f.refused(again).contains("Nothing changed, the pattern"));
     for (line, axes) in [
         (side(4), vec![side(4)]),
         (X_AXIS, vec![]),

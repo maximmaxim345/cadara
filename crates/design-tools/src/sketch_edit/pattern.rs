@@ -3,6 +3,7 @@
 use super::{
     id, modify::LISTED, problem, unique, wire, Change, Editor, Error, Input, Sketch, Target,
 };
+use crate::input;
 use modeling_module::{
     operation::sketch_pattern::{AngleSpread, PatternKind, PatternRow, SketchPattern},
     tool::{
@@ -17,7 +18,7 @@ use wire::Layout;
 
 /// The tool gives no reason for a pick of the wrong kind.
 fn refused(reason: Option<String>) -> Error {
-    reason.map_or(Error::Invalid, Error::Design)
+    reason.map_or_else(|| input(untranslated("A pattern copies curves, along or across a straight line or an axis, or about a point. One of the picks is of another kind.")), Error::Design)
 }
 
 /// The numbers of `layout`, its lines and center not picked yet.
@@ -171,7 +172,11 @@ impl Editor<'_> {
         if let Some(missing) = tool::missing(&pattern) {
             return Err(Error::Design(missing.into()));
         }
-        let change = tool::change(self.shown, id, &mut pattern).ok_or(Error::Invalid)?;
+        let change = tool::change(self.shown, id, &mut pattern).ok_or_else(|| {
+            input(untranslated(
+                "Nothing changed, the pattern already is as asked.",
+            ))
+        })?;
         Ok((id, vec![change]))
     }
 }

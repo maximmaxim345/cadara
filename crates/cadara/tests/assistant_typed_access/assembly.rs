@@ -1009,7 +1009,7 @@ fn a_refused_parameter_says_why() {
         ),
         (
             json!({"action":"edit_parameter","parameter":p.gap,"expression":"4 deg"}),
-            "kind of value",
+            "would measure something else",
         ),
     ] {
         let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit}]);
@@ -1399,8 +1399,8 @@ fn a_parameter_a_sketch_without_a_solution_reads_names_its_part() {
     let edit = json!({"action":"remove_parameter","parameter":p.gap});
     let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit}]);
     let refused = p.w.batch(p.document.uuid(), &ops, false, Uuid::new_v4());
-    let refused = format!("{:?}", refused.unwrap_err());
+    let refused = refused.unwrap_err().to_string();
     let said =
-        "A sketch in Leg reads this parameter and its sizes contradict each other. Ask the user";
+        "A sketch in \"Leg\" reads this parameter and its sizes contradict each other. Ask the user";
     assert!(refused.contains(said), "{refused}");
 }

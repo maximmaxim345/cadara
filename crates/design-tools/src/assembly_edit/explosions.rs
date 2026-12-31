@@ -74,7 +74,7 @@ fn checked_parts(explosion: &Explosion, model: &BuiltModel) -> Result<BTreeSet<U
         step.shift(&places)
             .is_none_or(|shift| !shift.norm().is_normal())
     }) {
-        return Err(Error::Invalid);
+        return Err(input(untranslated("A step of the exploded view has no direction, or its distance does not move the parts.")));
     }
     Ok(parts)
 }

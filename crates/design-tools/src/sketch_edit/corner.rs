@@ -1,6 +1,7 @@
 //! Fillets and chamfers of the corners of a sketch, decided by the tool the dialog of the desktop
 //! uses.
 use super::{id, problem, unique, wire, Change, Editor, Error, Input, Sketch, Target};
+use crate::input;
 use modeling_module::{
     operation::sketch_fillet::{ChamferKind, CornerShape, FilletValue, FilletValues},
     session_data::FilletDialog,
@@ -114,9 +115,13 @@ impl Editor<'_> {
                 let pick = SketchPick::Point(point);
                 let sharp = tool::picked(self.shown, id, &dialog, &mut None, pick)
                     .map_err(Error::Design)?
-                    .ok_or(Error::Invalid)?;
+                    .ok_or_else(|| {
+                        input(untranslated(
+                            "corners takes points where two curves of the sketch meet.",
+                        ))
+                    })?;
                 if dialog.corners.contains(&sharp) {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated("corners names one corner twice.")));
                 }
                 dialog.corners.push(sharp);
             }

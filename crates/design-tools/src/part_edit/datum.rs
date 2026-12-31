@@ -2,6 +2,7 @@
 use super::{
     create_feature, id, json, problem, step, Edit, Error, PersistentData, Tx, Value, ORDER,
 };
+use crate::input;
 use crate::inspection::same_name;
 use crate::sketch_edit::base as origin_plane;
 use design_commands::{
@@ -203,7 +204,7 @@ impl<'a> Inputs<'a> {
                     frame_hint,
                 }
             }
-            DatumInput::Axis { .. } | DatumInput::SketchItem { .. } => return Err(Error::Invalid),
+            DatumInput::Axis { .. } | DatumInput::SketchItem { .. } => return Err(unfit()),
         })
     }
 
@@ -234,7 +235,7 @@ impl<'a> Inputs<'a> {
                 AxisRef::Edge(Box::new(edge))
             }
             DatumInput::Pick { pick } => AxisRef::Face(Box::new(self.face(pick)?)),
-            DatumInput::Plane { .. } => return Err(Error::Invalid),
+            DatumInput::Plane { .. } => return Err(unfit()),
         };
         let picked = Axis::picked(reference.clone());
         if self.model.axis_line(&picked).is_none() {
@@ -258,7 +259,7 @@ impl<'a> Inputs<'a> {
                 point: id(item)?,
             },
             DatumInput::Datum { step } => PointRef::Datum(id(step)?),
-            DatumInput::Plane { .. } | DatumInput::Axis { .. } => return Err(Error::Invalid),
+            DatumInput::Plane { .. } | DatumInput::Axis { .. } => return Err(unfit()),
         };
         if self.model.point_at(&picked).is_none() {
             return Err(problem(untranslated(
@@ -316,7 +317,7 @@ impl<'a> Inputs<'a> {
             }
             (Kind::TangentPlane, [cylinder, base @ ..]) => {
                 let DatumInput::Pick { pick } = cylinder else {
-                    return Err(Error::Invalid);
+                    return Err(unfit());
                 };
                 let picked = self.face(pick)?;
                 if !datum::is_cylinder(self.model, &picked) {
@@ -380,10 +381,14 @@ impl<'a> Inputs<'a> {
                 let line = Some(self.line(None, line)?);
                 DatumKind::Point(DatumPoint::LineAndPlane { line })
             }
-            _ => return Err(Error::Invalid),
+            _ => return Err(unfit()),
         };
         Ok(made)
     }
+}
+
+fn unfit() -> Error {
+    input(untranslated("An input does not fit its place in this kind of datum. The guide lists what each kind takes, in order."))
 }
 
 /// The line a datum of a kind that is `kept` has in its first line field.
@@ -488,7 +493,9 @@ fn change(
         return Err(problem(untranslated("This step is no datum.")));
     };
     if s.suppressed {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "This step is suppressed. Turn it on with suppress before changing it.",
+        )));
     }
     let place = |id| part.steps().iter().position(|s| s.id == id);
     let own = place(s.id);
@@ -549,8 +556,8 @@ fn change(
         session.apply(change);
     }
     let tool = StepTool::new(part, &session);
-    if tool.refusal(&dialog).is_some() {
-        return Err(Error::Invalid);
+    if let Some(refusal) = tool.refusal(&dialog) {
+        return Err(Error::Input(refusal.into_owned()));
     }
     Ok((tool.accept().into_persistent(), operation))
 }

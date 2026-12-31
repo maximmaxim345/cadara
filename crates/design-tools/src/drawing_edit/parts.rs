@@ -4,6 +4,7 @@ use crate::layout::lines::Subject;
 use crate::layout::parts::{counted, numbers_on_view, rows};
 use assembly_module::build::BuiltAssembly;
 use assembly_module::AssemblyModule;
+use design_commands::sentence;
 use drawing_module::tool::{PartsTableEdit, Refusal};
 use drawing_module::{Area, DrawingTransaction, Finite, PartNumber, PartsTable, PartsTableChange};
 use model_cache::{ModelCache, PartQuantity};
@@ -36,7 +37,10 @@ impl Editor<'_> {
         }
         let built = crate::assembly_edit::build(self.cache, self.view, source)?;
         let quantities = (self.cache).count_parts(self.view, source, &built);
-        let quantities = quantities.map_err(|why| Error::Design(why.to_string()))?;
+        let quantities = quantities.map_err(|why| {
+            let name = why.name();
+            Error::Design(sentence(&why.to_string(), name))
+        })?;
         Ok((built, quantities))
     }
 

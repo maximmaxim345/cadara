@@ -506,7 +506,7 @@ impl Editor<'_> {
         }
         // The parts of a side view and of a section are those of the view they belong to.
         if left_out.is_some() && old.parent().is_some() {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("A side view or a section leaves out what its base view leaves out. Change the base view.")));
         }
         let source = source.map(|(source, _)| source);
         let shown = left_out.as_ref().map(|left_out| {

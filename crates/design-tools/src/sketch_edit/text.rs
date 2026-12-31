@@ -1,5 +1,6 @@
 //! Texts on a curve of a sketch, decided by the tool the dialog of the desktop uses.
 use super::{id, problem, unique, wire, Change, Editor, Entity, Error, Input, Sketch, Target};
+use crate::input;
 use modeling_module::{
     inputs::NoProject,
     operation::sketch_text::{BuiltInFont, SketchFont, SketchText, TextAlign, TextPlace},
@@ -100,7 +101,9 @@ impl Editor<'_> {
     ) -> Result<(Uuid, Vec<Change>), Error> {
         let id = id(target)?;
         let Entity::Text(stored) = unique(&self.stored.entities, id)? else {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "text takes the ID of a text of this sketch, and the item given is none.",
+            )));
         };
         if fields.height.is_some() && self.step.formula(&Input::TextHeight(id)).is_some() {
             return Err(problem(untranslated(
@@ -111,7 +114,9 @@ impl Editor<'_> {
         fields.apply(&mut wanted)?;
         let changes = tool::field_changes(id, stored, &wanted);
         if changes.is_empty() {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "Nothing changed, the text already is as asked.",
+            )));
         }
         Ok((id, changes))
     }

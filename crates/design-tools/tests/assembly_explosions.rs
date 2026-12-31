@@ -593,7 +593,7 @@ fn ambiguous_partial_or_damaged_stored_steps_are_refused_before_rewriting_the_li
     assert_eq!(check(&view), Err(Error::Invalid));
     view.steps[0].distance = 10.;
     view.steps[0].along.direction = [0.; 3];
-    assert_eq!(check(&view), Err(Error::Invalid));
+    assert!(matches!(check(&view), Err(Error::Input(_))));
     view.steps[0].along.direction = [1., 0., 0.];
     view.steps[0].along.of = Some(Uuid::new_v4());
     assert_eq!(check(&view), Err(Error::Stale));

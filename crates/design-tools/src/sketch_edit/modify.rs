@@ -4,6 +4,7 @@ use super::{
     id, problem, reserved, Change, Constraint, Editor, Error, Expression, Input, Sketch,
     SolvedSketch, Target,
 };
+use crate::input;
 use modeling_module::{
     inputs::NoProject,
     operation::{
@@ -55,7 +56,9 @@ impl Editor<'_> {
     fn pick(&self, target: &Target) -> Result<SketchPick, Error> {
         let id = id(target)?;
         if reserved(id) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "The origin and the axes of a sketch stay as they are.",
+            )));
         }
         if self.stored.polygons.iter().any(|(i, _)| *i == id) {
             return Ok(SketchPick::Entity(polygon_part(id, PolygonPart::Circle)));

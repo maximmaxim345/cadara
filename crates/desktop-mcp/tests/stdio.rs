@@ -389,7 +389,8 @@ fn check_brief_actions(client: &mut Client, window: &mut Listener, guide: &Value
         assert!(known.keys().eq(inputs.keys()), "{action}");
         assert!(known.values().all(|input| *input != json!({})), "{action}");
     }
-    assert_eq!(brief > 0, name == "part", "{name} shortens {brief}");
+    let long = ["part", "sketch"].contains(&name);
+    assert_eq!(brief > 0, long, "{name} shortens {brief}");
 }
 
 /// Every guide, whole or of one action, leaves room for the rest of a reply.

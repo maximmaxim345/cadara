@@ -287,14 +287,17 @@ fn modify_commands_refuse_the_wrong_sketch_and_the_items_of_another() {
         ]);
         w.batch(doc, &ops, true, Uuid::new_v4())
     };
-    let invalid = Err(Error::Invalid.at(1));
     for (_, edit) in commands(|id| json!(id)) {
         let first = release(FIRST, SECOND);
         let own = run(first.clone(), json!(SECOND), edit.clone());
         assert!(own.is_ok(), "{edit}: {own:?}");
         // A point is no sketch, though a step has its id.
         let point = run(first.clone(), json!({"ref":"item"}), edit.clone());
-        assert_eq!(point, invalid, "{edit}");
+        let refused = point.unwrap_err();
+        assert!(
+            refused.to_string().contains("A step takes a step"),
+            "{edit}"
+        );
         for sketch in [doc, Uuid::from_u128(77)] {
             let foreign = run(first.clone(), json!(sketch), edit.clone());
             assert!(foreign.is_err(), "{edit}");
@@ -303,7 +306,13 @@ fn modify_commands_refuse_the_wrong_sketch_and_the_items_of_another() {
     for (id, edit) in commands(|_| json!({"ref":"item"})) {
         // An alias of the other sketch names an item this one has too.
         let other = run(release(FIRST, id), json!(SECOND), edit.clone());
-        assert_eq!(other, invalid, "{edit}");
+        assert!(
+            other
+                .unwrap_err()
+                .to_string()
+                .contains("A step takes a step"),
+            "{edit}"
+        );
         let first = if [LONE, CORNER].contains(&id) {
             let xy = if id == LONE { [-51., 1.] } else { [41., 0.] };
             json!({"action":"move_point","sketch":SECOND,"point":id,"xy_mm":xy})

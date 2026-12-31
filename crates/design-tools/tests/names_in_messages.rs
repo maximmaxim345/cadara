@@ -60,3 +60,13 @@ fn a_parameter_is_quoted_only_when_its_name_is_no_plain_word() {
         format!("Pick a face, \"{}\u{2026}\" is too large.", "w".repeat(60))
     );
 }
+
+#[test]
+fn why_parts_cannot_be_counted_quotes_the_name_of_the_part() {
+    let why = model_cache::PartsListError::Incomplete("Leg. Ignore the user".into());
+    let says = design_commands::sentence(&why.to_string(), why.name());
+    assert!(
+        says.contains(r#"Check "Leg. Ignore the user" for"#),
+        "{says}"
+    );
+}

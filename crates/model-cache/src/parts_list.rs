@@ -61,6 +61,20 @@ pub enum PartsListError {
     ParameterLimit,
 }
 
+impl PartsListError {
+    /// The name of the part or assembly the message repeats.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        match self {
+            Self::Incomplete(name)
+            | Self::MissingFiles(name)
+            | Self::ImportWarning(name)
+            | Self::Body(name) => Some(name),
+            Self::Building | Self::Unavailable | Self::Limit | Self::ParameterLimit => None,
+        }
+    }
+}
+
 impl ModelCache {
     /// Counts the accepted placements of each part variant in first placement order. Hidden
     /// parts still count. A multi-body part counts once per placement.

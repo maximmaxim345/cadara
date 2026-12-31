@@ -354,12 +354,15 @@ impl Editor<'_> {
                 reversed,
             },
         };
+        let unmeasured = || {
+            input(untranslated("There is nothing to measure between these. Name two different items, at least one of them drawn in the sketch."))
+        };
         let (_, relation) = self.relation(&relation)?;
         let refs = relation.refs();
         if matches!(refs.as_slice(), [a, b] if a == b) || refs.iter().copied().all(reserved) {
-            return Err(Error::Invalid);
+            return Err(unmeasured());
         }
-        let measured = relation.measured(self.shown).ok_or(Error::Invalid)?;
+        let measured = relation.measured(self.shown).ok_or_else(unmeasured)?;
         if self.shown.has_equivalent(&measured) {
             return Err(problem(texts::untranslated(
                 "The sketch already has a dimension of this.",
