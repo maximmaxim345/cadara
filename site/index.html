@@ -23,6 +23,7 @@
       <a class="brand" href="#top" aria-label="Hinagata, back to the top"><img src="mark.svg" alt="" width="34" height="34" />Hinagata</a>
       <nav aria-label="Main">
         <a class="source" href="https://github.com/maximmaxim345/hinagata">Source code</a>
+        <a id="get" href="#download" hidden>Download</a>
         <a class="button small" href="https://cad.hinagata.app/">Open Hinagata</a>
       </nav>
     </header>
@@ -239,6 +240,88 @@
       <a href="privacy/">Privacy</a>
       <a href="impressum/">Impressum</a>
     </footer>
+
+    <!-- Shows only once there is a release. The script at the end fills in its version and links. -->
+    <dialog id="download" aria-labelledby="download-title" data-release="https://cad.hinagata.app/release.json">
+      <form method="dialog"><button aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19" /></svg></button></form>
+      <h2 id="download-title" tabindex="-1" autofocus>Download Hinagata</h2>
+      <p>Version <span data-version></span>, free and open source. It works like the one in your browser and keeps your projects in a folder on your computer.</p>
+      <details name="system" data-system="mac">
+        <summary>Mac</summary>
+        <p><a class="button small" data-file="-macos-arm64.dmg">Download for Mac</a></p>
+        <p>For Macs with an Apple chip. On a Mac with an Intel chip, use Hinagata in your browser.</p>
+        <h3>Opening it the first time</h3>
+        <ol>
+          <li>Open the file and drag Hinagata onto Applications.</li>
+          <li>Open Hinagata. Your Mac says that it couldn’t check the app, because it isn’t registered with Apple. Press Done.</li>
+          <li>Open System Settings, then Privacy &amp; Security. Scroll down to Hinagata and press Open Anyway.</li>
+        </ol>
+        <p class="note">To update, download the new version and drag it onto Applications again.</p>
+      </details>
+      <details name="system" data-system="windows">
+        <summary>Windows</summary>
+        <p><a class="button small" data-file="-windows-x64-setup.exe">Download for Windows</a> <a data-file="-windows-x64.zip">Zip file without an installer</a></p>
+        <p>For Windows 10 and 11. It installs for you alone and needs no administrator.</p>
+        <h3>Opening it the first time</h3>
+        <ol>
+          <li>Open the file. Windows may say that it protected your PC, because it doesn’t know this app yet.</li>
+          <li>Press More info, then Run anyway.</li>
+        </ol>
+        <p class="note">To update, download the new version and install it over the old one.</p>
+      </details>
+      <details name="system" data-system="linux">
+        <summary>Linux</summary>
+        <p><a class="button small" href="https://cad.hinagata.app/flatpak/hinagata.flatpakref">Install the Flatpak</a> <a data-file="-linux-x86_64.tar.gz">Tar file</a></p>
+        <p>Open the file with your software center, or type this in a terminal:</p>
+        <p class="command"><code>flatpak install https://cad.hinagata.app/flatpak/hinagata.flatpakref</code> <button type="button">Copy</button></p>
+        <p class="note">For PCs with an Intel or AMD processor. The Flatpak updates with your other apps. The tar file doesn’t, and it needs a very recent system.</p>
+      </details>
+      <p class="note"><a data-page>Release notes, all files and checksums</a></p>
+    </dialog>
+    <script>
+      // The downloads of the last release. Without one nothing on the page mentions them.
+      {
+        const dialog = document.querySelector("#download");
+        const get = document.querySelector("#get");
+        const agent = navigator.userAgent;
+        const mobile = /Android|iPhone|iPad/.test(agent) || (/Mac/.test(agent) && navigator.maxTouchPoints > 1);
+        const system = mobile ? null : ["Mac", "Windows", "Linux"].find((name) => agent.includes(name))?.toLowerCase();
+        const open = () => {
+          if (location.hash === "#download" && !dialog.open) dialog.showModal();
+        };
+        const show = (release) => {
+          const files = "https://github.com/maximmaxim345/hinagata/releases/";
+          for (const link of dialog.querySelectorAll("[data-file]")) {
+            const file = release.files.find((file) => file.name.endsWith(link.dataset.file));
+            link.hidden = !file?.url.startsWith(files);
+            if (!link.hidden) link.href = file.url;
+          }
+          dialog.querySelector("[data-page]").href = release.page.startsWith(files) ? release.page : files;
+          dialog.querySelector("[data-version]").textContent = release.version;
+          const own = dialog.querySelector(`[data-system="${system}"]`);
+          if (own) {
+            own.open = true;
+            dialog.querySelector("details").before(own);
+          }
+          get.hidden = false;
+          open();
+        };
+        fetch(dialog.dataset.release).then((answer) => answer.ok && answer.json()).then((release) => release && show(release)).catch(() => {});
+        get.addEventListener("click", (event) => {
+          event.preventDefault();
+          dialog.showModal();
+        });
+        addEventListener("hashchange", () => get.hidden || open());
+        // A press beside the panel closes it.
+        dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());
+        const copy = dialog.querySelector(".command button");
+        copy.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(dialog.querySelector("code").textContent);
+          copy.textContent = "Copied";
+          setTimeout(() => (copy.textContent = "Copy"), 2000);
+        });
+      }
+    </script>
     <script>
       // This runs before the first paint. It keeps the pictures clear of the words, then loads the rest one after the other.
       {
