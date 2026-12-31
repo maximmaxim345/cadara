@@ -286,22 +286,48 @@ pub struct Replay {
 /// The log only grows while they are kept, so [`Replay::follow`] takes one of a branch left a while
 /// ago over what was written on the others since.
 #[derive(Debug, Default)]
-pub struct Replays(Vec<Replay>);
+pub struct Replays {
+    tips: Vec<Replay>,
+    /// The replay up to the last point of the history looked at, of a log in key order.
+    browsed: Option<Replay>,
+}
 
 impl Replays {
     /// Takes out the replay of `branch`.
     pub fn take(&mut self, branch: BranchId) -> Option<Replay> {
-        let at = self.0.iter().position(|replay| replay.branch == branch)?;
-        Some(self.0.remove(at))
+        let at = self
+            .tips
+            .iter()
+            .position(|replay| replay.branch == branch)?;
+        Some(self.tips.remove(at))
     }
 
     /// Keeps `replay` as the most recently used, in place of the one of its branch.
     pub fn put(&mut self, replay: Replay) {
-        self.0.retain(|kept| kept.branch != replay.branch);
-        self.0.push(replay);
-        if self.0.len() > LINES {
-            self.0.remove(0);
+        self.tips.retain(|kept| kept.branch != replay.branch);
+        self.tips.push(replay);
+        if self.tips.len() > LINES {
+            self.tips.remove(0);
         }
+    }
+
+    /// The replay to go on from for `branch` right after the first `len` entries of a log in key
+    /// order: the one looked at last or a copy of the one of the whole log, whichever goes further.
+    pub fn below(&mut self, branch: BranchId, len: usize) -> Option<Replay> {
+        let fits = |replay: &&Replay| replay.branch == branch && replay.plan.keys.len() <= len;
+        let reach = |replay: &Replay| replay.plan.keys.len();
+        let tip = self.tips.iter().find(fits);
+        let browsed = self.browsed.as_ref().filter(fits).map(reach);
+        if browsed >= tip.map(reach) {
+            self.browsed.take_if(|_| browsed.is_some())
+        } else {
+            tip.cloned()
+        }
+    }
+
+    /// Keeps `replay` as the one looked at last.
+    pub fn browse(&mut self, replay: Replay) {
+        self.browsed = Some(replay);
     }
 }
 

@@ -789,9 +789,14 @@ the file format.
   (`CacheValidator::is_cache_valid`), and
   `carry_view_state` hands what one copy kept for the user to the next,
   without its session data, where a draft opened in History would live. It
-  replays from a snapshot line kept for copies (`Snapshots::browsing`, by
-  `Upto::Key` in `replay.rs`), so stepping replays the entries between two
-  points and never drops the snapshots the project's own views start from.
+  goes on from the replay of the point looked at last or a copy of the one
+  of the whole log (`Replays::below`), so a step ahead replays the entries
+  between two points alone, as `Project::view_right_after` does. A step
+  back, or over what `Replay::follow` refuses, plans the log again and
+  starts from a snapshot line kept for copies (`Snapshots::browsing`, by
+  `Upto::Key` in `replay.rs`), and so does every step in a log that is not
+  in key order. Neither drops the snapshots the project's own views start
+  from.
   `ChangeBuilder::writes_log` tells changes that only touch session and
   shared data from those that write the log.
 - `ChangeBuilder` records changes against a view and is applied with
@@ -2978,7 +2983,9 @@ place of the page's start function. It is a crate of its own since
 - **Kept replays** (`Project::replays`, `crates/project/src/replay.rs`): one
   replay of the whole log for each of the `LINES` branches viewed last,
   extended in place, rebuilt by `Replay::full` (section 2). The replay of a
-  branch left a while ago goes on over what the others wrote meanwhile. All go
+  branch left a while ago goes on over what the others wrote meanwhile. One
+  more goes up to the point of the history looked at last, for a copy of it
+  or the next point to go on from (`Replays::below`). All go
   when entries leave the log or the user changes. The review of a merge and
   the edit times of the documents read them too. Each keeps the key and mark
   of every entry (about 60 bytes each) and, once a session wrote an Undo or a

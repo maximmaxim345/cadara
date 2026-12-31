@@ -8,6 +8,7 @@ use crate::replay::{Replay, Upto};
 use crate::snapshots::Key;
 use crate::{BranchId, ModuleRegistry, Project, ProjectView, ProjectViewError};
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Which per user state a copy made by [`Project::read_only_at`] holds.
@@ -69,8 +70,9 @@ impl Project {
             .collect();
         log.sort_by_key(key_of);
         let replay = cut
-            .map(|cut| self.replay_browsing(reg, branch, cut))
+            .map(|cut| self.replay_browsing(reg, branch, cut, Replay::clone))
             .transpose()?;
+        let whole = log.len() == self.log.len();
         if user_state == UserStateAt::Present {
             let mut later: Vec<LogEntry> = self
                 .log
@@ -119,7 +121,11 @@ impl Project {
             snapshots: Mutex::default(),
             ..Self::default()
         };
-        copy.rebuild_heads();
+        if whole {
+            copy.heads.clone_from(&self.heads);
+        } else {
+            copy.rebuild_heads();
+        }
         Ok(copy)
     }
 
@@ -135,28 +141,55 @@ impl Project {
         branch: BranchId,
         point: LogKey,
     ) -> Result<ProjectView, ProjectViewError> {
-        let replay = self.replay_browsing(reg, branch, (point.lamport, point.session))?;
-        Ok(self.view_of(reg, replay.state.into_view(reg), self.user))
+        let cut = (point.lamport, point.session);
+        let state = self.replay_browsing(reg, branch, cut, |replay| replay.state.clone())?;
+        Ok(self.view_of(reg, state.into_view(reg), self.user))
     }
 
-    /// Replays the log up to `cut` through the snapshots kept for browsing the history.
-    fn replay_browsing(
+    /// What `take` takes of the replay of the log up to `cut`. It goes on from the replay it kept
+    /// of a point before or of the whole log, and otherwise starts from the snapshots kept for
+    /// browsing the history.
+    fn replay_browsing<T>(
         &self,
         reg: &ModuleRegistry,
         branch: BranchId,
         cut: Key,
-    ) -> Result<Replay, ProjectViewError> {
-        let mut line = self
-            .snapshots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take_browsing(branch, self.user, reg);
-        let replay = Replay::full(&self.log, reg, self.user, branch, Upto::Key(cut), &mut line);
-        self.snapshots
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .put_browsing(branch, self.user, line);
-        replay
+        take: impl FnOnce(&Replay) -> T,
+    ) -> Result<T, ProjectViewError> {
+        let key_of = |entry: &LogEntry| (entry.lamport, entry.session);
+        // Its entries up to `cut` are a log of their own only in key order.
+        let in_order = self.log.is_sorted_by(|a, b| key_of(a) < key_of(b));
+        let upto = in_order.then(|| {
+            let count = self.log.partition_point(|entry| key_of(entry) <= cut);
+            &self.log[..count]
+        });
+        let replays = || self.replays.lock().unwrap_or_else(PoisonError::into_inner);
+        let snapshots = || {
+            self.snapshots
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let before = upto.and_then(|log| {
+            let mut before = replays().below(branch, log.len())?;
+            before.follow(log, branch, reg).then_some((before, log))
+        });
+        let mut line = snapshots().take_browsing(branch, self.user, reg);
+        let replay = if let Some((mut replay, log)) = before {
+            line.viewed(log.len());
+            replay
+                .extend(log, reg, self.user, &mut line)
+                .map(|()| replay)
+        } else {
+            self.whole_replays.fetch_add(1, Ordering::Relaxed);
+            Replay::full(&self.log, reg, self.user, branch, Upto::Key(cut), &mut line)
+        };
+        snapshots().put_browsing(branch, self.user, line);
+        let replay = replay?;
+        let taken = take(&replay);
+        if in_order {
+            replays().browse(replay);
+        }
+        Ok(taken)
     }
 
     /// Takes over what `from`, a copy at another point, kept for the user past its first
