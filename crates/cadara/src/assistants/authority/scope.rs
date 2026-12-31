@@ -8,7 +8,8 @@ use super::super::design::{extrusion, inspection::GeometryKey};
 use super::revert;
 use super::{Error, Grant, Tool};
 use desktop_mcp::policy::{
-    render::Render, Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE,
+    render::{Images, Render},
+    Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE,
 };
 pub(super) use drawing::drawing_page;
 pub(super) use geometry::Geometry;
@@ -88,29 +89,37 @@ pub(super) fn files(
 
 /// The reference images `request` would draw whose eye the person closed, on `branch` or on the one
 /// the window shows. The copy an assistant works on has an identity of its own, so it knows neither.
+/// Each branch replays the log, so one is read only while it can say something new.
 fn hidden_images(
     host: &Project,
     reg: &ModuleRegistry,
     branch: project::BranchId,
     request: &Render,
 ) -> Result<BTreeSet<Uuid>, Error> {
+    let mut hidden = BTreeSet::new();
+    if request.images == Images::None {
+        return Ok(hidden);
+    }
     let mut branches = vec![branch, host.current_branch()];
     branches.dedup();
-    let mut hidden = BTreeSet::new();
     for branch in branches {
         let view = host
             .create_view_at(reg, branch, u64::MAX)
             .map_err(|_| Error::Failed)?;
         let part = design_tools::edited(&view, request.document, request.inline_part)
             .and_then(|data| view.open_data_by_id::<ModelingModule>(data));
-        let Some(part) = part else {
-            continue;
-        };
-        let images = part.persistent.steps().iter().filter(|step| {
-            matches!(step.operation, ModelingOperation::ReferenceImage(_))
-                && part.persistent_user.step_visibility.get(&step.id) == Some(&false)
+        let steps = part.iter().flat_map(|part| part.persistent.steps());
+        let images = steps.filter(|s| matches!(s.operation, ModelingOperation::ReferenceImage(_)));
+        let (closed, open): (Vec<_>, Vec<_>) = images.map(|step| step.id).partition(|step| {
+            let shown = part
+                .as_ref()
+                .and_then(|part| part.persistent_user.step_visibility.get(step));
+            shown == Some(&false)
         });
-        hidden.extend(images.map(|step| step.id));
+        hidden.extend(closed);
+        if open.is_empty() {
+            break;
+        }
     }
     Ok(hidden)
 }

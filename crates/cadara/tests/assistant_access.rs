@@ -2676,6 +2676,14 @@ fn an_image_hidden_while_its_picture_is_made_is_not_delivered() {
     assert!(refused.to_string().contains("Render again"), "{refused}");
     let done = drawn(f.work(&mut auth, viewer, call));
     f.finish(&mut auth, viewer, done).unwrap();
+
+    // A picture without images shows none of them.
+    show_step(&mut f, data, step, None);
+    let args = json!({"grant":grant,"document":f.document,"view":"top","images":"none"});
+    let work = f.work(&mut auth, viewer, Call::parse("render", args).unwrap());
+    let done = work.run(|_, _| Ok(json!({})));
+    show_step(&mut f, data, step, Some(false));
+    f.finish(&mut auth, viewer, done).unwrap();
 }
 
 #[test]
