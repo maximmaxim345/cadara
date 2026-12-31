@@ -38,6 +38,12 @@ const BESIDE: f64 = 8.0;
 /// The digits a number has after the point when nobody chose them and no tolerance needs more.
 const MM_DIGITS: u8 = 2;
 const INCH_DIGITS: u8 = 3;
+/// The most a dimension is written with, but for limits that only differ further on.
+const MOST_DIGITS: u8 = 6;
+/// Six places in inches convert exactly to seven places in millimeters.
+const CONVERTED_MM_DIGITS: u8 = 7;
+/// Nine tell even limits apart of which one was typed in inches and the other in millimeters.
+const CONVERTED_INCH_DIGITS: u8 = 9;
 const ANGLE_DIGITS: u8 = 1;
 /// Positions on paper closer than this are the same.
 const NEAR: f64 = 1e-6;
@@ -277,7 +283,7 @@ impl Looking {
         let angle = dimension.measures.is_angle();
         let writing = Writing {
             unit,
-            decimals: dimension.decimals,
+            decimals: dimension.decimals.map(|decimals| decimals.min(MOST_DIGITS)),
         };
         let tolerance = dimension.applied_tolerance();
         let fine = tolerance.map_or(writing, |off| writing.as_fine_as(off, angle));
@@ -938,12 +944,10 @@ impl Writing {
         u8::try_from(most.saturating_sub(zeros)).unwrap_or(6)
     }
 
-    // Six places in inches convert exactly to seven places in millimeters.
-    // In the other direction nine distinguish even mixed inch and metric inputs.
     const fn converted_digits(self) -> u8 {
         match self.unit {
-            LengthUnit::Millimeters => 7,
-            LengthUnit::Inches => 9,
+            LengthUnit::Millimeters => CONVERTED_MM_DIGITS,
+            LengthUnit::Inches => CONVERTED_INCH_DIGITS,
         }
     }
 
@@ -988,7 +992,7 @@ impl Writing {
     }
 
     fn number(self, number: f64, usual: u8, short: bool) -> String {
-        let decimals = usize::from(self.decimals.unwrap_or(usual).min(9));
+        let decimals = usize::from(self.decimals.unwrap_or(usual).min(CONVERTED_INCH_DIGITS));
         let text = format!("{number:.decimals$}");
         if short && text.contains('.') {
             return text.trim_end_matches('0').trim_end_matches('.').to_owned();
