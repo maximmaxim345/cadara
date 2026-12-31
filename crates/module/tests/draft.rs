@@ -109,6 +109,26 @@ fn two_batches() -> Draft<Note> {
 }
 
 #[test]
+fn copying_recent_checkpoints_only_allocates_for_the_retained_steps() {
+    let mut draft = editing(&note("a", 1));
+    for n in 2..=301 {
+        draft.checkpoint();
+        draft.edit(size(n));
+    }
+    for _ in 0..120 {
+        draft.undo();
+    }
+
+    let kept = draft.clone_with_recent_checkpoints(50);
+    assert_eq!(kept.history, draft.history[130..]);
+    assert_eq!(kept.redo, draft.redo[70..]);
+    assert_eq!(kept.history.capacity(), 50);
+    assert_eq!(kept.redo.capacity(), 50);
+    assert_eq!(kept.item, draft.item);
+    assert_eq!(kept.origin, draft.origin);
+}
+
+#[test]
 fn a_draft_round_trips_through_its_derived_serde_form() {
     let mut draft = two_batches();
     draft.undo();
