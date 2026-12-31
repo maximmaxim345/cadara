@@ -112,9 +112,9 @@ pub fn preview_line<'a>(page: Page, history: &HistoryMode) -> Option<iced::Eleme
 }
 
 /// The name of each branch beside its row, whose first runs `line_y` down.
-pub fn names(history: &HistoryMode, width: f32, line_y: f32) -> iced::Element<'_, Message> {
+pub fn names<'a>(history: &'a HistoryMode, width: f32, line_y: f32) -> iced::Element<'a, Message> {
     let picked = history.row().branch;
-    let name = |row: &Row| {
+    let name = |row: &'a Row| {
         let ink = if row.branch == history.open {
             ACCENT
         } else if row.branch == picked {
@@ -122,7 +122,9 @@ pub fn names(history: &HistoryMode, width: f32, line_y: f32) -> iced::Element<'_
         } else {
             DIMMED_INK
         };
-        let name = icara::ellipsized(row.name.clone(), TEXT_BODY, width - PAD);
+        let short = history.short_name(row.branch, width - PAD);
+        let cut = short != row.name;
+        let name = icara::ellipsized(short, TEXT_BODY, width - PAD);
         let name = container(name)
             .center_y(timeline::ROW)
             .width(width)
@@ -130,10 +132,14 @@ pub fn names(history: &HistoryMode, width: f32, line_y: f32) -> iced::Element<'_
                 text_color: Some(ink),
                 ..container::Style::default()
             });
-        icara::tap_area(name)
+        let name = icara::tap_area(name)
             .on_press(Message::History(HistoryMessage::Branch(row.branch)))
-            .interaction(iced::mouse::Interaction::Pointer)
-            .into()
+            .interaction(iced::mouse::Interaction::Pointer);
+        if cut {
+            icara::tooltip(name, row.name.as_str())
+        } else {
+            name.into()
+        }
     };
     column(history.rows.iter().map(name))
         .padding(iced::Padding::ZERO.top(line_y - timeline::ROW / 2.0))
@@ -216,15 +222,18 @@ pub fn branch_buttons<'a>(
         // Shorten the menu first so the switch button can name its destination.
         let available = room - button_width(start_label) - BUTTON_SIDES - CHEVRON;
         let switch = history.preview().map(|row| {
+            let least = history.least_name(row.branch, 40.0);
             let width = available - LEAST_NAME - button_width(&words::history_switch_to(""));
-            let name = icara::cut_to_width(&row.name, TEXT_BODY, width.clamp(40.0, LEGEND_NAME));
+            let name = history.short_name(row.branch, width.clamp(least, LEGEND_NAME));
             (row.branch, words::history_switch_to(name))
         });
         let taken = switch
             .as_ref()
             .map_or(0.0, |(_, label)| button_width(label));
-        let most = (available - taken).clamp(LEAST_NAME, LEGEND_NAME);
-        let name = icara::cut_to_width(&history.row().name, TEXT_BODY, most);
+        let shown = history.row().branch;
+        let least = history.least_name(shown, LEAST_NAME);
+        let most = (available - taken).clamp(least, LEGEND_NAME);
+        let name = history.short_name(shown, most);
         let menu = icara::anchored(
             icara::pill_menu_button(name.clone(), Some(Message::CloseMenu)),
             |at| Message::OpenMenu(ShellMenu::Branches, at),
@@ -242,8 +251,10 @@ pub fn branch_buttons<'a>(
     let start = icara::pill_button(start_label, Some(Message::BranchDialog(DialogMessage::New)));
     push(start.into(), start_label, 0.0);
     if let Some(row) = history.preview() {
-        let label = words::history_review(history.branch_name(history.open));
-        let review_label = icara::cut_to_width(&label, TEXT_BODY, LEGEND_NAME * 2.0);
+        let most = LEGEND_NAME * 2.0;
+        let left = most - icara::text_width(&words::history_review(""), TEXT_BODY);
+        let label = words::history_review(history.short_name(history.open, left));
+        let review_label = icara::cut_to_width(&label, TEXT_BODY, most);
         let review = Message::Review(ReviewMessage::Open(row.branch));
         let review = history.merge_blocked().map_or_else(
             || icara::pill_button(review_label.clone(), Some(review)).into(),
@@ -268,6 +279,35 @@ impl HistoryMode {
         self.list
             .name(branch)
             .unwrap_or_else(|| words::history_deleted())
+    }
+
+    /// The name of `branch` in about `width`. One that begins with its author, as those of an
+    /// assistant do, loses that first, since its last words tell the ideas apart.
+    pub(super) fn short_name(&self, branch: project::BranchId, width: f32) -> String {
+        let name = self.branch_name(branch);
+        if icara::text_width(name, TEXT_BODY) <= width {
+            return name.to_owned();
+        }
+        let idea = self.idea(branch);
+        icara::cut_to_width(idea.as_deref().unwrap_or(name), TEXT_BODY, width)
+    }
+
+    /// The name of `branch` without the author it begins with, none when it has no such name.
+    fn idea(&self, branch: project::BranchId) -> Option<String> {
+        let listed = self.branches.iter().find(|b| b.id == branch)?;
+        let author = listed.author_name.as_deref()?;
+        let name = self.branch_name(branch).strip_prefix(author)?;
+        Some(format!("\u{2026}{}", name.strip_prefix(": ")?))
+    }
+
+    /// The least width of the name of `branch` on a button, `least` for all but an idea, which
+    /// is readable even where the buttons then need a scroll.
+    fn least_name(&self, branch: project::BranchId, least: f32) -> f32 {
+        self.idea(branch).map_or(least, |idea| {
+            icara::text_width(&idea, TEXT_BODY)
+                .ceil()
+                .clamp(least, LEGEND_NAME)
+        })
     }
 
     /// The selected point as a new branch starts from it, with the name of its branch and its
