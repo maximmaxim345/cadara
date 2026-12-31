@@ -9,7 +9,8 @@ use super::Vertex;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
 pub use decode::decodable;
 use decode::{Decode, Levels};
-pub use decode::KeptImage;
+#[cfg(not(target_arch = "wasm32"))]
+pub use decode::{KeptImage, KeptImages};
 
 mod decode;
 

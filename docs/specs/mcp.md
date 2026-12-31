@@ -615,7 +615,8 @@ images don't show in the picture of an Assembly, and the overview of `inspect` l
 them out. For those of a part modeled in the Assembly render that part, with its
 `inline_part`.
 
-The result lists them under `images`, up to 32. Each row has the `step`, the
+The result lists them under `images`, up to 32 with those in the picture first,
+and `images_left_out` counts the ones beyond that. Each row has the `step`, the
 `opacity`, the size of the file in `pixels` and two ways from a point of the PNG:
 `image_px` leads to the pixel of the file, counted right and down from its top
 left corner, and `sketch_mm` to the coordinates in the plane of the image, which
@@ -635,11 +636,15 @@ This holds in every view, crop and tile. A row has `edge_on` instead when the vi
 runs along the plane of the image, and `problem` when its file is missing or
 can't be read.
 
-A photo is decoded once per file and kept with at most 2048 pixels on its longer
-side, so a `crop` shows no more detail than that. `pixels` and `image_px` still
-count in pixels of the file. A photo hardly compresses. When the PNG would go
-over the reply limit, its colors get coarser first, and only then the request is
-refused.
+Only images that show in the picture are read, at most 32 of them, so an unreadable
+file beside the crop or with an opacity of 0 has no `problem`. A file with more
+than 100 million pixels or more than 65535 on a side is never decoded, in the app
+neither. A photo is drawn from at most 2048 pixels on its longer side, so a
+`crop` shows no more detail than that. `pixels` and `image_px` still count in
+pixels of the file. When the images cover too much of the picture to draw it, the
+request is refused and `images` set to `none` leaves them out. A photo hardly
+compresses. When the PNG would go over the reply limit, its colors get coarser
+first, which `colors_reduced` says, and only then the request is refused.
 
 A fine line marks the step between visible parallel surfaces, such as a
 raised hub seen from above. On a nearly black body the line is lighter than

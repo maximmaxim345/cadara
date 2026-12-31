@@ -1,5 +1,5 @@
 //! Pictures lying in the model, such as reference images, drawn once its triangles are.
-use super::{Frame, SUPERSAMPLE};
+use super::{Frame, OverBudget, SUPERSAMPLE};
 use std::ops::Range;
 
 /// One size of a picture, its RGBA rows from the top.
@@ -10,11 +10,23 @@ pub struct Level<'a> {
     pub rgba: &'a [u8],
 }
 
+/// Where a picture comes from. It is asked only for one that reaches the drawn part and shows, and
+/// each before the next, so a source need not hold them all.
+pub trait Source {
+    /// Calls `draw` with the picture, then each half as large, or not at all when there is none.
+    fn read(&self, draw: &mut dyn FnMut(&[Level<'_>]));
+}
+
+impl Source for Vec<Level<'_>> {
+    fn read(&self, draw: &mut dyn FnMut(&[Level<'_>])) {
+        draw(self);
+    }
+}
+
 /// A picture on a plane, in camera coordinates.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Picture<'a> {
-    /// The picture, then each half as large.
-    pub levels: Vec<Level<'a>>,
+    pub source: &'a dyn Source,
     pub top_left: [f64; 3],
     /// From the top left corner to the top right one.
     pub right: [f64; 3],
@@ -37,7 +49,7 @@ pub enum Layering {
 }
 
 /// Pictures in the order they are drawn.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Pictures<'a> {
     pub list: &'a [Picture<'a>],
     pub layering: Layering,
@@ -105,17 +117,17 @@ fn cover(sample: &mut [f32; 4], color: [f32; 4], opacity: f32) {
 }
 
 impl Pictures<'_> {
-    /// Draws every picture, `None` when the samples they reach go over `budget`.
+    /// Draws every picture unless the samples they reach go over `budget`.
     pub(super) fn draw(
         &self,
         frame: &Frame,
         samples: &mut Samples,
         budget: &mut u64,
-    ) -> Option<()> {
+    ) -> Result<(), OverBudget> {
         for picture in self.list {
             picture.draw(frame, samples, self.layering, budget)?;
         }
-        Some(())
+        Ok(())
     }
 }
 
@@ -131,7 +143,10 @@ impl Picture<'_> {
         samples: &mut Samples,
         layering: Layering,
         budget: &mut u64,
-    ) -> Option<()> {
+    ) -> Result<(), OverBudget> {
+        if self.opacity <= 0.0 {
+            return Ok(());
+        }
         let to_screen = frame.screen();
         let corner = |right: f64, down: f64| {
             to_screen([0, 1, 2].map(|i| {
@@ -150,7 +165,7 @@ impl Picture<'_> {
         let area = across[0].mul_add(along[1], -across[1] * along[0]);
         // Seen from its edge.
         if area.abs() < 1e-6 {
-            return Some(());
+            return Ok(());
         }
         let reach = |axis: usize, side: &Range<u32>| {
             let at = corners.map(|corner| corner[axis]);
@@ -160,17 +175,45 @@ impl Picture<'_> {
             (low.floor() as u32).max(side.start * SUPERSAMPLE)..end
         };
         let (xs, ys) = (reach(0, &samples.columns), reach(1, &samples.rows));
-        *budget = budget.checked_sub(xs.len() as u64 * ys.len() as u64)?;
-        let full = self.levels.first()?;
+        let reached = xs.len() as u64 * ys.len() as u64;
+        if reached == 0 {
+            return Ok(());
+        }
+        *budget = budget.checked_sub(reached).ok_or(OverBudget::Pictures)?;
+        let shape = ([origin, across, along], area);
+        self.source.read(&mut |levels| {
+            self.paint(levels, shape, [&xs, &ys], samples, layering);
+        });
+        Ok(())
+    }
+
+    /// Lays `levels` over the samples in `xs` and `ys`. `shape` is its top left corner on the
+    /// screen, the ways along its sides and their area.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "clipped to the frame"
+    )]
+    fn paint(
+        &self,
+        levels: &[Level<'_>],
+        ([origin, across, along], area): ([[f64; 3]; 3], f64),
+        [xs, ys]: [&Range<u32>; 2],
+        samples: &mut Samples,
+        layering: Layering,
+    ) {
+        let Some(full) = levels.first() else {
+            return;
+        };
         // How many of its pixels lie between two samples, along the axis with more of them.
         let (w, h) = (f64::from(full.width), f64::from(full.height));
         let step = |axis: usize| (along[axis] * w).hypot(across[axis] * h) / area.abs();
         let level = step(0).max(step(1)).log2().max(0.0) as usize;
-        let level = self.levels[level.min(self.levels.len() - 1)];
+        let level = levels[level.min(levels.len() - 1)];
         let left = samples.columns.start * SUPERSAMPLE;
         let top = samples.rows.start * SUPERSAMPLE;
         let stride = samples.stride();
-        for y in ys {
+        for y in ys.clone() {
             let dy = f64::from(y) + 0.5 - origin[1];
             for x in xs.clone() {
                 let dx = f64::from(x) + 0.5 - origin[0];
@@ -188,6 +231,5 @@ impl Picture<'_> {
                 }
             }
         }
-        Some(())
     }
 }

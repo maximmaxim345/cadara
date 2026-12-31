@@ -3075,6 +3075,12 @@ place of the page's start function. It is a crate of its own since
   them the full size image unless it is larger than a texture can be. The view draws the image's outline until the levels land,
   which asks for a frame with `appearance::refine`, and uploads them in that frame.
   `decodable` refuses a file by the size in its header before anything decodes.
+- **Images for assistants** (`KeptImages`, `reference_images/decode/kept.rs`), one for
+  the whole app and native only: the reference images the pictures of assistants drew
+  last, with at most 2048 pixels on their longer side and 128 MiB in total. It is not in a
+  model cache because each call of an assistant has one of its own. It holds the files
+  weakly, so an image goes with the last project that has its file. Decoding takes turns
+  with that of the window.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a
@@ -3332,6 +3338,9 @@ These descriptions never read a project or identify a connection. Only
    drawing views. It passes the temporary placements from `BuiltAssembly::apart`
    to the renderer. The model in the cache stays assembled, so measurements
    and later renders keep their usual coordinates.
+   The reference images of a Part are drawn between its bodies
+   (`design/render/photos.rs`, `thumbnail/pictures.rs`). The renderer asks for an image
+   only once it knows that some of it shows and what it costs, so nothing else decodes.
    The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
    away, as in the viewport. For long, thin triangles, the rasterizer

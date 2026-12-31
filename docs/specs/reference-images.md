@@ -45,7 +45,9 @@ project attachments (attachments-and-step-import.md) for the image bytes.
    compute graph node, whose first output computes where it is asked, which
    is the one that takes long here, and which would keep the decoded image
    in each tab, and `Attachment::memo`, since the texture size depends on the device and a
-   draft's picked file is no attachment yet.
+   draft's picked file is no attachment yet. The pictures an assistant asks for share the
+   decoding but not the texture, so `KeptImages` keeps what they decoded, at most 128 MiB
+   for all projects.
 6. Moving and rotating reuse the placement manipulator in a planar mode:
    arrows along the image's X and Y, the ring about the plane normal, and a
    center square that drags within the plane. Rejected: corner scale

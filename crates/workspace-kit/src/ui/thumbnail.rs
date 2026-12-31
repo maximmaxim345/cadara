@@ -8,7 +8,7 @@ mod spans;
 mod steps;
 
 use pictures::Samples;
-pub use pictures::{Layering, Level, Picture, Pictures};
+pub use pictures::{Layering, Level, Picture, Pictures, Source};
 
 /// Width of a stored thumbnail in pixels.
 pub const WIDTH: u32 = 128;
@@ -324,7 +324,7 @@ impl Frame {
             hatches: &[],
         };
         let pictures = Pictures::default();
-        draw::<false>(self, tile, &mesh, base, budget, -1e-12, pictures)
+        draw::<false>(self, tile, &mesh, base, budget, -1e-12, pictures).ok()
     }
 
     /// Like [`Self::render_tile`], with visible steps between parallel
@@ -344,11 +344,15 @@ impl Frame {
     ) -> Option<Vec<u8>> {
         let mesh = (projected, indices, hatches);
         self.render_scene_tile(tile, mesh, base, Pictures::default(), budget)
+            .ok()
     }
 
     /// Like [`Self::render_model_tile`] of the points, triangles and hatches of `mesh`, with
     /// `pictures` lying in the model.
-    #[must_use]
+    ///
+    /// # Errors
+    /// Says what went over `budget`. A tile outside the frame or hatches that don't match count as
+    /// the bodies.
     pub fn render_scene_tile(
         &self,
         tile: [Range<u32>; 2],
@@ -356,13 +360,13 @@ impl Frame {
         base: impl Fn(usize) -> [f32; 3],
         pictures: Pictures<'_>,
         budget: u64,
-    ) -> Option<Vec<u8>> {
+    ) -> Result<Vec<u8>, OverBudget> {
         if !hatches.is_empty() && hatches.len() != indices.len() / 3 {
-            return None;
+            return Err(OverBudget::Bodies);
         }
         if tile[0].end > self.width || tile[1].end > self.height || tile.iter().any(Range::is_empty)
         {
-            return None;
+            return Err(OverBudget::Bodies);
         }
         let mesh = Triangles {
             positions: projected,
@@ -375,8 +379,15 @@ impl Frame {
         let padded = steps::pad(&tile, self);
         let rim = padded.clone();
         let pixels = draw::<true>(self, rim, &mesh, base, budget, -1e-12, pictures)?;
-        Some(steps::trim(pixels, &padded, tile))
+        Ok(steps::trim(pixels, &padded, tile))
     }
+}
+
+/// What took more work than a picture may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverBudget {
+    Bodies,
+    Pictures,
 }
 
 struct Triangles<'a> {
@@ -386,20 +397,36 @@ struct Triangles<'a> {
     hatches: &'a [Hatch],
 }
 
+fn draw<const MARK_STEPS: bool>(
+    frame: &Frame,
+    region: [Range<u32>; 2],
+    mesh: &Triangles<'_>,
+    base: impl Fn(usize) -> [f32; 3],
+    budget: u64,
+    min_weight: f64,
+    pictures: Pictures<'_>,
+) -> Result<Vec<u8>, OverBudget> {
+    let (drawn, visible, budget) =
+        rasterize::<MARK_STEPS>(frame, region, mesh, base, budget, min_weight)
+            .ok_or(OverBudget::Bodies)?;
+    finish(frame, drawn, mesh, visible, pictures, budget)
+}
+
+/// The samples of the triangles, which of them each shows, and what is left of `budget`. `None`
+/// when that isn't enough.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "pixel coordinates and color channels are small, clamped numbers"
 )]
-fn draw<const MARK_STEPS: bool>(
+fn rasterize<const MARK_STEPS: bool>(
     frame: &Frame,
     [columns, rows]: [Range<u32>; 2],
     mesh: &Triangles<'_>,
     base: impl Fn(usize) -> [f32; 3],
     mut budget: u64,
     min_weight: f64,
-    pictures: Pictures<'_>,
-) -> Option<Vec<u8>> {
+) -> Option<(Samples, Option<steps::Visible>, u64)> {
     let projected = mesh.projected;
     let right = columns.end.checked_mul(SUPERSAMPLE)?;
     let bottom = rows.end.checked_mul(SUPERSAMPLE)?;
@@ -499,7 +526,7 @@ fn draw<const MARK_STEPS: bool>(
         columns,
         rows,
     };
-    finish(frame, drawn, mesh, visible, pictures, budget)
+    Some((drawn, visible, budget))
 }
 
 /// Inks steps, lays the pictures into the drawn triangles and makes pixels of the samples.
@@ -510,7 +537,7 @@ fn finish(
     visible: Option<steps::Visible>,
     pictures: Pictures<'_>,
     mut budget: u64,
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, OverBudget> {
     let stride = drawn.stride();
     if let Some(visible) = &visible {
         visible.ink(&mut drawn.color, stride, mesh);
@@ -524,7 +551,7 @@ fn finish(
         }
     }
     let [width, height] = [&drawn.columns, &drawn.rows].map(|side| side.end - side.start);
-    Some(resolve(&drawn.color, width, height))
+    Ok(resolve(&drawn.color, width, height))
 }
 
 #[allow(

@@ -10,7 +10,7 @@ use crate::viewport::appearance::refine;
 type Outcome = Result<Levels, String>;
 
 /// Held while a file decodes, which nothing can stop, so the next one waits for a dropped one.
-static TURN: Mutex<()> = Mutex::new(());
+pub(super) static TURN: Mutex<()> = Mutex::new(());
 
 /// A decoding thread. Dropping this lets it end without anyone waiting for it.
 #[derive(Debug)]

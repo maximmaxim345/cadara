@@ -65,7 +65,8 @@ pub use reference_images::decodable;
 #[cfg(debug_driver)]
 pub use reference_images::decoding as image_decoding;
 use reference_images::ImageRenderer;
-pub use reference_images::KeptImage;
+#[cfg(not(target_arch = "wasm32"))]
+pub use reference_images::{KeptImage, KeptImages};
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, loose_end_rings, snap_markers};

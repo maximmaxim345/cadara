@@ -10,7 +10,7 @@ use project::{DataId, ProjectView};
 use serde_json::json;
 use texts::untranslated;
 use uuid::Uuid;
-use workspace_kit::ui::thumbnail::{self, Frame, Hatch, Pictures};
+use workspace_kit::ui::thumbnail::{self, Frame, Hatch, OverBudget, Pictures};
 
 mod photos;
 use photos::Photos;
@@ -228,7 +228,7 @@ impl Mesh {
         Ok(mesh)
     }
 
-    fn fit(&self, width: u32, height: u32, focus: bool, photos: &Photos) -> (DVec3, f64) {
+    fn fit(&self, width: u32, height: u32, focus: bool, photos: &Photos<'_>) -> (DVec3, f64) {
         let mut min = DVec3::splat(f64::MAX);
         let mut max = DVec3::splat(f64::MIN);
         for (i, &index) in self.indices.iter().enumerate() {
@@ -250,6 +250,18 @@ impl Mesh {
     }
 }
 
+/// What to change when a picture takes too much work to draw.
+fn over_budget(over: OverBudget) -> Error {
+    problem(match over {
+        OverBudget::Bodies => untranslated(
+            "Too many projected triangles. Reduce the image size or isolate a placement.",
+        ),
+        OverBudget::Pictures => untranslated(
+            "The reference images cover too much of the picture. Set images to none to leave them out, or reduce the image size.",
+        ),
+    })
+}
+
 /// The plane to cut along in camera coordinates.
 fn cut(request: &Render, project: DMat3) -> Option<thumbnail::Cut> {
     request.section.map(|c| {
@@ -266,7 +278,7 @@ fn cut(request: &Render, project: DMat3) -> Option<thumbnail::Cut> {
 fn framing(
     request: &Render,
     mesh: &Mesh,
-    photos: &Photos,
+    photos: &Photos<'_>,
     project: DMat3,
     tile: Tile,
 ) -> (DVec3, f64) {
@@ -359,17 +371,13 @@ pub(super) fn image(
             pictures,
             96_000_000,
         )
-        .ok_or_else(|| {
-            problem(untranslated(
-                "Too many projected triangles. Reduce the image size or isolate a placement.",
-            ))
-        })?;
+        .map_err(over_budget)?;
     if request.tile.is_none() && !rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
         return Err(problem(untranslated(
             "No surfaces visible in this view. Check the crop and section direction.",
         )));
     }
-    let png = photos.encode(rgba, width, height)?;
+    let (png, colors_reduced) = photos.encode(rgba, width, height)?;
     // center_mm always locates the returned PNG. Pixel rows run against up.
     let offset = DVec3::new(
         f64::from(tile.x_px) - f64::from(frame.width - width) / 2.0,
@@ -387,8 +395,14 @@ pub(super) fn image(
     if let Some(id) = request.explosion {
         result["explosion"] = json!(id);
     }
-    if let Some(rows) = photos.rows(model, axes, center, mm_per_px, [width, height]) {
+    if let Some((rows, left_out)) = photos.rows(axes, center, mm_per_px, [width, height]) {
         result["images"] = rows;
+        if left_out > 0 {
+            result["images_left_out"] = json!(left_out);
+        }
+    }
+    if colors_reduced {
+        result["colors_reduced"] = json!(true);
     }
     if request.tile.is_some() {
         result["tile"] = json!(tile);

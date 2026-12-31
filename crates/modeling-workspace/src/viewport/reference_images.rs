@@ -9,7 +9,8 @@ use viewport::ProjectState;
 pub use super::overlay_layer::decodable;
 #[cfg(debug_driver)]
 pub use super::overlay_layer::image_decoding;
-pub use super::overlay_layer::KeptImage;
+#[cfg(not(target_arch = "wasm32"))]
+pub use super::overlay_layer::{KeptImage, KeptImages};
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ImageDrawData {

@@ -2,7 +2,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::ops::Range;
-use workspace_kit::ui::thumbnail::{Cut, Frame, Hatch, Layering, Level, Picture, Pictures, BASE};
+use workspace_kit::ui::thumbnail::{
+    Cut, Frame, Hatch, Layering, Level, OverBudget, Picture, Pictures, Source, BASE,
+};
 
 fn frame(width: u32, height: u32) -> Frame {
     Frame {
@@ -203,8 +205,9 @@ fn a_picture_lands_on_its_pixels_in_every_tile_and_counts_toward_the_budget() {
         height: height.into(),
         rgba: &rgba,
     };
+    let levels = vec![level];
     let picture = Picture {
-        levels: vec![level],
+        source: &levels,
         top_left: [-4., -6., 0.],
         right: [0., 12., 0.],
         down: [8., 0., 0.],
@@ -243,5 +246,55 @@ fn a_picture_lands_on_its_pixels_in_every_tile_and_counts_toward_the_budget() {
     let limit =
         |budget| frame.render_scene_tile(tile(), (&[], &[], &[]), |_| BASE, pictures, budget);
     let samples = 40 * 8 * 12 * 4;
-    assert!(limit(samples).is_some() && limit(samples - 1).is_none());
+    assert!(limit(samples).is_ok());
+    assert_eq!(limit(samples - 1), Err(OverBudget::Pictures));
+}
+
+/// Counts how often a picture was asked for.
+struct Counted(std::cell::Cell<u32>);
+
+impl Source for Counted {
+    fn read(&self, draw: &mut dyn FnMut(&[Level<'_>])) {
+        self.0.set(self.0.get() + 1);
+        draw(&[Level {
+            width: 1,
+            height: 1,
+            rgba: &[9, 9, 9, 255],
+        }]);
+    }
+}
+
+#[test]
+fn a_picture_that_does_not_show_is_not_asked_for_and_costs_nothing() {
+    let frame = frame(64, 48);
+    for (opacity, x, right, asked) in [
+        (1., -4., [8., 0., 0.], 1),
+        (0., -4., [8., 0., 0.], 0),
+        (1., 400., [8., 0., 0.], 0),
+        // From its edge.
+        (1., -4., [0., 0., 8.], 0),
+    ] {
+        let source = Counted(std::cell::Cell::new(0));
+        let picture = Picture {
+            source: &source,
+            top_left: [x, 4., 0.],
+            right,
+            down: [0., -8., 0.],
+            opacity,
+        };
+        let pictures = Pictures {
+            list: &[picture],
+            layering: Layering::Depth,
+        };
+        // Enough for the samples of the tile and nothing on top.
+        let budget = if asked == 0 { 66 * 50 * 4 } else { u64::MAX };
+        let mesh = (&[][..], &[][..], &[][..]);
+        let drawn = frame.render_scene_tile([0..64, 0..48], mesh, |_| BASE, pictures, budget);
+        let shown = drawn.unwrap().iter().any(|channel| *channel != 0);
+        assert_eq!(
+            (source.0.get(), shown),
+            (asked, asked == 1),
+            "{opacity} {x}"
+        );
+    }
 }

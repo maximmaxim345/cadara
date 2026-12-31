@@ -11,10 +11,14 @@ use project::Attachment;
 use texts::untranslated;
 
 #[cfg(not(target_arch = "wasm32"))]
+mod kept;
+#[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use kept::{KeptImage, KeptImages};
 #[cfg(not(target_arch = "wasm32"))]
 use native::Job;
 #[cfg(target_arch = "wasm32")]
@@ -128,24 +132,6 @@ fn levels(bytes: &[u8], max_size: u32) -> Result<Levels, String> {
     }
     levels.push(base);
     Ok(levels)
-}
-
-/// A decoded image file or why it is none, for pictures drawn without a view.
-#[derive(Debug)]
-pub struct KeptImage(pub Result<Vec<RgbaImage>, String>);
-
-impl KeptImage {
-    /// The longest side kept. A phone takes 4000 pixels, and a picture is up to 1536 wide.
-    const MAX_SIDE: u32 = 2048;
-
-    /// Decodes `file` unless that happened before, as the file keeps the image.
-    ///
-    /// # Panics
-    /// Panics when another thread panicked while decoding it.
-    #[must_use]
-    pub fn of(file: &Attachment) -> Arc<Self> {
-        file.memo(|bytes| Self(levels(bytes, Self::MAX_SIDE)))
-    }
 }
 
 /// The size of the level after one of size `(w, h)`.

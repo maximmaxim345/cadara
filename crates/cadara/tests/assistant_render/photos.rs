@@ -13,7 +13,6 @@ use modeling_module::{
     },
     persistent_data::ModelingTransaction,
 };
-use modeling_workspace::viewport::reference_images::KeptImage;
 use project::{Attachment, DataId, DocumentId};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, io::Cursor, sync::Arc};
@@ -358,7 +357,7 @@ fn noise(width: u32, height: u32) -> Vec<u8> {
 }
 
 #[test]
-fn a_large_photo_is_decoded_once_and_fits_the_reply() {
+fn a_large_photo_fits_the_reply_and_says_what_it_lost() {
     let mut f = Fixture::new();
     let (doc, data) = f.part(0.);
     let mut image = on(SketchPlane::World(Plane::XY));
@@ -369,16 +368,14 @@ fn a_large_photo_is_decoded_once_and_fits_the_reply() {
     // One pixel of the picture for each of the photo.
     let crop = json!({"center_mm":[0.5,0.5,0],"width_mm":2});
     let options = json!({"images":"outlines","crop":crop});
-    assert!(file.memoized::<KeptImage>().is_none());
     let (first, picture) = render_size(&f, doc, options.clone(), 1024, 1024).unwrap();
     assert!(first.to_string().len() < desktop_mcp::transport::MAX_REPLY);
     let shades: BTreeSet<_> = picture.pixels().map(|pixel| pixel[0]).collect();
     assert!((4..128).contains(&shades.len()), "{} shades", shades.len());
-
-    let kept = file.memoized::<KeptImage>().unwrap();
-    assert_eq!(kept.0.as_ref().unwrap()[0].dimensions(), (2048, 1024));
-    render_size(&f, doc, options, 64, 64).unwrap();
-    assert!(Arc::ptr_eq(&kept, &file.memoized().unwrap()));
+    // The assistant can tell the bands from the photo.
+    assert_eq!(first["colors_reduced"], true);
+    let (small, _) = render_size(&f, doc, options, 64, 64).unwrap();
+    assert!(small.get("colors_reduced").is_none());
 }
 
 #[test]
@@ -394,4 +391,89 @@ fn a_suppressed_photo_is_gone() {
     );
     let (meta, _) = render(&f, doc, json!({})).unwrap();
     assert!(meta.get("images").is_none());
+}
+
+#[test]
+fn only_an_image_in_the_picture_is_read() {
+    // A file that can't be read says so once it is.
+    let said = |opacity, options: Value| {
+        let mut f = Fixture::new();
+        let (doc, data) = f.part(0.);
+        let image = ReferenceImage {
+            opacity,
+            ..on(SketchPlane::World(Plane::XY))
+        };
+        place(&mut f, data, STEP, vec![1, 2, 3], image);
+        let (meta, _) = render(&f, doc, options).unwrap();
+        row(&meta).get("problem").is_some()
+    };
+    // The image reaches from X = -1.5 to 2.5.
+    let near_it = json!({"crop":{"center_mm":[0.5,0.5,0],"width_mm":2}});
+    assert!(said(100., near_it.clone()));
+    assert!(!said(0., near_it));
+    assert!(said(0., json!({"images":"outlines"})));
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(0.);
+    f.bar(
+        data,
+        [9., 10.],
+        20,
+        modeling_module::operation::extrude::ExtrudeMode::NewBody,
+    );
+    place(
+        &mut f,
+        data,
+        STEP,
+        vec![1, 2, 3],
+        on(SketchPlane::World(Plane::XY)),
+    );
+    let beside = json!({"crop":{"center_mm":[9.5,0.5,0],"width_mm":2}});
+    let (meta, _) = render(&f, doc, beside).unwrap();
+    assert!(row(&meta).get("problem").is_none());
+}
+
+#[test]
+fn images_that_cover_the_picture_too_often_are_named() {
+    let pile = |opacity| {
+        let mut f = Fixture::new();
+        let (doc, data) = f.part(0.);
+        for step in 0..24 {
+            let image = ReferenceImage {
+                opacity,
+                ..on(SketchPlane::World(Plane::XY).with_offset(-1.))
+            };
+            place(&mut f, data, STEP + step, marked(), image);
+        }
+        (f, doc)
+    };
+    let draw = |(f, doc): &(Fixture, DocumentId), images| {
+        let crop = json!({"center_mm":[0.5,0.5,0],"width_mm":1.5});
+        render_size(f, *doc, json!({"crop":crop,"images":images}), 1024, 1024)
+    };
+    let covered = pile(100.);
+    let said = draw(&covered, "shown").unwrap_err().to_string();
+    assert!(said.contains("Set images to none"), "{said}");
+    assert!(draw(&covered, "none").is_ok());
+    assert!(draw(&pile(0.), "shown").is_ok());
+}
+
+#[test]
+fn a_list_of_images_that_is_cut_starts_with_those_in_the_picture() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(0.);
+    for step in 0..40 {
+        let beside = if step == 39 { 0.5 } else { 50. };
+        let image = ReferenceImage {
+            center: [beside, 0.5],
+            ..on(SketchPlane::World(Plane::XY))
+        };
+        place(&mut f, data, STEP + step, marked(), image);
+    }
+    let crop = json!({"crop":{"center_mm":[0.5,0.5,0],"width_mm":4}});
+    let (meta, _) = render(&f, doc, crop).unwrap();
+    let rows = meta["images"].as_array().unwrap();
+    assert_eq!(rows.len(), 32);
+    assert_eq!(rows[0]["step"], json!(Uuid::from_u128(STEP + 39)));
+    assert_eq!(rows[1]["step"], json!(Uuid::from_u128(STEP)));
+    assert_eq!(meta["images_left_out"], 8);
 }
