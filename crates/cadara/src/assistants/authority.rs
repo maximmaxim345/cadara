@@ -936,6 +936,10 @@ impl Grant {
         if let Some(unread) = self.unread.summary() {
             answer["unread_comments"] = unread;
         }
+        self.tell_started(answer);
+    }
+
+    fn tell_started(&self, answer: &mut Value) {
         if let Some(count) = self.start.as_ref().and_then(start::Start::told) {
             answer["comments_on_start_branch"] = json!(count);
         }

@@ -166,6 +166,15 @@ fn every_branch_counts_the_comments_on_the_shared_design_since_the_approval() {
     assert_eq!(count(&mut w, tall), 1);
     let taller = w.create("round, taller", Some(round));
     assert!(count(&mut w, taller).is_null());
+
+    // Without a current branch, the first one left tells.
+    w.owner_deletes(taller);
+    let status = w.status();
+    assert_eq!(status["branch"], Value::Null);
+    assert_eq!(status["comments_on_start_branch"], 1);
+    w.owner_deletes(first);
+    let status = w.status();
+    assert!(status["comments_on_start_branch"].is_null(), "{status}");
 }
 
 #[test]

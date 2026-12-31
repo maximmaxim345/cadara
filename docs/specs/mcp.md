@@ -1305,7 +1305,8 @@ asked for that in the chat, or pointed to the comment there.
   comment dated before the start does not count, even when it arrives later.
   A branch made later or from another own branch counts from the approval too,
   so the numbers differ only by the documents a branch holds and by what was
-  merged into it.
+  merged into it. `status` gives the number of the current branch, and once that
+  one was deleted the number of the first branch left.
   The assistant asks the person what the comments say or for access to that
   branch, and never guesses.
 

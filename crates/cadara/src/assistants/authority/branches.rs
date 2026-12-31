@@ -143,10 +143,13 @@ impl Approval {
         }
     }
 
-    /// What people wrote that it has not read, on the current branch and on the others.
+    /// What people wrote that it has not read, on the current branch and on the others. The count
+    /// for the shared branch is there without a current one too.
     pub(super) fn tell_unread(&self, status: &mut Value) {
         if let Some(current) = self.current() {
             current.tell_unread(status);
+        } else {
+            self.front().tell_started(status);
         }
         let others = self
             .branches
