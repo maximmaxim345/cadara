@@ -2080,7 +2080,7 @@ impl App {
             .push(self.home_part(SECOND_LIST, card_grid(collections, columns)))
             .push(lessons)
             .push(
-                iced::widget::text(format!("Hinagata {}", crate::BUILD_ID))
+                iced::widget::text(crate::build_caption(crate::BUILD_ID))
                     .size(icara::theme::TEXT_CAPTION)
                     .color(icara::theme::DIMMED_INK),
             )

@@ -113,11 +113,13 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
 - Learning Center: one card per guided lesson (`lessons.md` section 5), the
   last section, and the first one while a new user is offered a lesson.
 - Below the sections, a caption in `DIMMED_INK` names the build:
-  `Hinagata 0.1.0 (b587a80fc, 2026-12-12)`, the version, then the short
+  `Hinagata 0.2.0 (b587a80fc, 2026-12-12)`, the version, then the short
   commit it was built from and that commit's date. `-dirty` follows the
   commit when the sources of the build differed from it, and a build made
-  outside a git checkout shows the version alone. The same on desktop and
-  on the web.
+  outside a git checkout shows the version alone. Only a release has a
+  version (`docs/release-workflow.md`), any other build shows `Hinagata
+  development build (b587a80fc, 2026-12-12)`. The same on desktop and on
+  the web.
 
 ## Example project
 

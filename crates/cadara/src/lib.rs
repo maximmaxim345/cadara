@@ -992,6 +992,22 @@ impl App {
 
 /// The crate version with the commit it was built from and that commit's date, when known.
 const BUILD_ID: &str = env!("CADARA_BUILD_ID");
+
+/// The line on the Projects page for the build id `build`, which begins with its version.
+///
+/// `main` carries a version like `0.0.0-dev`, only the Release workflow builds with one of its own.
+#[must_use]
+pub fn build_caption(build: &str) -> String {
+    let (version, commit) = build.split_once(' ').unwrap_or((build, ""));
+    if version.contains('-') {
+        home::words::projects_development_build(commit)
+            .trim_end()
+            .to_owned()
+    } else {
+        format!("Hinagata {build}")
+    }
+}
+
 /// Width of the left column: the title box and the panels under it.
 const SIDE_PANEL_WIDTH: f32 = 300.0;
 /// Width of the floating dialogs beside the left column.
