@@ -112,7 +112,6 @@ const fn regions_of_mut(operation: &mut ModelingOperation) -> Option<&mut Region
 const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef>> {
     match operation {
         ModelingOperation::Shell(s) => Some(&mut s.faces),
-        ModelingOperation::Draft(d) => Some(&mut d.faces),
         ModelingOperation::DeleteFace(d) => Some(&mut d.faces),
         ModelingOperation::OffsetFace(o) => Some(&mut o.faces),
         ModelingOperation::Thicken(t) => Some(&mut t.faces),

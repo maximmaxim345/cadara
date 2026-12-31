@@ -3,6 +3,7 @@
 
 use super::combine::CombineInput;
 use super::datum::DatumInput;
+use super::draft::DraftInput;
 use super::extrude::ExtrudeInput;
 use super::fillet::FilletInput;
 use super::hole::HoleInput;
@@ -14,8 +15,8 @@ use super::scale::ScaleInput;
 use super::split::SplitInput;
 use super::sweep::SweepInput;
 use super::{
-    chamfer, combine, datum, extrude, fillet, hole, loft, move_body, pattern, revolve, scale,
-    split, sweep, StepDialog,
+    chamfer, combine, datum, draft, extrude, fillet, hole, loft, move_body, pattern, revolve,
+    scale, split, sweep, StepDialog,
 };
 use crate::body::Body;
 use crate::built_model::BuiltModel;
@@ -44,6 +45,7 @@ pub enum StepInput {
     Move(MoveInput),
     Scale(ScaleInput),
     Split(SplitInput),
+    Draft(DraftInput),
     Datum(DatumInput),
 }
 
@@ -69,6 +71,7 @@ impl StepInput {
             ModelingOperation::Move(m) => all(move_body::inputs(m), Self::Move),
             ModelingOperation::Scale(s) => all(scale::inputs(s), Self::Scale),
             ModelingOperation::Split(_) => all(&SplitInput::ALL, Self::Split),
+            ModelingOperation::Draft(_) => all(&DraftInput::ALL, Self::Draft),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -91,6 +94,7 @@ impl StepInput {
             (Self::Move(input), _) => input.hint(),
             (Self::Scale(input), _) => input.hint(),
             (Self::Split(input), _) => input.hint(),
+            (Self::Draft(input), _) => input.hint(),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -136,6 +140,9 @@ impl StepInput {
             (Self::Split(input), ModelingOperation::Split(s)) => {
                 split::clear(s, input);
             }
+            (Self::Draft(input), ModelingOperation::Draft(d)) => {
+                draft::clear(d, input);
+            }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
             }
@@ -153,7 +160,7 @@ impl StepInput {
     pub const fn lists(self) -> Option<SubshapeKind> {
         match self {
             Self::Fillet(_) | Self::Chamfer => Some(SubshapeKind::Edge),
-            Self::Shell => Some(SubshapeKind::Face),
+            Self::Shell | Self::Draft(DraftInput::Faces) => Some(SubshapeKind::Face),
             _ => None,
         }
     }
@@ -165,6 +172,7 @@ impl StepInput {
             (Self::Fillet(input), ModelingOperation::Fillet(f)) => fillet::edges(f, input),
             (Self::Chamfer, ModelingOperation::Chamfer(c)) => chamfer::edges(c),
             (Self::Shell, ModelingOperation::Shell(s)) => &s.faces,
+            (Self::Draft(DraftInput::Faces), ModelingOperation::Draft(d)) => &d.faces,
             _ => &[],
         }
     }
@@ -179,6 +187,7 @@ impl StepInput {
                 chamfer::take_edges(c, refs);
             }
             (Self::Shell, ModelingOperation::Shell(s)) => s.faces = refs,
+            (Self::Draft(DraftInput::Faces), ModelingOperation::Draft(d)) => d.faces = refs,
             _ => {}
         }
     }
@@ -210,6 +219,9 @@ impl StepInput {
             }
             (Self::Split(SplitInput::Splitter), ModelingOperation::Split(s)) => {
                 split::take_plane(s, plane);
+            }
+            (Self::Draft(DraftInput::Neutral), ModelingOperation::Draft(d)) => {
+                draft::take_neutral(d, plane);
             }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_plane(d, input, plane);
@@ -260,6 +272,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Move(m) => move_body::missing(m).map(StepInput::Move),
         ModelingOperation::Scale(s) => scale::missing(s).map(StepInput::Scale),
         ModelingOperation::Split(s) => split::missing(s).map(StepInput::Split),
+        ModelingOperation::Draft(d) => draft::missing(d).map(StepInput::Draft),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

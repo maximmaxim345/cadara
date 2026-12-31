@@ -38,6 +38,7 @@ pub mod combine;
 pub mod contour_flange;
 pub mod convert_to_sheet;
 pub mod datum;
+pub mod draft;
 pub mod extrude;
 pub mod fillet;
 pub mod flange;

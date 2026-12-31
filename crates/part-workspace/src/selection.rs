@@ -15,7 +15,6 @@ use modeling_module::operation::{
     datum_axis::{DatumAxis, AXIS_POINTS},
     datum_point::DatumPoint,
     delete_face::DeleteFace,
-    draft::DraftFaces,
     extrude::{Extrude, ExtrudeExtent, RegionSelection},
     fillet::FilletTarget,
     flange::Flange,
@@ -46,6 +45,7 @@ use modeling_module::tool::{
     contour_flange,
     convert_to_sheet::size_to_walls,
     datum::{self, DatumInput},
+    draft::DraftInput,
     extrude::{self, ExtrudeInput},
     fillet::{self, FilletInput},
     flange,
@@ -156,9 +156,9 @@ impl PickField {
             StepInput::Fillet(FilletInput::SetEdges(id)) => Self::SetEdges(id),
             StepInput::Hole(HoleInput::Centers) => Self::Centers,
             StepInput::Hole(HoleInput::References) => Self::References,
-            StepInput::Datum(DatumInput::Plane) | StepInput::Pattern(PatternInput::Plane) => {
-                Self::Plane
-            }
+            StepInput::Datum(DatumInput::Plane)
+            | StepInput::Pattern(PatternInput::Plane)
+            | StepInput::Draft(DraftInput::Neutral) => Self::Plane,
             StepInput::Revolve(RevolveInput::Axis)
             | StepInput::Datum(DatumInput::Axis)
             | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis) => Self::Axis,
@@ -168,7 +168,7 @@ impl PickField {
             StepInput::Datum(DatumInput::Points) => Self::Points,
             StepInput::Datum(DatumInput::Point) => Self::Point,
             StepInput::Datum(DatumInput::Cylinder) => Self::Cylinder,
-            StepInput::Shell => Self::Faces,
+            StepInput::Shell | StepInput::Draft(DraftInput::Faces) => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -777,13 +777,7 @@ impl PickField {
                 },
                 _ => "",
             },
-            Self::Plane if matches!(operation, ModelingOperation::Draft(_)) => {
-                "Pick the neutral plane."
-            }
             Self::Plane => "Pick the plane.",
-            Self::Faces if matches!(operation, ModelingOperation::Draft(_)) => {
-                "Pick the faces to tilt."
-            }
             Self::Faces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
             }
@@ -864,7 +858,6 @@ impl PickField {
             ModelingOperation::Lid(_) => vec![Self::Rim],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => vec![Self::Curve],
-            ModelingOperation::Draft(_) => vec![Self::Faces, Self::Plane],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
             _ => vec![],
         }
@@ -1076,8 +1069,6 @@ impl PickField {
                 c.bends.clear();
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
-            (Self::Faces, ModelingOperation::Draft(d)) => d.faces.clear(),
-            (Self::Plane, ModelingOperation::Draft(d)) => d.neutral = None,
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
             (Self::Faces, ModelingOperation::OffsetFace(o)) => o.faces.clear(),
             (Self::Faces, ModelingOperation::Thicken(t)) => t.faces.clear(),
@@ -1154,8 +1145,7 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
             (
                 Self::Faces,
-                ModelingOperation::Draft(DraftFaces { faces, .. })
-                | ModelingOperation::DeleteFace(DeleteFace { faces })
+                ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. })
                 | ModelingOperation::Thicken(Thicken { faces, .. })
@@ -1820,8 +1810,7 @@ impl PickField {
             }
             (
                 Self::Faces,
-                ModelingOperation::Draft(DraftFaces { faces, .. })
-                | ModelingOperation::DeleteFace(DeleteFace { faces })
+                ModelingOperation::DeleteFace(DeleteFace { faces })
                 | ModelingOperation::OffsetFace(OffsetFace { faces, .. })
                 | ModelingOperation::MoveFace(MoveFace { faces, .. })
                 | ModelingOperation::Thicken(Thicken { faces, .. }),
@@ -2512,11 +2501,6 @@ fn put_plane(
     }
     match (field, operation, plane) {
         (PickField::SecondPlane | PickField::EndFace | PickField::Splitter, ..) => {}
-        (_, ModelingOperation::Draft(d), plane) => {
-            // Another plane faces another way, so Flip starts off like on another axis.
-            d.flipped &= d.neutral.as_ref() == Some(&plane);
-            d.neutral = Some(plane);
-        }
         (_, operation, plane) => {
             if let Some(current) = plane_of_mut(operation) {
                 *current = plane;
