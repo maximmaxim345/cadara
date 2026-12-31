@@ -498,6 +498,28 @@ fn more_fingers_cancel_a_sketch_drag_then_restore_the_view() {
 }
 
 #[test]
+fn cancelling_a_pinch_keeps_the_completed_cube_turn() {
+    let viewport = framed_plate();
+    let camera = || state(&viewport).view.camera.clone();
+    let before = camera();
+    let cube = state(&viewport).view_cube_rect(VIEW).center();
+    let turned = Point::new(cube.x - 60.0, cube.y + 20.0);
+    finger(&viewport, 1, cube, down);
+    finger(&viewport, 1, turned, to);
+    finger(&viewport, 1, turned, up);
+    let after_turn = camera();
+    assert_ne!(before, after_turn);
+
+    finger(&viewport, 1, Point::new(500.0, 400.0), down);
+    finger(&viewport, 2, Point::new(700.0, 400.0), down);
+    finger(&viewport, 1, Point::new(450.0, 400.0), to);
+    finger(&viewport, 2, Point::new(750.0, 400.0), to);
+    assert_ne!(camera(), after_turn);
+    finger(&viewport, 3, Point::new(600.0, 500.0), down);
+    assert_eq!(camera(), after_turn);
+}
+
+#[test]
 fn nothing_stays_lit_once_the_last_finger_is_gone() {
     let viewport = framed_plate();
     let top = on_top(&viewport);

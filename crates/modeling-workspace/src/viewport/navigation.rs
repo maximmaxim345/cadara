@@ -730,6 +730,7 @@ pub(super) fn view_cube_gesture(
         }
         GestureKind::DragEnd if state.view.view_cube_press.is_some() => {
             state.view.view_cube_press = None;
+            state.view.gesture_start = None;
             state.view.dragging = false;
             true
         }
