@@ -2,6 +2,8 @@
 
 use crate::focus::{stop, Role};
 use crate::inline_text::{cut_to, MAX_INPUT};
+use crate::names_button::{GAP as UNIT_GAP, TEXT_FRAME};
+use crate::note_line::BoxWidth;
 use crate::theme::{
     DANGER, DIMMED_INK, DISABLED_INK, DISABLED_OUTLINE, INK, OUTLINE, PANEL, RADIUS_SM, RADIUS_XS,
     TEXT_CAPTION, TEXT_SMALL,
@@ -16,6 +18,10 @@ const NOTE_ROOM: &str = "= -0000.00 mm";
 
 /// Width of a field's box, which fits a number and its unit.
 const BOX_WIDTH: f32 = 110.0;
+/// The widest a box gets for a text that doesn't fit, so it stays a field in a wide sheet.
+const GROWN_WIDTH: f32 = 2.0 * BOX_WIDTH;
+/// Padding of the box left of the number and right of its unit.
+const BOX_INSET: f32 = 6.0;
 
 /// Whether a field keeps the line under its box for a note while none shows.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -192,9 +198,38 @@ impl<'a, Message> ValueField<'a, Message> {
     }
 }
 
+/// The border and fill around a number field's box.
+fn box_style(enabled: bool, invalid: bool, ready: bool) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: Border {
+            color: if invalid {
+                DANGER
+            } else if ready {
+                crate::theme::ACCENT
+            } else if enabled {
+                OUTLINE
+            } else {
+                DISABLED_OUTLINE
+            },
+            width: if invalid || ready { 1.5 } else { 1.0 },
+            radius: RADIUS_SM.into(),
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Whether a box [`BOX_WIDTH`] wide shows all of `value` beside `unit`.
+fn fits_box(value: &str, unit: &str) -> bool {
+    let unit = crate::text_width(unit, TEXT_SMALL) + UNIT_GAP;
+    let value = crate::text_width(&crate::one_line(value), TEXT_SMALL) + TEXT_FRAME;
+    value + unit <= 2.0f32.mul_add(-BOX_INSET, BOX_WIDTH)
+}
+
 impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Message> {
     fn from(field: ValueField<'a, Message>) -> Self {
         let enabled = field.on_input.is_some();
+        let grown = enabled && !field.wide && !fits_box(&field.value, field.unit);
         let mut input = crate::one_line::line_input("", &field.value)
             .size(TEXT_SMALL)
             .padding([
@@ -225,34 +260,19 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 crate::names_button::names_line(input, &field.value, field.unit, open, on_names)
             }
             None => row![input, text(field.unit).size(TEXT_SMALL).color(secondary)]
-                .spacing(2)
+                .spacing(UNIT_GAP)
                 .align_y(iced::Alignment::Center)
                 .into(),
         };
         let boxed = container(line)
-            .padding([1, 6])
-            .width(if field.wide {
+            .padding([1.0, BOX_INSET])
+            .width(if field.wide || grown {
                 Length::Fill
             } else {
                 BOX_WIDTH.into()
             })
-            .style(move |_theme| container::Style {
-                background: Some(Background::Color(PANEL)),
-                border: Border {
-                    color: if invalid {
-                        DANGER
-                    } else if ready {
-                        crate::theme::ACCENT
-                    } else if enabled {
-                        OUTLINE
-                    } else {
-                        DISABLED_OUTLINE
-                    },
-                    width: if invalid || ready { 1.5 } else { 1.0 },
-                    radius: RADIUS_SM.into(),
-                },
-                ..container::Style::default()
-            });
+            .max_width(if grown { GROWN_WIDTH } else { f32::INFINITY })
+            .style(move |_theme| box_style(enabled, invalid, ready));
         let boxed = pressable(boxed.into(), field.on_press.filter(|_| !enabled));
         let label_width = crate::text_width(field.label, TEXT_SMALL);
         let reserve = if field.note_line == NoteLine::Kept && field.error.is_none() {
@@ -262,7 +282,22 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
         } else {
             0.0
         };
+        let note_room = if field.note_line == NoteLine::None {
+            0.0
+        } else {
+            crate::text_width(NOTE_ROOM, TEXT_CAPTION)
+        };
         let note = field.note.filter(|_| field.error.is_none());
+        let box_width = if field.wide {
+            BoxWidth::AsChip
+        } else if grown {
+            BoxWidth::Grown {
+                from: BOX_WIDTH,
+                note: crate::text_width(note.as_deref().unwrap_or_default(), TEXT_CAPTION),
+            }
+        } else {
+            BoxWidth::Natural
+        };
         let line = crate::note_line::note_line(
             text(field.label)
                 .size(TEXT_SMALL)
@@ -277,9 +312,9 @@ impl<'a, Message: Clone + 'a> From<ValueField<'a, Message>> for Element<'a, Mess
                 .enabled(enabled)
                 .into(),
             label_width,
-            crate::text_width(NOTE_ROOM, TEXT_CAPTION),
+            note_room,
             reserve,
-            field.wide,
+            box_width,
         );
         // One shape with or without the hint, so the input keeps its focus.
         let below = field

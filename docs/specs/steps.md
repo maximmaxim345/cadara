@@ -196,7 +196,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   fit.
 - A number reading an expression shows its value ("= 12 mm") left of its
   box where its label and the value fit beside it, else under the box on a
-  line the field keeps while empty.
+  line the field keeps while empty. A box whose text doesn't fit, such as
+  `height - wall - 3`, takes the free width of its row at once, up to twice its
+  own, so it grows only one time while somebody types and the rows below stay.
 - Text a number field of a step dialog, of the sketch pattern, sketch
   Fillet and Chamfer, Polygon or Text dialog or of an Assembly's Insert, Move or
   Joint dialog refuses (a value past its limits, or a parameter not made yet)
