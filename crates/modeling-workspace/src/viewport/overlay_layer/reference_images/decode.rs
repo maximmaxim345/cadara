@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use image::imageops::{resize, FilterType};
-use image::{ImageReader, RgbaImage};
+use image::{DynamicImage, ImageReader, RgbaImage};
 use project::Attachment;
 use texts::untranslated;
 
@@ -106,11 +106,12 @@ fn fits([width, height]: [u32; 2], most_pixels: u64) -> bool {
 /// Decodes the image file `bytes` with no side longer than `max_size`, unless its header says that
 /// it has more than `most_pixels` or is too long.
 fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, String> {
-    let (width, height) = ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .into_dimensions()
-        .map_err(|e| e.to_string())?;
+    let reader = || {
+        ImageReader::new(std::io::Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(|e| e.to_string())
+    };
+    let (width, height) = reader()?.into_dimensions().map_err(|e| e.to_string())?;
     if !fits([width, height], most_pixels) {
         return Err(format!(
             "{} {width} x {height}. {} {most_pixels}, {} {LONGEST_SIDE}.",
@@ -119,7 +120,10 @@ fn levels(bytes: &[u8], max_size: u32, most_pixels: u64) -> Result<Levels, Strin
             untranslated("and along a side"),
         ));
     }
-    let mut base = image::load_from_memory(bytes)
+    // Unlike `decode`, this counts no pixels toward the crate's limit of 512 MiB, which is for less
+    // than `most_pixels`.
+    let decoder = reader()?.into_decoder().map_err(|e| e.to_string())?;
+    let mut base = DynamicImage::from_decoder(decoder)
         .map_err(|e| e.to_string())?
         .into_rgba8();
     let (w, h) = base.dimensions();

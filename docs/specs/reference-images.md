@@ -175,8 +175,7 @@ again. The image adds nothing to the shape, the names or the bodies.
   and its dialog and its row in the Design tree show the same sentence as a warning. A sheet of A0 scanned at 300
   dots per inch stays below the limit with 139 million pixels. The pictures an
   assistant asks for stop at 100 million, since it can ask for one after the other.
-- A color file with 8 bits per channel decodes only up to about 178 million pixels,
-  or 134 million with transparency, since the `image` crate stops at 512 MiB per file.
+- Any image below the limit decodes, also with transparency or 16 bits per channel.
 - A file that fails to decode, for example a damaged one, draws only the quad's
   outline. The dialog and the row in the Design tree warn that the file can't be
   read and say why. That shows once the view tried to draw the image, so not

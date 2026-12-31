@@ -592,6 +592,26 @@ fn refusal(gpu: &mut Gpu, view: &RenderPrimitive, image: AttachmentId) -> Arc<st
 }
 
 #[test]
+fn the_view_takes_images_of_up_to_200_million_pixels() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    // Red, green, blue and alpha of 16 bits each, the most memory a pixel takes.
+    let mut why = |width, height| {
+        let file: Arc<[u8]> = claimed_png::claiming_depth(width, height, [16, 6]).into();
+        let mut view = view_of_images(std::slice::from_ref(&file));
+        view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
+        refusal(&mut gpu, &view, AttachmentId::of(&file))
+    };
+    let why_not = why(20_001, 10_000);
+    assert!(why_not.contains("too many pixels"), "{why_not}");
+    // The largest one gets as far as its missing pixels.
+    let why_not = why(20_000, 10_000);
+    assert!(!why_not.contains("too many pixels"), "{why_not}");
+    assert!(!why_not.contains("limit"), "{why_not}");
+}
+
+#[test]
 fn an_empty_view_traces_the_studio_backdrop_with_one_sample() {
     let Some(mut gpu) = Gpu::new() else { return };
     let part = empty_view();
