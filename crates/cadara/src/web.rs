@@ -245,8 +245,14 @@ fn listen(
 }
 
 /// Whether the browser zooms the page at this key. The app has no shortcut on any of them.
-fn is_page_zoom(key: &str, command: bool, alt: bool) -> bool {
-    command && !alt && matches!(key, "+" | "=" | "-" | "_" | "0")
+///
+/// The key of the 0 types another character without Shift on some keyboards, like `à` on a French one.
+fn is_page_zoom(event: &web_sys::KeyboardEvent) -> bool {
+    let command = event.ctrl_key() || event.meta_key();
+    let key = event.key();
+    command
+        && !event.alt_key()
+        && (matches!(key.as_str(), "+" | "=" | "-" | "_" | "0") || event.code() == "Digit0")
 }
 
 /// winit keeps every key at the canvas from the browser, so nobody could zoom the page by keyboard.
@@ -254,8 +260,7 @@ fn is_page_zoom(key: &str, command: bool, alt: bool) -> bool {
 fn leave_zoom_to_the_browser(window: &web_sys::Window) {
     let before =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(|event: web_sys::KeyboardEvent| {
-            let command = event.ctrl_key() || event.meta_key();
-            if is_page_zoom(&event.key(), command, event.alt_key()) {
+            if is_page_zoom(&event) {
                 event.stop_propagation();
             }
         });

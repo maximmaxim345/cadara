@@ -46,9 +46,10 @@ impl WebShell {
         self.app.selected_change()
     }
 
-    /// Whether a canvas of the page gets `key` pressed with Ctrl, or the browser keeps it.
+    /// Whether a canvas of the page gets the press of a key that `press` describes, or the browser
+    /// keeps it.
     #[must_use]
-    pub fn canvas_gets_with_ctrl(&self, key: &str) -> bool {
+    pub fn canvas_gets(&self, press: impl FnOnce(&web_sys::KeyboardEventInit)) -> bool {
         let document = web_sys::window()
             .and_then(|window| window.document())
             .expect("a test runs in a page");
@@ -64,8 +65,7 @@ impl WebShell {
             .add_event_listener_with_callback("keydown", listener.as_ref().unchecked_ref())
             .expect("a canvas takes a listener");
         let init = web_sys::KeyboardEventInit::new();
-        init.set_key(key);
-        init.set_ctrl_key(true);
+        press(&init);
         init.set_bubbles(true);
         let event = web_sys::KeyboardEvent::new_with_keyboard_event_init_dict("keydown", &init)
             .expect("a page makes key events");

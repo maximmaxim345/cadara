@@ -9,8 +9,41 @@ wasm_bindgen_test_configure!(run_in_browser);
 #[wasm_bindgen_test]
 async fn the_canvas_leaves_the_zoom_keys_to_the_browser() {
     let shell = WebShell::start().await;
-    for key in ["+", "=", "-", "0"] {
-        assert!(!shell.canvas_gets_with_ctrl(key), "{key} zooms the page");
+    for key in ["+", "=", "-", "_", "0"] {
+        let ctrl = shell.canvas_gets(|press| {
+            press.set_key(key);
+            press.set_ctrl_key(true);
+        });
+        assert!(!ctrl, "Ctrl and {key} zooms the page");
+        let command = shell.canvas_gets(|press| {
+            press.set_key(key);
+            press.set_meta_key(true);
+        });
+        assert!(!command, "Cmd and {key} zooms the page");
+        assert!(shell.canvas_gets(|press| press.set_key(key)), "{key} types");
     }
-    assert!(shell.canvas_gets_with_ctrl("z"), "Undo is the app's");
+    let french = shell.canvas_gets(|press| {
+        press.set_key("à");
+        press.set_code("Digit0");
+        press.set_ctrl_key(true);
+    });
+    assert!(!french, "the key of the 0 types à on a French keyboard");
+}
+
+#[wasm_bindgen_test]
+async fn the_canvas_gets_every_other_key() {
+    let shell = WebShell::start().await;
+    let undo = shell.canvas_gets(|press| {
+        press.set_key("z");
+        press.set_ctrl_key(true);
+    });
+    assert!(undo, "Undo is the app's");
+    // AltGr comes as Ctrl with Alt, and types } on the key of the 0 of a German keyboard.
+    let brace = shell.canvas_gets(|press| {
+        press.set_key("}");
+        press.set_code("Digit0");
+        press.set_ctrl_key(true);
+        press.set_alt_key(true);
+    });
+    assert!(brace, "AltGr types");
 }
