@@ -4,7 +4,7 @@ use super::{
     Step,
 };
 use crate::inspection::build;
-use assembly_module::{host_of, names::instance_name, AssemblyModule};
+use assembly_module::{names::instance_name, AssemblyModule};
 use design_commands::quoted;
 use model_cache::ModelCache;
 use modeling_module::expression::{names, Parameter};
@@ -108,10 +108,10 @@ pub fn check_placed_budget(
 }
 
 /// Refuses `next` for the `part` that `data` holds when a name leaves it that a value reads which a
-/// placement in the Assembly around it sets.
+/// placement sets.
 ///
-/// This does not ask whether the Assembly has a parameter of that name, which the value would read
-/// from then on, as a later command of the batch can still give it one.
+/// This does not ask whether the value would find another parameter of that name, in the part or in
+/// the Assembly around it, as a later command of the batch can still give it one.
 ///
 /// # Errors
 /// Names the placement and the parameter.
@@ -121,23 +121,30 @@ pub(super) fn check_names_read(
     part: &PersistentData,
     next: &PersistentData,
 ) -> Result<(), Error> {
-    let Some((_, assembly)) = host_of(view, data) else {
-        return Ok(());
-    };
     let has = |part: &PersistentData, name: &str| part.parameters().iter().any(|p| p.name == name);
-    for item in assembly.instances().iter().filter(|i| i.source == data) {
-        let stays = |id: &Uuid| next.parameters().iter().any(|p| p.id == *id);
-        let values = item.overrides.iter().filter(|(id, _)| stays(id));
-        let mut read = values.flat_map(|(_, value)| names(&value.text));
-        if let Some(name) = read.find(|name| has(part, name) && !has(next, name)) {
-            return Err(Error::Design(format!(
-                "{} {} {} {}. {}",
-                untranslated("The placement"),
-                quoted(&instance_name(view, assembly.instances(), item.id)),
-                untranslated("sets a value for this part that reads its parameter"),
-                quoted(&name),
-                untranslated("Without that name the value would fail or read another parameter. First give the placement a value that does not read it with set_override, then send this edit again."),
-            )));
+    let stays = |id: &Uuid| next.parameters().iter().any(|p| p.id == *id);
+    for user in view.users(data) {
+        let Some(assembly) = view.open_data_by_id::<AssemblyModule>(user) else {
+            continue;
+        };
+        let placed = assembly.persistent.instances();
+        for item in placed.iter().filter(|i| i.source == data) {
+            let values = item.overrides.iter().filter(|(id, _)| stays(id));
+            let mut read = values.flat_map(|(_, value)| names(&value.text));
+            if let Some(name) = read.find(|name| has(part, name) && !has(next, name)) {
+                let owner = view.owner_of(user).and_then(|id| view.open_document(id));
+                let owner = owner.ok_or(Error::Stale)?;
+                return Err(Error::Design(format!(
+                    "{} {} {} {} {} {}. {}",
+                    untranslated("The placement"),
+                    quoted(&instance_name(view, placed, item.id)),
+                    untranslated("in"),
+                    quoted(&owner.name()),
+                    untranslated("sets a value for this part that reads its parameter"),
+                    quoted(&name),
+                    untranslated("Without that name the value would fail or read another parameter. First give the placement a value that does not read it with set_override, then send this edit again."),
+                )));
+            }
         }
     }
     Ok(())

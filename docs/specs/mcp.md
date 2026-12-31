@@ -1072,6 +1072,9 @@ before the batch.
   Part placement as the path. Supply one pick per selected side in `picks`.
   Omit a side to use its origin. Use `repick_snap` to change one side.
   `set_override` and `reset_override` affect only the chosen placement.
+  A parameter of the Part that such a value reads can't be renamed or
+  removed, in whichever document the placement is. Give the placement
+  another value first.
   Check `length_unit` and `angle_unit` on the saved override. Make units
   explicit when copying an expression. A new override starts in mm and
   degrees. If the expression could silently take the source document’s

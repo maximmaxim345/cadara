@@ -8,7 +8,7 @@ use super::{
     common::Fixture,
     revert, AssemblyModule, Error, ModelingModule, UserId, Window,
 };
-use assembly_module::assembly::{AssemblyTransaction as Tx, InlinePart};
+use assembly_module::assembly::{AssemblyTransaction as Tx, InlinePart, InstanceChange};
 use model_cache::ModelCache;
 use modeling_module::{
     expression::{Expression, Parameter, ParameterOverrides, Units},
@@ -308,10 +308,11 @@ fn a_name_a_placement_reads_stays_in_a_part_inside() {
     let mine = read_by_a_placement(&mut p);
     let rename = json!({"action":"rename_parameter","parameter":mine.id,"name":"mine"});
     let remove = json!({"action":"remove_parameter","parameter":mine.id});
-    let why = "The placement \"Leg\" sets a value for this part that reads its parameter \"gap\".";
+    let why = "sets a value for this part that reads its parameter \"gap\".";
     for edit in [&rename, &remove] {
         let ops = ops(&p, &[("part_edit", edit.clone())]);
         let said = refused(&mut p, &ops).to_string();
+        assert!(said.contains("The placement \"Leg\" in \""), "{said}");
         assert!(said.contains(why), "{said}");
     }
     // With a value that does not read it, the name can go.
@@ -396,6 +397,51 @@ fn a_name_a_placement_reads_stays_whatever_else_a_request_does() {
         let why = "sets a value for this part that reads its parameter \"gap\".";
         assert!(said.contains(why), "{case}: {said}");
     }
+}
+
+/// The same holds for a Part document, which an Assembly of another document places.
+#[test]
+fn a_name_a_placement_reads_stays_in_a_part_document() {
+    let mut f = Fixture::new();
+    let (whole, plain) = f.part(0.);
+    let (document, data) = f.document::<AssemblyModule>();
+    let parameters = [("gap", "1 mm"), ("wide", "7 mm"), ("own", "1 mm")];
+    let [gap, wide, own] = parameters.map(|(name, text)| Parameter::new(name, text));
+    for parameter in [&gap, &wide, &own] {
+        f.modeling(plain, Part::SetParameter(parameter.clone()));
+    }
+    f.place(data, 10, plain, 0.);
+    let value = Expression::new("gap + 2 mm", Units::default());
+    let change = InstanceChange::SetOverrides([(own.id, value)].into());
+    f.change(data, Tx::EditInstance { id: PLATE, change });
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let edit = |edit: Value| json!({"op":"part_edit","document":whole,"edit":edit});
+    let rename = |id: Uuid, name: &str| {
+        edit(json!({"action":"rename_parameter","parameter":id,"name":name}))
+    };
+    let remove = edit(json!({"action":"remove_parameter","parameter":gap.id}));
+    let takes = rename(wide.id, "gap");
+    let name = w
+        .view()
+        .open_document(document)
+        .unwrap()
+        .name()
+        .into_owned();
+    let why = format!("in \"{name}\" sets a value for this part that reads its parameter \"gap\".");
+    for request in [
+        json!([rename(gap.id, "mine")]),
+        json!([rename(gap.id, "mine"), takes]),
+        json!([remove, takes]),
+    ] {
+        let said = w.batch(whole.uuid(), &request, false, Uuid::new_v4());
+        let said = said.unwrap_err().to_string();
+        assert!(said.contains(&why), "{said}");
+    }
+    let plain = json!({"op":"assembly_edit","document":document,"edit":
+        {"action":"set_override","instance":PLATE,"parameter":own.id,"expression":"wide - 4 mm"}});
+    let request = json!([plain, rename(gap.id, "mine")]);
+    w.batch(whole.uuid(), &request, false, Uuid::new_v4())
+        .unwrap();
 }
 
 #[test]
