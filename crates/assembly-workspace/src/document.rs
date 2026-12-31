@@ -461,11 +461,15 @@ impl AssemblyWorkspace {
         {
             return Some(String::new());
         }
-        match &Self::draft(cx)?.draft.item {
-            // Nothing shows a part deleted with its instances, as the status says.
-            DraftItem::Instance(instance) => (Self::tool(cx).deleted()
-                && cx.view.owner_of(instance.source).is_none())
-            .then(String::new),
+        let draft = &Self::draft(cx)?.draft;
+        match &draft.item {
+            // Another tab may have closed the loop or deleted the source since Insert opened.
+            DraftItem::Instance(instance)
+                if matches!(draft.origin, DraftOrigin::New(())) || Self::tool(cx).deleted() =>
+            {
+                Self::insertable(cx, instance.source).err()
+            }
+            DraftItem::Instance(_) => None,
             DraftItem::Joint(_) => self.joint_blocker(cx),
             DraftItem::Pattern(_) => Self::tool(cx)
                 .pattern_blocker(self.built(cx).as_deref())

@@ -133,6 +133,68 @@ fn an_accepted_insert_draft_adds_one_instance_in_one_undo_step() {
     assert_eq!(instances(&assembly), []);
 }
 
+#[test]
+fn the_last_insert_cannot_close_a_loop_between_two_tabs() {
+    for reverse in [false, true] {
+        let mut tabs = WorkspaceHarness::assembly();
+        let a = tabs.data();
+        let b = tabs.create_tab(cadara_lib::workspaces::ASSEMBLY, "/Cabinet");
+        // By document name, Assembly, Cabinet, Part.
+        for data in [a, b] {
+            tabs.show_tab_of(data);
+            tabs.msg("insertsrc:2");
+            tabs.msg("accept");
+        }
+        let (host, source, name, insert_source, insert_host) = if reverse {
+            (b, a, "Assembly", "insertsrc:0", "insertsrc:1")
+        } else {
+            (a, b, "Cabinet", "insertsrc:1", "insertsrc:0")
+        };
+        tabs.show_tab_of(host);
+        tabs.msg(insert_source);
+        let open = draft(&tabs).unwrap();
+        assert_eq!(instance(&open).source, source);
+        tabs.show_tab_of(source);
+        tabs.msg(insert_host);
+        tabs.msg("accept");
+        assert_eq!(instances(&tabs)[1].source, host);
+
+        tabs.show_tab_of(host);
+        tabs.msg("accept");
+
+        assert_eq!(instances(&tabs).len(), 1);
+        assert_eq!(draft(&tabs), Some(open));
+        let reason = format!("{name} already uses this assembly");
+        assert!(tabs.ui_text(&reason).is_some());
+        assert!(tabs.view().reaches(source, host));
+        assert!(!tabs.view().reaches(host, source));
+
+        tabs.show_tab_of(source);
+        tabs.msg("undo");
+        tabs.show_tab_of(host);
+        tabs.msg("accept");
+        assert_eq!(instances(&tabs)[1].source, source);
+    }
+}
+
+#[test]
+fn an_insert_cannot_add_a_source_deleted_while_the_dialog_was_open() {
+    let mut tab = WorkspaceHarness::assembly();
+    tab.msg("insertsrc:1");
+    let source = instance(&draft(&tab).unwrap()).source;
+    let view = tab.view();
+    let mut changes = project::ChangeBuilder::from(&**view);
+    let owner = view.owner_of(source).unwrap();
+    view.open_document(owner).unwrap().delete(&mut changes);
+    tab.apply_elsewhere(changes);
+
+    tab.msg("accept");
+
+    assert!(instances(&tab).is_empty());
+    assert!(tab.has_dialog());
+    assert!(tab.ui_text("There is nothing to place").is_some());
+}
+
 /// The assembly of the recovery fixture, whose second instance places a box and is free.
 fn assembly_with_a_free_box() -> WorkspaceHarness {
     let folder = concat!(
@@ -142,6 +204,29 @@ fn assembly_with_a_free_box() -> WorkspaceHarness {
     let data = serde_json::from_value(serde_json::json!("f8b3a074-f46e-4b7b-b138-817cc65131fd"))
         .expect("a data id");
     WorkspaceHarness::load(std::path::Path::new(folder), data)
+}
+
+#[test]
+fn a_move_cannot_restore_a_deleted_placement_that_would_now_close_a_loop() {
+    let mut tabs = assembly_with_a_free_box();
+    let source = tabs.data();
+    let mut placed = instances(&tabs)[1].clone();
+    placed.source = source;
+    let host = tabs.create_tab(cadara_lib::workspaces::ASSEMBLY, "/Cabinet");
+    tabs.change_assembly(AssemblyTransaction::AddInstance(placed.clone()));
+    tabs.msg("move:0");
+    tabs.msg("value:x=70");
+    assert_eq!(instance(&draft(&tabs).unwrap()).source, source);
+
+    tabs.change_elsewhere::<AssemblyModule>(host, [AssemblyTransaction::RemoveInstance(placed.id)]);
+    placed.source = host;
+    placed.id = uuid::Uuid::new_v4();
+    tabs.change_elsewhere::<AssemblyModule>(source, [AssemblyTransaction::AddInstance(placed)]);
+    tabs.msg("accept");
+
+    assert!(tabs.has_dialog());
+    assert!(instances(&tabs).is_empty());
+    assert!(tabs.view().reaches(source, host));
 }
 
 #[test]

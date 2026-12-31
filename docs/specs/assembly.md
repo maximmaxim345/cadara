@@ -88,6 +88,11 @@ on the part, see section 2. `Accept` commits the insert as one undo entry,
 `Cancel` removes it and leaves no history. Undo right after it opens the
 draft again (`steps.md`, Undo).
 
+Before adding a placement, `Accept` checks again that the source can be
+placed. If another tab has placed this assembly in the source or the source
+was deleted, the dialog stays open and says why. The same check applies
+when an edit would add a deleted placement back.
+
 ```
 ┌ Insert ───────────────────────────────────────────────────────────┐
 │ 6 cylinder inline engine                    🔍 Filter documents   │
