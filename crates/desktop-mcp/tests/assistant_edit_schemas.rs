@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 #[path = "../src/server/discovery/query.rs"]
-mod query;
+pub mod query;
 
 use std::collections::BTreeSet;
 

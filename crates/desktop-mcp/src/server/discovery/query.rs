@@ -1,6 +1,6 @@
 //! Validate the shape of a capabilities request before looking up a public name.
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 pub(super) const SKETCH: &str = "sketch";
 pub(super) const CONSTRAIN: &str = "constrain";
@@ -13,6 +13,37 @@ pub enum Query {
     Guide(String),
     Action { guide: String, action: String },
     Relation(String),
+}
+
+/// What a request may hold. Without relations there is no `constrain` to ask
+/// about.
+pub fn input(groups: &[&str], relations: Option<&[Value]>) -> Value {
+    let mut input = json!({
+        "type":"object", "additionalProperties": false,
+        "properties":{
+            "group":{"type":"string","enum":groups},
+            "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
+            "guide":{"type":"string","enum":groups},
+            "action":{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":64},
+            "tool":{"type":"string","pattern":"^[a-z][a-z0-9_]*$","maxLength":64}
+        }
+    });
+    let mut choices = vec![
+        json!({"maxProperties":0}),
+        json!({"required":["group"],"propertyNames":{"enum":["group","offset"]}}),
+        json!({"required":["guide"],"maxProperties":1}),
+        json!({"required":["guide","action"],"maxProperties":2}),
+        json!({"required":["tool"],"maxProperties":1}),
+    ];
+    if let Some(kinds) = relations {
+        input["properties"]["relation"] = json!({"type":"string","enum":kinds});
+        choices.push(
+            json!({"required":["guide","action","relation"],"maxProperties":3,
+            "properties":{"guide":{"const":SKETCH},"action":{"const":CONSTRAIN}}}),
+        );
+    }
+    input["oneOf"] = json!(choices);
+    input
 }
 
 fn identifier(name: &str) -> bool {
