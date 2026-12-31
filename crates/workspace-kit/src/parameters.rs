@@ -750,13 +750,16 @@ impl<'a, M: Clone + 'a> Panel<'a, M> {
         let line = error
             .map(|error| error.message)
             .or_else(|| self.note.clone());
-        icara::commit_outside(
+        let editor = icara::commit_outside(
             column![fields]
                 .push(line.map(|line| text(line).size(TEXT_CAPTION).color(color)))
                 .spacing(2),
             wrap(ParamMessage::Commit),
             self.escape.clone(),
-        )
+        );
+        // A double click on the value opens the row with its first press, which may put the name
+        // under the second.
+        icara::second_press(editor, None)
     }
 
     /// The name cell, `width` wide, and the expression and value of `row`.

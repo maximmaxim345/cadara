@@ -127,6 +127,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchHover<'_, Me
             _ => None,
         };
         crate::pointer::note_mouse(event);
+        crate::pointer::note_press(event);
         // Hints read the device when the view is built, so a new one rebuilds it.
         if let Some(kind) = kind.filter(|kind| Some(*kind) != crate::pointer::noted_kind()) {
             crate::pointer::note_kind(kind);

@@ -45,6 +45,8 @@ mod dimension_box_keyboard;
 mod dimension_upgrade;
 #[path = "../divided_edges.rs"]
 mod divided_edges;
+#[path = "../double_clicks.rs"]
+mod double_clicks;
 #[path = "../drag_draws.rs"]
 mod drag_draws;
 #[path = "../drawer.rs"]
