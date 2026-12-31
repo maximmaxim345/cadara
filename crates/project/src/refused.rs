@@ -169,10 +169,7 @@ impl Project {
             .history
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-        *self
-            .replay
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.replays = std::sync::Mutex::default();
         self.snapshots = std::sync::Mutex::default();
         let named = self.attachment_ids();
         std::sync::Arc::make_mut(&mut self.attachments).retain(|id, _| named.contains(id));

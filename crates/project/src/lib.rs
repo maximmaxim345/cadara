@@ -508,6 +508,8 @@ pub struct Project {
     indexed: usize,
     /// What those entries hold, and the ones put aside.
     lookup: lookup::Lookup,
+    /// The root the log records, read again once entries left it.
+    recorded_root: std::sync::Mutex<graph::RecordedRoot>,
     /// How often entries left the log.
     times_dropped: u64,
     /// The entries of the log no other entry names.
@@ -539,8 +541,8 @@ pub struct Project {
     copy_of: Option<uuid::Uuid>,
     /// What this session can undo and redo.
     history: std::sync::Mutex<Option<SessionHistory>>,
-    /// The replay of the last view of the whole log, without session and shared data.
-    replay: std::sync::Mutex<Option<replay::Replay>>,
+    /// The replays of the last views of the whole log, without session and shared data.
+    replays: std::sync::Mutex<replay::Replays>,
     /// Replay snapshots, which views at any position start from (`snapshots.rs`).
     snapshots: std::sync::Mutex<snapshots::Snapshots>,
     /// Views that went over the whole log.
@@ -618,6 +620,7 @@ impl Default for Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            recorded_root: std::sync::Mutex::default(),
             times_dropped: 0,
             heads: BTreeSet::new(),
             received: receive::Received::default(),
@@ -633,7 +636,7 @@ impl Default for Project {
             uuid: uuid::Uuid::new_v4(),
             copy_of: None,
             history: std::sync::Mutex::default(),
-            replay: std::sync::Mutex::default(),
+            replays: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
             whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -716,9 +719,9 @@ impl Project {
     /// Only log entries with `lamport <= as_of` are included. Each op is
     /// further gated by the per-op branch visibility check.
     ///
-    /// With `as_of` `u64::MAX` it keeps its replay of the log and replays only appended entries,
-    /// and for an Undo or a Redo in a session of the branch those from the change it reaches on.
-    /// Otherwise it replays from the newest snapshot,
+    /// With `as_of` `u64::MAX` it keeps its replay of the log per branch and replays only appended
+    /// entries, and for an Undo or a Redo in a session of the branch those from the change it
+    /// reaches on. Otherwise it replays from the newest snapshot,
     /// kept in memory from earlier views of the branch, that holds exactly what a replay from the
     /// start would have applied up to it, so the view always equals a replay from the start.
     ///
@@ -753,10 +756,10 @@ impl Project {
     ) -> Result<replay::Replay, ProjectViewError> {
         let latest = as_of == u64::MAX;
         let cached = if latest {
-            self.replay
+            self.replays
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
+                .take(branch)
                 .and_then(|mut replay| replay.follow(&self.log, branch, reg).then_some(replay))
         } else {
             None
@@ -786,12 +789,12 @@ impl Project {
         Ok(replay)
     }
 
-    /// Keeps `replay` of the whole log for the next view to go on from.
+    /// Keeps `replay` of the whole log for the next view of its branch to go on from.
     fn keep_replay(&self, replay: replay::Replay) {
-        *self
-            .replay
+        self.replays
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(replay);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(replay);
     }
 
     /// How many views of this project went over its whole log, for tests of what does not.
@@ -919,6 +922,7 @@ impl Project {
             positions: HashMap::new(),
             indexed: 0,
             lookup: lookup::Lookup::default(),
+            recorded_root: std::sync::Mutex::default(),
             times_dropped: self.times_dropped,
             heads: self.heads.clone(),
             received: receive::Received {
@@ -940,7 +944,7 @@ impl Project {
             uuid: self.uuid,
             copy_of: None,
             history: std::sync::Mutex::default(),
-            replay: std::sync::Mutex::default(),
+            replays: std::sync::Mutex::default(),
             snapshots: std::sync::Mutex::default(),
             whole_replays: std::sync::atomic::AtomicUsize::new(0),
         }
@@ -1120,13 +1124,23 @@ impl Project {
             })
             .map(|entry| entry.session)
             .collect();
-        let brought = (!elsewhere.is_empty()).then(|| {
+        let kept = (!elsewhere.is_empty())
+            .then(|| self.replayed(reg, self.branch, u64::MAX).ok())
+            .flatten();
+        let by_rules = kept.as_ref().is_some_and(replay::Replay::is_by_rules);
+        let brought = (!elsewhere.is_empty() && !by_rules).then(|| {
             let rules = rules::Rules::new(&self.log, reg);
             rules.effective(self.branch, &rules.up_to(replay::Upto::Tip))
         });
+        let is_brought = |key: &LogKey| {
+            brought.as_ref().map_or_else(
+                || kept.as_ref().is_some_and(|kept| kept.applies(key)),
+                |brought| brought.contains(key),
+            )
+        };
         for entry in &self.log {
             let here = !elsewhere.contains(&entry.session);
-            if !here && !brought.as_ref().is_some_and(|b| b.contains(&entry.key())) {
+            if !here && !is_brought(&entry.key()) {
                 continue;
             }
             let LogPayload::Changes(changes) = &entry.payload else {
@@ -1151,6 +1165,9 @@ impl Project {
                     *latest = (*latest).max(time);
                 }
             }
+        }
+        if let Some(kept) = kept {
+            self.keep_replay(kept);
         }
         times
     }
@@ -1749,7 +1766,10 @@ impl Project {
     /// one.
     #[must_use]
     pub fn recorded_root(&self) -> Option<uuid::Uuid> {
-        graph::recorded_root(&self.log)
+        self.recorded_root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .of(&self.log)
     }
 
     /// The root this project derives fixed ids from: the one its log records, else the one its
@@ -1794,11 +1814,8 @@ impl Project {
     /// goes to the new user ([`Project::hold_user_state`]).
     pub fn set_user(&mut self, user: UserId, name: Option<String>) {
         if user != self.user {
-            // The kept replay applied the user state of the user before.
-            *self
-                .replay
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            // The kept replays applied the user state of the user before.
+            self.replays = std::sync::Mutex::default();
             self.reset_session();
             self.take_private_of(user);
         }

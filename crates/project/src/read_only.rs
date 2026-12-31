@@ -115,7 +115,7 @@ impl Project {
             uuid: uuid::Uuid::new_v4(),
             copy_of: Some(self.copy_of.unwrap_or(self.uuid)),
             history: Mutex::default(),
-            replay: Mutex::new(replay),
+            replays: Mutex::new(replay.into_iter().collect()),
             snapshots: Mutex::default(),
             ..Self::default()
         };

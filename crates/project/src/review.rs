@@ -460,29 +460,40 @@ impl Field<'_> {
     }
 }
 
-/// The changes of `data` that go along with a write of its field `target`, as `state` names what
-/// they write.
-fn along(
-    by: &Repairs,
-    state: &State,
-    data: DataId,
-    target: &Value,
-) -> Vec<(ChangeKey, ErasedDataTransactionArgs)> {
-    let mut along = Vec::new();
+/// The transactions of each data in the order they apply.
+type Transactions<'a> = HashMap<DataId, Vec<(ChangeKey, &'a ErasedDataTransactionArgs)>>;
+
+/// The transactions among the entries `by` applies.
+fn transactions_of<'a>(by: &Repairs<'a>) -> Transactions<'a> {
+    let mut transactions = Transactions::new();
     for key in by.effective {
         let LogPayload::Changes(changes) = &by.rules.entry(key).payload else {
             continue;
         };
         for (i, change) in changes.iter().enumerate() {
-            let Change::Transaction { id, args } = change else {
-                continue;
-            };
-            let fields = by.reg.hooks(args.module).fields;
-            if *id == data && fields.is_some_and(|fields| (fields.goes_along)(target, args)) {
-                let at = (*key, i);
-                let args = named(by, state, at, data, args).into_iter();
-                along.extend(args.map(|args| (at, args)));
+            if let Change::Transaction { id, args } = change {
+                transactions.entry(*id).or_default().push(((*key, i), args));
             }
+        }
+    }
+    transactions
+}
+
+/// The changes of `data`, all of whose transactions are `of_data`, that go along with a write of
+/// its field `target`, as `state` names what they write.
+fn along(
+    by: &Repairs,
+    state: &State,
+    data: DataId,
+    of_data: &[(ChangeKey, &ErasedDataTransactionArgs)],
+    target: &Value,
+) -> Vec<(ChangeKey, ErasedDataTransactionArgs)> {
+    let mut along = Vec::new();
+    for (at, args) in of_data {
+        let fields = by.reg.hooks(args.module).fields;
+        if fields.is_some_and(|fields| (fields.goes_along)(target, args)) {
+            let args = named(by, state, *at, data, args).into_iter();
+            along.extend(args.map(|args| (*at, args)));
         }
     }
     along
@@ -516,6 +527,7 @@ fn items(
         history,
         effective: &effective,
     };
+    let transactions = OnceCell::new();
     let mut items = Vec::new();
     for ((data, _), (target, writes)) in writes(&by, state) {
         let Some(current_data) = state.data.get(&data) else {
@@ -553,7 +565,14 @@ fn items(
         }
         keys.sort();
         keys.dedup();
-        let changes = along(&by, state, data, &target);
+        let of_data = transactions.get_or_init(|| transactions_of(&by)).get(&data);
+        let changes = along(
+            &by,
+            state,
+            data,
+            of_data.map_or(&[], Vec::as_slice),
+            &target,
+        );
         let used = |earlier: &LogKey, later: &LogKey| rules.used(earlier, later);
         let (mut alternatives, mut along) = (Vec::new(), Vec::new());
         for key in &keys {
@@ -604,7 +623,13 @@ impl Project {
     ) -> Result<Reviewed, ProjectViewError> {
         let rules = std::rc::Rc::new(Rules::new(&self.log, reg));
         let history = rules.up_to(Upto::Tip);
-        let state = replay::state_at(&rules, reg, self.user, branch, &history)?;
+        let kept = self.replayed(reg, branch, u64::MAX)?;
+        let state = kept.state_by_rules().cloned();
+        self.keep_replay(kept);
+        let state = state.map_or_else(
+            || replay::state_at(&rules, reg, self.user, branch, &history),
+            Ok,
+        )?;
         let items = items(&rules, reg, self.user, branch, &history, &state);
         Ok((items, state))
     }

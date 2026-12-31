@@ -17,7 +17,7 @@ use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::places::{self, FolderEvent, Way};
 use crate::repairs::{Repaired, Repairs, Taken, TakenBy};
 use crate::rules::{self, History, Rules};
-use crate::snapshots::{Key, Line, Trail};
+use crate::snapshots::{Key, Line, Trail, LINES};
 use crate::user::{SessionId, UserId};
 use crate::{folder, resolve, DataId, DocumentId, Path, ProjectViewError};
 use log::error;
@@ -280,6 +280,41 @@ pub struct Replay {
     names_ahead: bool,
 }
 
+/// The replays of the whole log the next views go on from, one per branch, the least recently used
+/// first and dropped past [`LINES`].
+///
+/// The log only grows while they are kept, so [`Replay::follow`] takes one of a branch left a while
+/// ago over what was written on the others since.
+#[derive(Debug, Default)]
+pub struct Replays(Vec<Replay>);
+
+impl Replays {
+    /// Takes out the replay of `branch`.
+    pub fn take(&mut self, branch: BranchId) -> Option<Replay> {
+        let at = self.0.iter().position(|replay| replay.branch == branch)?;
+        Some(self.0.remove(at))
+    }
+
+    /// Keeps `replay` as the most recently used, in place of the one of its branch.
+    pub fn put(&mut self, replay: Replay) {
+        self.0.retain(|kept| kept.branch != replay.branch);
+        self.0.push(replay);
+        if self.0.len() > LINES {
+            self.0.remove(0);
+        }
+    }
+}
+
+impl FromIterator<Replay> for Replays {
+    fn from_iter<I: IntoIterator<Item = Replay>>(replays: I) -> Self {
+        let mut kept = Self::default();
+        for replay in replays {
+            kept.put(replay);
+        }
+        kept
+    }
+}
+
 /// What tells whether `Plan::knew` still holds for an entry an Undo took, by places in the plan.
 #[derive(Debug, Clone)]
 struct Turns {
@@ -424,6 +459,7 @@ impl Replay {
                 keys,
                 marks,
                 wide: HashSet::new(),
+                unnamed_import: false,
             },
             changed: false,
             turns: Turns::since(ordered.len()),
@@ -532,6 +568,24 @@ impl Replay {
         self.len
     }
 
+    /// Whether this replay followed the rules of version 2.
+    pub const fn is_by_rules(&self) -> bool {
+        self.by_rules
+    }
+
+    /// Whether the branch applies the entry at `key`, but for what it writes to project wide data,
+    /// by the rules of version 2.
+    pub fn applies(&self, key: &LogKey) -> bool {
+        let at = self.plan.keys.binary_search(&(key.lamport, key.session));
+        let mark = at.ok().and_then(|at| self.plan.marks[at]);
+        mark.is_some_and(|mark| mark.0 & APPLIES_OTHER != 0)
+    }
+
+    /// The state of a replay by the rules of version 2.
+    pub fn state_by_rules(&self) -> Option<&State> {
+        self.by_rules.then_some(&self.state)
+    }
+
     /// This replay for `branch`, which shows the same.
     pub fn on(&self, branch: BranchId) -> Self {
         Self {
@@ -597,7 +651,11 @@ impl Replay {
                 // all its entries, and no other session or import reads its walk while that entry
                 // is no import.
                 if !own {
-                    return false;
+                    if !(self.by_rules && self.turn_elsewhere(log, at)) {
+                        return false;
+                    }
+                    self.push(at, entry, None);
+                    return true;
                 }
                 let undo = matches!(entry.payload, LogPayload::Undo);
                 if let Some(reached) = self.walk(log, entry.session).push(at, entry) {
@@ -654,6 +712,38 @@ impl Replay {
         }
     }
 
+    /// Marks what the Undo or Redo at `at` in the log, written on another branch, reaches, by the
+    /// rules of version 2. What this branch took from that session stays as it was then, so the
+    /// entry only goes from or comes back to those applied to project wide data. `false` where that
+    /// changes what the branch shows: the entry writes such data or is an import, or an import of
+    /// format version 1 took what that session leaves of its entries, now and later.
+    fn turn_elsewhere(&mut self, log: &[LogEntry], at: usize) -> bool {
+        if self.plan.unnamed_import {
+            return false;
+        }
+        let entry = &log[at];
+        let Some(reached) = self.walk(log, entry.session).push(at, entry) else {
+            return true;
+        };
+        let LogPayload::Changes(changes) = &log[self.order[reached]].payload else {
+            return false;
+        };
+        let mut targets = changes.iter().filter_map(rules::target);
+        if targets.any(|id| self.plan.wide.contains(&id)) {
+            return false;
+        }
+        let (clock, session) = self.plan.keys[reached];
+        let bits = self.plan.marks[reached].map_or(clock | BY_RULES, |mark| mark.0);
+        let bits = match entry.payload {
+            LogPayload::Undo => bits & !APPLIES_WIDE,
+            _ => bits | APPLIES_WIDE,
+        };
+        let applies = bits & (APPLIES_OTHER | APPLIES_WIDE) != 0;
+        self.plan.marks[reached] = applies.then_some((bits, session));
+        self.changed |= reached < self.len;
+        true
+    }
+
     /// The mark of the entry at `key`, written by a session of the branch, when it applies.
     const fn own_mark(&self, key: Key) -> Key {
         if self.by_rules {
@@ -675,6 +765,7 @@ impl Replay {
         if self.by_rules {
             pass(&mut self.heads, entry);
             self.names_ahead |= names_ahead(entry);
+            self.plan.unnamed_import |= is_unnamed_import(entry);
         }
         if !self.order.is_empty() {
             self.order.push(at);
@@ -787,6 +878,11 @@ fn pass(heads: &mut BTreeSet<LogKey>, entry: &LogEntry) {
     heads.insert(entry.key());
 }
 
+/// Whether `entry` imports a branch as format version 1 does, without naming what it took.
+const fn is_unnamed_import(entry: &LogEntry) -> bool {
+    matches!(entry.payload, LogPayload::MergeBranch { taken: None, .. })
+}
+
 /// Whether `entry` names one with no lower key, as seen or as what a merge or a copy took.
 pub fn names_ahead(entry: &LogEntry) -> bool {
     let ahead = |names: &Vec<LogKey>| names.iter().any(|name| *name >= entry.key());
@@ -810,6 +906,9 @@ struct Plan {
     /// ([`Rules::knew`]).
     knew: Vec<bool>,
     wide: HashSet<DataId>,
+    /// Whether an entry imports a branch as format version 1 does, without naming what it took,
+    /// by the rules of version 2.
+    unnamed_import: bool,
 }
 
 fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
@@ -843,6 +942,10 @@ fn plan(rules: &Rules, branch: BranchId, history: &Rc<History>) -> Plan {
         marks,
         knew: rules.knew(branch, history),
         wide: rules.wide_ids(history),
+        unnamed_import: history
+            .keys
+            .iter()
+            .any(|key| is_unnamed_import(rules.entry(key))),
     }
 }
 
