@@ -36,6 +36,7 @@ jobs:
       parent: ${{ steps.version.outputs.parent }}
       commit: ${{ steps.version.outputs.commit }}
       from: ${{ steps.version.outputs.from }}
+      last: ${{ steps.last.outputs.tag || 'none' }}
     steps:
       - name: Refuse anybody but the owner
         if: github.triggering_actor != github.repository_owner || github.actor != github.repository_owner
@@ -327,11 +328,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PARENT: ${{ needs.check.outputs.parent }}
+          LAST: ${{ needs.check.outputs.last }}
           BODY: ${{ steps.notes.outputs.body }}
           RELEASE_DRY_RUN: ${{ inputs.dry-run && '1' || '' }}
         run: |
           printf '%s\n' "$BODY" > "$RUNNER_TEMP/notes.md"
-          ci/release-github.sh publish "$VERSION" "$PARENT" "$COMMIT" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/dist"
+          ci/release-github.sh publish "$VERSION" "$PARENT" "$COMMIT" "$LAST" "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/dist"
 
   site:
     name: Put cad.hinagata.app together

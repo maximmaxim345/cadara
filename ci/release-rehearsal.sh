@@ -265,7 +265,8 @@ state['releases'].append({'id': state['next_id'], 'tag_name': '$1', 'draft': '$2
 add_run() {
     change "state['runs'].append({'name': '$1', 'run_number': $2, 'run_attempt': $3, 'status': 'completed', 'conclusion': '$4', 'head_sha': '$5', 'event': 'push'})"
 }
-publish() { "$github" publish 0.2.0 "$parent" "${2:-$built}" "$scratch/notes.md" "$scratch/$1"; }
+# Publishes the packages in the folder $1 from the commit $2, by a run that saw the last release $3.
+publish() { "$github" publish 0.2.0 "$parent" "${2:-$built}" "${3:-none}" "$scratch/notes.md" "$scratch/$1"; }
 released() { query "[(r['draft'], r['prerelease'], r['target_commitish'], r.get('make_latest')) for r in state['releases'] if r['body'] != 'kept']"; }
 public="[(False, False, '$parent', 'true')]"
 hidden="[(True, True, '$parent', None)]"
@@ -324,17 +325,32 @@ holds "and nothing is written to it" test ! -s "$FAKE_GH_LOG"
 
 state
 add_release v0.10.0 published normal someone
-refuse "an old run repeated after a newer release publishes nothing" "newer than v0.2.0" publish dist1
+refuse "an old run repeated after a newer release publishes nothing" "v0.10.0 is out by now" publish dist1
 holds "and writes nothing" test ! -s "$FAKE_GH_LOG"
 
 state
-expect "a dry run passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+add_release v0.1.0 published normal someone
+refuse "a run with a typed version breaks off after its tag" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" v0.1.0 "$scratch/notes.md" "$scratch/dist1"
+cp "$FAKE_GH_STATE" "$scratch/before.json"
+add_release v0.1.1 published normal 'github-actions[bot]'
+: > "$FAKE_GH_LOG"
+refuse "it publishes nothing when repeated after a lower release with the fix" "v0.1.1 is out by now.* Leave it alone" publish dist1 "$built" v0.1.0
+holds "and leaves its draft as it is" test "$(cat "$FAKE_GH_LOG")$(released)" = "$hidden"
+cp "$scratch/before.json" "$FAKE_GH_STATE"
+expect "repeated before any other release it publishes" publish dist1 "$built" v0.1.0
+add_release v0.3.0 published normal 'github-actions[bot]'
+: > "$FAKE_GH_LOG"
+expect "once public it has nothing to do, also after a newer release" publish dist1 "$built" v0.1.0
+holds "and writes nothing then" test ! -s "$FAKE_GH_LOG"
+
+state
+expect "a dry run passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 holds "a dry run writes nothing" test ! -s "$FAKE_GH_LOG"
 holds "and tags nothing" test -z "$(tags)"
 
 state
 add_release v0.2.0 draft pre someone
-refuse "the rehearsed failed upload stops after one asset" "Rehearsal: stopping after 1 uploads" env RELEASE_FAIL_AFTER=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "the rehearsed failed upload stops after one asset" "Rehearsal: stopping after 1 uploads" env RELEASE_FAIL_AFTER=1 "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 holds "the draft holds one asset and no SHA256SUMS" test "$(ours)" = "['hinagata-0.2.0-flatpak-repository.tar:uploaded']"
 holds "nothing is public or tagged" test "$(released)$(tags)" = "$hidden"
 expect "a second attempt of the same run publishes" publish dist1
@@ -344,16 +360,16 @@ holds "a person's pre-release draft stays untouched" test "$(query "[(r['body'],
 holds "there is one release of this workflow" test "$(released)" = "$public"
 
 state
-refuse "an upload that breaks off fails the run" "broke off" env FAKE_GH_FAIL_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "an upload that breaks off fails the run" "broke off" env FAKE_GH_FAIL_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 cp "$FAKE_GH_STATE" "$scratch/before.json"
-expect "a dry run on a broken draft passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+expect "a dry run on a broken draft passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 holds "and changes nothing" cmp -s "$FAKE_GH_STATE" "$scratch/before.json"
 expect "the next attempt replaces the broken asset" publish dist1
 holds "the broken asset was deleted" grep -q "delete asset hinagata-0.2.0-web.zip" "$FAKE_GH_LOG"
 holds "the release holds everything after the broken upload" test "$(ours)" = "$everything"
 
 state
-refuse "a run that breaks off before it publishes fails" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "a run that breaks off before it publishes fails" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 holds "it leaves the tag and a complete draft" test "$(released)$(tags)" = "${hidden}refs/tags/v0.2.0 $built"
 change "state['releases'][0]['assets'].append({'id': 1, 'name': 'hinagata-0.2.0-old.zip', 'size': 0, 'state': 'uploaded', 'digest': 'sha256:0', 'data': ''})"
 : > "$FAKE_GH_LOG"
@@ -373,14 +389,14 @@ refuse "refuses a tag somebody else made" "never moves a tag" publish dist1
 holds "and writes nothing beside it" test ! -s "$FAKE_GH_LOG"
 
 state
-refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_GH_CORRUPT_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_GH_CORRUPT_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 holds "and leaves the draft without SHA256SUMS" test "$(ours)" = "$no_sums"
 holds "not public and not tagged" test "$(released)$(tags)" = "$hidden"
 expect "the next attempt replaces the corrupted asset" publish dist1
 holds "the draft holds everything after the corrupted upload" test "$(ours)" = "$everything"
 
 state
-refuse "an asset SHA256SUMS does not list fails the run" "does not list" env FAKE_GH_STRAY_ASSET=stray.txt "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "an asset SHA256SUMS does not list fails the run" "does not list" env FAKE_GH_STRAY_ASSET=stray.txt "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 holds "and leaves the draft without SHA256SUMS" test "$(query "sorted(a['name'] for r in state['releases'] for a in r['assets'] if a['name'] == 'SHA256SUMS')")" = "[]"
 
 state
@@ -397,7 +413,7 @@ refuse "refuses a package that does not match its .sha256" "does not match" publ
 holds "a refused package writes nothing" test ! -s "$FAKE_GH_LOG"
 
 state
-refuse "a run leaves a draft behind" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "a run leaves a draft behind" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" none "$scratch/notes.md" "$scratch/dist1"
 : > "$FAKE_GH_LOG"
 for name in "$scratch"/dist1/*.sha256; do
     name=$(basename "$name" .sha256)

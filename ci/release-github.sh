@@ -7,9 +7,10 @@
 #                                            line) have a successful push run on COMMIT
 #   ci/release-github.sh previous DIR        downloads the Flatpak repository of the last release into DIR
 #                                            and prints its path, or "none" when no release has one
-#   ci/release-github.sh publish VERSION PARENT COMMIT NOTES DIST
+#   ci/release-github.sh publish VERSION PARENT COMMIT LAST NOTES DIST
 #                                            publishes the packages in DIST with the notes in the file NOTES
-#                                            and tags COMMIT, made on PARENT of main, as vVERSION
+#                                            and tags COMMIT, made on PARENT of main, as vVERSION. Fails when
+#                                            LAST, a tag or "none", is no longer the last release
 #   ci/release-github.sh fits DIR ARCHIVE    fails when the web app in DIR and the Flatpak repository in
 #                                            the tar file ARCHIVE are too much for Pages, before they are public
 #   ci/release-github.sh site DIR [VERSION]  adds the Flatpak repository and release.json of the last
@@ -149,7 +150,7 @@ packages() {
 }
 
 publish() {
-    local version=$1 parent=$2 commit=$3 notes=$4 dist=$5
+    local version=$1 parent=$2 commit=$3 last=$4 notes=$5 dist=$6
     local tag=v$version
     dist=$(cd "$dist" && pwd)
 
@@ -186,10 +187,8 @@ publish() {
         echo "$tag is already published with these packages."
         return
     fi
-    local newest
-    newest=$(last)
-    [ "$(printf '%s\n' "$newest" "$tag" | sort -V | tail -n 1)" = "$tag" ] ||
-        fail "$newest is published already and newer than $tag. Press Run workflow for a new version."
+    # Also below $tag, when somebody typed it: the release after this run began may hold a fix that this one lacks.
+    await_last "$last"
     [ "$(wc -w <<< "$ours")" -le 1 ] || fail "Several draft pre-releases of this workflow carry $tag: $(tr '\n' ' ' <<< "$ours")Delete all but one."
 
     local id assets=
@@ -358,9 +357,9 @@ current() {
 }
 
 case "${1:-}:$#" in
-    last:1 | prereleases:1 | checks:2 | previous:2 | publish:6 | fits:3 | site:2 | site:3 | current:2 | current:3) "$@" ;;
+    last:1 | prereleases:1 | checks:2 | previous:2 | publish:7 | fits:3 | site:2 | site:3 | current:2 | current:3) "$@" ;;
     *)
-        sed -n '4,21p' "$0" | cut -c3- >&2
+        sed -n '4,22p' "$0" | cut -c3- >&2
         exit 2
         ;;
 esac
