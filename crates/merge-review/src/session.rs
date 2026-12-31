@@ -2,7 +2,7 @@
 
 use crate::check::{Check, Progress};
 use crate::states::{Branches, States};
-use crate::{brings, lost, places, Item, Review};
+use crate::{brings, lost, materials, places, Item, Review};
 use model_cache::ModelCache;
 use project::{
     AcceptMergeError, ChooseError, DataId, MergeProposal, Merged, ModuleRegistry, Project,
@@ -131,7 +131,8 @@ impl Session {
         Ok(dropped)
     }
 
-    /// Writes the merge to `project`, then each choice, see [`MergeProposal::accept`].
+    /// Writes the merge to `project`, then each choice, see [`MergeProposal::accept`], and what a
+    /// choice uses, so it stays when the merge is undone.
     ///
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
@@ -141,7 +142,10 @@ impl Session {
         project: &mut Project,
         reg: &ModuleRegistry,
     ) -> Result<Merged, AcceptMergeError> {
-        self.proposal.accept(project, reg)
+        let from = project.log().len();
+        let merged = self.proposal.accept(project, reg)?;
+        materials::keep_chosen(project, &self.result, reg, from);
+        Ok(merged)
     }
 
     /// Goes on checking the models for what fails or was repaired in the result alone, one model

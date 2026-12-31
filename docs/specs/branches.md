@@ -659,8 +659,8 @@ say what a session is here and where a merge and its choices undo.
   a merge.
 - Undo of a merge takes back everything it brought, and the items it
   made go with it. What was written after the merge stays: comments, saved
-  views and materials, also a material a body got since, and a copy of a
-  document with the materials of its bodies. What somebody did since to
+  views and materials, also a material a body got since or a choice gave it,
+  and a copy of a document with the materials of its bodies. What somebody did since to
   what the merge brought goes with it: an answer to its comment, an edit
   of its view or its material. Redo brings back what it took and the
   items no choice settled, except that where a later merge took the same

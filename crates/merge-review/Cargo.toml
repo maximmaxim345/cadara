@@ -14,6 +14,7 @@ publish = false
 project.workspace = true
 modeling-module.workspace = true
 assembly-module.workspace = true
+materials.workspace = true
 model-cache.workspace = true
 serde_json.workspace = true
 texts.workspace = true

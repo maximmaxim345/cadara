@@ -86,7 +86,7 @@ impl App {
         let mut inline = None;
         let written = self.write_project(&path, |project, view, reg| {
             inline = inline_part_name(item.data, view);
-            project.choose(reg, &item, &value).map(drop)
+            merge_review::settle(project, view, reg, &item, &value)
         });
         let Some(review) = review_in(&mut self.tabs, index) else {
             return;

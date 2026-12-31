@@ -15,6 +15,7 @@ mod brings;
 mod check;
 mod findings;
 mod lost;
+mod materials;
 mod places;
 mod session;
 mod states;
@@ -23,8 +24,8 @@ pub use check::Progress;
 pub use session::Session;
 
 use project::{
-    DataId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView, ProjectViewError, ReviewItem,
-    UserId,
+    ChooseError, DataId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView,
+    ProjectViewError, ReviewItem, UserId,
 };
 use serde_json::Value;
 use states::Writers;
@@ -218,6 +219,24 @@ pub fn review_left(project: &Project, reg: &ModuleRegistry) -> Result<Review, Pr
         items.push(field_item(&fields, reg, &item, None, true));
     }
     Ok(Review::of(&[&view], items, Vec::new()))
+}
+
+/// Settles `item` of the open branch of `project`, which `view` shows, with `value`
+/// ([`Project::choose`]). The choice keeps what it uses when the merge is undone.
+///
+/// # Errors
+/// Returns an error like [`Project::choose`] and writes nothing then.
+pub fn settle(
+    project: &mut Project,
+    view: &ProjectView,
+    reg: &ModuleRegistry,
+    item: &ReviewItem,
+    value: &Value,
+) -> Result<(), ChooseError> {
+    let from = project.log().len();
+    project.choose(reg, item, value)?;
+    materials::keep_chosen(project, view, reg, from);
+    Ok(())
 }
 
 /// The name of the branch a change came from.
