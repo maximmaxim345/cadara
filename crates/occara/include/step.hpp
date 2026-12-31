@@ -79,6 +79,9 @@ struct StepWatch {
   void reach(double fraction) const;
 };
 
+// Whether each number `shape` holds is one the kernel can work with.
+bool is_usable(const occara::shape::Shape &shape);
+
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
                                     const StepWatch &watch, bool as_kernel);
 

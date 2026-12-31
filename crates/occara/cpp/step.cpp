@@ -478,7 +478,12 @@ private:
 // Whether every number `shape` holds is usable. The kernel's own writer hands them over, which
 // goes through all a shape is made of: points, curves and surfaces of every kind with those
 // inside them, curves on surfaces, triangles, ranges, tolerances and locations.
-bool is_usable(const TopoDS_Shape &shape) {
+bool holds_usable_numbers(const TopoDS_Shape &shape) {
+  static const bool refused = [] {
+    GeomTools::SetUndefinedTypeHandler(new UnknownKinds());
+    return true;
+  }();
+  (void)refused;
   bool all_usable = true;
   Nowhere nowhere;
   std::ostream out(&nowhere);
@@ -500,7 +505,7 @@ bool is_usable(const TopoDS_Shape &shape) {
   return all_usable;
 }
 
-bool is_usable(const TopLoc_Location &location) {
+bool holds_usable_numbers(const TopLoc_Location &location) {
   const gp_Trsf trsf = location.Transformation();
   bool all_usable = usable(trsf.ScaleFactor());
   for (int row = 1; row <= 3; ++row) {
@@ -531,7 +536,7 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     color = surface_color(label);
   }
   const std::string name = label_name(label);
-  const bool placed = is_usable(placement);
+  const bool placed = holds_usable_numbers(placement);
   if (!placed) {
     placement = TopLoc_Location();
   }
@@ -555,7 +560,7 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     const StepColor whole = surface_color(part);
     const ShapeColors inner = inner_colors(part);
     for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
-      if (!is_usable(solid.Current())) {
+      if (!holds_usable_numbers(solid.Current())) {
         product.colors.push_back(std::nullopt);
         product.solids.push_back(no_shape());
         continue;
@@ -598,7 +603,7 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
     add_once(model.misplaced, product.name);
   }
   const TopLoc_Location placed = whole ? location * occurrence.placement : location;
-  whole = whole && is_usable(placed);
+  whole = whole && holds_usable_numbers(placed);
   const StepColor color = around ? around : occurrence.color;
   for (const StepOccurrence &inner : product.occurrences) {
     place(tree, inner, placed, color, whole, model);
@@ -609,7 +614,7 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
     if (whole && TopExp_Explorer(own, TopAbs_FACE).More()) {
       solid = moved(own, placed, tree.as_kernel);
       // A scale made new numbers.
-      if (solid.shape.TShape() != own.TShape() && !is_usable(solid.shape)) {
+      if (solid.shape.TShape() != own.TShape() && !holds_usable_numbers(solid.shape)) {
         solid = no_shape();
       }
     }
@@ -630,6 +635,8 @@ void StepWatch::reach(double fraction) const {
   }
 }
 
+bool is_usable(const occara::shape::Shape &shape) { return holds_usable_numbers(shape.shape); }
+
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
                                     const StepWatch &watch, bool as_kernel) {
   const EndsOnCrash ends;
@@ -646,11 +653,6 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
 #endif
   Handle(XCAFApp_Application) app = XCAFApp_Application::GetApplication();
   Handle(TDocStd_Document) document;
-  static const bool refused = [] {
-    GeomTools::SetUndefinedTypeHandler(new UnknownKinds());
-    return true;
-  }();
-  (void)refused;
   try {
     STEPCAFControl_Reader reader;
     reader.SetColorMode(true);

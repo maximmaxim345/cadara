@@ -2,9 +2,9 @@
 
 use crate::step_error::ImportError;
 use occara::geom::{Point, Transformation};
-use occara::shape::Shape;
+use occara::shape::{Compound, Shape};
 use occara::step::{
-    Location, Occurrence, ReadWatch, Srgb, StepModel, StepSolid, StepTree, TreeContent,
+    self, Location, Occurrence, ReadWatch, Srgb, StepModel, StepSolid, StepTree, TreeContent,
     TreeProduct, TreeSolid,
 };
 use project::{Attachment, AttachmentId};
@@ -707,11 +707,17 @@ fn all_solids(
             } else {
                 let scaling =
                     Transformation::scaling(&Point::new(0.0, 0.0, 0.0), part.scale.factor());
-                solid
+                let scaled = solid
                     .shape
                     .transform_op(&scaling)
                     .shape()
-                    .map_err(|_| ImportError::Kernel)?
+                    .map_err(|_| ImportError::Kernel)?;
+                // Scaling makes new numbers, which can be too large to work with.
+                if step::is_usable(&scaled) {
+                    scaled
+                } else {
+                    Compound::builder().build()
+                }
             };
             Ok(StepSolid {
                 shape,

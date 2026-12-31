@@ -200,6 +200,12 @@ unsafe impl Send for ReadWatch {}
 // SAFETY: threads sharing the C++ type only load and store its atomics.
 unsafe impl Sync for ReadWatch {}
 
+/// Whether the kernel can work with every number `shape` holds, unlike with those of a damaged solid.
+#[must_use]
+pub fn is_usable(shape: &Shape) -> bool {
+    logged(ffi::is_usable(&shape.0)).unwrap_or(false)
+}
+
 /// Reads the solids of a STEP file, their colors and the names of their parts.
 ///
 /// # Errors

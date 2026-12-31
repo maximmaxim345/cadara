@@ -344,6 +344,8 @@ thumbnail and an export, and also for a file the app wrote itself.
   Wheel. …". A step for that part alone never uses the placement. Placements
   that only together lead beyond the limit leave the part without a shape in a
   step for the whole file.
+- A part the file scales is checked again once it is scaled. So one far away can
+  come in at its own size and be left out of the step that makes it larger.
 - Up to four files are read at once, as long as together they need no more than a
   quarter of the memory of the computer, counting 64 MB and 12 times its size for
   each file, or what its last read took since the app started. One that needs more is

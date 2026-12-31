@@ -1264,6 +1264,8 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepModel_skipped(model: &StepModel) -> usize;
         #[namespace = "occara::step"]
+        fn is_usable(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::step"]
         fn StepModel_misplaced(model: &StepModel) -> Vec<String>;
         #[namespace = "occara::step"]
         type StepWriter;

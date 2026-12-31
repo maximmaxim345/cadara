@@ -1042,7 +1042,7 @@ promise covers more than the bytes:
   flag (`attachments-and-step-import.md`).
 - Damaged bodies of an imported file, an exception to the promise: a solid of a
   STEP file is left out when it holds a value that is not finite or larger than
-  1e11 (lengths in mm), and so is what a
+  1e11 (lengths in mm), also once its part is scaled, and so is what a
   placement puts beyond such a value together with those around it. One that holds
   such a value itself puts its product at the origin of its parent. This also
   holds for a project saved before, since such a shape can end the app or keep

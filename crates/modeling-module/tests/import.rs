@@ -744,6 +744,23 @@ fn a_damaged_body_leaves_the_others_of_its_part_and_the_step_says_how_many_are_m
     }
 }
 
+#[test]
+fn a_scaled_copy_beyond_what_the_kernel_works_with_is_refused_and_the_plain_one_builds() {
+    let far = |x: f64| attached(rods_of_one_part(x, &[300.0, 200.0, 100.0]));
+    let (files, id) = far(6e10);
+    assert_eq!(gearbox(id, Some(1.0)).build_with(&files).bodies.len(), 3);
+    let built = gearbox(id, Some(2.0)).build_with(&files);
+    let errors: Vec<_> = built.errors.iter().map(|error| &error.error).collect();
+    assert_eq!(errors, [&WalkError::Import(ImportError::Numbers)]);
+    assert!(built.bodies.is_empty());
+    // Twice as far, the last rod alone lies beyond the limit.
+    let (files, id) = far(5e10 - 280.0);
+    let built = gearbox(id, Some(2.0)).build_with(&files);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    assert_eq!(built.warnings[0].message, ONE_LEFT_OUT);
+}
+
 /// A part placed once, where a number of its placement is none.
 #[test]
 fn a_healthy_part_with_a_broken_placement_builds_and_the_whole_file_says_where_it_lies() {
