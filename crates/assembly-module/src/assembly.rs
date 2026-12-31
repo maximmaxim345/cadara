@@ -269,7 +269,12 @@ impl AssemblyTransaction {
                     id: earlier_id,
                     change: earlier_change,
                 },
-            ) => id == earlier_id && change.same_field(earlier_change),
+            ) => {
+                // Each motion can clamp the joint to its limits, even when the next one has none.
+                id == earlier_id
+                    && !matches!(change, JointChange::SetKind(_))
+                    && change.same_field(earlier_change)
+            }
             (
                 Self::EditPattern { id, change },
                 Self::EditPattern {
