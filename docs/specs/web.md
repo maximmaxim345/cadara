@@ -40,7 +40,10 @@ of its own (`interference.md`), the keyboard bridge is in `ux-core.md` section
   programmatic focus of such a field, such as Rename or a dimension value).
 - Text typed while no field has the keyboard is dropped.
 - On a Mac, Cmd does in every text field what Ctrl does elsewhere, such as
-  select all, copy, paste and undo.
+  select all, copy, paste and undo. For a field focused with a mouse, the
+  browser handles Copy, Cut and Paste as plain text. A failed cut or a
+  paste without text leaves the selection alone. Passwords cannot be
+  copied or cut.
 - The text of a comment gets a `<textarea>` instead, so Enter starts a new
   line. Ctrl+Enter and Cmd+Enter reach the app, which posts it, and so do Up
   and Down, since the app wraps its lines elsewhere than the browser.

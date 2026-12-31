@@ -232,6 +232,7 @@ struct State {
     /// The field has several lines.
     lines: bool,
     password: bool,
+    canvas: crate::canvas_clipboard::Field,
 }
 
 impl State {
@@ -321,6 +322,19 @@ pub(crate) fn select(input: &mut InputState, value: &str, selection: &Range<usiz
     }
 }
 
+impl<Message> SystemKeyboard<'_, Message> {
+    fn selected(&self, tree: &Tree) -> Range<usize> {
+        match &self.field {
+            Field::Paragraph { selection, .. } | Field::Lines { selection, .. } => {
+                selection.clone()
+            }
+            Field::Line | Field::Password => {
+                input(tree).map_or(0..0, |input| selection(input, &self.value))
+            }
+        }
+    }
+}
+
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_, Message> {
     fn tag(&self) -> tree::Tag {
         // Reusing a text field's tree for a password (or back) must drop
@@ -398,6 +412,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         self.content
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, operation);
+        if focusable(&mut tree.children[0]).is_none_or(|field| !field.is_focused()) {
+            tree.state.downcast_mut::<State>().canvas = crate::canvas_clipboard::Field::default();
+        }
     }
 
     #[allow(
@@ -418,6 +435,25 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
         use crate::pointer::{Held, Kind, Pointer};
         let for_field = crate::modifiers::for_text_fields(event);
         let event = for_field.as_ref().unwrap_or(event);
+        // Even if focus changed before the page saw it, never let iced cut
+        // or paste through its unavailable browser clipboard.
+        #[cfg(target_arch = "wasm32")]
+        if let Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key,
+            physical_key,
+            modifiers,
+            ..
+        }) = event
+        {
+            if modifiers.command()
+                && !modifiers.alt()
+                && matches!(key.to_latin(*physical_key), Some('c' | 'v' | 'x'))
+                && focusable(&mut tree.children[0]).is_some_and(|field| field.is_focused())
+            {
+                shell.capture_event();
+                return;
+            }
+        }
         let lines = matches!(self.field, Field::Lines { .. });
         let mut one_line_clipboard;
         let clipboard: &mut dyn Clipboard = if lines {
@@ -535,16 +571,30 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
             let Some(field) = focusable(&mut tree.children[0]) else {
                 return;
             };
-            match (&state.shown, field.is_focused()) {
+            let focused = field.is_focused();
+            if !focused || crate::pointer::last_kind() == Kind::Touch {
+                state.canvas = crate::canvas_clipboard::Field::default();
+            }
+            match (&state.shown, focused) {
+                (None, true) if crate::pointer::last_kind() != Kind::Touch => {
+                    let edit = state.canvas.update(
+                        &self.value,
+                        || self.selected(&tree.children[0]),
+                        state.password,
+                        matches!(self.field, Field::Line | Field::Password),
+                    );
+                    if edit.is_none() {
+                        return;
+                    }
+                    edit
+                }
                 (None, true) => {
-                    if crate::pointer::last_kind() != crate::pointer::Kind::Touch
-                        || with_keyboard(lines, |k| k.show(layout.bounds() + state.offset))
-                            .is_none()
-                    {
+                    if with_keyboard(lines, |k| k.show(layout.bounds() + state.offset)).is_none() {
                         return;
                     }
                     state.shown = Some((String::new(), 0..0));
                     opened = true;
+                    with_keyboard(lines, |k| k.take()).flatten()
                 }
                 (Some(_), false) => {
                     state.hide();
@@ -556,9 +606,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                     }
                     return;
                 }
-                (Some(_), true) => {}
+                (Some(_), true) => with_keyboard(lines, |k| k.take()).flatten(),
             }
-            with_keyboard(lines, |k| k.take()).flatten()
         };
         match edit {
             Some(Edit::Text {
@@ -606,7 +655,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
                     select(input, &value, &selection);
                 }
                 // The next update gives the keyboard the text on one line where it holds another.
-                tree.state.downcast_mut::<State>().shown = Some((edited, at));
+                if let Some(shown) = &mut tree.state.downcast_mut::<State>().shown {
+                    *shown = (edited, at);
+                }
                 self.value = value;
                 return;
             }
@@ -620,17 +671,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SystemKeyboard<'_
             }
             None => {}
         }
-        let selected = match &self.field {
-            Field::Paragraph { selection, .. } | Field::Lines { selection, .. } => {
-                selection.clone()
-            }
-            Field::Line | Field::Password => {
-                let Some(input) = input_state(&mut tree.children[0]) else {
-                    return;
-                };
-                selection(input, &self.value)
-            }
-        };
+        let selected = self.selected(&tree.children[0]);
         let synced = (self.value.clone(), selected);
         let state = tree.state.downcast_mut::<State>();
         if opened || state.shown.as_ref() != Some(&synced) {

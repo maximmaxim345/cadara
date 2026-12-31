@@ -151,6 +151,82 @@ impl WebShell {
         self.app.selected_change()
     }
 
+    /// Clicks a field, selects its text, runs the page's clipboard event and
+    /// returns the edits the field sent.
+    ///
+    /// # Panics
+    /// If the test renderer is unavailable.
+    pub async fn clipboard_field(value: &str, password: bool, event: impl FnOnce()) -> Vec<String> {
+        use iced::advanced::renderer::Headless;
+        use iced::advanced::widget::{operation, Tree};
+        use iced::advanced::{clipboard, layout, mouse, Layout, Shell};
+        use iced::{Event, Pixels, Rectangle, Size};
+
+        icara::pointer::note_kind(icara::pointer::Kind::Mouse);
+        let renderer = iced::Renderer::new(icara::fonts::SANS, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("tiny-skia renders headless");
+        let id = iced::widget::Id::new("clipboard");
+        let input = iced::widget::text_input("", value)
+            .id(id.clone())
+            .on_input(std::convert::identity);
+        let mut field = if password {
+            icara::system_keyboard::password(input.secure(true), value)
+        } else {
+            icara::system_keyboard(input, value)
+        };
+        let mut tree = Tree::new(&field);
+        let size = Size::new(240.0, 60.0);
+        let widget = field.as_widget_mut();
+        let node = widget.layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, size));
+        let layout = Layout::new(&node);
+        let mut messages = Vec::new();
+        let mut send = |tree: &mut Tree, event| {
+            widget.update(
+                tree,
+                &event,
+                layout,
+                mouse::Cursor::Available(layout.bounds().center()),
+                &renderer,
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &Rectangle::with_size(size),
+            );
+        };
+        send(
+            &mut tree,
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        );
+        send(
+            &mut tree,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        );
+        widget.operate(
+            &mut tree,
+            layout,
+            &renderer,
+            &mut operation::text_input::select_all(id),
+        );
+        let mut redraw = || {
+            widget.update(
+                &mut tree,
+                &Event::Window(iced::window::Event::RedrawRequested(
+                    iced::time::Instant::now(),
+                )),
+                layout,
+                mouse::Cursor::Unavailable,
+                &renderer,
+                &mut clipboard::Null,
+                &mut Shell::new(&mut messages),
+                &Rectangle::with_size(size),
+            );
+        };
+        redraw();
+        event();
+        redraw();
+        messages
+    }
+
     /// Whether a canvas of the page gets the press of a key that `press` describes, or the browser
     /// keeps it.
     #[must_use]

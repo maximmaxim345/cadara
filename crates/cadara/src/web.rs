@@ -34,7 +34,8 @@ pub fn install() {
     let Some(window) = web_sys::window() else {
         return;
     };
-    leave_zoom_to_the_browser(&window);
+    leave_shortcuts_to_the_browser(&window);
+    canvas_clipboard(&window);
     add_safe_area_probe(&window);
     listen(&window, "resize", |_| fit_canvas());
     if let Some(viewport) = window.visual_viewport() {
@@ -265,12 +266,16 @@ fn is_page_zoom(event: &web_sys::KeyboardEvent) -> bool {
         && (matches!(key.as_str(), "+" | "=" | "-" | "_" | "0") || event.code() == "Digit0")
 }
 
-/// winit keeps every key at the canvas from the browser, so nobody could zoom the page by keyboard.
-/// The window sees a key before the canvas does and lets none of those through to it.
-fn leave_zoom_to_the_browser(window: &web_sys::Window) {
+/// Stop these keys before winit cancels the browser's zoom or clipboard event.
+fn leave_shortcuts_to_the_browser(window: &web_sys::Window) {
     let before =
         Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(|event: web_sys::KeyboardEvent| {
-            if is_page_zoom(&event) {
+            let clipboard = (event.ctrl_key() || event.meta_key())
+                && !event.alt_key()
+                && (matches!(event.key().to_ascii_lowercase().as_str(), "c" | "x" | "v")
+                    || matches!(event.code().as_str(), "KeyC" | "KeyX" | "KeyV"))
+                && icara::canvas_clipboard::active();
+            if is_page_zoom(&event) || clipboard {
                 event.stop_propagation();
             }
         });
@@ -280,6 +285,47 @@ fn leave_zoom_to_the_browser(window: &web_sys::Window) {
         true,
     );
     before.forget();
+}
+
+/// The DOM input handles touch edits itself. A field focused on the canvas
+/// needs the clipboard data during the event, before the next iced update.
+fn canvas_clipboard(window: &web_sys::Window) {
+    use icara::canvas_clipboard as clipboard;
+    clipboard::install();
+    for kind in ["copy", "cut", "paste"] {
+        listen(window, kind, move |event| {
+            let Some(event) = event.dyn_ref::<web_sys::ClipboardEvent>() else {
+                return;
+            };
+            let Some(target) = event
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            else {
+                return;
+            };
+            if !matches!(target.tag_name().as_str(), "CANVAS" | "BODY")
+                || !clipboard::active()
+                || !event.cancelable()
+                || event.default_prevented()
+            {
+                return;
+            }
+            let Some(data) = event.clipboard_data() else {
+                return;
+            };
+            let handled = if kind == "paste" {
+                data.get_data("text/plain").is_ok_and(clipboard::paste)
+            } else {
+                clipboard::copy(kind == "cut", |text| {
+                    data.set_data("text/plain", text).is_ok()
+                })
+            };
+            if handled {
+                event.prevent_default();
+                wake();
+            }
+        });
+    }
 }
 
 /// The canvas of the app, which iced puts straight into the body. The loading page has one of its own

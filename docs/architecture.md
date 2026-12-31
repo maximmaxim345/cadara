@@ -3013,8 +3013,12 @@ types into one of them. `pointer.rs` and `system_keyboard.rs` keep
 thread locals. `one_line.rs` keeps the characters that end a paragraph out
 of every text field: the fields build their input with its `line_input`,
 and `system_keyboard.rs`, which wraps each of them, cleans what is typed and
-pasted. Every field stops at a length (`MAX_INPUT`, and `MAX_NAME` for a
-name), below what other peers refuse. `rows_in_view.rs` builds only the rows
+pasted. On the web, `canvas_clipboard.rs` gives the clipboard events in
+`web.rs` a weak reference to the mouse-focused field's selection. The
+field takes the edit on its next update if the selection still matches.
+Password selections give the page no text. Every field stops at a length
+(`MAX_INPUT`, and `MAX_NAME` for a name), below what other peers refuse.
+`rows_in_view.rs` builds only the rows
 of a long list that its scrollable shows, as the unfolded rows of a placed
 assembly need, which may hold a thousand parts. Few tests cover the crate.
 
