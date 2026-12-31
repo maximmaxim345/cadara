@@ -1094,6 +1094,17 @@ fn identify() {
     }
 }
 
+/// The icon of the window on X11 and Windows. Wayland and macOS take it from the package.
+#[cfg(any(target_os = "linux", windows))]
+fn window_icon() -> Option<iced::window::Icon> {
+    const ICON: &[u8] = include_bytes!("../../../packaging/icon/hinagata-256.png");
+    let icon = image::load_from_memory_with_format(ICON, image::ImageFormat::Png)
+        .ok()?
+        .into_rgba8();
+    let (width, height) = icon.dimensions();
+    iced::window::icon::from_rgba(icon.into_raw(), width, height).ok()
+}
+
 fn run_app() {
     icara::fonts::load();
     #[cfg(windows)]
@@ -1105,6 +1116,8 @@ fn run_app() {
     app.title("Hinagata")
         .window(iced::window::Settings {
             visible: !background,
+            #[cfg(any(target_os = "linux", windows))]
+            icon: window_icon(),
             #[cfg(target_os = "linux")]
             platform_specific: iced::window::settings::PlatformSpecific {
                 application_id: APP_ID.to_owned(),
