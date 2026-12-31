@@ -1105,6 +1105,14 @@ impl Line {
 
 /// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
 /// [`Shape::state`] took them, without the surfaces.
+///
+/// Two states of one shape write into the same faces and edges, so none goes to another thread. A
+/// clone of the shape can, which must not be used while a state is put back:
+///
+/// ```compile_fail,E0277
+/// fn needs_send<T: Send>() {}
+/// needs_send::<occara::shape::ShapeState>();
+/// ```
 pub struct ShapeState(cxx::UniquePtr<ffi::ShapeState>);
 
 impl ShapeState {
@@ -1121,10 +1129,6 @@ impl fmt::Debug for ShapeState {
         f.debug_struct("ShapeState").finish_non_exhaustive()
     }
 }
-
-// SAFETY: Safe because the underlying C++ type contains no thread-local state
-// and all internal data is properly encapsulated.
-unsafe impl Send for ShapeState {}
 
 /// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
