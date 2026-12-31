@@ -6,6 +6,8 @@ mod colors;
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
+#[path = "assistant_render/photos.rs"]
+mod photos;
 
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use common::Fixture;

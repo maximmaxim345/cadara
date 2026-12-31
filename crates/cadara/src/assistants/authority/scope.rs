@@ -84,6 +84,32 @@ pub(super) fn files(
         .collect()
 }
 
+/// Tells a render which reference images the person closed the eye of on `branch`. The copy an
+/// assistant works on has an identity of its own, so it doesn't know them.
+pub(super) fn hide_images(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    tool: &mut Tool,
+) -> Result<(), Error> {
+    let Tool::Render(request) = tool else {
+        return Ok(());
+    };
+    let view = host
+        .create_view_at(reg, branch, u64::MAX)
+        .map_err(|_| Error::Failed)?;
+    let part = design_tools::edited(&view, request.document, request.inline_part)
+        .and_then(|data| view.open_data_by_id::<ModelingModule>(data));
+    request.hidden_images = part.map_or_default(|part| {
+        let images = part.persistent.steps().iter().filter(|step| {
+            matches!(step.operation, ModelingOperation::ReferenceImage(_))
+                && part.persistent_user.step_visibility.get(&step.id) == Some(&false)
+        });
+        images.map(|step| step.id).collect()
+    });
+    Ok(())
+}
+
 pub(super) fn available(host: &Project, ids: &BTreeSet<AttachmentId>) -> BTreeSet<AttachmentId> {
     ids.iter()
         .copied()

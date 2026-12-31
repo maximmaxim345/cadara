@@ -1,19 +1,23 @@
 //! Draw a disposable mesh of the approved model. All coordinates, including
 //! crops and cuts of placed parts, refer to the document's world frame.
-use super::{inspect, problem, Answer, Error};
+use super::{problem, Answer, Error};
 use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, Tile, View};
 use glam::{DMat3, DVec3};
 use modeling_module::{occurrence::Occurrence, persistent_data::BuiltModel};
 use nalgebra::{Isometry3, Point3};
 use occara::shape::Shape;
+use project::{DataId, ProjectView};
 use serde_json::json;
 use texts::untranslated;
 use uuid::Uuid;
-use workspace_kit::ui::thumbnail::{self, Frame, Hatch};
+use workspace_kit::ui::thumbnail::{self, Frame, Hatch, Pictures};
+
+mod photos;
+use photos::Photos;
 
 const MAX_TRIANGLES: usize = 1_000_000;
 
-fn axes(view: View) -> DMat3 {
+fn axes(view: View, model: &BuiltModel) -> Result<DMat3, Error> {
     let (x, y, z) = (DVec3::X, DVec3::Y, DVec3::Z);
     let (eye, up) = match view {
         View::Standard(standard) => match standard {
@@ -26,10 +30,11 @@ fn axes(view: View) -> DMat3 {
             Standard::Bottom => (-z, -y),
         },
         View::Camera { eye, up } => (eye.into(), up.into()),
+        View::Image { image } => photos::straight_onto(model, image)?,
     };
     let eye = eye.normalize();
     let right = up.cross(eye).normalize();
-    DMat3::from_cols(right, eye.cross(right), eye)
+    Ok(DMat3::from_cols(right, eye.cross(right), eye))
 }
 
 fn no_focus() -> Error {
@@ -220,20 +225,21 @@ impl Mesh {
         if focus.is_some() && !mesh.selected.contains(&true) {
             return Err(no_focus());
         }
-        if mesh.indices.is_empty() {
-            return Err(problem(untranslated(
-                "There are no visible surfaces. Inspect steps or items first.",
-            )));
-        }
         Ok(mesh)
     }
 
-    fn fit(&self, width: u32, height: u32, focus: bool) -> (DVec3, f64) {
+    fn fit(&self, width: u32, height: u32, focus: bool, photos: &Photos) -> (DVec3, f64) {
         let mut min = DVec3::splat(f64::MAX);
         let mut max = DVec3::splat(f64::MIN);
         for (i, &index) in self.indices.iter().enumerate() {
             if !focus || self.selected[i / 3] {
                 let p = DVec3::from(self.projected[index]);
+                min = min.min(p);
+                max = max.max(p);
+            }
+        }
+        if !focus {
+            for p in photos.corners() {
                 min = min.min(p);
                 max = max.max(p);
             }
@@ -256,15 +262,44 @@ fn cut(request: &Render, project: DMat3) -> Option<thumbnail::Cut> {
     })
 }
 
-/// `colors` has the color of each body, in the order the viewport numbers them.
+/// The middle of the whole picture in camera coordinates and the size of its pixels.
+fn framing(
+    request: &Render,
+    mesh: &Mesh,
+    photos: &Photos,
+    project: DMat3,
+    tile: Tile,
+) -> (DVec3, f64) {
+    let (width, height) = (tile.full_width_px, tile.full_height_px);
+    request.crop.map_or_else(
+        || {
+            let focus = request.focus.as_ref();
+            mesh.fit(
+                width,
+                height,
+                focus.is_some_and(|f| f.mode == Mode::Fit),
+                photos,
+            )
+        },
+        |crop| {
+            let center = project * DVec3::from(crop.center_mm);
+            (center, crop.width_mm / f64::from(width))
+        },
+    )
+}
+
+/// `colors` has the color of each body, in the order the viewport numbers them, and `source` the
+/// steps and files of the reference images.
 pub(super) fn image(
     model: &BuiltModel,
     placements: &[Occurrence],
     colors: &[[f32; 3]],
     request: &Render,
+    source: (&ProjectView, DataId),
 ) -> Answer {
-    let axes = axes(request.view);
+    let axes = axes(request.view, model)?;
     let project = axes.transpose();
+    let photos = Photos::of(model, request, project, source)?;
     let cut = cut(request, project);
     let hatch = cut.is_some_and(|plane| plane.hatch && plane.normal[2] > 0.0);
     let mesh = Mesh::of(
@@ -275,6 +310,11 @@ pub(super) fn image(
         hatch,
         colors,
     )?;
+    if mesh.indices.is_empty() && photos.is_empty() {
+        return Err(problem(untranslated(
+            "There are no visible surfaces. Inspect steps or items first.",
+        )));
+    }
     let (width, height) = (request.width_px, request.height_px);
     let tile = request.tile.unwrap_or(Tile {
         full_width_px: width,
@@ -282,22 +322,7 @@ pub(super) fn image(
         x_px: 0,
         y_px: 0,
     });
-    let mode = request.focus.as_ref().map(|f| f.mode);
-    let (center, mm_per_px) = request.crop.map_or_else(
-        || {
-            mesh.fit(
-                tile.full_width_px,
-                tile.full_height_px,
-                mode == Some(Mode::Fit),
-            )
-        },
-        |crop| {
-            (
-                project * DVec3::from(crop.center_mm),
-                crop.width_mm / f64::from(tile.full_width_px),
-            )
-        },
-    );
+    let (center, mm_per_px) = framing(request, &mesh, &photos, project, tile);
     if request.section.is_some() && !model.shape.is_closed_solid() {
         return Err(problem(untranslated(
             "A section requires closed solids. Render without section to inspect open surfaces.",
@@ -310,7 +335,10 @@ pub(super) fn image(
         pixels_per_unit: mm_per_px.recip(),
         cut,
     };
-    let highlight = mode.is_some_and(|mode| mode != Mode::Isolate);
+    let highlight = request
+        .focus
+        .as_ref()
+        .is_some_and(|f| f.mode != Mode::Isolate);
     let base = |i: usize| {
         if highlight && mesh.selected[i] {
             [255., 122., 40.]
@@ -319,13 +347,16 @@ pub(super) fn image(
         }
     };
     let region = [tile.x_px..tile.x_px + width, tile.y_px..tile.y_px + height];
+    let pictures = Pictures {
+        list: &photos.pictures(),
+        layering: photos.layering,
+    };
     let rgba = frame
-        .render_model_tile(
+        .render_scene_tile(
             region,
-            &mesh.projected,
-            &mesh.indices,
+            (&mesh.projected, &mesh.indices, &mesh.hatches),
             base,
-            &mesh.hatches,
+            pictures,
             96_000_000,
         )
         .ok_or_else(|| {
@@ -338,27 +369,26 @@ pub(super) fn image(
             "No surfaces visible in this view. Check the crop and section direction.",
         )));
     }
-    let png = inspect::png(&rgba, width, height)?;
-    if png.len() >= desktop_mcp::transport::MAX_REPLY {
-        return Err(problem(untranslated(
-            "The image is too large. Reduce the pixel dimensions.",
-        )));
-    }
+    let png = photos.encode(rgba, width, height)?;
     // center_mm always locates the returned PNG. Pixel rows run against up.
     let offset = DVec3::new(
         f64::from(tile.x_px) - f64::from(frame.width - width) / 2.0,
         f64::from(frame.height - height) / 2.0 - f64::from(tile.y_px),
         0.0,
     );
+    let center = center + offset * mm_per_px;
     let mut result = json!({
         "image_png":png, "width_px":width,"height_px":height,
         "projection":"orthographic","view":request.view,
         "right":axes.x_axis.to_array(),"up":axes.y_axis.to_array(),"eye":axes.z_axis.to_array(),
-        "center_mm":(axes*(center + offset * mm_per_px)).to_array(),"mm_per_px":mm_per_px,
+        "center_mm":(axes*center).to_array(),"mm_per_px":mm_per_px,
         "focus":request.focus,"section":request.section,
     });
     if let Some(id) = request.explosion {
         result["explosion"] = json!(id);
+    }
+    if let Some(rows) = photos.rows(model, axes, center, mm_per_px, [width, height]) {
+        result["images"] = rows;
     }
     if request.tile.is_some() {
         result["tile"] = json!(tile);

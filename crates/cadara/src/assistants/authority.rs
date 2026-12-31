@@ -662,7 +662,8 @@ impl Authority {
         if batch_id.is_some_and(|id| revert::committed_on(host, branch, id)) {
             return Err(Error::Reused);
         }
-        let (tool, keys) = grant.prepare(&call)?;
+        let (mut tool, keys) = grant.prepare(&call)?;
+        scope::hide_images(host, reg, branch, &mut tool)?;
         let author = batch_id.map_or(grant.author, |request| {
             if typed::operations(&tool).is_some() {
                 revert::typed_author(host.uuid(), branch, request)

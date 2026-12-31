@@ -8,7 +8,7 @@ assistants-setup = Open a project here. Set your assistant’s local MCP command
 # Hint in the connection box about matching the short label shown by the assistant.
 assistants-match = Ask your assistant to call status. Match its label here before sharing a project.
 # Notice about sharing an assistant connection.
-assistants-privacy = All chats using this connection share its access. The client may send your design and comments to a remote model. Use separate connections for different access.
+assistants-privacy = All chats using this connection share its access. The client may send your design, its images and comments to a remote model. Use separate connections for different access.
 # Button that starts accepting local desktop connections for this run.
 assistants-enable = Turn on connections
 # Button that disconnects every assistant and stops accepting connections.
