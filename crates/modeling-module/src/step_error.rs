@@ -1492,6 +1492,9 @@ pub enum ImportError {
     /// The kernel crashed on it, in a process of its own.
     #[error("{}", words::import_damaged())]
     Damaged,
+    /// None of its solids has a shape, since a number in them is none or too large.
+    #[error("{}", words::import_numbers())]
+    Numbers,
     #[error("{}", words::import_too_slow())]
     TooSlow,
     /// The system ended the process that read it, or the kernel found no memory.

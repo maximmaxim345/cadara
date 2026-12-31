@@ -63,7 +63,13 @@ mod away {
     impl Reading {
         #[must_use]
         pub fn start(file: PathBuf) -> Self {
-            Self(picked_file::Reading::start(file, outline))
+            Self(picked_file::Reading::start(file, |contents, watch| {
+                let read = import::read_ahead(contents, watch)?;
+                Some(
+                    read.and_then(Outline::for_import)
+                        .map_err(|e| e.to_string()),
+                )
+            }))
         }
 
         /// Reads a file the project holds.
@@ -170,6 +176,8 @@ mod away {
     pub struct Reading {
         request: Request,
         contents: Arc<Attachment>,
+        /// Whether the project doesn't hold the file yet.
+        new: bool,
     }
 
     impl Reading {
@@ -184,11 +192,12 @@ mod away {
             Self::read(cache, contents, false)
         }
 
-        fn read(cache: Arc<ModelCache>, contents: Arc<Attachment>, to_store: bool) -> Self {
-            let id = cache.read_file(Arc::clone(&contents), to_store);
+        fn read(cache: Arc<ModelCache>, contents: Arc<Attachment>, new: bool) -> Self {
+            let id = cache.read_file(Arc::clone(&contents), new);
             Self {
                 request: Request::new(cache, id),
                 contents,
+                new,
             }
         }
 
@@ -210,6 +219,11 @@ mod away {
                 }
                 ReadState::Abandoned => import::read_ahead(&self.contents, &ReadWatch::new())
                     .expect("nothing stops this read"),
+            };
+            let read = if self.new {
+                read.and_then(import::Outline::for_import)
+            } else {
+                read
             };
             Some(
                 read.map(|outline| StepFile {

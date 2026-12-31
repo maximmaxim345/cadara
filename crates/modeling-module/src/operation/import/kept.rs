@@ -16,7 +16,7 @@ use std::sync::Arc;
 pub const KEPT_FROM: usize = 1 << 20;
 
 /// Raised when [`Kept`] changes, so older bytes count as none.
-const FORMAT: u32 = 3;
+const FORMAT: u32 = 4;
 
 /// A [`StepTree`] without its shapes, which follow as the children of one compound: the solids of
 /// each product, then those of the whole file.
@@ -29,6 +29,7 @@ struct Kept {
     skipped: usize,
     missing_files: Vec<String>,
     damaged: Vec<String>,
+    misplaced: Vec<String>,
     distorts: bool,
 }
 
@@ -133,6 +134,7 @@ pub(super) fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, Keep
         skipped: tree.flat.skipped,
         missing_files: tree.missing_files.clone(),
         damaged: tree.damaged.clone(),
+        misplaced: tree.misplaced.clone(),
         distorts: tree.distorts,
     };
     let json = serde_json::to_vec(&kept)?;
@@ -212,6 +214,7 @@ pub(super) fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
         },
         missing_files: kept.missing_files,
         damaged: kept.damaged,
+        misplaced: kept.misplaced,
         distorts: kept.distorts,
     })
 }

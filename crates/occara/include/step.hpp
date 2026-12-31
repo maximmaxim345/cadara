@@ -28,6 +28,9 @@ struct StepModel {
   std::size_t skipped = 0;
   // Part names of the damaged solids, each once.
   std::vector<std::string> damaged;
+  // Names of the products at the origin of what places them, as the file doesn't say where they
+  // lie, each once.
+  std::vector<std::string> misplaced;
 };
 
 // A product placed at the top of the file or in an assembly.
@@ -38,7 +41,7 @@ struct StepOccurrence {
   TopLoc_Location placement;
   // Color of all it places, over what that has itself.
   StepColor color;
-  // Whether `placement` says where, which the numbers of a damaged file may not.
+  // Whether the file says where. `placement` is the origin where its numbers are not usable.
   bool placed = true;
 };
 

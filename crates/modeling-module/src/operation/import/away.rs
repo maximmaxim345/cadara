@@ -34,7 +34,6 @@ fn here(file: &[u8], as_kernel: bool, watch: &ReadWatch) -> FileContents {
         occara::step::read_tree(file, watch)
     };
     read.map_err(|error| match error {
-        StepReadError::Damaged => ImportError::Damaged,
         StepReadError::NoMemory => ImportError::NoMemory,
         StepReadError::Kernel(_) | StepReadError::Stopped => ImportError::Unreadable,
     })

@@ -531,6 +531,9 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
   }
   const std::string name = label_name(label);
   const bool placed = is_usable(placement);
+  if (!placed) {
+    placement = TopLoc_Location();
+  }
   if (const std::size_t *known = indices.Seek(part)) {
     return {name, *known, placement, color, placed};
   }
@@ -581,13 +584,21 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
   return {name, index, placement, color, placed};
 }
 
+void add_once(std::vector<std::string> &names, const std::string &name) {
+  if (std::find(names.begin(), names.end(), name) == names.end()) {
+    names.push_back(name);
+  }
+}
+
 // Adds what `occurrence` places, in the color `around` where an occurrence around it has one,
 // without shapes unless all around it is `whole`.
 void place(const StepTree &tree, const StepOccurrence &occurrence,
            const TopLoc_Location &location, const StepColor &around, bool whole,
            StepModel &model) {
   const StepTreeProduct &product = tree.products[occurrence.product];
-  whole = whole && occurrence.placed;
+  if (!occurrence.placed) {
+    add_once(model.misplaced, product.name);
+  }
   const TopLoc_Location placed = whole ? location * occurrence.placement : location;
   whole = whole && is_usable(placed);
   const StepColor color = around ? around : occurrence.color;
@@ -601,9 +612,8 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
     // A scale made new numbers.
     const bool scaled = whole && solid.shape.TShape() != product.solids[i].shape.TShape();
     const bool lost = !whole || (scaled && !is_usable(solid.shape));
-    if (lost && std::find(model.damaged.begin(), model.damaged.end(), product.name) ==
-                    model.damaged.end()) {
-      model.damaged.push_back(product.name);
+    if (lost) {
+      add_once(model.damaged, product.name);
     }
     model.solids.push_back(lost ? no_shape() : solid);
     model.names.push_back(product.name);

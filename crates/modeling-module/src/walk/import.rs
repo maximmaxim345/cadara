@@ -122,8 +122,8 @@ fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
             tree.missing_files.join(", ")
         ));
     }
-    if import.part.is_none() && !tree.damaged.is_empty() {
-        messages.push(import::damaged_parts(&tree.damaged));
+    if import.part.is_none() {
+        messages.extend(import::damages(&tree.damaged, &tree.misplaced));
     }
     messages
 }

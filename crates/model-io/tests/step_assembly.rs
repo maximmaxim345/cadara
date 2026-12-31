@@ -460,5 +460,5 @@ fn a_damaged_part_becomes_a_document_whose_step_says_so_beside_the_others() {
         .unwrap();
     let built = cache.built(&view, bad.primary()).unwrap();
     let errors: Vec<_> = built.errors.iter().map(|e| e.error.to_string()).collect();
-    assert!(errors[0].contains("probably damaged"), "{errors:?}");
+    assert!(errors[0].contains("beyond 100,000 km"), "{errors:?}");
 }

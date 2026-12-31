@@ -45,7 +45,11 @@ fn described(tree: &StepTree) -> String {
         .collect();
     format!(
         "{products:#?} {:?} {solids:#?} {} {:?} {:?} {}",
-        tree.roots, tree.flat.skipped, tree.missing_files, tree.damaged, tree.distorts
+        tree.roots,
+        tree.flat.skipped,
+        tree.missing_files,
+        (&tree.damaged, &tree.misplaced),
+        tree.distorts
     )
 }
 
@@ -75,18 +79,22 @@ fn a_kept_read_holds_everything_the_file_does() {
 }
 
 #[test]
-fn a_kept_read_holds_which_parts_are_damaged_and_their_place_among_the_others() {
-    let frame = String::from_utf8(FILES[1].to_vec()).unwrap();
-    let point = frame
-        .find("CARTESIAN_POINT('',(4.")
-        .expect("a part has one");
-    let mut damaged = frame;
-    let at = point + "CARTESIAN_POINT('',(".len();
-    damaged.replace_range(at..at + 2, "1E400");
+fn a_kept_read_holds_which_parts_are_damaged_or_misplaced_and_their_place_among_the_others() {
+    let mut damaged = String::from_utf8(FILES[1].to_vec()).unwrap();
+    let placement = damaged.find("CARTESIAN_POINT('',(4.").unwrap();
+    // On the rim of a round part.
+    let rim = damaged
+        .find("CARTESIAN_POINT('',(4.,-9.797174393179E-16,10.)")
+        .unwrap();
+    for from in [placement, rim] {
+        let at = from + damaged[from..].find("('',(").unwrap() + "('',(".len();
+        let end = at + damaged[at..].find(',').unwrap();
+        damaged.replace_range(at..end, &format!("{:>1$}", "2E11", end - at));
+    }
     let damaged = damaged.as_bytes();
     let read = contents(&large(damaged));
     let read = read.as_ref().as_ref().unwrap();
-    assert_eq!(read.damaged.len(), 1);
+    assert_eq!((read.damaged.len(), read.misplaced.len()), (1, 1));
     let later = large(damaged);
     later.keep_read(kept_of(damaged));
     let loaded = contents(&later);

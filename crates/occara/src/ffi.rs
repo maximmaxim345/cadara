@@ -1266,6 +1266,8 @@ pub mod ffi {
         #[namespace = "occara::step"]
         fn StepModel_damaged(model: &StepModel) -> Vec<String>;
         #[namespace = "occara::step"]
+        fn StepModel_misplaced(model: &StepModel) -> Vec<String>;
+        #[namespace = "occara::step"]
         type StepWriter;
         #[namespace = "occara::step"]
         fn StepWriter_new() -> UniquePtr<StepWriter>;

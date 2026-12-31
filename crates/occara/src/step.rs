@@ -3,6 +3,7 @@
 use crate::error::logged;
 use crate::shape::Shape;
 use crate::{ffi, KernelError};
+use std::collections::BTreeSet;
 use std::pin::Pin;
 
 /// Changes with the kernel and the code that reads a STEP file, so what an earlier version read
@@ -51,8 +52,6 @@ pub enum StepReadError {
     Stopped,
     #[error("Reading the file took more memory than there is.")]
     NoMemory,
-    #[error("Every part of the file is damaged.")]
-    Damaged,
 }
 
 /// The products of a STEP file and where it places them.
@@ -69,6 +68,9 @@ pub struct StepTree {
     /// Names of the damaged parts, empty for those without one. Their solids have no faces, as the
     /// kernel hangs or crashes on shapes with numbers that are none or too large.
     pub damaged: Vec<String>,
+    /// Names of the products that lie at the origin of what places them, as a number of their
+    /// placement is none or too large. Empty for those without one.
+    pub misplaced: Vec<String>,
     /// Whether the file mirrors or scales what it places, which [`read_tree_as_kernel`] reads wrong.
     pub distorts: bool,
 }
@@ -268,7 +270,7 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             color: logged(ffi::StepModel_color(&model, index)).and_then(|color| srgb(&color)),
         })
         .collect();
-    let tree = StepTree {
+    Ok(StepTree {
         products,
         roots: occurrences(&tree, count).map_err(KernelError::from)?,
         flat: StepModel {
@@ -276,34 +278,31 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             skipped: ffi::StepModel_skipped(&model),
         },
         distorts: ffi::StepTree_distorts(&tree),
-        damaged: ffi::StepModel_damaged(&model)
-            .into_iter()
-            .map(|name| given_name(name).unwrap_or_default())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect(),
+        damaged: given_names(ffi::StepModel_damaged(&model)),
+        misplaced: given_names(ffi::StepModel_misplaced(&model)),
         missing_files: ffi::StepTree_missing_files(&tree)
             .iter()
             .filter_map(|file| file.rsplit(['/', '\\']).next())
             .map(str::to_owned)
             .collect(),
-    };
-    if !tree.damaged.is_empty() && tree.flat.solids.iter().all(StepSolid::is_damaged) {
-        return Err(StepReadError::Damaged);
-    }
-    Ok(tree)
+    })
 }
 
-/// What the product at `parent` places, or the file for the number of products, without what it
-/// places nowhere since it is damaged.
+/// Each of `names` once, all without one as the empty name.
+fn given_names(names: Vec<String>) -> Vec<String> {
+    let names = names.into_iter();
+    let given: BTreeSet<_> = names
+        .map(|name| given_name(name).unwrap_or_default())
+        .collect();
+    given.into_iter().collect()
+}
+
+/// What the product at `parent` places, or the file for the number of products.
 fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, cxx::Exception> {
     (0..ffi::StepTree_occurrences(tree, parent)?)
         .map(|index| {
             let placement = ffi::StepTree_occurrence_placement(tree, parent, index)?;
-            if placement.is_empty() {
-                return Ok(None);
-            }
-            Ok(Some(Occurrence {
+            Ok(Occurrence {
                 name: given_name(ffi::StepTree_occurrence_name(tree, parent, index)?),
                 product: ffi::StepTree_occurrence_product(tree, parent, index)?,
                 location: std::array::from_fn(|row| {
@@ -311,9 +310,8 @@ fn occurrences(tree: &ffi::StepTree, parent: usize) -> Result<Vec<Occurrence>, c
                 }),
                 scale: placement[12],
                 color: srgb(&ffi::StepTree_occurrence_color(tree, parent, index)?),
-            }))
+            })
         })
-        .filter_map(Result::transpose)
         .collect()
 }
 

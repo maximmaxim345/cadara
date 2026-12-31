@@ -141,6 +141,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
         }],
         missing_files: Vec::new(),
         damaged: Vec::new(),
+        misplaced: Vec::new(),
         distorts: false,
     }
 }
@@ -270,6 +271,9 @@ pub struct Outline {
     pub missing_files: Vec<String>,
     /// Names of the damaged parts, empty for those without one. They come in without a shape.
     pub damaged: Vec<String>,
+    /// Names of the products at the origin of what places them, as the file is damaged where it
+    /// says their place. Empty for those without one.
+    pub misplaced: Vec<String>,
     /// How the file was read. One without a unit was read in millimeters, as `size` and `corner` are.
     pub format: FileFormat,
     /// How many faces all solids have.
@@ -358,6 +362,7 @@ impl Outline {
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
             damaged: tree.damaged.clone(),
+            misplaced: tree.misplaced.clone(),
             format,
             faces: tree
                 .flat
@@ -366,6 +371,23 @@ impl Outline {
                 .map(|solid| solid.shape.faces().count())
                 .sum(),
         }
+    }
+
+    /// This outline, for a file that is new to the project.
+    ///
+    /// # Errors
+    /// Returns [`ImportError::Numbers`] when all its parts are damaged.
+    pub fn for_import(self) -> Result<Self, ImportError> {
+        if self.parts().next().is_some() && self.parts().all(|part| part.damaged) {
+            return Err(ImportError::Numbers);
+        }
+        Ok(self)
+    }
+
+    /// What is wrong with the parts of the file, a line for each kind.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        damages(&self.damaged, &self.misplaced)
     }
 
     /// This outline of a file without a unit, when its lengths are in `unit`.
@@ -565,16 +587,26 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
     Ok(tree)
 }
 
-/// Says that the parts of these names come in without a shape. The empty name stands for those
-/// without one.
-#[must_use]
-pub fn damaged_parts(names: &[String]) -> String {
+/// `names` as a list, where the empty one stands for the parts without a name.
+fn listed(names: &[String]) -> String {
     let unnamed = words::import_unnamed_parts();
-    let listed = names.iter().map(|name| match name.as_str() {
+    let names = names.iter().map(|name| match name.as_str() {
         "" => unnamed,
         name => name,
     });
-    words::import_damaged_parts(listed.collect::<Vec<_>>().join(", "))
+    names.collect::<Vec<_>>().join(", ")
+}
+
+/// Says which parts come in without a shape and which away from their place.
+pub(crate) fn damages(damaged: &[String], misplaced: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !damaged.is_empty() {
+        lines.push(words::import_damaged_parts(listed(damaged)));
+    }
+    if !misplaced.is_empty() {
+        lines.push(words::import_misplaced_parts(listed(misplaced)));
+    }
+    lines
 }
 
 /// Whether `product` is a part whose solids have no shape, since the file is damaged there.
@@ -589,9 +621,21 @@ fn is_damaged(product: &TreeProduct) -> bool {
 /// The solids an import brings in with the names of their parts and their colors.
 pub(crate) type Solids = [StepSolid];
 
+/// What [`all_solids`] gives, unless each of them is damaged.
+pub(crate) fn solids(
+    contents: &FileContents,
+    part: Option<&FilePart>,
+) -> Result<Vec<StepSolid>, ImportError> {
+    let solids = all_solids(contents, part)?;
+    if solids.iter().all(StepSolid::is_damaged) {
+        return Err(ImportError::Numbers);
+    }
+    Ok(solids)
+}
+
 /// The solids of `part` where the part has them, or with `None` every one where the file places it,
 /// also the damaged ones ([`StepSolid::is_damaged`]).
-pub(crate) fn solids(
+fn all_solids(
     contents: &FileContents,
     part: Option<&FilePart>,
 ) -> Result<Vec<StepSolid>, ImportError> {
@@ -606,13 +650,11 @@ pub(crate) fn solids(
     if solids.is_empty() {
         return Err(ImportError::NoSolids);
     }
-    if is_damaged(product) {
-        return Err(ImportError::Damaged);
-    }
+    let damaged = is_damaged(product);
     solids
         .iter()
         .map(|solid| {
-            let shape = if part.scale.is_one() {
+            let shape = if damaged || part.scale.is_one() {
                 solid.shape.clone()
             } else {
                 let scaling =

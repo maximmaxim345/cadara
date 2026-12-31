@@ -68,6 +68,7 @@ fn file(products: Vec<OutlineProduct>) -> Outline {
         corner: [0.0; 3],
         skipped: 0,
         missing_files: Vec::new(),
+        misplaced: Vec::new(),
         damaged: Vec::new(),
         format: FileFormat::Step,
         faces: 0,

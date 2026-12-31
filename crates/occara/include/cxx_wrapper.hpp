@@ -1907,15 +1907,10 @@ inline rust::Vec<std::uint8_t> StepTree_occurrence_color(const StepTree& tree, s
 }
 
 // The rows of the rigid part of the placement, its last column the translation, then its scale.
-// Nothing for one whose numbers are damaged.
 inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std::size_t parent,
                                                        std::size_t index) {
-    const StepOccurrence& occurrence = StepTree_placed(tree, parent).at(index);
     rust::Vec<double> values;
-    if (!occurrence.placed) {
-        return values;
-    }
-    const gp_Trsf trsf = occurrence.placement.Transformation();
+    const gp_Trsf trsf = StepTree_placed(tree, parent).at(index).placement.Transformation();
     const gp_Mat& turned = trsf.HVectorialPart();
     for (int row = 1; row <= 3; ++row) {
         for (int column = 1; column <= 3; ++column) {
@@ -1927,12 +1922,16 @@ inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std
     return values;
 }
 
-inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
-    rust::Vec<rust::String> files;
-    for (const std::string& file : tree.missing_files) {
-        files.push_back(rust::String::lossy(file));
+inline rust::Vec<rust::String> lossy(const std::vector<std::string>& texts) {
+    rust::Vec<rust::String> all;
+    for (const std::string& text : texts) {
+        all.push_back(rust::String::lossy(text));
     }
-    return files;
+    return all;
+}
+
+inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
+    return lossy(tree.missing_files);
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
@@ -1952,11 +1951,11 @@ inline std::size_t StepModel_skipped(const StepModel& model) {
 }
 
 inline rust::Vec<rust::String> StepModel_damaged(const StepModel& model) {
-    rust::Vec<rust::String> names;
-    for (const std::string& name : model.damaged) {
-        names.push_back(rust::String::lossy(name));
-    }
-    return names;
+    return lossy(model.damaged);
+}
+
+inline rust::Vec<rust::String> StepModel_misplaced(const StepModel& model) {
+    return lossy(model.misplaced);
 }
 
 inline std::unique_ptr<StepWriter> StepWriter_new() {

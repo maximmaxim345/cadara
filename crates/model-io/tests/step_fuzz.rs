@@ -244,9 +244,13 @@ fn no_altered_file_ends_the_app() {
                     let built = built(&altered::altered(seed));
                     go_on_with(&built);
                     let _ = tell.send(built.errors.iter().any(|error| {
-                        [ImportError::Damaged, ImportError::TooSlow]
-                            .map(WalkError::from)
-                            .contains(&error.error)
+                        [
+                            ImportError::Damaged,
+                            ImportError::Numbers,
+                            ImportError::TooSlow,
+                        ]
+                        .map(WalkError::from)
+                        .contains(&error.error)
                     }));
                 });
                 // The build waits for its reader first.

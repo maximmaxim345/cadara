@@ -7,13 +7,23 @@
 import-damaged = The imported file can't be read and is probably damaged. Export it again from the program it comes from.
 
 # Notice on the step that imports a STEP file, and in the dialog that asks how to import it. Some of
-# its parts are damaged, the others come in as usual. The damaged ones keep their name and place but
-# show nothing.
-# $parts: names of the damaged parts, for example Wheel, Axle.
-import-damaged-parts = Damaged parts of the file come in without a shape: { $parts }. Export the file again from the program it comes from.
+# its parts have a coordinate that is no number or too large to work with, the others come in as
+# usual. Those parts keep their name and place but show nothing.
+# $parts: names of the parts, for example Wheel, Axle.
+import-damaged-parts = Parts of the file come in without a shape, as a number in them is broken or beyond 100,000 km: { $parts }. Move them closer to the origin or export the file again in the program it comes from.
 
-# Name in the list of damaged parts for those the file gives none, for example "Wheel, Axle, parts
-# without a name".
+# Notice in the same places as the one before. The file says where in an assembly each part lies.
+# For some that place has a number that is broken or too large, so they lie at the zero point of
+# their assembly.
+# $parts: names of the parts, for example Wheel, Axle.
+import-misplaced-parts = Parts of the file lie at the origin of their assembly, as a number in their placement is broken or beyond 100,000 km: { $parts }. Move them where they belong or export the file again in the program it comes from.
+
+# Error on the step that imports a STEP file and after "Importing gearbox.step failed." Everything it
+# would bring in has a coordinate that is no number or too large to work with.
+import-numbers = Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.
+
+# Name in the lists of parts for those the file gives none, for example "Wheel, Axle, parts without
+# a name".
 import-unnamed-parts = parts without a name
 
 # Error after reading a STEP file made no progress for half a minute or longer, on the step that imports it and after

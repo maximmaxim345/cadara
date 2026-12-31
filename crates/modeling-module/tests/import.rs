@@ -635,7 +635,7 @@ fn the_other_parts_of_a_file_keep_their_names_beside_a_damaged_one() {
     let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,
-        ["Damaged parts of the file come in without a shape: Middle. Export the file again from the program it comes from."]
+        ["Parts of the file come in without a shape, as a number in them is broken or beyond 100,000 km: Middle. Move them closer to the origin or export the file again in the program it comes from."]
     );
     let ids = |built: &BuiltModel| -> Vec<_> {
         let bodies = built.bodies.iter();
@@ -679,6 +679,51 @@ fn a_step_that_imports_the_damaged_part_of_a_file_says_so_and_the_others_build()
         let errors = built.errors.into_iter().map(|error| error.error);
         errors.collect::<Vec<_>>()
     };
-    assert_eq!(errors("Middle"), [WalkError::Import(ImportError::Damaged)]);
+    assert_eq!(errors("Middle"), [WalkError::Import(ImportError::Numbers)]);
     assert_eq!(errors("Right"), []);
+}
+
+/// A part placed once, where a number of its placement is none.
+#[test]
+fn a_healthy_part_with_a_broken_placement_builds_and_the_whole_file_says_where_it_lies() {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let mut at = occara::step::IDENTITY;
+    at[1][3] = 77.25;
+    let wheel = Product {
+        name: "Wheel".into(),
+        content: Content::Part(Shape::cylinder(&base, 7.5, 2.0).unwrap(), None),
+    };
+    let file = occara::step::write(&Product {
+        name: "Car".into(),
+        content: Content::Assembly(vec![(at, wheel)]),
+    });
+    let file = String::from_utf8(file.unwrap()).unwrap();
+    assert!(file.contains("(0.,77.25,"));
+    let (files, attachment) = attached(file.replacen("77.25", "1E400", 1).into_bytes());
+    let built = |part: Option<&str>| {
+        let mut pd = PersistentData::default();
+        let import = Import {
+            attachment,
+            file_name: "car.step".into(),
+            placed_as_written: true,
+            part: part.map(|product| FilePart {
+                product: product.into(),
+                nth: 0,
+                scale: Scale::default(),
+            }),
+            names: None,
+            format: FileFormat::Step,
+        };
+        add(&mut pd, IMPORT, ModelingOperation::Import(import));
+        let built = pd.build_with(&files);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert_eq!(built.bodies.len(), 1);
+        let warnings = built.warnings.into_iter().map(|warning| warning.message);
+        warnings.collect::<Vec<_>>()
+    };
+    assert_eq!(built(Some("Wheel")), Vec::<String>::new());
+    assert_eq!(
+        built(None),
+        ["Parts of the file lie at the origin of their assembly, as a number in their placement is broken or beyond 100,000 km: Wheel. Move them where they belong or export the file again in the program it comes from."]
+    );
 }
