@@ -397,7 +397,7 @@ mod local {
             fn start(scratch: &Scratch) -> Self {
                 let _starting = STARTING.blocking_write();
                 Self(
-                    Command::new(env!("CARGO_BIN_EXE_cadara-mcp"))
+                    Command::new(env!("CARGO_BIN_EXE_hinagata-mcp"))
                         .env("CADARA_MCP_DIR", &scratch.0)
                         .env("CADARA_PROJECTS_DIR", scratch.0.join("unused"))
                         .stdin(Stdio::piped())

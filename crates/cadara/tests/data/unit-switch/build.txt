@@ -1,7 +1,7 @@
 # Builds the project of `Switched` with the debug driver (docs/debug-driver.md, Picture comparison),
 # in the app of commit 873a7226a, whose unit switch rewrote every formula:
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/switched crates/cadara/tests/data/unit-switch/build.txt
+#   cargo make shots run --app target/debug/hinagata --out /tmp/switched crates/cadara/tests/data/unit-switch/build.txt
 #
 # then copy `/tmp/switched/driver/projects/New project/project.log` to `Switched/project.log`.
 # The Parts `Untitled 1` and `Untitled 2` are the same block of 20 x 10 mm, extruded by

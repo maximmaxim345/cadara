@@ -1,7 +1,7 @@
 # Builds the baseline project `joint-conflict` with the debug driver (docs/debug-driver.md,
 # Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/joint-conflict \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/joint-conflict \
 #     crates/cadara/tests/data/baselines/build/joint-conflict.txt
 #
 # which writes `/tmp/joint-conflict/joint-conflict.cadara`. In it two walls and a shelf

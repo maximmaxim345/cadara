@@ -159,7 +159,7 @@ github=$ci/release-github.sh
 packages() {
     local name
     mkdir -p "$1"
-    for name in cadara-0.2.0-macos-arm64.zip cadara-0.2.0-windows-x64.zip cadara-0.2.0-linux-x86_64.tar.gz cadara-0.2.0-web.zip cadara-0.2.0-licenses.zip; do
+    for name in hinagata-0.2.0-macos-arm64.zip hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip; do
         printf '%s %s\n' "$name" "$2" > "$1/$name"
         (cd "$1" && if command -v sha256sum > /dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi) > "$1/$name.sha256"
     done
@@ -185,8 +185,8 @@ add_run() {
     change "state['runs'].append({'name': '$1', 'run_number': $2, 'run_attempt': $3, 'status': 'completed', 'conclusion': '$4', 'head_sha': '$5', 'event': 'push'})"
 }
 publish() { "$github" publish 0.2.0 "${2:-$built}" "$scratch/notes.md" "$scratch/$1"; }
-all_six="['SHA256SUMS:uploaded', 'cadara-0.2.0-licenses.zip:uploaded', 'cadara-0.2.0-linux-x86_64.tar.gz:uploaded', 'cadara-0.2.0-macos-arm64.zip:uploaded', 'cadara-0.2.0-web.zip:uploaded', 'cadara-0.2.0-windows-x64.zip:uploaded']"
-no_sums="['cadara-0.2.0-licenses.zip:uploaded', 'cadara-0.2.0-linux-x86_64.tar.gz:uploaded', 'cadara-0.2.0-macos-arm64.zip:uploaded', 'cadara-0.2.0-web.zip:uploaded', 'cadara-0.2.0-windows-x64.zip:uploaded']"
+all_six="['SHA256SUMS:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.zip:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+no_sums="['hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.zip:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
 
 state
 expect "last gives nothing when no release exists" "$github" last
@@ -227,17 +227,17 @@ holds "a dry run writes nothing" test ! -s "$FAKE_GH_LOG"
 state
 add_release v0.2.0 draft pre someone
 refuse "the rehearsed failed upload stops after one asset" "Rehearsal: stopping after 1 uploads" env RELEASE_FAIL_AFTER=1 "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
-holds "the draft holds one asset and no SHA256SUMS" test "$(ours)" = "['cadara-0.2.0-licenses.zip:uploaded']"
+holds "the draft holds one asset and no SHA256SUMS" test "$(ours)" = "['hinagata-0.2.0-licenses.zip:uploaded']"
 expect "a second attempt of the same run completes the draft" publish dist1
-holds "the second attempt keeps the uploaded asset" grep -q "Kept cadara-0.2.0-licenses.zip" "$scratch/out"
+holds "the second attempt keeps the uploaded asset" grep -q "Kept hinagata-0.2.0-licenses.zip" "$scratch/out"
 holds "the draft holds everything" test "$(ours)" = "$all_six"
 holds "a person's pre-release draft stays untouched" test "$(query "[(r['body'], len(r['assets'])) for r in state['releases'] if r['author']['login'] == 'someone']")" = "[('kept', 0)]"
 holds "there is still one draft of this workflow" test "$(query "len(state['releases'])")" = 2
 
 state
-refuse "an upload that breaks off fails the run" "broke off" env FAKE_GH_FAIL_UPLOAD=cadara-0.2.0-web.zip "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "an upload that breaks off fails the run" "broke off" env FAKE_GH_FAIL_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
 expect "the next attempt replaces the broken asset" publish dist1
-holds "the broken asset was deleted" grep -q "delete asset cadara-0.2.0-web.zip" "$FAKE_GH_LOG"
+holds "the broken asset was deleted" grep -q "delete asset hinagata-0.2.0-web.zip" "$FAKE_GH_LOG"
 holds "the draft holds everything after the broken upload" test "$(ours)" = "$all_six"
 
 dry_log=$(mktemp)
@@ -246,14 +246,14 @@ expect "a dry run on a finished draft passes" env RELEASE_DRY_RUN=1 FAKE_GH_LOG=
 holds "a dry run on a finished draft changes nothing" cmp -s "$FAKE_GH_STATE" "$scratch/before.json"
 rm -f "$dry_log"
 
-rm "$scratch/dist2/cadara-0.2.0-licenses.zip" "$scratch/dist2/cadara-0.2.0-licenses.zip.sha256"
+rm "$scratch/dist2/hinagata-0.2.0-licenses.zip" "$scratch/dist2/hinagata-0.2.0-licenses.zip.sha256"
 : > "$FAKE_GH_LOG"
 expect "a second run with new packages replaces them all" publish dist2
 holds "SHA256SUMS goes before anything else changes" test "$(head -n 1 "$FAKE_GH_LOG")" = "delete asset SHA256SUMS"
 holds "SHA256SUMS comes last" test "$(tail -n 1 "$FAKE_GH_LOG")" = "upload SHA256SUMS"
 holds "the second run makes no other release" test "$(query "len(state['releases'])")" = 1
 holds "the second run leaves the tag" test "$(query "state['refs']")" = "{'refs/tags/v0.2.0': '$built'}"
-holds "the asset the second run did not build is deleted" grep -q "delete asset cadara-0.2.0-licenses.zip" "$FAKE_GH_LOG"
+holds "the asset the second run did not build is deleted" grep -q "delete asset hinagata-0.2.0-licenses.zip" "$FAKE_GH_LOG"
 holds "the second run uploads 4 packages and SHA256SUMS" test "$(grep -c '^upload ' "$FAKE_GH_LOG")" = 5
 
 : > "$FAKE_GH_LOG"
@@ -265,7 +265,7 @@ change "state['releases'][0].update(draft=False, prerelease=False)"
 refuse "refuses a published release" "already published" publish dist2
 
 state
-refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_GH_CORRUPT_UPLOAD=cadara-0.2.0-web.zip "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_GH_CORRUPT_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
 holds "and leaves the draft without SHA256SUMS" test "$(ours)" = "$no_sums"
 expect "the next attempt replaces the corrupted asset" publish dist1
 holds "the draft holds everything after the corrupted upload" test "$(ours)" = "$all_six"
@@ -282,7 +282,7 @@ refuse "refuses an annotated tag at another commit" "never moves a tag" publish 
 
 state
 packages "$scratch/dist3" "third build"
-echo tampered >> "$scratch/dist3/cadara-0.2.0-web.zip"
+echo tampered >> "$scratch/dist3/hinagata-0.2.0-web.zip"
 refuse "refuses a package that does not match its .sha256" "does not match" publish dist3
 holds "a refused package writes nothing" test ! -s "$FAKE_GH_LOG"
 
@@ -303,7 +303,7 @@ for dll in $FAKE_IMPORTS; do printf '    %s\r\n' "$dll"; done
 printf '\r\n  Summary\r\n'
 DUMPBIN
 chmod +x "$scratch/dumpbin"
-imports() { FAKE_IMPORTS=$1 RELEASE_DUMPBIN=$scratch/dumpbin "$ci/release-package.sh" runtime cadara.exe; }
+imports() { FAKE_IMPORTS=$1 RELEASE_DUMPBIN=$scratch/dumpbin "$ci/release-package.sh" runtime hinagata.exe; }
 expect "passes an app that imports only system DLLs" imports "KERNEL32.dll USER32.dll ntdll.dll api-ms-win-core-synch-l1-2-0.dll"
 refuse "refuses an app that imports VCRUNTIME140.dll" "imports VCRUNTIME140.dll" imports "KERNEL32.dll VCRUNTIME140.dll"
 refuse "refuses an app that imports MSVCP140_2.dll" "imports MSVCP140_2.dll" imports "KERNEL32.dll MSVCP140_2.dll"

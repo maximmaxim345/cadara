@@ -1,7 +1,7 @@
 # Builds the baseline project `drawing` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/drawing \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/drawing \
 #     crates/cadara/tests/data/baselines/build/drawing.txt
 #
 # which writes `/tmp/drawing/drawing.cadara`. In it a plate of 80 x 50 x 8 mm with four holes,

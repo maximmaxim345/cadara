@@ -32,9 +32,9 @@ workflow:
    versions and the five runs above. A failed lookup stops the run.
 2. Writes the license notices once (`ci/release-notices.sh`), including
    the Rust crates of the desktop assistant helper.
-3. Builds the app and `cadara-mcp` on macOS arm64, Windows x64 and Linux
+3. Builds the app and `hinagata-mcp` on macOS arm64, Windows x64 and Linux
    x86_64 from that commit, packs both with the notices (`ci/release-package.sh`: a zipped
-   ad hoc signed `cadara.app`, a zip and a tarball) and starts the packed app.
+   ad hoc signed `Hinagata.app`, a zip and a tarball) and starts the packed app.
    The helper sits beside the executable, inside `Contents/MacOS` on macOS,
    where it is signed before the bundle. Windows checks both executables for
    runtime imports. See [setting up an assistant](specs/mcp.md).
@@ -52,7 +52,7 @@ change on GitHub.
 
 The Windows app links the C and C++ runtime of MSVC in, the UCRT included
 (`.cargo/config.toml`), so it needs no Visual C++ Redistributable and runs
-on Windows 10 or later, x64. "Release Builds" fails when `cadara.exe`
+on Windows 10 or later, x64. "Release Builds" fails when `hinagata.exe`
 imports a DLL of that runtime (`VCRUNTIME*`, `MSVCP*`, `CONCRT*`,
 `ucrtbase.dll`, `api-ms-win-crt-*`). Other API sets such as
 `api-ms-win-core-synch-l1-2-0.dll` (`WaitOnAddress`, which Rust's standard

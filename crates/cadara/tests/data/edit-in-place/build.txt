@@ -1,6 +1,6 @@
 # Builds the project of `Pair` with the debug driver (docs/debug-driver.md, Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/pair crates/cadara/tests/data/edit-in-place/build.txt
+#   cargo make shots run --app target/debug/hinagata --out /tmp/pair crates/cadara/tests/data/edit-in-place/build.txt
 #
 # then copy `/tmp/pair/driver/projects/New project/project.log` to `Pair/project.log`. It makes
 # the Part `Untitled 1`, a plate of 80 x 50 mm with two holes extruded by its parameter

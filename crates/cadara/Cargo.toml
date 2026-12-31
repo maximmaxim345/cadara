@@ -161,6 +161,10 @@ web-sys = { workspace = true, features = [
 drawing-module.workspace = true
 render-setup.workspace = true
 
+[[bin]]
+name = "hinagata"
+path = "src/main.rs"
+
 [lib]
 crate-type = ["cdylib", "rlib"]
 name = "cadara_lib"

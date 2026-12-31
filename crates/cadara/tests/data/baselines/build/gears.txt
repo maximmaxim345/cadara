@@ -1,7 +1,7 @@
 # Builds the baseline project `gears` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/gears \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/gears \
 #     crates/cadara/tests/data/baselines/build/gears.txt
 #
 # which writes `/tmp/gears/gears.cadara`. In it a part with four gears, one on every kind of

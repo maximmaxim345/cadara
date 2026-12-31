@@ -1,7 +1,7 @@
 # Builds the baseline project `door-on-two-hinges` with the debug driver (docs/debug-
 # driver.md, Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/door-on-two-hinges \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/door-on-two-hinges \
 #     crates/cadara/tests/data/baselines/build/door-on-two-hinges.txt
 #
 # which writes `/tmp/door-on-two-hinges/door-on-two-hinges.cadara`. In it a door turns on a

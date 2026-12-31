@@ -4,7 +4,7 @@ assistants-title = Assistants (MCP)
 # $count (number): the number of live connections, for example 2.
 assistants-count = MCP · { $count }
 # Hint in the desktop connection box before the user turns it on.
-assistants-setup = Open a project here. Set your assistant’s local MCP command to the cadara-mcp executable, turn on connections and restart the assistant’s connection.
+assistants-setup = Open a project here. Set your assistant’s local MCP command to the hinagata-mcp executable, turn on connections and restart the assistant’s connection.
 # Hint in the connection box about matching the short label shown by the assistant.
 assistants-match = Ask your assistant to call status. Match its label here before sharing a project.
 # Notice about sharing an assistant connection.

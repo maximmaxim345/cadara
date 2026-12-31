@@ -1,7 +1,7 @@
 # Builds the baseline project `slider-crank` with the debug driver (docs/debug-driver.md,
 # Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/slider-crank \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/slider-crank \
 #     crates/cadara/tests/data/baselines/build/slider-crank.txt
 #
 # which writes `/tmp/slider-crank/slider-crank.cadara`. In it a crank turns on a base and a

@@ -75,21 +75,21 @@ jobs:
         run: |
           cargo build --release --locked -p cadara --features debug-driver
           mkdir -p "$RUNNER_TEMP/bin"
-          cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara-driver${{ matrix.exe }}"
+          cp "target/release/hinagata${{ matrix.exe }}" "$RUNNER_TEMP/bin/hinagata-driver${{ matrix.exe }}"
       - name: Build the app and assistant helper that ship
         id: ship
         shell: bash
         run: |
           cargo build --release --locked -p cadara -p desktop-mcp
           mkdir -p "$RUNNER_TEMP/bin"
-          cp "target/release/cadara${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}"
-          cp "target/release/cadara-mcp${{ matrix.exe }}" "$RUNNER_TEMP/bin/cadara-mcp${{ matrix.exe }}"
+          cp "target/release/hinagata${{ matrix.exe }}" "$RUNNER_TEMP/bin/hinagata${{ matrix.exe }}"
+          cp "target/release/hinagata-mcp${{ matrix.exe }}" "$RUNNER_TEMP/bin/hinagata-mcp${{ matrix.exe }}"
       - name: Check that neither executable imports a C or C++ runtime DLL
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          ci/release-package.sh runtime "$RUNNER_TEMP/bin/cadara.exe"
-          ci/release-package.sh runtime "$RUNNER_TEMP/bin/cadara-mcp.exe"
+          ci/release-package.sh runtime "$RUNNER_TEMP/bin/hinagata.exe"
+          ci/release-package.sh runtime "$RUNNER_TEMP/bin/hinagata-mcp.exe"
       - name: Run the baselines in release
         if: inputs.version == ''
         shell: bash
@@ -99,11 +99,11 @@ jobs:
       - name: Drive the app with the debug driver
         if: ${{ !cancelled() && steps.driver.outcome == 'success' }}
         shell: bash
-        run: ${{ matrix.display }} ci/release-smoke.sh driver "$RUNNER_TEMP/bin/cadara-driver${{ matrix.exe }}" "$RUNNER_TEMP/driver"
+        run: ${{ matrix.display }} ci/release-smoke.sh driver "$RUNNER_TEMP/bin/hinagata-driver${{ matrix.exe }}" "$RUNNER_TEMP/driver"
       - name: Start the app that ships
         if: ${{ !cancelled() && steps.ship.outcome == 'success' && inputs.version == '' }}
         shell: bash
-        run: ${{ matrix.display }} ci/release-smoke.sh start "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}" "$RUNNER_TEMP/start"
+        run: ${{ matrix.display }} ci/release-smoke.sh start "$RUNNER_TEMP/bin/hinagata${{ matrix.exe }}" "$RUNNER_TEMP/start"
       - name: Download the license notices
         if: inputs.version != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -116,7 +116,7 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
-        run: ci/release-package.sh native "$VERSION" "$RUNNER_TEMP/bin/cadara${{ matrix.exe }}" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
+        run: ci/release-package.sh native "$VERSION" "$RUNNER_TEMP/bin/hinagata${{ matrix.exe }}" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
       - name: Start the app from the package
         if: inputs.version != ''
         shell: bash
@@ -124,7 +124,7 @@ jobs:
           ARCHIVE: ${{ steps.package.outputs.archive }}
         run: |
           bin=$(ci/release-package.sh unpack "$ARCHIVE" "$RUNNER_TEMP/unpacked")
-          test -x "$(dirname "$bin")/cadara-mcp${{ matrix.exe }}"
+          test -x "$(dirname "$bin")/hinagata-mcp${{ matrix.exe }}"
           ${{ matrix.display }} ci/release-smoke.sh start "$bin" "$RUNNER_TEMP/start"
       - name: Upload the screenshot and logs
         if: always()

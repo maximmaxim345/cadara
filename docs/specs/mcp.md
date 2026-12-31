@@ -6,11 +6,11 @@ connection gets its own choice of project and access.
 
 ## Set up a connection
 
-1. Use the desktop app and the `cadara-mcp` helper from the same build.
+1. Use the desktop app and the `hinagata-mcp` helper from the same build.
    In a desktop download the helper is beside the app executable. Point
    your client to the installed location. For example, on macOS use
-   `/Applications/cadara.app/Contents/MacOS/cadara-mcp`. On Windows use
-   `cadara-mcp.exe` in the extracted folder and on Linux use `cadara-mcp`
+   `/Applications/Hinagata.app/Contents/MacOS/hinagata-mcp`. On Windows use
+   `hinagata-mcp.exe` in the extracted folder and on Linux use `hinagata-mcp`
    in the extracted folder.
    From source, follow the [build instructions](../../README.md) and run
    `cargo build --release -p cadara -p desktop-mcp`. Both executables are in
@@ -27,8 +27,8 @@ connection gets its own choice of project and access.
    ```json
    {
      "mcpServers": {
-       "cadara": {
-         "command": "/absolute/path/to/cadara-mcp",
+       "hinagata": {
+         "command": "/absolute/path/to/hinagata-mcp",
          "args": []
        }
      }

@@ -1,7 +1,7 @@
 # Builds the baseline project `thread` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/thread \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/thread \
 #     crates/cadara/tests/data/baselines/build/thread.txt
 #
 # which writes `/tmp/thread/thread.cadara`. In it an M10 screw 18 mm long under its head, an M10

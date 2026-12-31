@@ -4,7 +4,7 @@
 # another (docs/debug-driver.md, Picture comparison):
 #
 #   cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
-#   cargo make shots run --app target/debug/cadara --projects /tmp/shots/models/driver/projects --out /tmp/shots/tip crates/shots/scripts/drawing-states.txt
+#   cargo make shots run --app target/debug/hinagata --projects /tmp/shots/models/driver/projects --out /tmp/shots/tip crates/shots/scripts/drawing-states.txt
 #
 # Blank lines end a command file, so the lines between two blank lines
 # reach the app at once. `{out}` is the folder of the run.

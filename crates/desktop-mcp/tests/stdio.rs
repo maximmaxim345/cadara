@@ -25,7 +25,7 @@ struct Client {
 
 impl Client {
     fn new(dir: &std::path::Path, inline: bool) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_cadara-mcp"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_hinagata-mcp"))
             .env("CADARA_MCP_DIR", dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

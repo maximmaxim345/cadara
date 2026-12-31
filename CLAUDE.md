@@ -76,7 +76,7 @@ atomically (write a temp file, then `mv` it onto the command path).
 S=/tmp/cadara-debug
 mkdir -p "$S/projects"
 cargo build -p cadara
-CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/cadara &
+CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/hinagata &
 sleep 4
 printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6

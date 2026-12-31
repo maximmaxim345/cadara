@@ -31,7 +31,7 @@ native() {
     cargo about generate --workspace --fail "${about[@]}" about.hbs -o "$out/THIRD-PARTY-LICENSES.html"
     grep -q '>rmcp ' "$out/THIRD-PARTY-LICENSES.html" || { echo "Missing the assistant SDK notice." >&2; exit 1; }
     cat > "$out/NOTICE.txt" << EOF
-cadara $version
+Hinagata $version
 
 This program is free software under the GNU Affero General Public License version 3, see LICENSE.
 Its source code is at $repository/tree/v$version.
@@ -44,7 +44,7 @@ version 1.0, see the folder OpenCASCADE.
 It contains the fonts Source Serif 4, Fira Sans, Allerta Stencil, Share Tech Mono and a subset
 of DejaVu Sans, whose licenses are in the folder fonts.
 
-Desktop packages include the cadara-mcp assistant helper under the same license as cadara.
+Desktop packages include the hinagata-mcp assistant helper under the same license as Hinagata.
 THIRD-PARTY-LICENSES.html lists the Rust crates of the app and the helper, including the
 rmcp SDK, and their licenses.
 EOF
