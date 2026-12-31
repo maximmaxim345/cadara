@@ -312,7 +312,7 @@ pub(super) fn wall_names(
     let names = names(step, index, hole, prism, frame, center, direction);
     for (name, live) in names.entries() {
         if matches!(name.tag, NameTag::HoleWall { .. }) {
-            for live in live {
+            for live in live.iter() {
                 walls.insert(TopoName::clone(name), live.shape.clone());
             }
         }

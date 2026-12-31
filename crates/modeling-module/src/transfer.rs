@@ -714,7 +714,7 @@ impl Model {
                         && live.len() == own_live.len()
                         && live
                             .iter()
-                            .zip(own_live)
+                            .zip(own_live.iter())
                             .all(|((_, fingerprint), own)| *fingerprint == own.fingerprint)
                 })
     }
