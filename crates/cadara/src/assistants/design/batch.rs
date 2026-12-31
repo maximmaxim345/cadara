@@ -4,6 +4,7 @@ use super::{
     document, edit, extrusion, inspect, problem, Answer, AssemblyModule, DrawingModule, Error,
     ModelingModule,
 };
+use design_tools::commands::Exposure;
 use design_tools::dependencies::{self, DependencyError};
 use desktop_mcp::policy::{Operation, StepTarget};
 use model_cache::ModelCache;
@@ -19,6 +20,12 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use texts::untranslated;
+
+/// Who may use the command of `op`. The authority asks here, where its tests
+/// can reserve one.
+pub const fn exposure(op: &Operation) -> Exposure {
+    op.exposure()
+}
 
 pub fn expected(
     view: &ProjectView,

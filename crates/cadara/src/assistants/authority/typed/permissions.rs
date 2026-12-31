@@ -7,7 +7,6 @@ use super::{
 mod assembly;
 #[path = "permissions/effects.rs"]
 mod effects;
-pub(super) use effects::reserved;
 #[path = "explosions.rs"]
 mod explosions;
 pub(super) use explosions::check_final;
@@ -23,6 +22,7 @@ pub(super) use receipts::check_replacements;
 #[path = "views.rs"]
 mod views;
 use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
+use effects::Declared;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -225,17 +225,19 @@ fn matches_parameter(
             .all(|(tx, change)| change.transaction::<ModelingModule>() == Some((primary, tx)))
 }
 
-/// What a declaration cannot say about a group that keeps to it. A new command
-/// has to be named here with the check it needs.
+/// What a declaration cannot say about a group that keeps to it, which only
+/// [`effects::declared`] hands out. A new command has to be named here with the
+/// check it needs.
 fn proven(
     view: &ProjectView,
     cache: &ModelCache,
     (document, primary): (DocumentId, project::DataId),
     op: &Operation,
     seed: Uuid,
-    group: &[Change],
+    group: &Declared,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> bool {
+    let group = group.changes();
     match op {
         Operation::AssemblyEdit { edit, .. } => assembly::matches(view, edit, seed, group),
         Operation::SketchEdit { .. } => {
@@ -319,15 +321,13 @@ pub(super) fn check_group(
     else {
         return Err(Error::Invalid);
     };
-    if let Some(reason) = reserved(op.exposure()) {
-        return Err(Error::Design(reason.into()));
-    }
     let document = DocumentId::from_uuid(*document);
     let primary = view.open_document(document).ok_or(Error::Stale)?.primary();
-    if !allowed(group)
-        || !effects::declared(view, op, seed, group)
-        || !proven(view, cache, (document, primary), op, seed, group, keys)
-    {
+    if !allowed(group) {
+        return Err(Error::Denied);
+    }
+    let declared = effects::declared(view, op, seed, group).ok_or(Error::Denied)?;
+    if !proven(view, cache, (document, primary), op, seed, &declared, keys) {
         return Err(Error::Denied);
     }
     if view.open_data_by_id::<ModelingModule>(primary).is_some() {

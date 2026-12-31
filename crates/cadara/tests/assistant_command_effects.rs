@@ -24,7 +24,6 @@ use design::{
     batch,
     inspection::{GeometryKey, Inspection, Kind, Source},
 };
-use design_tools::commands::Exposure;
 use desktop_mcp::policy::{
     assembly_edit, drawing_edit, part_edit, sketch_edit, Operation, Selection, SelectionKind,
 };
@@ -90,8 +89,9 @@ impl Bench {
         self.push(plan.clone());
         // What it added is there now, so its IDs are no longer free.
         if plan.iter().any(smuggle::creates) {
-            let taken = host::declared(&self.view(), &op, seed, &plan);
-            assert!(!taken, "{op:?} creates what is already there");
+            let view = self.view();
+            let again = host::declared(&view, &op, seed, &plan);
+            assert!(again.is_none(), "{op:?} creates what is already there");
         }
         seed
     }
@@ -204,13 +204,4 @@ fn a_drawing_command_writes_no_more_than_it_declares() {
     let bench = drawing::run();
     let names = drawing_edit::Action::ALL.iter().map(|a| a.name());
     bench.finish("drawing_edit", names, drawing::SMUGGLED);
-}
-
-#[test]
-fn a_reserved_command_is_refused_with_its_reason() {
-    assert_eq!(host::reserved(Exposure::Open), None);
-    assert_eq!(
-        host::reserved(Exposure::Reserved("Only the dialog asks for it.")),
-        Some("Only the dialog asks for it.")
-    );
 }

@@ -33,6 +33,7 @@ pub const SMUGGLED: &[&str] = &[
     "a write to no document",
     "a transaction of another module",
     "a repeated create",
+    "a repeated edit",
     "another new step",
     "another deleted step",
     "another renamed step",
@@ -61,6 +62,7 @@ pub const SMUGGLED: &[&str] = &[
     "another new sketch",
     "a formula of another sketch",
     "copies of another sketch",
+    "copies of a missing sketch",
     // What the command says itself.
     "another name",
     "another ID for the new step",
@@ -256,6 +258,13 @@ pub fn extras(
         (
             "the plane of another sketch",
             draw(SketchChange::SetBase(SketchPlane::World(Plane::XZ))),
+        ),
+        (
+            "copies of a missing sketch",
+            Tx::Edit {
+                step_id: new,
+                change: ModelingChange::Sketch(SketchChange::SettleCopies),
+            },
         ),
         (
             "a formula of another sketch",

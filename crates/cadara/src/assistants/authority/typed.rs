@@ -13,6 +13,7 @@ pub(super) use permissions::{allowed, allowed_steps};
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
+use design_tools::commands::Exposure;
 use desktop_mcp::policy::Operation;
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
@@ -111,7 +112,7 @@ pub(super) fn apply(
 ) -> Result<Value, Error> {
     // Schema and discovery leave these out. A caller can still name one.
     for (index, op) in operations.iter().enumerate() {
-        if let Some(reason) = permissions::reserved(op.exposure()) {
+        if let Exposure::Reserved(reason) = batch::exposure(op) {
             return Err(Error::Design(reason.into()).at(index));
         }
     }

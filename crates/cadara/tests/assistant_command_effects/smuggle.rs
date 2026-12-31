@@ -1,6 +1,7 @@
 //! Puts writes a command does not declare into its own group.
 use super::{assembly, drawing, host, part, Change, DataId, Operation, ProjectView, Uuid};
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
+use design_tools::effects::{self, Action, Allowed, State};
 use drawing_module::DrawingModule;
 use modeling_module::{
     expression::{LengthUnit, Units},
@@ -28,12 +29,15 @@ pub fn judge(
     seed: Uuid,
     group: &[Change],
 ) -> Vec<&'static str> {
-    let declared = |group: &[Change]| host::declared(view, op, seed, group);
-    assert!(declared(group), "the plan of {op:?} is refused: {group:?}");
+    let declared = |group: &[Change]| host::declared(view, op, seed, group).is_some();
+    let plan = host::declared(view, op, seed, group);
+    let plan = plan.unwrap_or_else(|| panic!("the plan of {op:?} is refused: {group:?}"));
+    assert!(std::ptr::eq(plan.changes(), group));
     assert!(!declared(&[]), "{op:?} may do nothing");
     let data = group[0].transaction_target();
     let named = Named(format!("{op:?}"));
     let mut extras = elsewhere(view, data, group);
+    extras.extend(repeated(view, op, seed, data, group));
     let tampered = match op {
         Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
             extras.extend(part::extras(view, data, op, &named, seed));
@@ -59,7 +63,7 @@ pub fn judge(
         assert!(!declared(&before), "{op:?} lets {what} go first: {extra:?}");
         // Alone, what is repeated here can be the plan itself.
         assert!(
-            what == "a repeated create" || !declared(&[extra]),
+            matches!(what, "a repeated create" | "a repeated edit") || !declared(&[extra]),
             "{op:?} lets {what} stand alone"
         );
         tried.push(what);
@@ -137,6 +141,33 @@ fn elsewhere(view: &ProjectView, data: DataId, group: &[Change]) -> Vec<Extra> {
     // Adding the same thing twice would replace or double it.
     let created = group.iter().filter(|change| creates(change));
     extras.extend(created.map(|change| ("a repeated create", change.clone())));
+    extras
+}
+
+/// What the command declares once, a second time.
+fn repeated(
+    view: &ProjectView,
+    op: &Operation,
+    seed: Uuid,
+    data: DataId,
+    group: &[Change],
+) -> Vec<Extra> {
+    let effects = effects::of(view, op, seed).unwrap();
+    let mut state = State::open(view, data).unwrap();
+    let mut extras = Vec::new();
+    for change in group {
+        let write = state.read(change).unwrap();
+        state.apply(change);
+        let about = |a: &&Allowed| {
+            a.action == write.action && a.item == write.item && a.within == write.within
+        };
+        let covering: Vec<_> = effects.allowed.iter().filter(about).collect();
+        // A second create is refused for its taken ID alone.
+        let once = matches!(covering[..], [only] if only.most == Some(1));
+        if once && write.action != Action::Create {
+            extras.push(("a repeated edit", change.clone()));
+        }
+    }
     extras
 }
 

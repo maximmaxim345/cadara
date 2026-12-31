@@ -19,6 +19,7 @@ pub const SMUGGLED: &[&str] = &[
     "a write to no document",
     "a transaction of another module",
     "a repeated create",
+    "a repeated edit",
     "a new sheet",
     "a deleted sheet",
     "a renamed sheet",

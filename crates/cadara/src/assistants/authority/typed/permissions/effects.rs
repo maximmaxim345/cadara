@@ -2,18 +2,19 @@
 //! command declares. The planner has no say in the declaration, and what
 //! nothing declares is refused, also when it is new to this file.
 use design_tools::{
-    commands::{Exposure, Operation},
+    commands::Operation,
     effects::{self, Action, Allowed, State, Target, Write},
 };
 use project::{Change, DocumentId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// The reason a command is kept for the windows of the app, if it is.
-pub const fn reserved(exposure: Exposure) -> Option<&'static str> {
-    match exposure {
-        Exposure::Open => None,
-        Exposure::Reserved(reason) => Some(reason),
+/// A group of which every write is declared. Only [`declared`] makes one.
+pub struct Declared<'a>(&'a [Change]);
+
+impl Declared<'_> {
+    pub const fn changes(&self) -> &[Change] {
+        self.0
     }
 }
 
@@ -65,24 +66,25 @@ impl Ids {
     }
 }
 
-/// Whether `group` writes only what `op` declares, in the primary data of its
-/// document. Order and content beyond the declared values are for the checks
-/// that plan again.
-pub fn declared(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]) -> bool {
-    let Some(effects) = effects::of(view, op, seed) else {
-        return false;
-    };
+/// Hands `group` on when it writes only what `op` declares, in the primary data
+/// of its document. Order and content beyond the declared values are for the
+/// checks that plan again.
+pub fn declared<'a>(
+    view: &ProjectView,
+    op: &Operation,
+    seed: Uuid,
+    group: &'a [Change],
+) -> Option<Declared<'a>> {
+    let effects = effects::of(view, op, seed)?;
     if view.owner_of(effects.data) != Some(DocumentId::from_uuid(effects.document))
         || view.module_of(effects.data) != Some(effects.module)
     {
-        return false;
+        return None;
     }
-    let Some(state) = State::open(view, effects.data) else {
-        return false;
-    };
+    let state = State::open(view, effects.data)?;
     let mut ids = Ids::new(state, seed, group.len());
     let mut used = vec![0; effects.allowed.len()];
-    !group.is_empty()
+    let covered = !group.is_empty()
         && group.iter().all(|change| {
             if !matches!(change, Change::Transaction { id, .. } if *id == effects.data)
                 || change.module() != Some(effects.module)
@@ -101,8 +103,7 @@ pub fn declared(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]
                 .iter()
                 .zip(&mut used)
                 .find(|(allowed, used)| {
-                    allowed.most.is_none_or(|most| **used < most)
-                        && ids.covers(allowed, &write)
+                    allowed.most.is_none_or(|most| **used < most) && ids.covers(allowed, &write)
                 });
             let (true, Some((_, used))) = (known, covering) else {
                 return false;
@@ -113,5 +114,6 @@ pub fn declared(view: &ProjectView, op: &Operation, seed: Uuid, group: &[Change]
             }
             ids.now.apply(change);
             true
-        })
+        });
+    covered.then_some(Declared(group))
 }

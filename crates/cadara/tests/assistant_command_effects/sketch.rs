@@ -16,6 +16,8 @@ use modeling_module::{
 };
 
 pub const SMUGGLED: &[&str] = &[
+    "a repeated edit",
+    "a missing point",
     "a new point",
     "a new curve",
     "a new relation",
@@ -49,6 +51,13 @@ pub fn extras(part: &PersistentData, edit: &Edit, named: &Named) -> Vec<(&'stati
     };
     let new = Uuid::new_v4();
     let mut changes = vec![
+        (
+            "a missing point",
+            S::MovePoint {
+                id: new,
+                pos: Point2D::new(1., 2.),
+            },
+        ),
         (
             "a new point",
             S::AddPoint {

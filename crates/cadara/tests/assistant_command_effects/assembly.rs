@@ -32,6 +32,8 @@ pub const SMUGGLED: &[&str] = &[
     "a write to no document",
     "a transaction of another module",
     "a repeated create",
+    "a repeated edit",
+    "a missing part",
     "another new part",
     "another deleted part",
     "another renamed part",
@@ -85,6 +87,13 @@ pub fn extras(view: &ProjectView, data: DataId, edit: &Edit, named: &Named) -> V
     let mut placed = post.clone();
     placed.id = new;
     let mut extras = vec![
+        (
+            "a missing part",
+            Tx::EditInstance {
+                id: new,
+                change: InstanceChange::SetPlacement(post.placement),
+            },
+        ),
         ("another new part", Tx::AddInstance(placed)),
         ("another deleted part", Tx::RemoveInstance(POST)),
         (

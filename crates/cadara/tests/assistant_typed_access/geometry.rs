@@ -54,6 +54,12 @@ fn a_part_pick_is_bound_to_the_issuing_grant_document_and_revision() {
     for edit in [&fillet, &chamfer, &shell] {
         w.batch(doc.uuid(), &json!([edit]), true, Uuid::new_v4())
             .unwrap();
+        let mut resized = edit.clone();
+        resized["as"] = json!("tamper_feature");
+        assert_eq!(
+            w.batch(doc.uuid(), &json!([resized]), false, Uuid::new_v4()),
+            Err(Error::Denied.at(0))
+        );
     }
     assert_eq!(
         w.batch(doc.uuid(), &json!([fillet, chamfer]), false, Uuid::new_v4()),
