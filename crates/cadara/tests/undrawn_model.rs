@@ -87,3 +87,36 @@ fn a_notice_says_that_the_new_model_is_still_drawn() {
     shell.land_meshes();
     assert_eq!(notice(&shell), None, "the new model is drawn");
 }
+
+#[test]
+fn the_pointer_on_the_notice_of_a_model_still_drawn_asks_for_no_frames() {
+    let mut shell = filleted(2);
+    shell.hold_meshes();
+    shell.driver_msg("value:3");
+    shell.settle_undrawn();
+    std::thread::sleep(Duration::from_millis(300));
+    let text = shell
+        .texts()
+        .into_iter()
+        .find(|text| text.starts_with("Drawing the new model"))
+        .expect("the notice shows");
+    let at = shell.text_bounds(&text).expect("it shows").center();
+    let point = |shell: &mut ShellHarness, position| {
+        shell.page_event(&iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+            position,
+        }));
+        shell.redraw()
+    };
+    assert!(point(&mut shell, at) > 0, "the pointer came onto it");
+    shell.redraw();
+    for _ in 0..5 {
+        assert_eq!(shell.redraw(), 0);
+    }
+
+    // A notice that goes with the work under the pointer keeps no later one.
+    shell.land_meshes();
+    point(&mut shell, iced::Point::new(900.0, 420.0));
+    shell.show_notice("Nothing to undo");
+    shell.pass_notice_time();
+    assert_eq!(shell.notice(), None);
+}

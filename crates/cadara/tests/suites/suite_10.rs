@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../calm_interface.rs"]
+mod calm_interface;
 #[path = "../drawn_contrast.rs"]
 mod drawn_contrast;
 #[path = "../interface_size.rs"]

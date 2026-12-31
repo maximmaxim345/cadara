@@ -2,7 +2,7 @@
 //! notice that names what was just done there (`docs/specs/projects.md`, Undo on the page).
 
 use crate::explorer::Item;
-use crate::home::{HomeMessage, HomeView};
+use crate::home::{ActiveTab, HomeMessage, HomeView};
 use crate::{App, Message};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::AssemblyModule;
@@ -31,7 +31,7 @@ pub struct PageNotice {
     /// The project whose page shows it.
     path: PathBuf,
     text: String,
-    until: Instant,
+    pub(crate) until: Instant,
     button: Option<StepButton>,
 }
 
@@ -182,6 +182,11 @@ impl App {
             .notice
             .as_ref()
             .filter(|notice| self.home_view.project_path() == Some(notice.path.as_path()))
+    }
+
+    /// Whether the page on screen shows its notice.
+    pub(crate) fn shows_page_notice(&self) -> bool {
+        self.active_tab == ActiveTab::Projects && self.shown_page_notice().is_some()
     }
 
     /// The notice of the page on screen.

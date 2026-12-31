@@ -114,6 +114,8 @@ struct App {
     drag_rest: iced::time::Duration,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
     shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
+    /// The pointer or the ring is on a notice, which stays as long.
+    notice_rested_on: bool,
     /// The export that goes on without its dialog.
     export: export_notice::ExportState,
     /// Measured height of the title box, to open its menu below it.
@@ -265,6 +267,8 @@ enum Message {
     /// Stops reading a STEP file, which is then not imported.
     StopStepRead(uuid::Uuid),
     BuildAgain,
+    /// The pointer or the ring came onto the notices at the bottom, or left them.
+    NoticeRestedOn(bool),
     /// Stops the export that runs without its dialog.
     StopExport,
     /// Closes the window though an export runs, or keeps it open.
@@ -419,6 +423,7 @@ impl Message {
                 | Self::ColumnResized(_)
                 | Self::ViewportChanged
                 | Self::ModelLanded
+                | Self::NoticeRestedOn(_)
                 | Self::Touched
                 | Self::Thumbnails(_)
                 | Self::Home(
@@ -492,6 +497,7 @@ impl App {
             interface_scale: 1.0,
             drag_rest: history_mode::REST,
             shell_notice: None,
+            notice_rested_on: false,
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,
@@ -647,6 +653,7 @@ impl App {
             Message::StopBuild => self.stop_build(),
             Message::StopStepRead(id) => self.stop_step_read(id),
             Message::BuildAgain => self.build_again(),
+            Message::NoticeRestedOn(rested_on) => self.rest_on_notice(rested_on),
             Message::StopExport => self.stop_export(),
             Message::AnswerClosing(close) => return self.answer_closing(close),
             #[cfg(not(target_arch = "wasm32"))]
@@ -917,12 +924,13 @@ impl App {
         }
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
-        if self.waits_on_time()
-            || self.shell_notice.is_some()
-            || self.home.notice.is_some()
-            || self.export_ended_shows()
-        {
-            subscriptions.push(time::every(time::Duration::from_millis(20)).map(|_| Message::Poll));
+        let every = if self.waits_on_time() {
+            Some(time::Duration::from_millis(20))
+        } else {
+            self.notice_poll()
+        };
+        if let Some(every) = every {
+            subscriptions.push(time::every(every).map(|_| Message::Poll));
         } else if !self.model_cache.idle()
             || workspace_kit::picked_file::working()
             || self.tab().is_some_and(|tab| tab.viewport.state.pending())

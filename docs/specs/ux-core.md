@@ -454,7 +454,7 @@ suggestion bar can never disagree with the toolbar.
   Dimension armed, else "Press D, then pick what to dimension". Sketch notices
   like this float above the suggestion bar (`Panels::notice`), so the
   dialog never moves, and a notice past six words shows longer the more
-  words it has (`history::notice_time`).
+  words it has (`history::notice_time`) and stays while the pointer is on it (6.8).
 - The sketch pattern dialog's numbers take typing the same way while no
   field has the focus (`PartWorkspace::pattern_typing_target`): a digit or a
   letter replaces the number and focuses its field, Esc puts it back, Tab moves
@@ -1532,6 +1532,16 @@ macOS, on Windows and in the browser it finds nothing yet.
   dark model it lets shine through.
 - Curves and marks in the 3D view lie on a model of any color and are not
   measured.
+
+### 6.8 Time
+
+- A notice that goes by itself (Undo, a deleted document, a finished export, a
+  sketch's hint, a step that doesn't work yet) stays while the pointer, a finger
+  held down or the ring is on it or on another notice beside it. After they
+  leave it stays 1 s at least, and its own time counts too
+  (`icara::rested_on`, `App::hold_notices`). It still goes at once when what it
+  offers is no longer possible, and nothing keeps it once its tab or page is no
+  longer on screen.
 
 ## 7. Debug driver
 

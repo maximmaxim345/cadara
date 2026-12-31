@@ -18,6 +18,13 @@ pub struct FailedStep {
     until: Instant,
 }
 
+impl FailedStep {
+    /// When the notice goes.
+    pub(crate) const fn until(&mut self) -> &mut Instant {
+        &mut self.until
+    }
+}
+
 impl PartWorkspace {
     /// Shows the notice for `step`, whose build landed with an error after its Accept.
     pub(crate) fn tell_failed(&mut self, step: Uuid, accepted: Option<HistoryMark>) {
