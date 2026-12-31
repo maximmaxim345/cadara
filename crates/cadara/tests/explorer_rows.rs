@@ -234,3 +234,55 @@ fn a_long_move_menu_scrolls_to_the_last_folder_on_a_phone() {
     let path = view.documents().next().unwrap().path().unwrap().to_string();
     assert_eq!(path, "/Shop27/Untitled 1");
 }
+
+#[test]
+fn collapsed_rows_count_only_immediate_children_in_name_order() {
+    let mut shell = project_page();
+    shell.msg("newdoc");
+    shell.change_project(|view, cb| {
+        for i in (0..100).rev() {
+            let path = format!("/Box {i:02}");
+            view.create_folder(cb, path.try_into().unwrap()).unwrap();
+        }
+        for path in [
+            "/Box 01/Plate",
+            "/Box 01/Parts/Leg",
+            "/Box 01/Parts/Foot",
+            "/Box 02/Top",
+        ] {
+            let _doc = view
+                .create_document::<modeling_module::ModelingModule>(cb, path.try_into().unwrap());
+        }
+    });
+    shell.msg("tab:0");
+    let view = shell.project_view().unwrap();
+    let folders = view.folders();
+    let mut expected = Vec::new();
+    for folder in folders
+        .iter()
+        .filter(|f| f.parent() == project::FolderPath::Root)
+    {
+        let parent = project::FolderPath::Path(folder.clone());
+        let subfolders = folders.iter().filter(|f| f.parent() == parent).count();
+        let docs = view
+            .documents()
+            .filter(|d| d.path().is_some_and(|p| p.parent() == parent))
+            .count();
+        expected.push(folder.get_name().into_owned());
+        expected.push(match subfolders + docs {
+            1 => "1 item".to_owned(),
+            count => format!("{count} items"),
+        });
+    }
+    let actual: Vec<_> = shell
+        .texts()
+        .into_iter()
+        .filter(|text| {
+            text.starts_with("Box ") || text.ends_with(" item") || text.ends_with(" items")
+        })
+        .collect();
+    assert_eq!(actual, expected);
+    shell.msg("pagefilter:Box_01");
+    assert!(shell.shows_text("2 items"));
+    assert!(!shell.shows_text("Box 02"));
+}
