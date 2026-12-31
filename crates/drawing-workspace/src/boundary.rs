@@ -910,16 +910,22 @@ impl Workspace for DrawingWorkspace {
     }
 
     fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
-        let view = object
-            .and_then(|object| object.get("view")?.as_str())
-            .and_then(|id| Uuid::parse_str(id).ok());
-        let sheet =
-            view.and_then(|id| Some(Self::drawing(cx.read().view, self.data).view(id)?.0.id));
+        let id = |kind| {
+            let id = object.and_then(|object| object.get(kind)?.as_str());
+            id.and_then(|id| Uuid::parse_str(id).ok())
+        };
+        let item = ["view", "dimension", "note", "parts_list"]
+            .into_iter()
+            .find_map(id);
+        let named = item.or_else(|| id("sheet"));
+        let drawing = Self::drawing(cx.read().view, self.data);
+        let sheet = named.and_then(|id| Some(drawing.sheet_with(id)?.id));
         if let Some(sheet) = sheet {
             self.show_sheet(cx, sheet);
         }
-        Self::select(cx, view.filter(|_| sheet.is_some()));
-        sheet.is_some()
+        Self::select(cx, item.filter(|_| sheet.is_some()));
+        // A setting of the whole drawing names nothing on it.
+        sheet.is_some() || (object.is_some() && named.is_none())
     }
 
     fn leave(&mut self, cx: &mut Cx<'_>) {
