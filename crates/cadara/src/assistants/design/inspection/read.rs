@@ -142,8 +142,8 @@ fn quantity(q: Quantity) -> Value {
     }
 }
 
-fn diagnostic(model: &Inspection<'_>, d: Diagnostic<'_>) -> Value {
-    let says = |message: &str| design_tools::part_edit::says(model.part(), message);
+fn diagnostic(names: &design_tools::part_edit::Names, d: Diagnostic<'_>) -> Value {
+    let says = |message: &str| names.says(message);
     match d {
         Diagnostic::Error(e) => {
             json!({"step":e.step,"severity":"error","message":says(&e.to_string())})
@@ -265,8 +265,9 @@ pub fn read(
         }
         Query::Diagnostics => {
             let (issues, next) = model.diagnostics(*offset);
+            let names = model.names();
             return plain(
-                json!({"items":issues.into_iter().map(|issue| diagnostic(&model, issue)).collect::<Vec<_>>(),"next_offset":next}),
+                json!({"items":issues.into_iter().map(|issue| diagnostic(&names, issue)).collect::<Vec<_>>(),"next_offset":next}),
             );
         }
         Query::Bodies => Kind::Body,

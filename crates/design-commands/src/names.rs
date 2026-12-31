@@ -2,6 +2,7 @@
 //! may read as if the app said it.
 
 use crate::hidden;
+use std::ops::Range;
 
 /// How much of a name a sentence repeats.
 const NAME: usize = 60;
@@ -42,30 +43,54 @@ pub fn quoted(name: &str) -> String {
 }
 
 /// `message` of the model on one line, with each of `names` it repeats as [`quoted`] writes it.
+///
+/// Names that overlap or touch there stand in one quote, so none takes a part of another away. A
+/// word that the app itself never writes is quoted without being in `names`.
 pub fn sentence<'a>(message: &str, names: impl IntoIterator<Item = &'a str>) -> String {
-    let mut names: Vec<&str> = names
-        .into_iter()
-        .filter(|name| !name.is_empty() && message.contains(name))
-        .collect();
-    // The name of one step can start with that of another.
-    names.sort_unstable_by_key(|name| std::cmp::Reverse(name.len()));
-    let mut says = String::with_capacity(message.len());
-    let (mut rest, mut before) = (message, None);
-    while let Some(c) = rest.chars().next() {
-        let word = before.is_some_and(char::is_alphanumeric);
-        let whole = |name: &&&str| {
-            let after = rest.strip_prefix(**name);
-            !word && after.is_some_and(|after| !after.starts_with(char::is_alphanumeric))
-        };
-        let taken = if let Some(name) = names.iter().find(whole) {
-            says.push_str(&quoted(name));
-            name.len()
-        } else {
-            says.extend(line(c.encode_utf8(&mut [0; 4])));
-            c.len_utf8()
-        };
-        before = rest[..taken].chars().next_back();
-        rest = &rest[taken..];
+    let mut found: Vec<Range<usize>> = foreign_words(message);
+    for name in names {
+        // A name that reads like all of the message says nothing the app doesn't say here.
+        if !name.is_empty() && name != message {
+            found.extend(places(message, name));
+        }
     }
+    found.sort_unstable_by_key(|place| place.start);
+    let mut says = String::with_capacity(message.len());
+    let mut done = 0;
+    let mut found = found.into_iter().peekable();
+    while let Some(mut place) = found.next() {
+        while let Some(next) = found.next_if(|next| next.start <= place.end) {
+            place.end = place.end.max(next.end);
+        }
+        says.extend(line(&message[done..place.start]));
+        says.push_str(&quoted(&message[place.clone()]));
+        done = place.end;
+    }
+    says.extend(line(&message[done..]));
     says
+}
+
+/// Where `message` repeats `name` as whole words, also where two of them overlap.
+fn places<'a>(message: &'a str, name: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    message.char_indices().filter_map(move |(start, _)| {
+        let after = message[start..].strip_prefix(name)?;
+        let inside = message[..start].ends_with(char::is_alphanumeric)
+            || after.starts_with(char::is_alphanumeric);
+        (!inside).then(|| start..start + name.len())
+    })
+}
+
+/// The words of `message` that are longer than a sentence repeats a name or have letters outside
+/// of ASCII. Some scripts write a sentence without spaces, so one such word can be a whole one.
+fn foreign_words(message: &str) -> Vec<Range<usize>> {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let foreign = |c: char| c.is_alphabetic() && !c.is_ascii();
+    let words = message.split(|c| !word(c));
+    words
+        .filter(|word| word.chars().nth(NAME).is_some() || word.contains(foreign))
+        .map(|word| {
+            let start = word.as_ptr() as usize - message.as_ptr() as usize;
+            start..start + word.len()
+        })
+        .collect()
 }

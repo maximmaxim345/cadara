@@ -10,7 +10,7 @@ use assembly_module::{
 };
 use design_tools::dependencies::assembly_issues;
 pub(super) use design_tools::dependencies::geometry;
-use desktop_mcp::policy::{render::Render, Section, Tool};
+use desktop_mcp::policy::{render::Render, Section, Tool, PAGE_SIZE};
 use drawing_module::Shows;
 use model_cache::ModelCache;
 use modeling_module::{
@@ -174,20 +174,18 @@ fn model_section(
     if section == Section::Image {
         return Ok(page(offset, std::iter::empty()));
     }
-    let part = view.open_data_by_id::<ModelingModule>(data);
-    let part = part.map(|part| part.persistent);
-    let says = |message: &str| design_tools::part_edit::says(part, message);
     let mut issues = model
         .errors
         .iter()
-        .map(|e| json!({"step":e.step,"severity":"error","message":says(&e.to_string())}))
+        .map(|e| json!({"step":e.step,"severity":"error","message":e.to_string()}))
         .chain(
             model
                 .warnings
                 .iter()
-                .map(|w| json!({"step":w.step,"severity":"warning","message":says(&w.message)})),
+                .map(|w| json!({"step":w.step,"severity":"warning","message":w.message})),
         )
         .collect::<Vec<_>>();
+    let own = issues.len();
     if let Some(assembly) = assembly {
         let result = cache
             .shown(view, data)
@@ -201,6 +199,15 @@ fn model_section(
         }
     }
     Ok(if section == Section::Issues {
+        // Quoting reads every name of the model, so only the shown rows get it.
+        let shown = offset.min(own)..own.min(offset.saturating_add(PAGE_SIZE));
+        if !shown.is_empty() {
+            let names = design_tools::part_edit::Names::of(view, data);
+            for issue in &mut issues[shown] {
+                let says = issue["message"].as_str().map(|message| names.says(message));
+                issue["message"] = json!(says);
+            }
+        }
         page(offset, issues.into_iter())
     } else {
         let mut summary = geometry(&model);

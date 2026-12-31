@@ -1666,6 +1666,7 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "view-lines",
+ "web-time",
 ]
 
 [[package]]

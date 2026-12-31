@@ -148,7 +148,8 @@ impl Trial<'_> {
         };
         checked.map_err(|error| match error {
             PlanError::Failed | PlanError::Design(_) => {
-                part_edit::complaint(part, &model, id).map_or_else(|| error.into(), Error::Design)
+                part_edit::complaint(&view, data, &model, id)
+                    .map_or_else(|| error.into(), Error::Design)
             }
             error => error.into(),
         })

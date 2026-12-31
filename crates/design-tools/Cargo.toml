@@ -27,6 +27,7 @@ thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+web-time.workspace = true
 modules.workspace = true
 design-commands = { workspace = true, features = ["schema"] }
 

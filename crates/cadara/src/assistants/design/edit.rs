@@ -173,7 +173,7 @@ fn rebuilt(
         );
         let part = view.open_data_by_id::<ModelingModule>(data);
         let part = part.map(|part| part.persistent);
-        let says = super::part_edit::says(part, &first.to_string());
+        let says = super::part_edit::Names::of(view, data).says(&first.to_string());
         let says = match part {
             Some(part) => super::part_edit::named(part, first.step, &says),
             None => says,

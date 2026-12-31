@@ -1,10 +1,13 @@
 //! What an edit did to its Part, in the words of the model: why a step fails, and whether a new
 //! step left the Part as it was.
-use super::{pattern_changes::active, BuiltModel, Error, ModelingOperation, PersistentData};
+use super::{
+    names::{named, Names},
+    pattern_changes::active,
+    BuiltModel, Error, ModelingOperation,
+};
 use crate::inspection::build;
-use design_commands::{quoted, sentence, text};
 use model_cache::ModelCache;
-use modeling_module::{expression::valid_name, operation::sketch::SketchEntity, ModelingModule};
+use modeling_module::ModelingModule;
 use occara::shape::Shape;
 use project::{DataId, ProjectView};
 use std::{collections::BTreeSet, sync::Arc};
@@ -16,59 +19,20 @@ const SAME_MM: f64 = 1e-5;
 /// Areas and volumes closer than this part of them are the same.
 const SAME_PART: f64 = 1e-8;
 
-/// `message` of the model of `part` with the names of it that the message repeats marked as such:
-/// those of steps and font files, and of parameters that are no plain word.
-#[must_use]
-pub fn says(part: Option<&PersistentData>, message: &str) -> String {
-    let mut names: Vec<&str> = Vec::new();
-    for step in part.into_iter().flat_map(PersistentData::steps) {
-        names.push(&step.name);
-        let ModelingOperation::Sketch(sketch) = &step.operation else {
-            continue;
-        };
-        names.extend(
-            sketch
-                .entities
-                .iter()
-                .filter_map(|(_, entity)| match entity {
-                    SketchEntity::Text(text) if text.font.file().is_some() => {
-                        Some(text.font.name())
-                    }
-                    _ => None,
-                }),
-        );
-    }
-    let parameters = part.into_iter().flat_map(|part| part.parameters().iter());
-    let odd = |name: &&str| !valid_name(name) || quoted(name).trim_matches('"') != *name;
-    names.extend(parameters.map(|p| p.name.as_str()).filter(odd));
-    text(&sentence(message, names))
-}
-
-/// `message`, which [`says`] made, under the name of the step it is about.
-#[must_use]
-pub fn named(part: &PersistentData, step: Uuid, message: &str) -> String {
-    let step = part.steps().iter().find(|s| s.id == step);
-    step.map_or_else(
-        || text(message),
-        |step| text(&format!("{}: {message}", quoted(&step.name))),
-    )
-}
-
 /// What the model says against the step `id`, or why another step of the Part fails.
 #[must_use]
-pub fn complaint(part: &PersistentData, model: &BuiltModel, id: Uuid) -> Option<String> {
+pub fn complaint(view: &ProjectView, data: DataId, model: &BuiltModel, id: Uuid) -> Option<String> {
+    let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
+    let names = Names::of(view, data);
     let of = |step: &Uuid| *step == id;
     if let Some(error) = model.errors.iter().find(|error| of(&error.step)) {
-        return Some(says(Some(part), &error.to_string()));
+        return Some(names.says(&error.to_string()));
     }
     if let Some(error) = model.errors.first() {
-        return Some(named(
-            part,
-            error.step,
-            &says(Some(part), &error.to_string()),
-        ));
+        let says = names.says(&error.to_string());
+        return Some(named(part, error.step, &says));
     }
-    said(model, id).map(|message| says(Some(part), &message))
+    said(model, id).map(|message| names.says(&message))
 }
 
 /// The first warning about the step `id`, else the first note.
@@ -142,13 +106,19 @@ pub fn without_effect(
                 (None, None) => build(cache, view, data)?,
             };
             let before = Arc::new(boundary(cache, view, data, step.id)?);
-            let message = unchanged(part, &before, &after, step.id);
+            let message = unchanged(&before, &after, step.id);
             found.extend(message.map(|message| (step.id, message)));
             before_next = Some(before);
         } else {
             before_next = None;
         }
         next = Some(step.id);
+    }
+    if !found.is_empty() {
+        let names = Names::of(view, data);
+        for (_, message) in &mut found {
+            *message = names.says(message);
+        }
     }
     Ok(found)
 }
@@ -164,20 +134,16 @@ fn boundary(
     cache.before_step(view, data, step).ok_or(Error::Stale)
 }
 
-/// What to report of the new step `id` when `after` has the same bodies as `before`, `None` when
-/// they differ or the step fails, which has a report of its own.
-fn unchanged(
-    part: &PersistentData,
-    before: &BuiltModel,
-    after: &BuiltModel,
-    id: Uuid,
-) -> Option<String> {
+/// What the model says of the new step `id` when `after` has the same bodies as `before`, `None`
+/// when they differ or the step fails, which has a report of its own.
+fn unchanged(before: &BuiltModel, after: &BuiltModel, id: Uuid) -> Option<String> {
     if after.errors.iter().any(|error| error.step == id) || !same_bodies(before, after) {
         return None;
     }
-    let message = said(after, id)
-        .unwrap_or_else(|| untranslated("This step changes nothing in the Part.").to_owned());
-    Some(says(Some(part), &message))
+    Some(
+        said(after, id)
+            .unwrap_or_else(|| untranslated("This step changes nothing in the Part.").to_owned()),
+    )
 }
 
 fn same_bodies(before: &BuiltModel, after: &BuiltModel) -> bool {

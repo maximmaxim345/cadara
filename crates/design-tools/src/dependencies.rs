@@ -283,10 +283,10 @@ fn issues(
     profiles::collect(view, other, data, baseline, &built, &mut issues)?;
     if edited {
         notes(view, other, data, &built, &mut issues)?;
-        let part = view.open_data_by_id::<ModelingModule>(data);
-        let part = part.map(|part| part.persistent);
+        let mut names = None;
         for message in issues.iter_mut().filter_map(|issue| issue.message.as_mut()) {
-            *message = crate::part_edit::says(part, message);
+            let names = names.get_or_insert_with(|| crate::part_edit::Names::of(view, data));
+            *message = names.says(message);
         }
     } else {
         for issue in &mut issues {

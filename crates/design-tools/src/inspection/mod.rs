@@ -305,6 +305,12 @@ impl<'a> Inspection<'a> {
         )
     }
 
+    /// The texts a message of the model can repeat.
+    #[must_use]
+    pub fn names(&self) -> crate::part_edit::Names {
+        crate::part_edit::Names::of(self.view, self.context.source)
+    }
+
     /// The active steps that build on `step`, in timeline order, each with its name and whether it
     /// reads `step` itself. The others read one of those.
     ///

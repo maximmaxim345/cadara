@@ -110,6 +110,9 @@ impl FarWall {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepWarning {
     pub step: Uuid,
+    /// May repeat a name of the project. `part_edit::Names` in `design-tools` marks those for an
+    /// assistant and finds every text the Part saves, but one from anywhere else, such as a file
+    /// it imports, only when it is added there.
     pub message: String,
     /// Keeps what the walk did so it no longer warns, empty when that is not possible.
     pub accept: Vec<ModelingTransaction>,

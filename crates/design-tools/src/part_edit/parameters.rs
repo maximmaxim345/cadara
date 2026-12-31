@@ -166,7 +166,7 @@ pub(super) fn edit(
         _ => return Err(Error::Invalid),
     };
     let writes = writes
-        .map_err(|refusal| Error::Input(super::says(Some(part), &refusal.to_string())))?
+        .map_err(|refusal| Error::Input(super::Names::of_part(part).says(&refusal.to_string())))?
         .into_persistent();
     // What a command may do is narrower than in the panel: no parameter changes what it measures
     // and none that has a value loses it.
