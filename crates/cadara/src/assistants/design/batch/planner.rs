@@ -158,7 +158,7 @@ impl Trial<'_> {
             Operation::PartEdit { edit, .. } if !edit.selections().is_empty() => {
                 part_edit::plan_selected(view, self.cache, doc, edit, seed, self.keys)
             }
-            Operation::PartEdit { edit, .. } => part_edit::plan(part, &model, edit, seed),
+            Operation::PartEdit { edit, .. } => part_edit::plan_in(view, data, &model, edit, seed),
             _ => return Err(Error::Invalid),
         };
         let planned = planned?;

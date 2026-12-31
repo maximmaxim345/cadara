@@ -114,7 +114,8 @@ fn made(part: &mut WorkspaceHarness, act: impl FnOnce(&mut WorkspaceHarness)) ->
 /// What the command `edit` writes to the part as it is, a new row or folder with the id `new`.
 fn planned(part: &WorkspaceHarness, edit: Value, new: Uuid) -> Result<Vec<T>, PlanError> {
     let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
-    part_edit::plan(&data(part), &part.built(), &edit, new).map(|(writes, _, _)| writes)
+    let planned = part_edit::plan_in(part.view(), part.data(), &part.built(), &edit, new);
+    planned.map(|(writes, _, _)| writes)
 }
 
 /// Checks that `act` writes what the command `edit` does, and returns that.
@@ -152,6 +153,47 @@ fn renaming_a_step() {
         part.msg("rename:1");
         part.msg("renamecommit");
     });
+}
+
+#[test]
+fn naming_a_body() {
+    let mut part = part();
+    let rename = |name: &'static str| {
+        move |part: &mut WorkspaceHarness| {
+            part.msg("partrename:0");
+            part.msg(&format!("renametext:{name}"));
+            part.msg("renamecommit");
+        }
+    };
+    let edit = json!({"action": "rename_body", "body_step": step(&part, 1), "name": "Lid"});
+    same(&mut part, edit.clone(), rename("Lid"));
+    refused(&mut part, edit, rename("Lid"));
+}
+
+#[test]
+fn giving_bodies_a_material() {
+    let mut part = part();
+    // The first use of a material puts it into the library, which only the dialog does.
+    part.msg("material");
+    part.msg("part:0");
+    part.msg("material:PLA");
+    let pla = materials::built_in_named("PLA").expect("a built in").id;
+    let edit = json!({"action": "set_material", "body_steps": [step(&part, 1)], "material": pla});
+    planned(&part, edit.clone(), NEW).expect_err("the project has no material yet");
+    part.msg("accept");
+    let choose = |name: &str| {
+        let name = name.to_owned();
+        move |part: &mut WorkspaceHarness| {
+            part.msg("material");
+            part.msg("part:0");
+            part.msg(&format!("material:{name}"));
+            part.msg("accept");
+        }
+    };
+    refused(&mut part, edit.clone(), choose("PLA"));
+    let none = json!({"action": "remove_material", "body_steps": [step(&part, 1)]});
+    same(&mut part, none, choose("none"));
+    same(&mut part, edit, choose("PLA"));
 }
 
 #[test]

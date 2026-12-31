@@ -95,6 +95,8 @@ fn permitted(change: &Change) -> bool {
             | Part::MoveFolder { .. }
             | Part::SetUnits(_)
             | Part::SetFlatPattern { .. }
+            | Part::RenameBody(_)
+            | Part::SetBodyMaterial(_)
             | Part::MarkPieces { .. } => true,
             _ => false,
         };
@@ -270,7 +272,10 @@ fn proven(
             | PartEdit::Scale { .. }
             | PartEdit::Datum { .. }
             | PartEdit::EditDatum { .. }
-            | PartEdit::SetFlatPattern { .. } => {
+            | PartEdit::SetFlatPattern { .. }
+            | PartEdit::RenameBody { .. }
+            | PartEdit::SetMaterial { .. }
+            | PartEdit::RemoveMaterial { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }

@@ -1,4 +1,5 @@
 //! Prepare Part operations with the desktop tool's own private draft.
+mod bodies;
 mod combine_changes;
 mod datum;
 pub(crate) mod field;
@@ -56,8 +57,10 @@ use modeling_module::{
         kind::Kind,
         revolve, steps, units, StepDialog, StepTool, Writes,
     },
+    ModelingModule,
 };
 use module::{tool::Write, DataSection};
+use project::{DataId, ProjectView};
 use uuid::Uuid;
 
 pub(super) fn step(part: &PersistentData, id: Uuid) -> Result<&Step, Error> {
@@ -512,6 +515,29 @@ pub fn plan(
     plan_with_regions(part, model, edit, seed, RegionSelection::All)
 }
 
+/// The same for the Part `data` of `view`, also for an edit that takes something from the project
+/// around it, such as a material.
+///
+/// # Errors
+/// Returns why the edit can not be made.
+pub fn plan_in(
+    view: &ProjectView,
+    data: DataId,
+    model: &BuiltModel,
+    edit: &Edit,
+    seed: Uuid,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
+        let library = materials::library_in(view).and_then(|id| materials::library(view, id));
+        return checked(part, model, bodies::assign(part, model, library, edit)?);
+    }
+    plan(part, model, edit, seed)
+}
+
 /// The writes of one edit with its object and reply, once they keep to what a Part may hold.
 fn checked(
     part: &PersistentData,
@@ -576,6 +602,9 @@ fn plan_with_regions(
             report = Some(result);
             (id, writes)
         }
+        Edit::RenameBody { body_step, name } => bodies::rename(part, model, body_step, name)?,
+        // The materials are in the project around the Part.
+        Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. } => return Err(Error::Invalid),
         Edit::SetUnits { length, angle } => {
             let shown = shown_units(*length, *angle);
             if part.units() == shown {

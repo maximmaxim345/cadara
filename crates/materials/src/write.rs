@@ -9,6 +9,10 @@ use crate::look::in_unit_range;
 use crate::{
     built_in, Library, LibraryChange, Material, MaterialChange, MaterialsModule, MAX_DENSITY,
 };
+use modeling_module::body::BodyId;
+use modeling_module::persistent_data::{
+    BodyMaterial, BuiltModel, ModelingTransaction, PersistentData, SetBodyMaterial,
+};
 use project::{fixed, Change, ChangeBuilder, DataId, Project, ProjectView};
 use uuid::Uuid;
 
@@ -61,6 +65,33 @@ pub enum DeleteError {
     Missing(Uuid),
     #[error("The material {0} is deleted already.")]
     Deleted(String),
+}
+
+/// What gives `bodies` of `part`, built as `model`, the material `material`, `None` for no material
+/// on purpose. Nothing for a body whose own it is. Writes under the id a body has its entry under.
+#[must_use]
+pub fn assign(
+    part: &PersistentData,
+    model: &BuiltModel,
+    bodies: &[BodyId],
+    material: Option<Uuid>,
+) -> Vec<ModelingTransaction> {
+    bodies
+        .iter()
+        .filter(|id| match part.body_material(model, id) {
+            BodyMaterial::Own(own) => own != material,
+            BodyMaterial::Inherited { .. } => true,
+            BodyMaterial::None => material.is_some() || model.came_from(id).is_some(),
+        })
+        .map(|id| {
+            ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+                id: part
+                    .material_entry(model, id)
+                    .map_or_else(|| id.clone(), |(stored, _)| stored.clone()),
+                material,
+            })
+        })
+        .collect()
 }
 
 /// The id of the project's material library, fixed by the root of the project

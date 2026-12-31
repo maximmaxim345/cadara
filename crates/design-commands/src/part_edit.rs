@@ -491,6 +491,26 @@ pub enum Edit {
         #[cfg_attr(feature = "schema", schemars(with = "FlatBase", default))]
         base: Option<FlatBase>,
     },
+    /// Names one body, as the Parts panel shows it.
+    RenameBody {
+        body_step: Target,
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+    },
+    /// Gives bodies a material the project has. Read their IDs with inspect
+    /// section materials.
+    SetMaterial {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        body_steps: Vec<Target>,
+        material: Uuid,
+    },
+    /// Leaves bodies without a material, also ones cut off a body that has one.
+    RemoveMaterial {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 16)))]
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::pair))]
+        body_steps: Vec<Target>,
+    },
 }
 }
 
@@ -532,7 +552,10 @@ impl Action {
             | Self::RenameParameter
             | Self::RemoveParameter
             | Self::SetUnits
-            | Self::SetFlatPattern => Exposure::Open,
+            | Self::SetFlatPattern
+            | Self::RenameBody
+            | Self::SetMaterial
+            | Self::RemoveMaterial => Exposure::Open,
         }
     }
 }
@@ -786,6 +809,7 @@ impl Edit {
             | Self::Rename { .. }
             | Self::RenameFolder { .. }
             | Self::RenameParameter { .. }
+            | Self::RenameBody { .. }
             | Self::Suppress { .. }
             | Self::Remove { .. }
             | Self::Ungroup { .. }
@@ -798,6 +822,9 @@ impl Edit {
             | Self::AddParameter { .. }
             | Self::SetFlatPattern { .. } => self.check_tree(visit),
             Self::SetUnits { .. } => true,
+            Self::SetMaterial { body_steps, .. } | Self::RemoveMaterial { body_steps } => {
+                solid_inputs(body_steps, 1, visit)
+            }
         }
     }
 
@@ -816,6 +843,10 @@ impl Edit {
             | Self::RenameFolder { folder: step, name }
             | Self::RenameParameter {
                 parameter: step,
+                name,
+            }
+            | Self::RenameBody {
+                body_step: step,
                 name,
             } => visit(step) && text(name),
             Self::Suppress { step, .. }

@@ -689,7 +689,23 @@ async def part_tree_workflow(call, doc):
     assert result["operations"][0]["bend_count"] == 0
     body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
     assert body["flat_pattern"] == {"k_factor": 0.4, "base": "largest"}
-    print("part_tree_workflow passed. Sorted steps into a folder, changed the units and saved a flat pattern.")
+
+    # Only the window puts materials into a project, so there is none to give yet.
+    materials = await call("inspect", document=doc, section="materials")
+    assert not materials["result"]["items"]
+    refused = await call("batch", revision=materials["revision"], expect_error=True, operations=[
+        part("set_material", body_steps=[solid], material=str(uuid.uuid4()))])
+    assert refused["code"] == "design" and "does not have that material" in refused["error"]
+    result = await apply_edits(
+        call, materials, part("rename_body", body_step=solid, name="Plate"),
+        part("mirror", "copy", name="Copy", source="body", step=solid, plane="yz"),
+        part("remove_material", body_steps=[{"ref": "copy"}]))
+    copy = result["aliases"]["copy"]["id"]
+    bodies = {row["step"]: row for row in (await call("geometry", document=doc, query="bodies"))["result"]["items"]}
+    assert bodies[solid]["name"] == "Plate" and "material" not in bodies[solid]
+    assert bodies[copy]["material"] is None
+    await apply_edits(call, await steps(), part("remove", step=copy))
+    print("part_tree_workflow passed. Sorted steps into a folder, changed the units, saved a flat pattern and named a body.")
 
 
 async def datum_workflow(call, doc):
@@ -2075,9 +2091,10 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(exploded_workflow, case, private_drawing)
         await run_case(export_workflow, command, label, tmp, case, private_drawing)
         assert {a["test"] for a in actions} == exercised
-        # These require a legacy joint or repaired dimension.
+        # These require a legacy joint, a repaired dimension or a material of the window.
         # Their successful paths use purpose-built Rust fixtures.
-        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension")}
+        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension"),
+                   ("part_edit", "set_material")}
         advertised = {(op, variant["properties"]["action"]["const"])
                       for op, validator in editors.items()
                       for variant in validator.schema["properties"]["edit"]["oneOf"]}

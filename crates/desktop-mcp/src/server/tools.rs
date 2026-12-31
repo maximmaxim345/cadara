@@ -36,7 +36,7 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
             "offset" => json!({"type":"integer","minimum":0,"maximum":1_000_000,"default":0}),
             "format" => json!({"type":"string","enum":ExportFormat::ALL}),
             "section" => {
-                json!({"type":"string","enum":["steps","parameters","geometry","image","issues","comments","items","assembly","drawing"]})
+                json!({"type":"string","enum":["steps","parameters","materials","geometry","image","issues","comments","items","assembly","drawing"]})
             }
             "text" => json!({"type":"string","minLength":1,"maxLength":1024}),
             "name" => json!({"type":"string","minLength":1,"maxLength":80,

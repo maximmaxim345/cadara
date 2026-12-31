@@ -1,8 +1,9 @@
 //! What the commands on the timeline and the parameters of a Part may write.
-use super::{id, Action, Allowed, Field, Item, Target, Value};
+use super::{id, Action, Allowed, Field, Item, Named, Target, Value};
 use crate::part_edit::field::number;
 use design_commands::{datum::DatumNumber, part_edit::Edit};
 use modeling_module::{
+    body::BodyId,
     flat_pattern::KFactor,
     number::Number,
     operation::{
@@ -203,6 +204,14 @@ fn row(part: &PersistentData, item: Item, moved: RowMove) -> Option<Allowed> {
     Some(write.value(place).once())
 }
 
+/// The bodies of `steps`, each of which keeps the entry among `saved` it got before a reorder gave
+/// it another ID.
+fn bodies<'a>(steps: &[&Named], saved: impl Iterator<Item = &'a BodyId>) -> Option<Target> {
+    let asked: Option<Vec<_>> = steps.iter().map(|step| id(step)).collect();
+    let saved = saved.map(|body| body.step);
+    Some(Target::OneOf(saved.chain(asked?).collect()))
+}
+
 #[allow(clippy::too_many_lines, reason = "one arm per command")]
 pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<Vec<Allowed>> {
     let create = |kind, name: &str| Some(new_step(kind, name, seed));
@@ -331,15 +340,30 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             let units = crate::part_edit::shown_units(*length, *angle);
             Some(vec![write.value(Value::Units(units)).once()])
         }
+        Edit::RenameBody { body_step, name } => {
+            let bodies = bodies(&[body_step], part.body_names().iter().map(|(b, _)| b))?;
+            let write = Allowed::edit(Item::Body, Field::Name, bodies);
+            Some(vec![write.value(text(name)).once()])
+        }
+        Edit::SetMaterial { body_steps, .. } | Edit::RemoveMaterial { body_steps } => {
+            let material = match edit {
+                Edit::SetMaterial { material, .. } => Some(*material),
+                _ => None,
+            };
+            let steps: Vec<_> = body_steps.iter().collect();
+            let bodies = bodies(&steps, part.body_materials().iter().map(|(b, _)| b))?;
+            let write = Allowed::edit(Item::Body, Field::Material, bodies);
+            Some(vec![write
+                .value(Value::Material(material))
+                .most(body_steps.len())])
+        }
         Edit::SetFlatPattern {
             body_step,
             k_factor,
             ..
         } => {
-            // A body keeps the entry it got before a reorder gave it another ID.
-            let saved = part.flat_patterns().iter().map(|(body, _)| body.step);
-            let bodies = saved.chain([id(body_step)?]).collect();
-            let write = Allowed::edit(Item::Body, Field::FlatPattern, Target::OneOf(bodies)).once();
+            let bodies = bodies(&[body_step], part.flat_patterns().iter().map(|(b, _)| b))?;
+            let write = Allowed::edit(Item::Body, Field::FlatPattern, bodies).once();
             Some(vec![match k_factor {
                 Some(share) => write.value(Value::KFactor(KFactor::new(*share)?)),
                 None => write,

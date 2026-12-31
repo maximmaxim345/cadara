@@ -117,6 +117,7 @@ pub enum Field {
     // A Part, a step of it and its parameters.
     Units,
     FlatPattern,
+    Material,
     Suppressed,
     /// The definition of a feature, which its number inputs belong to.
     Inputs(StepKind),
@@ -233,6 +234,8 @@ pub enum Value {
     KFactor(KFactor),
     /// Millimeters, as the bits of the number.
     Length(u64),
+    /// `None` for no material on purpose.
+    Material(Option<Uuid>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -66,7 +66,12 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
             (parameter.id()?, Kind::Parameter)
         }
         P::RemoveParameter { parameter } => (parameter.id()?, Kind::Removed),
-        P::SetFlatPattern { body_step, .. } => (body_step.id()?, Kind::Step),
+        P::SetFlatPattern { body_step, .. } | P::RenameBody { body_step, .. } => {
+            (body_step.id()?, Kind::Step)
+        }
+        P::SetMaterial { body_steps, .. } | P::RemoveMaterial { body_steps } => {
+            (body_steps.first()?.id()?, Kind::Step)
+        }
         // The Part itself, which no later command names by an alias.
         P::SetUnits { .. } => (document, Kind::Removed),
     })

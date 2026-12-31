@@ -493,12 +493,12 @@ impl PersistentData {
             .collect()
     }
 
-    /// Whether `other` holds the same, in whatever order bodies were laid flat. A changed flat
-    /// pattern goes to the end of its list, so that order only tells which came last.
+    /// Whether `other` holds the same, in whatever order bodies were named and laid flat. A changed
+    /// name or flat pattern goes to the end of its list, so that order only tells which came last.
     #[must_use]
     pub fn same_by_body(&self, other: &Self) -> bool {
-        // No body has two entries in the list.
-        fn alike(entries: &[(BodyId, FlatPattern)], others: &[(BodyId, FlatPattern)]) -> bool {
+        // No body has two entries in a list.
+        fn alike<T: PartialEq>(entries: &[(BodyId, T)], others: &[(BodyId, T)]) -> bool {
             entries.len() == others.len() && entries.iter().all(|entry| others.contains(entry))
         }
         let Self {
@@ -510,8 +510,8 @@ impl PersistentData {
             flat_patterns,
             folders,
         } = self;
-        alike(flat_patterns, &other.flat_patterns)
-            && *body_names == other.body_names
+        alike(body_names, &other.body_names)
+            && alike(flat_patterns, &other.flat_patterns)
             && *body_materials == other.body_materials
             && *steps == other.steps
             && *parameters == other.parameters
@@ -520,7 +520,8 @@ impl PersistentData {
     }
 
     /// The names the user gave bodies, by the id each had then.
-    pub(crate) fn body_names(&self) -> &[(BodyId, String)] {
+    #[must_use]
+    pub fn body_names(&self) -> &[(BodyId, String)] {
         &self.body_names
     }
 

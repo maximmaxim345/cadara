@@ -76,6 +76,9 @@ pub const SMUGGLED: &[&str] = &[
     "another unit",
     "another K factor",
     "a flat pattern of another body",
+    "a name of another body",
+    "another material",
+    "a material of another body",
     "another offset",
 ];
 
@@ -440,6 +443,22 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                     },
                 );
             }
+            Tx::RenameBody(rename) => {
+                let mut other = rename.clone();
+                other.new_name.push('2');
+                add("another name", Tx::RenameBody(other));
+                let mut other = rename;
+                other.id.step = BAR;
+                add("a name of another body", Tx::RenameBody(other));
+            }
+            Tx::SetBodyMaterial(set) => {
+                let mut other = set.clone();
+                other.material = Some(Uuid::new_v4());
+                add("another material", Tx::SetBodyMaterial(other));
+                let mut other = set;
+                other.id.step = BAR;
+                add("a material of another body", Tx::SetBodyMaterial(other));
+            }
             Tx::Edit {
                 step_id,
                 change: ModelingChange::Datum(_),
@@ -640,6 +659,12 @@ pub fn run() -> Bench {
 
 fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
     let first = Uuid::from_u128(2);
+    let pla = materials::built_in_named("PLA").unwrap().id;
+    let library = materials::library_id(&b.project);
+    let view = b.view();
+    let mut cb = project::ChangeBuilder::from(&*view);
+    materials::plan_use(&view, library, pla, &mut cb).unwrap();
+    b.project.apply_changes(cb, &modules::registry()).unwrap();
     let folder = b.run(
         "part_edit",
         doc,
@@ -660,6 +685,9 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"reorder","step":first}),
         json!({"action":"reorder","step":first,"before":block}),
         json!({"action":"set_flat_pattern","body_step":block,"k_factor":0.3}),
+        json!({"action":"rename_body","body_step":block,"name":"Lid"}),
+        json!({"action":"set_material","body_steps":[block, first],"material":pla}),
+        json!({"action":"remove_material","body_steps":[block]}),
         json!({"action":"set_units","length":"in","angle":"rad"}),
         json!({"action":"remove","step":block}),
     ] {

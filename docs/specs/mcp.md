@@ -552,7 +552,7 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | Guide | Operation | Examples and limits |
 | --- | --- | --- |
 | `sketch` | `sketch_edit` | Create on a world plane, draw curves, trim or extend, delete, repeat, round corners, move and copy, write text, constrain, place and edit dimensions. Use local coordinates in mm and angles in degrees |
-| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units and flat patterns |
+| `part` | `part_edit` | Extrude, revolve, loft, sweep, drill, combine or transform bodies, make patterns, place datum planes, axes and points, sort steps into folders and edit feature numbers, formulas, parameters, units, flat patterns, names and materials of bodies |
 | `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
@@ -573,6 +573,13 @@ changes, and leaves the datum as it was. Pick geometry that stays in place,
 `set_flat_pattern` lists under `warnings` what to check before cutting.
 `base_face_repaired` says that the saved base face is gone and one like it
 stands in for it, as the Flat pattern dialog says too.
+
+`rename_body` names one body. `set_material` gives 1 to 16 bodies a material
+the project has, and `remove_material` leaves them without one on purpose, also
+a body cut off or copied from one that has a material. A material nobody used
+in the project yet is refused, since adding it changes more than the Part. Give
+it to a body in the Material dialog once. Revert puts back what a body had, also
+when it had no name or material of its own.
 
 For a rectangular pocket, create a sketch named `pocket` with `as` and
 use this edit in the next `sketch_edit` operation. Here the Part already
@@ -961,6 +968,8 @@ edit only the acknowledgement remains. Read again before writing.
   Use the reported unit (`mm`, `deg` or `scalar`). A missing value means the
   expression could not be evaluated. Use `change_parameter` for literal
   Part parameters and `part_edit` to edit a Part formula.
+- **materials** gives the ID, name and density of every material the
+  project has. All Parts share them.
 - **assembly** gives direct placement IDs, joints, limits and solved poses.
   Inspect the placement marked as failed if a nested part is empty or
   fails to build, a pattern loses copies, a formula fails or a joint,

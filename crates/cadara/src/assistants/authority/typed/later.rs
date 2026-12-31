@@ -9,6 +9,7 @@ use super::{
 use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::view_state::AssemblyViewState;
 use drawing_module::{Dimension, DimensionChange, NoteChange, Shows, ViewChange};
+use modeling_module::body::BodyId;
 use modeling_module::expression::{ParameterOverrides, Values};
 use modeling_module::operation::{
     extrude::{ExtrudeChange, ExtrudeExtent, RegionSelection},
@@ -17,7 +18,7 @@ use modeling_module::operation::{
     sweep::{PathCurve, SweepChange},
     ModelingChange, ModelingOperation,
 };
-use modeling_module::persistent_data::Step;
+use modeling_module::persistent_data::{BodyEntry, Step};
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
@@ -522,6 +523,21 @@ fn independent_pick(change: &ModelingChange, unchanged: impl Fn(Uuid) -> bool) -
     }
 }
 
+/// Whether a body and what it was given are the same in both.
+fn same_entry(
+    old: &PersistentData,
+    written: &PersistentData,
+    id: &BodyId,
+    entry: BodyEntry,
+) -> bool {
+    let maker = |part: &PersistentData| part.steps().iter().find(|s| s.id == id.step).cloned();
+    maker(old) == maker(written)
+        && match entry {
+            BodyEntry::Name => old.body_name(id) == written.body_name(id),
+            BodyEntry::Material => old.stored_material(id) == written.stored_material(id),
+        }
+}
+
 pub(super) fn part<'a>(
     old: &PersistentData,
     written: &PersistentData,
@@ -622,6 +638,9 @@ pub(super) fn part<'a>(
                 && base.is_none_or(|face| unchanged(face.name.step))
         }
         P::SetUnits(_) => old.units() == written.units(),
+        P::RenameBody(r) => same_entry(old, written, &r.id, BodyEntry::Name),
+        P::SetBodyMaterial(s) => same_entry(old, written, &s.id, BodyEntry::Material),
+        P::ClearBody(c) => same_entry(old, written, &c.id, c.entry),
         _ => false,
     }
 }
