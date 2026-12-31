@@ -1830,7 +1830,10 @@ impl EdgeFaces {
     fn of(names: &NameRegistry) -> Self {
         let mut faces = Indexed::default();
         let live = (names.entries.iter()).filter(|(n, _)| n.kind == SubshapeKind::Face);
-        faces.extend(live.flat_map(|(_, live)| live.iter()).map(|l| l.shape.clone()));
+        faces.extend(
+            live.flat_map(|(_, live)| live.iter())
+                .map(|l| l.shape.clone()),
+        );
         let faces: Vec<Face> = faces.shapes.iter().filter_map(Shape::as_face).collect();
         let mut edges = Indexed::default();
         let mut at: Vec<Vec<usize>> = Vec::new();

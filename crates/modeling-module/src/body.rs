@@ -744,8 +744,7 @@ impl Origins {
         if made().any(|(_, faces)| faces.binary_search(seed).is_ok()) {
             return None;
         }
-        let outlines: Vec<&Arc<Outline>> =
-            self.outlines.iter().filter(|o| o.lost(seed)).collect();
+        let outlines: Vec<&Arc<Outline>> = self.outlines.iter().filter(|o| o.lost(seed)).collect();
         let found: Vec<&(BodyId, Vec<TopoName>)> = made()
             .filter(|(made, faces)| {
                 made.index == id.index

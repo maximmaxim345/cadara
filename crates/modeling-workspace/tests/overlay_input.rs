@@ -443,7 +443,9 @@ fn of_two_bodies_cut_by_one_step_each_lights_its_own_edges_only() {
     }
     for edge in &mut mesh.edges {
         let mut data = EdgeData::clone(edge);
-        data.adjacency.iter_mut().for_each(whole);
+        let mut adjacency = data.adjacency.to_vec();
+        adjacency.iter_mut().for_each(whole);
+        data.adjacency = adjacency.into();
         let json = serde_json::to_value(data).expect("an edge is plain data");
         *edge = serde_json::from_value(json).expect("an edge is plain data");
     }
@@ -460,7 +462,7 @@ fn of_two_bodies_cut_by_one_step_each_lights_its_own_edges_only() {
     };
     let faces = |body| -> std::collections::HashSet<_> {
         (edges(body).into_iter())
-            .flat_map(|edge| mesh.edges[edge].adjacency.clone())
+            .flat_map(|edge| mesh.edges[edge].adjacency.to_vec())
             .collect()
     };
     assert!(

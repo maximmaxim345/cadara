@@ -1665,7 +1665,7 @@ fn apply_session_transitions(
                 kind: SubshapeKind::Face,
                 fingerprint: face.fingerprint,
                 planar: face.planar,
-                adjacency: face.adjacency.clone(),
+                adjacency: face.adjacency.to_vec(),
                 thread: None,
             })
             .collect();

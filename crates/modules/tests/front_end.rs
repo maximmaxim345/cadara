@@ -154,7 +154,7 @@ impl FrontEnd {
             name: face.name.clone(),
             selector: RefSelector::Single,
             fingerprint: face.fingerprint,
-            adjacency: face.adjacency.clone(),
+            adjacency: face.adjacency.to_vec(),
         }
     }
 
