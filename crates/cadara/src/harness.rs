@@ -5571,6 +5571,14 @@ impl ShellHarness {
         self.app.debug_settings_dump()
     }
 
+    /// The device the shell uses to look for local sessions.
+    ///
+    /// # Panics
+    /// Panics if the device cannot start its network thread.
+    pub fn session_device(&mut self) -> &mut session::Device {
+        self.app.sessions.device().expect("the network starts")
+    }
+
     /// The lines the debug driver's `dump` logs of the sessions of the shown project.
     #[must_use]
     pub fn session_dump(&self) -> Vec<String> {

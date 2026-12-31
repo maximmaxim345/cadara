@@ -13,11 +13,16 @@ use std::time::{Duration, Instant};
 
 /// A shell on its Projects page, which reaches the service.
 pub fn shell(service: &Here) -> ShellHarness {
+    let mut shell = empty_shell();
+    use_service(&mut shell, service);
+    shell
+}
+
+fn empty_shell() -> ShellHarness {
     // Each shell copies the same fixture. Writing it here would race with parallel copies.
     let projects = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/no-example");
     let mut shell = ShellHarness::with_projects(&projects);
     shell.resize(1440.0, 900.0);
-    use_service(&mut shell, service);
     shell
 }
 
@@ -195,25 +200,46 @@ pub fn is_all_stored(alex: &App, guest: &GuestSession) -> bool {
 }
 
 /// Robin hosts a project called `title`, and the shell asks to be let in.
-pub struct Joining {
-    pub service: Here,
+pub struct Joining<S = Here> {
+    pub service: S,
     pub robin: App,
     pub host: HostSession,
     pub shell: ShellHarness,
 }
 
+fn hosting(test: &str, service: Option<&Here>) -> (App, HostSession) {
+    let mut robin = App::new(test, "Robin", service);
+    robin.device.settings.local_network = service.is_none();
+    robin.keep(project::Project::new());
+    robin.draw("/Plate");
+    let project = robin.project.as_ref().unwrap();
+    let mut host =
+        HostSession::start(&mut robin.device, &robin.folder, robin.me.clone(), project).unwrap();
+    robin.until_found(&mut host);
+    (robin, host)
+}
+
+impl Joining<()> {
+    /// Neither side has an internet service and the guest has yet to ask.
+    pub fn nearby(test: &str) -> Self {
+        let (robin, host) = hosting(test, None);
+        let mut shell = empty_shell();
+        shell.msg("signaling:");
+        shell.msg("localnetwork:on");
+        Self {
+            service: (),
+            robin,
+            host,
+            shell,
+        }
+    }
+}
+
 impl Joining {
     pub fn new(test: &str) -> Self {
         let service = Here::start();
-        let mut robin = App::new(test, "Robin", Some(&service));
-        robin.keep(project::Project::new());
-        robin.draw("/Plate");
-        let folder = robin.folder.clone();
-        let project = robin.project.as_ref().unwrap();
-        let mut host =
-            HostSession::start(&mut robin.device, &folder, robin.me.clone(), project).unwrap();
+        let (robin, host) = hosting(test, Some(&service));
         let shell = shell(&service);
-        robin.until_found(&mut host);
         let code = host.code().unwrap().text();
         let mut joining = Self {
             service,
@@ -253,7 +279,9 @@ impl Joining {
         });
         joining
     }
+}
 
+impl<S> Joining<S> {
     pub fn admit(&mut self, title: &str, access: Access) {
         let host = &mut self.host;
         let caller = host.requests()[0].caller;

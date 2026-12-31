@@ -89,6 +89,7 @@ shots.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 connection.workspace = true
+session = { workspace = true, features = ["test-discovery"] }
 joining.workspace = true
 signaling.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }

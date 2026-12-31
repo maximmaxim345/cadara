@@ -859,7 +859,7 @@ fn a_service_of_the_host_that_cannot_be_reached_is_named() {
 }
 
 /// Presses `Request to join` until Robin is asked, again when a busy machine breaks a join.
-fn asks_robin(both: &mut Joining) {
+fn asks_robin<S>(both: &mut Joining<S>) {
     let (press, waits) = ("Request to join", "Waiting for Robin to let you in");
     for _ in 0..5 {
         both.shell.click_text(press);
@@ -886,19 +886,40 @@ fn pastes(both: &mut Joining) -> String {
     invitation
 }
 
+fn join_nearby(mut both: Joining<()>) {
+    assert_eq!(both.robin.device.settings.service, None);
+    assert_eq!(both.shell.session_device().settings.service, None);
+    let code = signs(both.host.code().unwrap());
+    both.shell.msg("join");
+    both.shell.msg(&format!("boxtype:code:{code}"));
+    both.shell.msg("boxtype:name:Alex");
+    assert_eq!(both.shell.join_fields(), (code, None));
+    asks_robin(&mut both);
+    both.admit("Workshop", Access::Edit);
+    both.until("the project", |shell, _, _| {
+        dumped(shell, "arrived=true") == 1
+    });
+    both.shell.msg("opendoc:0");
+    assert_eq!(both.shell.shown_document().as_deref(), Some("Plate"));
+}
+
 #[test]
 fn a_guest_on_the_local_network_joins_without_the_service_of_the_host() {
+    let mut both = Joining::nearby("boxes-nearby");
+    both.shell
+        .session_device()
+        .discover_for_test(&both.robin.device);
+    join_nearby(both);
+}
+
+#[test]
+fn a_guest_finds_the_host_by_multicast_and_opens_the_project() {
     // The machines of GitHub may have no multicast.
     if std::env::var_os("GITHUB_ACTIONS").is_some() {
+        eprintln!("Skipped, since it needs multicast.");
         return;
     }
-    let mut both = Joining::new("boxes-nearby-service");
-    both.robin.device.settings.local_network = true;
-    both.host.listen(&mut both.robin.device);
-    both.shell.msg("signaling:");
-    both.shell.msg("localnetwork:on");
-    pastes(&mut both);
-    asks_robin(&mut both);
+    join_nearby(Joining::nearby("boxes-multicast"));
 }
 
 #[test]
