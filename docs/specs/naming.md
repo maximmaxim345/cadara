@@ -381,6 +381,12 @@ edge, face and corner that touch each other, and is lost when none do
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
 
+A Hole numbers its walls by the order of its centers. If a picked wall
+changes and exactly one wall at another center of that Hole still matches
+the pick, in the same section of the hole, the step keeps the wall its
+number names and warns. Pick again chooses the intended wall. Looks right
+stores the wall the step used. Moving a center alone gives no warning.
+
 A circle that is only read for its center or axis outlives its rounding. The
 face of a fillet or chamfer has the edge it took as its one parent, so when
 the name of a picked circle is gone and such a face names it, the circle

@@ -1147,12 +1147,16 @@ impl<'a> WalkState<'a> {
         };
         let (mut by_neighbors, mut by_position) = (Vec::new(), Vec::new());
         let (mut edges, mut faces) = (Vec::new(), Vec::new());
+        let mut walls = Vec::new();
         for r in step.operation.topo_references() {
             if step.operation.takes_axis() && self.names.rounded_rim(r).is_some() {
                 continue;
             }
             let by = self.names.found_by(r);
             if by == FoundBy::Name {
+                if self.names.changed_hole_wall(r) {
+                    walls.push(r);
+                }
                 continue;
             }
             match (cut(r), by) {
@@ -1163,6 +1167,7 @@ impl<'a> WalkState<'a> {
             }
         }
         for (found, message) in [
+            (walls, words::steps_hole_wall()),
             (
                 by_neighbors,
                 "A pick was repaired from its neighbors, check it.",

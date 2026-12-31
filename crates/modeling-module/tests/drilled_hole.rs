@@ -1059,3 +1059,82 @@ fn errors_and_undo_call_the_edges_as_the_dialog_does() {
     let edges = HoleChange::SetReferences(Vec::new());
     assert_eq!(edges.undo_name(), "Set from edges");
 }
+
+#[test]
+fn a_picked_wall_warns_when_its_number_moves_to_another_hole() {
+    use modeling_module::operation::offset_face::OffsetFace;
+    use modeling_module::topo::name::GeometryKey;
+
+    let mut pd = plate();
+    let points = [151, FREE_POINT, 152].map(Uuid::from_u128);
+    for (id, x) in [(points[0], 2.0), (points[2], 8.0)] {
+        pd.apply(ModelingTransaction::Edit {
+            step_id: Uuid::from_u128(SKETCH),
+            change: ModelingChange::Sketch(SketchChange::AddPoint {
+                id,
+                point: SketchPoint {
+                    pos: Point2D::new(x, 5.0),
+                    fixed: false,
+                },
+            }),
+        });
+    }
+    let centers = |points: &[Uuid]| {
+        Some(SketchPoints {
+            sketch: Uuid::from_u128(SKETCH),
+            points: points.to_vec(),
+        })
+    };
+    let hole = Hole {
+        points: centers(&points),
+        extent: ExtrudeExtent::ThroughAll,
+        drill: drill(Hole::new(1.0).tip(), true),
+        ..Hole::new(1.0)
+    };
+    removed(&mut pd, hole);
+    let wall = face_at(&pd, [5.0, 5.0, 2.5]);
+    add(
+        &mut pd,
+        10,
+        ModelingOperation::OffsetFace(OffsetFace {
+            faces: vec![wall],
+            offset: -0.25,
+        }),
+    );
+    let radius = |pd: &PersistentData, x| {
+        let GeometryKey::Cylinder { radius, .. } = face_at(pd, [x, 5.0, 2.5]).fingerprint.geometry
+        else {
+            panic!("the bore has a cylindrical wall");
+        };
+        radius
+    };
+    assert!(pd.build().warnings.is_empty());
+    assert!(close(radius(&pd, 5.0), 0.75) && close(radius(&pd, 8.0), 0.5));
+    let mut moved = pd.clone();
+    moved.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(SKETCH),
+        change: ModelingChange::Sketch(SketchChange::MovePoint {
+            id: points[1],
+            pos: Point2D::new(6.0, 5.0),
+        }),
+    });
+    assert!(close(radius(&moved, 6.0), 0.75));
+    assert!(moved.build().warnings.is_empty());
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(HOLE),
+        change: ModelingChange::Hole(HoleChange::SetPoints(centers(&points[1..]))),
+    });
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(close(radius(&pd, 5.0), 0.5) && close(radius(&pd, 8.0), 0.75));
+    let [warning] = built.warnings.as_slice() else {
+        panic!("expected the changed center, got {:?}", built.warnings);
+    };
+    assert_eq!(warning.step, Uuid::from_u128(10));
+    assert!(warning.message.contains("another hole"));
+    assert!(warning.pick_again.is_some());
+    assert!(!warning.accept.is_empty());
+    warning.accept.iter().cloned().for_each(|tx| pd.apply(tx));
+    assert!(pd.build().warnings.is_empty());
+    assert!(close(radius(&pd, 8.0), 0.75));
+}

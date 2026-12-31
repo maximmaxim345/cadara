@@ -895,6 +895,35 @@ impl NameRegistry {
         self.found_by(r) == FoundBy::Fingerprint
     }
 
+    /// A hole's center number can pass to the next hole when a point is removed. Only
+    /// warn when one other wall of the same section still matches the pick exactly.
+    pub(crate) fn changed_hole_wall(&self, pick: &TopoRef) -> bool {
+        let wall = pick.name.whole();
+        let NameTag::HoleWall { center, section } = wall.tag else {
+            return false;
+        };
+        let [named] = self.resolve(&pick.name) else {
+            return false;
+        };
+        if named.fingerprint.matches(&pick.fingerprint) {
+            return false;
+        }
+        let another = |name: &TopoName| {
+            let other = name.whole();
+            other.step == wall.step
+                && matches!(other.tag, NameTag::HoleWall { center: n, section: s }
+                    if n != center && s == section)
+        };
+        self.entries
+            .iter()
+            .filter(|(name, _)| another(name))
+            .flat_map(|(_, live)| live.iter())
+            .filter(|live| live.fingerprint.matches(&pick.fingerprint))
+            .take(2)
+            .count()
+            == 1
+    }
+
     /// What picks the subshape `r` resolves to.
     pub(crate) fn found_by(&self, r: &TopoRef) -> FoundBy {
         self.resolution(r).1
