@@ -576,6 +576,12 @@ impl ModuleRegistry {
             .collect()
     }
 
+    /// Whether a copy of a document in another project takes the data of `module` along.
+    #[must_use]
+    pub fn writes_state(&self, module: ModuleId) -> bool {
+        self.hooks(module).state.is_some()
+    }
+
     /// Checks that every module of a saved body is registered at its version or a newer one.
     ///
     /// # Errors
