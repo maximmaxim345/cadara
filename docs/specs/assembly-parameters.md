@@ -28,7 +28,7 @@ Parameters panel of an Assembly tab:
   When a sketch of an inline part reads it and its sizes contradict each
   other, the parameter stays and a notice names the part instead of the
   question, as the value in its place would hide that the sketch has no
-  solution.
+  solution. The next change ends the notice.
 - Show uses selects the rows of the instances, joints and patterns that read it in
   the Parts and Joints panels.
 - Plain numbers read in the units of the Assembly (`design-panel.md`,

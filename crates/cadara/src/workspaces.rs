@@ -227,6 +227,15 @@ impl App {
                 self.end_tab_error();
                 self.show_notice(text);
             }
+            Request::Refusal(text) => {
+                self.handle_request(Request::Notice(text));
+                self.shows_refusal = true;
+            }
+            Request::Changed => {
+                if self.shows_refusal {
+                    self.shell_notice = None;
+                }
+            }
             Request::ShowDialogInputs if !self.sheet.collapsed => {}
             Request::ShowDialogInputs | Request::ShortenDialog => {
                 self.sheet

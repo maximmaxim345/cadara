@@ -620,7 +620,8 @@ Rules:
   "Too many values use “d” for a name this long. Enter a shorter one."
   Deleting a parameter whose value would do the same keeps it. No question
   opens, and the notice "“d” stays, too many values use it to write its
-  value into each." shows.
+  value into each." shows until its time is over or the next
+  change.
   The same holds for an assembly, its overrides, the inline parts reading
   its parameters and the open dialog.
 - How Parameters folds when the column is short, and what it shows without

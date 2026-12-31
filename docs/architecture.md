@@ -2074,7 +2074,8 @@ stays (`end`), the draft for the recovery file (`kept_draft`, `restore_draft`), 
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
 of the floating panels, and a request list for the shell (`Request`:
-open a tab, show a file error, render thumbnails, a notice). With
+open a tab, show a file error, render thumbnails, a notice, or a refusal,
+which the next change by `commit` or `step_history` ends). With
 `Context::read_only` (a tab in History) `commit` applies only session and
 shared data and turns anything else, and `step_history`, into the notice
 `READ_ONLY`, while `commit_user_state` writes into the copy the tab shows.

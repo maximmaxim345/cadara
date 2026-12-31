@@ -97,6 +97,7 @@ impl App {
     pub(crate) fn show_notice(&mut self, text: String) {
         let until = Instant::now() + notice_time(&text, NOTICE_TIME);
         self.shell_notice = Some((text, until, self.tab().map(Tab::shown)));
+        self.shows_refusal = false;
     }
 
     #[cfg(debug_driver)]

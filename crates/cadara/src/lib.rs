@@ -109,6 +109,8 @@ struct App {
     drag_rest: iced::time::Duration,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
     shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
+    /// The last of these notices said why an action did nothing, so the next change ends it.
+    shows_refusal: bool,
     /// The export that goes on without its dialog.
     export: export_notice::ExportState,
     /// Measured height of the title box, to open its menu below it.
@@ -477,6 +479,7 @@ impl App {
             scale_factor: None,
             drag_rest: history_mode::REST,
             shell_notice: None,
+            shows_refusal: false,
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,

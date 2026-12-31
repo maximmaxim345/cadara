@@ -84,7 +84,7 @@ impl AssemblyWorkspace {
                 self.params.menu = None;
                 let refused = Self::parameter_tool(&cx.read()).stand_in(&name).err();
                 if let Some(stays) = refused {
-                    cx.request(workspace::Request::Notice(stays.to_string()));
+                    cx.request(workspace::Request::Refusal(stays.to_string()));
                 } else if Self::parameter_users(&cx.read(), &name).is_empty() {
                     self.delete_parameter(cx, &name);
                 } else {
@@ -331,7 +331,7 @@ impl AssemblyWorkspace {
         match Self::parameter_tool(&cx.read()).delete(name) {
             Ok(writes) => Self::commit_host(cx, writes),
             Err(stays) => {
-                cx.request(workspace::Request::Notice(stays.to_string()));
+                cx.request(workspace::Request::Refusal(stays.to_string()));
                 return;
             }
         }
