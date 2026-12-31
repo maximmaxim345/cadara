@@ -15,7 +15,7 @@ document, and the box never shows it.
 - It is one box over the page like the boxes of a session (`sessions.md`), as
   wide as they are, and scrolls where the window is short. Esc and `Close`
   close it, and Esc closes the open list of `Printer` or `Slicer` first. Nothing
-  behind it takes keys or clicks meanwhile.
+  behind it takes keys or clicks meanwhile, including Reopen closed tab.
 - In the hosted editor, `Privacy` and `Impressum` beside `Close` open the
   privacy notice and contact details in a new tab. The project stays open.
   Desktop and standalone web builds omit both links.

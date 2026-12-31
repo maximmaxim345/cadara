@@ -208,11 +208,18 @@ fn the_search_field_of_a_tablet_keeps_its_room_beside_the_settings() {
 fn keys_do_not_reach_the_document_behind_the_settings() {
     let _serial = serial();
     let mut shell = part(1440.0, 900.0);
+    shell.msg("tab:0");
+    shell.msg("newdoc");
+    shell.msg("closetab:2");
     shell.msg("settings");
+    shell.tab_bar_key("t");
     shell.key("s");
     shell.command_key("w");
     assert!(shell.shows_text(BOX));
     assert_eq!(shell.tab_names().len(), 1);
+    shell.window_key("Escape", None);
+    shell.tab_bar_key("t");
+    assert_eq!(shell.tab_names().len(), 2);
 }
 
 #[test]

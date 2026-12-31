@@ -775,9 +775,12 @@ impl App {
                 | HomeMessage::Back
                 | HomeMessage::Forward,
             )
-            | Message::Tab(TabMessage::CloseActive | TabMessage::Cycle(_) | TabMessage::Jump(_)) => {
-                Some(iced::Task::none())
-            }
+            | Message::Tab(
+                TabMessage::CloseActive
+                | TabMessage::Reopen
+                | TabMessage::Cycle(_)
+                | TabMessage::Jump(_),
+            ) => Some(iced::Task::none()),
             _ => None,
         }
     }
