@@ -19,6 +19,7 @@ pub mod dependencies;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod drawing_edit;
 pub mod effects;
+mod formula;
 pub mod health;
 pub mod inspection;
 pub mod layout;

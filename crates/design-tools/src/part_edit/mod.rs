@@ -58,7 +58,7 @@ use modeling_module::{
 };
 use serde_json::{json, Value};
 
-use crate::PlanError as Error;
+use crate::{formula, PlanError as Error};
 use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{ModelingTransaction as Tx, PersistentData, Step},
@@ -461,10 +461,15 @@ fn numeric(
     {
         return Err(problem(STORED));
     }
-    let value = tool.evaluate(n, &text, &[]).map_err(|_| {
-        problem(texts::untranslated(
-            "Check the field range, expression and units.",
-        ))
+    let value = tool.evaluate(n, &text, &[]).map_err(|hint| {
+        let error = expression.as_ref().and_then(|expression| {
+            let error = expression.evaluate(n.unit(), part.parameters()).err()?;
+            Some((expression, error))
+        });
+        Error::Design(error.map_or(hint, |(expression, error)| {
+            let parameters = part.parameters();
+            formula::refusal(expression, Some(n.unit()), parameters, parameters, &error)
+        }))
     })?;
     let operation = tool.with_number(n, value).ok_or(Error::Invalid)?;
     let mut edits = tool.edits(&operation);

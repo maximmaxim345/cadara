@@ -131,11 +131,14 @@ struct Editor<'a> {
 
 fn formula(part: &PersistentData, text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
     let expression = Expression::new(text, Units::default());
-    let value = expression.evaluate(unit, part.parameters()).map_err(|_| {
-        problem(untranslated(
-            "Check the expression, parameter names and units.",
-        ))
-    })?;
+    let value = expression
+        .evaluate(unit, part.parameters())
+        .map_err(|error| {
+            let parameters = part.parameters();
+            let refusal =
+                crate::formula::refusal(&expression, Some(unit), parameters, parameters, &error);
+            Error::Design(refusal)
+        })?;
     Ok((value, expression))
 }
 

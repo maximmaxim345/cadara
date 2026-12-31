@@ -1,24 +1,30 @@
 use super::{
-    id, json, problem, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units, Uuid,
-    Value,
+    id, input, json, problem, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units,
+    Uuid, Value,
 };
-use modeling_module::expression::{parameter_literal, Parameter, Values};
+use crate::formula;
+use design_commands::quoted;
+use modeling_module::expression::{parameter_literal, ExpressionError, Parameter, Values};
 use modeling_module::persistent_data::{Fitted, TypedNote};
 use modeling_module::tool::parameters::ParameterTool;
 use module::DataSection;
+use texts::untranslated;
 
-pub fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), Error> {
-    [Unit::Factor, Unit::Millimeter, Unit::Degree]
-        .into_iter()
-        .find_map(|unit| {
-            let value = p.expression.evaluate_with(unit, values).ok()?;
-            value.is_finite().then_some((unit, value))
-        })
-        .ok_or_else(|| {
-            problem(texts::untranslated(
-                "Check parameter units, names and circular references.",
-            ))
-        })
+pub fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), ExpressionError> {
+    let mut refused = ExpressionError::Invalid;
+    for unit in [Unit::Factor, Unit::Millimeter, Unit::Degree] {
+        match p.expression.evaluate_with(unit, values) {
+            Ok(value) if value.is_finite() => return Ok((unit, value)),
+            Ok(_) => {}
+            Err(error) => refused = error,
+        }
+    }
+    Err(refused)
+}
+
+fn named(parameter: &Parameter, why: &str) -> Error {
+    let name = quoted(&parameter.name);
+    Error::Input(format!("{} {name} {why}", untranslated("The parameter")))
 }
 
 /// What the reply says about an expression that older steps do not read as given.
@@ -29,25 +35,23 @@ fn reported(given: &Parameter, fitted: Fitted, result: &mut Value) {
     let note = match fitted.note {
         None => return,
         Some(TypedNote::Stored { .. }) => {
-            texts::untranslated("Steps that use this parameter take a size, so its unit was added.")
+            untranslated("Steps that use this parameter take a size, so its unit was added.")
         }
-        Some(TypedNote::Converted { .. }) => texts::untranslated(
+        Some(TypedNote::Converted { .. }) => untranslated(
             "Steps that use this parameter read it in another unit, so the number was converted.",
         ),
         Some(TypedNote::ReadAs { units, instead, .. }) => {
             result["read_in"] = json!(units);
             result["alternative"] = json!(instead);
-            texts::untranslated(
-                "Steps that use this parameter read the plain number in other units.",
-            )
+            untranslated("Steps that use this parameter read the plain number in other units.")
         }
         Some(TypedNote::Size { value, unit }) => {
             result["read_in"] = json!([unit]);
             result["alternative"] = json!(value.to_string());
-            texts::untranslated("Steps that use this parameter expect a plain number in this unit.")
+            untranslated("Steps that use this parameter expect a plain number in this unit.")
         }
         Some(TypedNote::PlainOnly) => {
-            texts::untranslated("Some formulas take only a number without a unit here.")
+            untranslated("Some formulas take only a number without a unit here.")
         }
     };
     result["note"] = json!(note);
@@ -67,20 +71,33 @@ pub fn check_values(
     let old_values = Values::new(before);
     let new_values = Values::new(after);
     let typed_values = Values::new(typed);
-    for p in after {
+    let changed = after.iter().filter(|p| p.id == id);
+    let others = after.iter().filter(|p| p.id != id);
+    for p in changed.chain(others) {
         let old = before.iter().find(|old| old.id == p.id);
         let was = old.and_then(|old| quantity(&old_values, old).ok());
         // One that was broken before can stay so.
         if was.is_none() && p.id != id {
             continue;
         }
-        let (unit, value) = quantity(&new_values, p)?;
+        let (unit, value) = quantity(&new_values, p).map_err(|error| {
+            if p.id == id {
+                let offered: Vec<_> = after.iter().filter(|p| p.id != id).cloned().collect();
+                let why = formula::refusal(&p.expression, None, after, &offered, &error);
+                return Error::Design(why);
+            }
+            named(p, untranslated("would lose its value through this change, since its formula reads the parameter."))
+        })?;
         let as_typed = typed.iter().find(|typed| typed.id == p.id);
         let as_typed = as_typed.and_then(|p| Some(quantity(&typed_values, p).ok()?.0));
-        if was.is_some_and(|(old, _)| old != unit && Some(old) != as_typed)
-            || (was != Some((unit, value)) && unit.size_refusal(value).is_some())
-        {
-            return Err(Error::Invalid);
+        if was.is_some_and(|(old, _)| old != unit && Some(old) != as_typed) {
+            return Err(named(p, untranslated("would measure something else than before. A length stays a length, an angle an angle and a plain number plain. Write the unit, or add another parameter.")));
+        }
+        if was != Some((unit, value)) && unit.size_refusal(value).is_some() {
+            return Err(named(
+                p,
+                untranslated("would be longer than 1000000 mm, the longest length."),
+            ));
         }
     }
     Ok(())
@@ -140,13 +157,17 @@ pub(super) fn edit(
             let p = get(parameter)?;
             // The dialog leaves the uses of a parameter without a value unresolved, a command
             // breaks no formula.
-            parameter_literal(&p.name, params).ok_or(Error::Invalid)?;
+            parameter_literal(&p.name, params).ok_or_else(|| {
+                input(untranslated("This parameter has no value to leave in the formulas that use it. Fix it with edit_parameter first."))
+            })?;
             let writes = tool.delete(&p.name).map_err(|_| Error::TooLarge)?;
             (p.id, Ok(writes))
         }
         _ => return Err(Error::Invalid),
     };
-    let writes = writes.map_err(|_| Error::Invalid)?.into_persistent();
+    let writes = writes
+        .map_err(|refusal| Error::Input(super::says(Some(part), &refusal.to_string())))?
+        .into_persistent();
     // What a command may do is narrower than in the panel: no parameter changes what it measures
     // and none that has a value loses it.
     let mut next = part.clone();

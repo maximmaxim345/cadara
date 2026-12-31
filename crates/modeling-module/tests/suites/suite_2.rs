@@ -39,6 +39,8 @@ mod edge_feature_failures;
 mod ellipses;
 #[path = "../error_sizes.rs"]
 mod error_sizes;
+#[path = "../expression_trouble.rs"]
+mod expression_trouble;
 #[path = "../extent_to_datum.rs"]
 mod extent_to_datum;
 #[path = "../extents.rs"]

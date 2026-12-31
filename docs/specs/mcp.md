@@ -634,6 +634,12 @@ formula with a number. For an existing sketch, `release_fix` removes a
 point anchor or a Fix. `move_point` keeps the other constraints and fails
 if the point cannot reach the requested `xy_mm`.
 
+An expression takes numbers, fractions, parentheses, `+ - * /`, the units
+`mm`, `cm`, `m`, `in`, `deg` and `rad`, and the names of parameters. It has no
+functions, so work out a sine first and give the number. A refusal names the
+part that does not fit, its character and the parameters there are, for
+example "sin" at character 9.
+
 #### Polygons, slots and splines
 
 For a hexagon 20 mm across the flats, use this `sketch_edit` after

@@ -300,14 +300,7 @@ impl Dialog<'_> {
             next.apply(tx.clone());
         }
         let after = next.parameters();
-        check_values(self.assembly.parameters(), after, after, id).map_err(|error| {
-            if error != Error::Invalid {
-                return error;
-            }
-            problem(untranslated(
-                "A parameter would have no value, one out of range or another kind of value than before. Check the formula and keep a length, an angle or a plain number what it is.",
-            ))
-        })?;
+        check_values(self.assembly.parameters(), after, after, id)?;
         check_counts(self.assembly, &next)?;
         check_inline_budget(self.assembly, &next, |data| inline_part(view, data, &parts))?;
         self.parts = parts;

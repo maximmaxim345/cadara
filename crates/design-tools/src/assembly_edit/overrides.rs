@@ -1,8 +1,9 @@
 //! Change one placement's parameter table through the parameters-only draft.
 use super::{problem, Dialog, DraftItem, Error, ItemTool, ProjectView, Target, Uuid};
-use assembly_module::tool::overrides::OverrideTool;
+use crate::formula;
+use assembly_module::tool::overrides::{OverrideRefusal, OverrideTool};
 use modeling_module::{
-    expression::{Expression, Parameter, Units},
+    expression::{Expression, ExpressionError, Parameter, Units},
     persistent_data::{PersistentData, TypedNote},
     ModelingModule,
 };
@@ -69,10 +70,19 @@ impl Dialog<'_> {
         }
         let outer = model_cache::outer_parameters(view, item.source);
         let tool = OverrideTool::new(part, &outer, item);
-        let refused = |_| {
-            problem(untranslated(
-                "Check the override's units, parameter names and circular references.",
-            ))
+        let refused = |refusal: OverrideRefusal, value: Option<&Expression>| {
+            match (refusal, value) {
+            (OverrideRefusal::Value(error), Some(value))
+                if !matches!(error, ExpressionError::WrongKind(_)) =>
+            {
+                let placed = part.overridden(&tool.with(parameter, value.clone()));
+                let read = placed.parameters().scoped(&outer);
+                Error::Design(formula::refusal(value, None, &read, &outer, &error))
+            }
+            _ => problem(untranslated(
+                "The value is not of the kind the parameter has in the Part. Give a length for a length, an angle for an angle and a plain number for a plain one.",
+            )),
+        }
         };
         let overrides = if let (Some(source), Some(text)) = (source, expression) {
             let fitted = tool.fitted(source, Expression::new(text.trim(), Units::default()));
@@ -81,10 +91,13 @@ impl Dialog<'_> {
             if matches!(fitted.note, Some(TypedNote::ReadAs { .. })) {
                 return Err(unit_conflict());
             }
-            tool.check(parameter, &fitted.expression).map_err(refused)?;
+            tool.check(parameter, &fitted.expression)
+                .map_err(|refusal| refused(refusal, Some(&fitted.expression)))?;
             tool.with(parameter, fitted.expression)
         } else {
-            tool.reset(parameter).map_err(refused)?
+            // Even a reset can close a cycle through another override.
+            tool.reset(parameter)
+                .map_err(|refusal| refused(refusal, source.map(|p| &p.expression)))?
         };
         let before = part.overridden(&item.overrides);
         let next = part.overridden(&overrides);
@@ -105,7 +118,12 @@ impl Dialog<'_> {
         crate::part_edit::check_budget_with_host(&before, &next, &outer)?;
         if let Some(value) = overrides.get(&parameter) {
             let size = tool.check_size(parameter, value);
-            size.map_err(|_| Error::Invalid)?;
+            size.map_err(|refusal| match refusal {
+                OverrideRefusal::Value(_) => problem(untranslated(
+                    "The Part reads this parameter in a unit the value does not have. Write the unit it has in the Part.",
+                )),
+                OverrideRefusal::TooLarge(why) => Error::Input(why.to_owned()),
+            })?;
         }
         let edits = tool.set(overrides);
         self.session(ItemTool::open(

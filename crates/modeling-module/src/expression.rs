@@ -38,8 +38,10 @@ pub const MAX_NAME: usize = 1 << 10;
 /// name that is taken.
 const COUNTED: usize = 32;
 mod taken;
+mod trouble;
 
 pub(crate) use taken::{add_places, add_taken, with_suffix, Places, Taken};
+pub use trouble::Trouble;
 
 /// The length unit a document shows and reads plain numbers in.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -370,6 +372,11 @@ enum Token {
 
 /// The tokens of `text` with the byte range each covers.
 fn tokens(text: &str) -> Result<Vec<(Token, Range<usize>)>, ExpressionError> {
+    tokens_or_place(text).map_err(|_| ExpressionError::Invalid)
+}
+
+/// The tokens of `text`, or the bytes of its first part that is no token.
+fn tokens_or_place(text: &str) -> Result<Vec<(Token, Range<usize>)>, Range<usize>> {
     let bytes = text.as_bytes();
     let mut out = vec![];
     let mut i = 0;
@@ -393,9 +400,7 @@ fn tokens(text: &str) -> Result<Vec<(Token, Range<usize>)>, ExpressionError> {
                     }
                 }
             }
-            let number = text[start..i]
-                .parse()
-                .map_err(|_| ExpressionError::Invalid)?;
+            let number = text[start..i].parse().map_err(|_| start..i)?;
             out.push((Token::Number(number), start..i));
         } else if c.is_alphabetic() || c == '_' {
             i += text[i..]
@@ -415,7 +420,7 @@ fn tokens(text: &str) -> Result<Vec<(Token, Range<usize>)>, ExpressionError> {
             i += c.len_utf8();
             out.push((Token::Symbol(c), start..i));
         } else {
-            return Err(ExpressionError::Invalid);
+            return Err(start..start + c.len_utf8());
         }
     }
     Ok(out)
@@ -636,9 +641,26 @@ struct Parser<'v, 'p> {
     /// Token ranges of plain values a unit is written after, with its suffix.
     written: Vec<(Range<usize>, &'static str)>,
     products: Vec<taken::Product>,
+    /// Where reading stopped, when that is not `at`.
+    stop: Option<trouble::Stop>,
 }
 
-impl Parser<'_, '_> {
+impl<'v, 'p> Parser<'v, 'p> {
+    const fn new(tokens: Vec<(Token, Range<usize>)>, units: Units, values: &'v Values<'p>) -> Self {
+        Self {
+            tokens,
+            at: 0,
+            depth: 0,
+            units,
+            values,
+            lead: 0,
+            adopted: vec![],
+            written: vec![],
+            products: vec![],
+            stop: None,
+        }
+    }
+
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.at).map(|(token, _)| token)
     }
@@ -663,6 +685,7 @@ impl Parser<'_, '_> {
         (b, b_span): (Quantity, Range<usize>),
     ) -> Result<(Quantity, Quantity), ExpressionError> {
         let units = self.units;
+        let second = b_span.start;
         let mut adopt = |plain: Quantity, span: Range<usize>, other: Quantity| {
             let (factor, unit) = match (other.length, other.angle) {
                 (1, 0) => (units.length.millimeters(), Unit::Millimeter),
@@ -675,15 +698,19 @@ impl Parser<'_, '_> {
                 ..other
             })
         };
-        if a.length == b.length && a.angle == b.angle {
+        let both = if a.length == b.length && a.angle == b.angle {
             Ok((a, b))
         } else if a.is_plain() {
-            Ok((adopt(a, a_span, b)?, b))
+            adopt(a, a_span, b).map(|a| (a, b))
         } else if b.is_plain() {
-            Ok((a, adopt(b, b_span, a)?))
+            adopt(b, b_span, a).map(|b| (a, b))
         } else {
             Err(ExpressionError::Invalid)
+        };
+        if both.is_err() {
+            self.stop = Some(trouble::Stop::Mixed(second));
         }
+        both
     }
 
     fn sum(&mut self) -> Result<Quantity, ExpressionError> {
@@ -857,10 +884,12 @@ impl Parser<'_, '_> {
                     Err(ExpressionError::Invalid)
                 }
             }
-            Token::Name(name) if unit_quantity(&name).is_some() => Err(ExpressionError::Invalid),
-            Token::Name(name) => self.values.known_value(&name),
+            Token::Name(name) if unit_quantity(&name).is_none() => self.values.known_value(&name),
             Token::Gone(name) => Err(ExpressionError::Gone(name)),
-            Token::Symbol(_) => Err(ExpressionError::Invalid),
+            Token::Name(_) | Token::Symbol(_) => {
+                self.stop = Some(trouble::Stop::At(self.at - 1));
+                Err(ExpressionError::Invalid)
+            }
         }
     }
 }
@@ -871,17 +900,7 @@ fn parse<'v, 'p>(
     units: Units,
     values: &'v Values<'p>,
 ) -> Result<(Quantity, Parser<'v, 'p>), ExpressionError> {
-    let mut parser = Parser {
-        tokens,
-        at: 0,
-        depth: 0,
-        units,
-        values,
-        lead: 0,
-        adopted: vec![],
-        written: vec![],
-        products: vec![],
-    };
+    let mut parser = Parser::new(tokens, units, values);
     let value = parser.sum()?;
     if parser.at != parser.tokens.len() || !value.value.is_finite() {
         return Err(ExpressionError::Invalid);
