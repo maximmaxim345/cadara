@@ -5450,6 +5450,27 @@ impl ShellHarness {
         self.run(crate::Message::Poll);
     }
 
+    /// Writes the `entries` of an assistant into the project of the tab on screen.
+    ///
+    /// # Panics
+    /// Panics without a tab on screen or when the project takes no change of an assistant.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn assistant_writes(&mut self, entries: &[project::LogEntry]) {
+        let path = self.app.tab().expect("a tab is on screen").path.clone();
+        let written = self.app.with_assistant_project(&path, |host, _, reg| {
+            // As a delivery of an assistant is taken in.
+            let deferred = host.defers_arrivals();
+            host.defer_arrivals(false);
+            let received = host.receive(entries, reg);
+            host.defer_arrivals(deferred);
+            assert_eq!(received.exposed, entries.len());
+            Ok(())
+        });
+        assert!(written.is_ok(), "the project is open to assistants");
+        self.run(crate::Message::Poll);
+        self.frame();
+    }
+
     /// Keeps the buttons of a request to join grey for `time` after it shows something new.
     pub fn settle_requests_for(&mut self, time: std::time::Duration) {
         self.app.boxes.settle_for(time);

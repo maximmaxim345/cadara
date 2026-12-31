@@ -176,9 +176,12 @@ const VIEW_ONLY: &str = "You have view only access to this project.";
 #[test]
 fn a_dialog_of_a_drawing_keeps_its_changes_with_view_only_access() {
     let _serial = drawing::serial();
-    let dialogs: [&[&str]; 6] = [
+    let dialogs: [&[&str]; 9] = [
         &["editview:0", "scale:1:5"],
         &["baseview"],
+        &["newsheet", "viewfrom:top"],
+        &["section", "sectionline:1 0,-40 0,40"],
+        &["partslist", "balloons:off"],
         &["editsheet", "landscape:off"],
         &["edittitle", "typetitle:Number=17-4"],
         &["note", "typenote:1=Break all edges"],
@@ -186,7 +189,12 @@ fn a_dialog_of_a_drawing_keeps_its_changes_with_view_only_access() {
     ];
     for changes in dialogs {
         let dialog = changes[0];
-        let mut shell = drawing::showing("Plate drawing");
+        let document = if dialog == "partslist" {
+            "Two plates drawing"
+        } else {
+            "Plate drawing"
+        };
+        let mut shell = drawing::showing(document);
         for change in changes {
             shell.workspace_msg(change);
         }
@@ -218,6 +226,33 @@ fn accept_in_a_drawing_says_why_it_cannot_store_and_keeps_the_dialog() {
     assert!(!shell.shows_text("Cancel"));
     let notes = drawing::drawing(&shell).sheets()[0].notes().len();
     assert_eq!(notes, before.sheets()[0].notes().len() + 1);
+}
+
+#[test]
+fn a_new_sheet_that_cannot_be_stored_stays_in_its_dialog() {
+    let _serial = drawing::serial();
+    let mut shell = drawing::showing("Plate drawing");
+    let before = drawing::drawing(&shell);
+    shell.workspace_msg("newsheet");
+    shell.workspace_msg("viewfrom:top");
+    set_access(&mut shell, Access::View);
+    shell.click_text("Accept");
+    assert!(shell.shows_text(VIEW_ONLY), "{:#?}", shell.texts());
+    assert_eq!(drawing::drawing(&shell), before);
+    shell.click_text("Cancel");
+    assert!(!shell.shows_text("Sheet 2"), "{:#?}", shell.texts());
+
+    set_access(&mut shell, Access::Edit);
+    shell.workspace_msg("newsheet");
+    set_access(&mut shell, Access::View);
+    shell.click_text("Accept");
+    set_access(&mut shell, Access::Edit);
+    shell.click_text("Accept");
+    assert_eq!(drawing::drawing(&shell).sheets().len(), 2);
+    // The new sheet is on screen, which holds one view.
+    let dump = shell.dump();
+    let views = dump.iter().filter(|line| line.starts_with("view "));
+    assert_eq!(views.count(), 1, "{dump:#?}");
 }
 
 #[test]

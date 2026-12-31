@@ -56,7 +56,7 @@ impl App {
     ) -> Result<(), Error> {
         let path = &revert.target.path;
         let entries = result?;
-        self.with_assistant_project(path, |host, cache, reg| {
+        self.write_assistant_project(path, |host, cache, reg| {
             revert.finish(host, cache, reg, &entries, || locally_owned(path))
         })
     }
@@ -143,9 +143,21 @@ impl App {
         })
     }
 
+    /// Runs what an assistant asked for, and keeps what the user typed for something it deletes.
+    pub(crate) fn with_assistant_project<T>(
+        &mut self,
+        path: &Path,
+        apply: impl FnOnce(&mut Project, &Arc<ModelCache>, &project::ModuleRegistry) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let typed = self.typed_before(path);
+        let result = self.write_assistant_project(path, apply)?;
+        self.tell_lost_texts(path, typed);
+        Ok(result)
+    }
+
     /// Keep the host's session, camera and drafts on the current branch.
     /// The ordinary autosave loop observes log growth for background tabs too.
-    fn with_assistant_project<T>(
+    fn write_assistant_project<T>(
         &mut self,
         path: &Path,
         apply: impl FnOnce(&mut Project, &Arc<ModelCache>, &project::ModuleRegistry) -> Result<T, Error>,

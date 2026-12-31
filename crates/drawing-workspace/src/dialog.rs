@@ -138,6 +138,7 @@ enum Item {
     View(uuid::Uuid),
     Dimension(uuid::Uuid),
     Note(uuid::Uuid),
+    List(uuid::Uuid),
 }
 
 impl Item {
@@ -147,6 +148,7 @@ impl Item {
             Self::View(id) => drawing.view(id).is_some(),
             Self::Dimension(id) => drawing.dimension(id).is_some(),
             Self::Note(id) => drawing.note(id).is_some(),
+            Self::List(id) => drawing.parts_table(id).is_some(),
         }
     }
 }
@@ -223,8 +225,8 @@ impl Dialog {
         }
     }
 
-    /// What was chosen and typed in it, and which sheet, view, dimension or note of `drawing`, the
-    /// data `data`, it is for. `None` while Accept would save nothing.
+    /// What was chosen and typed in it, and which sheet, view, dimension, note or parts list
+    /// of `drawing`, the data `data`, it is for. `None` while Accept would save nothing.
     pub fn typed(&self, drawing: &Drawing, data: project::DataId) -> Option<workspace::Typed> {
         if self.idle() || !self.changed() {
             return None;
@@ -235,10 +237,12 @@ impl Dialog {
         };
         let (item, text) = match self {
             Self::View(dialog) => (Item::View(dialog.stands_on()?), String::new()),
-            Self::Sheet(dialog) => (Item::Sheet(dialog.id), String::new()),
+            Self::Sheet(dialog) => (Item::Sheet(dialog.id), dialog.typed_name()),
             Self::Title(dialog) => (Item::Sheet(dialog.id), dialog.typed()),
-            Self::Dimension(dialog) if dialog.new => (Item::View(dialog.view()?), String::new()),
-            Self::Dimension(dialog) => (Item::Dimension(dialog.id), String::new()),
+            Self::Dimension(dialog) if dialog.new => {
+                (Item::View(dialog.view()?), dialog.typed_texts())
+            }
+            Self::Dimension(dialog) => (Item::Dimension(dialog.id), dialog.typed_texts()),
             Self::Note(dialog) => {
                 let item = if dialog.new {
                     Item::Sheet(dialog.sheet())
@@ -247,12 +251,13 @@ impl Dialog {
                 };
                 (item, dialog.choices.now.text.clone())
             }
-            Self::List(_) => return None,
+            Self::List(dialog) if dialog.new => (Item::View(dialog.view), String::new()),
+            Self::List(dialog) => (Item::List(dialog.id), String::new()),
         };
         let about = match item {
             Item::Sheet(id) => drawing.sheet(id)?.name.clone(),
             Item::View(id) => name_of(drawing, id).into(),
-            Item::Dimension(_) => self.title(),
+            Item::Dimension(_) | Item::List(_) => self.title(),
             Item::Note(id) => first_line(id)?,
         };
         Some(workspace::Typed {

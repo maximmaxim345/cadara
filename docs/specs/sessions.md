@@ -432,10 +432,14 @@ connected, with `Disconnect` and `Connect`.
     placed part, a joint, a pattern, a motion link, an exploded view, a saved
     view, a document, an inline part, a folder of the project or a branch, a
     comment or an answer that is not posted, a changed comment, the texts of a
-    note or a title block, and a parameter row in a document that is deleted.
+    note, a title block or a dimension, the name of a sheet, and a parameter row
+    in a document that is deleted.
   - A dialog of a drawing in which something other than a text was changed
     says "Its dialog closed, and what you changed there was not saved.", without
-    `Copy`.
+    `Copy`. A new side view or section and a new parts list go with the view they
+    belong to. A new view of a model stays, also one that comes with its sheet.
+  - What an assistant deletes counts too: "“Extrude 1” was deleted by Assistant
+    Codex."
   - Where it names the document itself, it takes the place of the banner above,
     and of the one about another window.
   - The notice stays at the bottom of every page until `Close`, and a tap on it
@@ -454,6 +458,9 @@ connected, with `Disconnect` and `Connect`.
   - A name of a thing longer than 40 letters is cut.
   - A text typed while editing a part in place is also kept when another person
     removes the placed part or deletes its Assembly, and the notice names that.
+    The same goes for each of the Assemblies around it (`edit-in-place.md`). When
+    something else took the place of one of them, it says "“Pedestal” was
+    replaced.".
   - A folder of the project another person renames or moves keeps the name being
     typed for it, also when they undo that. What they do to it on another branch
     changes nothing here.

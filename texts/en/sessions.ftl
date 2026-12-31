@@ -626,6 +626,11 @@ sessions-deleted-in-window = “{ $thing }” was deleted in another window.
 # $thing: the name of the thing, cut after 40 letters, for example "Extrude 1", "Comment 3" or "Sheet 2".
 sessions-deleted = “{ $thing }” was deleted.
 
+# Sentence, where the user typed something into a part inside an assembly and what placed that part
+# there now places another one, so editing the part ended.
+# $thing: the name of the placed part or assembly, cut after 40 letters, for example "Pedestal".
+sessions-replaced = “{ $thing }” was replaced.
+
 # Label over the typed text, below one of the sentences above. "It" is the deleted thing.
 sessions-typed-for-it = What you typed for it:
 

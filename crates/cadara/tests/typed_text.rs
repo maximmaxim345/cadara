@@ -5,11 +5,11 @@
 mod common;
 
 use annotations::AnnotationsChange;
-use assembly_module::assembly::AssemblyTransaction;
+use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
-use common::drawing::{drawing, serial, showing};
-use drawing_module::{DrawingModule, DrawingTransaction};
+use common::drawing::{at, drawing, serial, sheet_point, showing};
+use drawing_module::{Drawing, DrawingModule, DrawingTransaction};
 use modeling_module::persistent_data::{Delete, ModelingTransaction};
 use modeling_module::ModelingModule;
 use project::{BranchId, ChangeBuilder, DataId, LogEntry, Project, ProjectView, UserId};
@@ -349,6 +349,132 @@ fn a_dialog_without_a_text_says_that_its_choices_are_gone() {
 }
 
 /// A window on an assembly that places the part "Untitled 1" twice.
+/// Opens a dialog on the sheet of `document` with `messages`, has Robin make `change`, and expects
+/// the notice to say `sentence` and `typed`.
+#[track_caller]
+fn loses(
+    document: &str,
+    messages: &[&str],
+    change: impl FnOnce(&Drawing) -> DrawingTransaction,
+    sentence: &str,
+    typed: &str,
+) {
+    let mut shell = showing(document);
+    for message in messages {
+        shell.driver_msg(message);
+        shell.settle();
+    }
+    let change = change(&drawing(&shell));
+    let change = change_sheets(&shell, change);
+    Other::joins(&shell, Some("Robin")).writes(&mut shell, change);
+    assert_says(&shell, sentence, typed);
+}
+
+const CHOICES: &str = "Its dialog closed, and what you changed there was not saved.";
+
+#[test]
+fn the_dialog_of_a_deleted_parts_list_is_told() {
+    let _serial = serial();
+    loses(
+        "Two plates drawing",
+        &["partslist", "accept", "editpartslist:0", "balloons:off"],
+        |drawing| DrawingTransaction::RemovePartsTable(drawing.sheets()[0].parts_tables()[0].id),
+        "“Parts list” was deleted by Robin.",
+        CHOICES,
+    );
+    // A new one goes with the view whose parts it would list.
+    loses(
+        "Two plates drawing",
+        &["partslist", "balloons:off"],
+        |drawing| DrawingTransaction::RemoveView(drawing.sheets()[0].views()[0].id),
+        "“Front” was deleted by Robin.",
+        CHOICES,
+    );
+}
+
+#[test]
+fn the_dialog_of_a_section_is_told_once_what_it_cuts_or_itself_is_deleted() {
+    let _serial = serial();
+    let cut = ["section", "sectionline:1 0,-40 0,40"];
+    loses(
+        "Plate drawing",
+        &cut,
+        |drawing| DrawingTransaction::RemoveView(drawing.sheets()[0].views()[1].id),
+        "“Top” was deleted by Robin.",
+        CHOICES,
+    );
+    let [section, line] = cut;
+    loses(
+        "Plate drawing",
+        &[section, line, "accept", "editview:3", "sectionflip"],
+        |drawing| DrawingTransaction::RemoveView(drawing.sheets()[0].views()[3].id),
+        "“Section A-A” was deleted by Robin.",
+        CHOICES,
+    );
+}
+
+#[test]
+fn the_name_typed_for_a_deleted_sheet_stays() {
+    let _serial = serial();
+    loses(
+        "Plate drawing",
+        &["editsheet", "typesheetname:Drill plan"],
+        |drawing| DrawingTransaction::RemoveSheet(drawing.sheets()[0].id),
+        "“Sheet 1” was deleted by Robin.",
+        "Drill plan",
+    );
+}
+
+#[test]
+fn the_text_typed_beside_the_number_of_a_deleted_dimension_stays() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    shell.driver_msg("dimension");
+    // The lower edge of the plate, then where its number goes.
+    for off in [-25.0, -35.0] {
+        let [x, y] = at(&shell, "Top");
+        let place = sheet_point(&shell, [x, y + off]);
+        shell.click_view(place);
+        shell.settle();
+    }
+    shell.key("Escape");
+    let id = drawing(&shell).sheets()[0].dimensions()[0].id;
+    shell.driver_msg("editdimension:0");
+    shell.driver_msg("typedimension:after= typ.");
+    let change = change_sheets(&shell, DrawingTransaction::RemoveDimension(id));
+    Other::joins(&shell, Some("Robin")).writes(&mut shell, change);
+    assert_says(&shell, "“Dimension” was deleted by Robin.", "typ.");
+}
+
+#[test]
+fn a_new_view_with_its_own_sheet_outlives_the_other_sheets() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    let sheet = drawing(&shell).sheets()[0].id;
+    for message in ["newsheet", "viewfrom:top"] {
+        shell.driver_msg(message);
+    }
+    let change = change_sheets(&shell, DrawingTransaction::RemoveSheet(sheet));
+    Other::joins(&shell, Some("Robin")).writes(&mut shell, change);
+    assert!(!tells(&shell), "{:#?}", shell.texts());
+    shell.click_text("Accept");
+    shell.settle();
+    assert_eq!(drawing(&shell).sheets().len(), 1);
+}
+
+#[test]
+fn the_name_typed_for_a_step_an_assistant_deletes_stays() {
+    let _serial = serial();
+    let mut shell = part();
+    shell.driver_msg("rename:0");
+    shell.driver_msg("renametext:Riser_plate");
+    let mut assistant = Other::joins(&shell, Some("Assistant Codex"));
+    let written = assistant.keeps(delete_step(&shell));
+    shell.assistant_writes(&written);
+    let sentence = "“Sketch 1” was deleted by Assistant Codex.";
+    assert_says(&shell, sentence, "Riser plate");
+}
+
 fn placed_parts() -> ShellHarness {
     let projects =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
@@ -699,6 +825,102 @@ fn a_name_typed_while_editing_in_place_stays_when_the_placement_goes() {
     robin.writes(&mut shell, remove_instance(host, 1));
     let sentence = "“Untitled 1 (2)” was deleted by Robin.";
     assert_says(&shell, sentence, "Riser plate");
+}
+
+/// The lamp of the examples with its Plinth, which its Pedestal places, edited in place and a name
+/// typed for the first step there. Gives the lamp too.
+fn naming_inside_the_pedestal() -> (ShellHarness, DataId) {
+    let mut shell = ShellHarness::first_launch();
+    shell.resize(1440.0, 900.0);
+    let project = shell.project_index("Examples");
+    shell.msg(&format!("openproject:{project}"));
+    shell.msg("opendoc:5");
+    shell.settle();
+    let lamp = shell.tab_data().unwrap();
+    let pedestal = placed_as(&shell, lamp, "Pedestal");
+    let plinth = placed_as(&shell, pedestal.1.source, "Plinth");
+    let message = format!("partinplace:{}/{}", pedestal.0, plinth.0);
+    shell.workspace_msg(&message);
+    shell.settle();
+    assert_eq!(shell.tab_data(), Some(plinth.1.source));
+    shell.driver_msg("rename:0");
+    shell.driver_msg("renametext:Riser_plate");
+    (shell, lamp)
+}
+
+/// The instance of the document `name` that `host` places, with its index.
+fn placed_as(shell: &ShellHarness, host: DataId, name: &str) -> (usize, Instance) {
+    let view = shell.project_view().unwrap();
+    let assembly = view.open_data_by_id::<AssemblyModule>(host).unwrap();
+    let mut placed = assembly.persistent.instances().iter().enumerate();
+    let found = placed.find(|(_, placed)| {
+        let document = view.owner_of(placed.source).unwrap();
+        view.open_document(document).unwrap().name() == name
+    });
+    let (index, instance) = found.expect("it is placed");
+    (index, instance.clone())
+}
+
+/// Expects the notice to say that Robin deleted `name` once they make the change `change` makes of
+/// the lamp and its Pedestal.
+#[track_caller]
+fn assert_ends<C: FnOnce(&ProjectView, &mut ChangeBuilder)>(
+    change: impl FnOnce(&ShellHarness, DataId, (usize, Instance)) -> C,
+    name: &str,
+) {
+    let (mut shell, lamp) = naming_inside_the_pedestal();
+    let change = change(&shell, lamp, placed_as(&shell, lamp, "Pedestal"));
+    Other::joins(&shell, Some("Robin")).writes(&mut shell, change);
+    assert!(shell.in_place().is_none());
+    let sentence = format!("“{name}” was deleted by Robin.");
+    assert_says(&shell, &sentence, "Riser plate");
+}
+
+#[test]
+fn a_name_typed_deep_in_an_assembly_stays_when_the_part_is_removed_there() {
+    let _serial = serial();
+    let change = |shell: &ShellHarness, _, (_, pedestal): (_, Instance)| {
+        let (plinth, _) = placed_as(shell, pedestal.source, "Plinth");
+        remove_instance(pedestal.source, plinth)
+    };
+    assert_ends(change, "Plinth");
+}
+
+#[test]
+fn a_name_typed_deep_in_an_assembly_stays_when_the_assembly_around_it_is_removed() {
+    let _serial = serial();
+    let change = |_: &ShellHarness, lamp, (index, _)| remove_instance(lamp, index);
+    assert_ends(change, "Pedestal");
+}
+
+#[test]
+fn a_name_typed_deep_in_an_assembly_stays_when_the_document_around_it_is_deleted() {
+    let _serial = serial();
+    let change = |_: &ShellHarness, _, (_, pedestal): (_, Instance)| {
+        move |view: &ProjectView, cb: &mut ChangeBuilder| {
+            let document = view.owner_of(pedestal.source).unwrap();
+            view.open_document(document).unwrap().delete(cb);
+        }
+    };
+    assert_ends(change, "Pedestal");
+}
+
+#[test]
+fn a_name_typed_deep_in_an_assembly_stays_when_another_one_takes_its_place() {
+    let _serial = serial();
+    let (mut shell, lamp) = naming_inside_the_pedestal();
+    let (_, pedestal) = placed_as(&shell, lamp, "Pedestal");
+    let mut robin = Other::joins(&shell, Some("Robin"));
+    robin.writes(&mut shell, |view, cb| {
+        let path = "/Stand".try_into().unwrap();
+        let source = view.create_document::<AssemblyModule>(cb, path).primary;
+        let lamp = view.open_data_by_id::<AssemblyModule>(lamp).unwrap();
+        lamp.apply_persistent(AssemblyTransaction::RemoveInstance(pedestal.id), cb);
+        let other = Instance { source, ..pedestal };
+        lamp.apply_persistent(AssemblyTransaction::AddInstance(other), cb);
+    });
+    assert!(shell.in_place().is_none());
+    assert_says(&shell, "“Pedestal” was replaced.", "Riser plate");
 }
 
 /// The part `Part 1` of an assembly, whose comment 1 was written before it moved to its own

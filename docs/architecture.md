@@ -2487,8 +2487,9 @@ instances.
   arrived. The entries come from the sessions (section 3.1) and from what was
   saved beside a log, in tests and the `session` bench from the test itself.
 - **Texts typed for something deleted.** What others write comes into an open
-  project at two places, `show_arrivals` (`arrivals.rs`) and `show_joined`
-  (`project_io.rs`). Right before, `App::typed_before` (`src/typed_text.rs`)
+  project at three places, `show_arrivals` (`arrivals.rs`), `show_joined`
+  (`project_io.rs`) and `with_assistant_project` (`assistants/authority/host.rs`).
+  Right before, `App::typed_before` (`src/typed_text.rs`)
   asks the workspace of each tab of the project what was typed and not saved
   (`Workspace::typed`), each with a function that tells whether a project still
   holds its thing (`workspace::Typed`), and adds the shell's own name fields.

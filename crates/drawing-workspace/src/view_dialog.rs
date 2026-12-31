@@ -327,12 +327,16 @@ impl ViewDialog {
         self.on_new_sheet.then_some(self.sheet)
     }
 
-    /// The view it edits, or the one a new side view belongs to. A new view of a model needs none.
+    /// The view it edits, or the one a new side view or section belongs to. A new view of a model
+    /// needs none, also one that comes with its sheet, and neither does a section without its line.
     pub const fn stands_on(&self) -> Option<Uuid> {
         match self.choices.now.showing {
             _ if !self.new => Some(self.id),
-            Showing::Side { of, .. } => Some(of),
-            Showing::Model { .. } | Showing::Section { .. } => None,
+            Showing::Side { of, .. }
+            | Showing::Section {
+                cut: Some((of, _)), ..
+            } => Some(of),
+            Showing::Model { .. } | Showing::Section { cut: None, .. } => None,
         }
     }
 

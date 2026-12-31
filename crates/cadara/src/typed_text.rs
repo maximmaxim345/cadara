@@ -4,10 +4,10 @@
 
 use crate::explorer::Item;
 use crate::home::Draft;
+use crate::in_place::{way_ends, Ended};
 use crate::session_boxes::words;
 use crate::undo::notice_text;
 use crate::{App, Message};
-use assembly_module::AssemblyModule;
 use iced::widget::{column, container, row, text};
 use project::{Change, DataId, DocumentId, LogEntry, LogPayload, Project, ProjectView};
 use std::borrow::Cow;
@@ -52,13 +52,17 @@ struct Waiting {
     placed: Option<Placed>,
 }
 
-/// An instance of an assembly.
+/// What leads to a part edited in place.
 struct Placed {
     at: InPlace,
-    name: String,
-    /// What its assembly is called.
-    host: String,
-    place: Place,
+    /// What each of its instances placed when editing it began, the part last.
+    sources: Vec<DataId>,
+    /// What its instances are called, the outermost first.
+    names: Vec<String>,
+    /// What the assembly on screen is called.
+    around: String,
+    /// Where each of the instances is.
+    places: Vec<Place>,
 }
 
 /// Where a thing is, which tells the entries that can have deleted it.
@@ -187,12 +191,7 @@ impl By {
     }
 
     fn deleted(self, thing: &str) -> String {
-        let thing = thing.replace(session::unfit, " ");
-        let mut name: String = thing.trim().chars().take(LONGEST_NAME).collect();
-        if name.len() < thing.trim().len() {
-            name.truncate(name.trim_end().len());
-            name.push('…');
-        }
+        let name = shown_name(thing);
         match self {
             Self::Named(who) => words::sessions_deleted_by(name, who),
             Self::Somebody => words::sessions_deleted_by_somebody(name),
@@ -203,13 +202,15 @@ impl By {
 }
 
 impl Placed {
-    /// What of it is gone from `view`, by its name.
-    fn gone(&self, view: &ProjectView) -> Option<&str> {
-        let Some(assembly) = view.open_data_by_id::<AssemblyModule>(self.at.host) else {
-            return Some(&self.host);
-        };
-        let placed = assembly.persistent.instance(self.at.instance).is_some();
-        (!placed).then_some(&self.name)
+    /// What of it leads to the part no more in `view`, by its name, why, and where that happened.
+    fn gone(&self, view: &ProjectView) -> Option<(&str, Ended, &Place)> {
+        if view.module_of(self.at.around).is_none() {
+            return Some((&self.around, Ended::Deleted, self.places.first()?));
+        }
+        let (at, how) = way_ends(view, &self.at, &self.sources)?;
+        // An assembly it placed was deleted where the next instance is.
+        let place = at + usize::from(how == Ended::Deleted);
+        Some((self.names.get(at)?, how, self.places.get(place)?))
     }
 }
 
@@ -250,19 +251,23 @@ impl App {
                 continue;
             }
             let stays = (typed.held)(project, view);
-            let placed = placed
-                .as_ref()
-                .and_then(|placed| Some((placed.gone(view)?, &placed.place)));
-            let (thing, place) = match placed {
-                _ if !stays => (typed.about.as_deref().unwrap_or_default(), &place),
-                Some(gone) => gone,
-                None => continue,
-            };
-            if !stays {
+            let (thing, how, place) = if stays {
+                let Some(gone) = placed.as_ref().and_then(|placed| placed.gone(view)) else {
+                    continue;
+                };
+                gone
+            } else {
                 told.extend(of);
-            }
+                let thing = typed.about.as_deref().unwrap_or_default();
+                (thing, Ended::Deleted, &place)
+            };
             lost.push(Lost {
-                said: By::since(held, project, place).deleted(thing),
+                said: match how {
+                    Ended::Replaced => words::sessions_replaced(shown_name(thing)),
+                    Ended::Removed | Ended::Deleted => {
+                        By::since(held, project, place).deleted(thing)
+                    }
+                },
                 text: typed.text,
             });
         }
@@ -301,11 +306,15 @@ impl App {
         typed.extend(title.filter(|t| *t != name).and_then(Typed::of_document));
         let placed = || {
             let host = tab.host.as_ref()?;
+            let (_, assemblies) = host.sources.split_last()?;
+            let holding = std::iter::once(&host.at.around).chain(assemblies);
+            let places = holding.map(|data| Place::of_document(view, view.owner_of(*data)?));
             Some(Placed {
                 at: host.at.clone(),
-                name: host.names.instance(),
-                host: workspace_kit::documents::source_name(view, host.at.host),
-                place: Place::of_document(view, view.owner_of(host.at.host)?)?,
+                sources: host.sources.clone(),
+                names: host.names.placed().to_vec(),
+                around: workspace_kit::documents::source_name(view, host.at.around),
+                places: places.collect::<Option<_>>()?,
             })
         };
         let waiting = typed.into_iter().filter_map(|mut typed| {
@@ -489,6 +498,17 @@ impl App {
         let more = self.typed_texts.lost.len() - 1;
         Some(format!("{said} typed={text:?} more={more}"))
     }
+}
+
+/// `thing` as the notice names it, cut to its longest and without what breaks a sentence.
+fn shown_name(thing: &str) -> String {
+    let thing = thing.replace(session::unfit, " ");
+    let mut name: String = thing.trim().chars().take(LONGEST_NAME).collect();
+    if name.len() < thing.trim().len() {
+        name.truncate(name.trim_end().len());
+        name.push('…');
+    }
+    name
 }
 
 /// Where the renames in the log of `project`, first those since it held `held` entries, led
