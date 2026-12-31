@@ -635,7 +635,7 @@ fn the_other_parts_of_a_file_keep_their_names_beside_a_damaged_one() {
     let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,
-        ["Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Middle. Move them closer to the origin or export the file again in the program it comes from."]
+        ["Bodies of the file were left out, as their geometry is broken or beyond 100,000 km: Middle. Move them closer to the origin or export the file again in the program it comes from."]
     );
     let ids = |built: &BuiltModel| -> Vec<_> {
         let bodies = built.bodies.iter();
@@ -716,7 +716,7 @@ fn gearbox(attachment: project::AttachmentId, scale: Option<f64>) -> PersistentD
     pd
 }
 
-const ONE_LEFT_OUT: &str = "Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Gearbox (1 of 3 bodies). Move them closer to the origin or export the file again in the program it comes from.";
+const ONE_LEFT_OUT: &str = "Bodies of the file were left out, as their geometry is broken or beyond 100,000 km: Gearbox (1 of 3 bodies). Move them closer to the origin or export the file again in the program it comes from.";
 
 #[test]
 fn a_damaged_body_leaves_the_others_of_its_part_and_the_step_says_how_many_are_missing() {

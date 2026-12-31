@@ -329,11 +329,11 @@ thumbnail and an export, and also for a file the app wrote itself.
   triangles and placements. A body with such a number is damaged and left out
   alone, the others of its part come in as usual. So is a part the kernel can make
   no solid of. The import and the step say
-  which part lacks how many: "Bodies of the file were left out, as a number in
-  them is broken or beyond 100,000 km: Wheel, Gearbox (1 of 3 bodies). Move them
+  which part lacks how many: "Bodies of the file were left out, as their geometry
+  is broken or beyond 100,000 km: Wheel, Gearbox (1 of 3 bodies). Move them
   closer to the origin or export the file again in the program it comes from." A
   part without a count lacks all its bodies. In an Assembly it is a Part document
-  whose step fails with "Nothing can be imported, as a number in the shape is
+  whose step fails with "Nothing can be imported, as the geometry is
   broken or beyond 100,000 km. …". So does
   the import of a file all of whose parts are damaged. The kernel's own check of
   a shape (`BRepCheck`) refuses no part, since shapes that work well can fail

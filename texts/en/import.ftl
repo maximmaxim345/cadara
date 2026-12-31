@@ -7,11 +7,11 @@
 import-damaged = The imported file can't be read and is probably damaged. Export it again from the program it comes from.
 
 # Notice on the step that imports a STEP file, and in the dialog that asks how to import it. A part
-# holds one or more bodies, its separate pieces. Some of them have a coordinate that is no number or
-# too large to work with, the others come in as usual.
+# holds one or more bodies, its separate pieces. Some of them have broken faces, or a coordinate
+# that is no number or too large to work with, the others come in as usual.
 # $parts: the parts those bodies belong to, for example "Wheel, Gearbox (1 of 3 bodies)". One without
 # a count lacks all its bodies.
-import-damaged-parts = Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: { $parts }. Move them closer to the origin or export the file again in the program it comes from.
+import-damaged-parts = Bodies of the file were left out, as their geometry is broken or beyond 100,000 km: { $parts }. Move them closer to the origin or export the file again in the program it comes from.
 
 # Name in the lists of parts for one that lacks some of its bodies, for example "Wheel, Gearbox (1 of
 # 3 bodies)".
@@ -33,8 +33,8 @@ import-misplaced-parts = Parts of the file lie at the origin of their assembly, 
 import-not-compared = Damaged in the file before, so not compared: { $parts }. Steps and joints that use their faces or edges say so and need a new pick.
 
 # Error on the step that imports a STEP file and after "Importing gearbox.step failed." Everything it
-# would bring in has a coordinate that is no number or too large to work with.
-import-numbers = Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.
+# would bring in has broken faces, or a coordinate that is no number or too large to work with.
+import-numbers = Nothing can be imported, as the geometry is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.
 
 # Name in the lists of parts for those the file gives none, for example "Wheel, Axle, parts without
 # a name".
