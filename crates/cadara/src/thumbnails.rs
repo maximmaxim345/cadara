@@ -45,6 +45,8 @@ struct OfProject {
     running: HashMap<project::DataId, project::BranchId>,
     /// Data asked for while its render was running, redone once it finishes.
     queued: HashSet<project::DataId>,
+    /// Its page has to ask for them again, as [`Thumbnails::forget`] dropped them.
+    forgotten: bool,
 }
 
 impl OfProject {
@@ -78,6 +80,9 @@ pub struct Thumbnails {
     rendering: usize,
     /// Set by the harness to order the jobs as in the browser.
     browser_order: bool,
+    /// How many times a render was asked for, for the harness.
+    #[cfg(debug_driver)]
+    pub asked_for: usize,
 }
 
 /// The data on screen when it was shown or last rendered.
@@ -155,7 +160,10 @@ impl Thumbnails {
     pub fn forget(&mut self, of: impl Fn(&Path) -> bool) {
         for (path, thumbnails) in &mut self.projects {
             if of(path) {
-                *thumbnails = OfProject::default();
+                *thumbnails = OfProject {
+                    forgotten: true,
+                    ..OfProject::default()
+                };
             }
         }
         self.waiting.retain(|job| !of(&job.path));
@@ -1119,6 +1127,10 @@ impl App {
         branch: project::BranchId,
         source: Source,
     ) {
+        #[cfg(debug_driver)]
+        {
+            self.thumbnails.asked_for += 1;
+        }
         let parts = match &source {
             Source::Loaded(loaded) => parts_of(&loaded.view, data),
             Source::Stored(..) => Vec::new(),
@@ -1347,6 +1359,17 @@ impl App {
             || page.is_some_and(|(path, view)| view.documents().any(|d| running(path, d.primary())))
     }
 
+    /// Renders what the page's project lost when it forgot its thumbnails while another page was
+    /// on screen.
+    pub(crate) fn refresh_forgotten_thumbnails(&mut self) {
+        let path = self.home_view.project_path();
+        if path
+            .is_some_and(|path| (self.thumbnails.projects.get(path)).is_some_and(|of| of.forgotten))
+        {
+            self.refresh_missing_thumbnails();
+        }
+    }
+
     /// Renders every document of the page's project whose thumbnail is missing or outdated.
     pub(crate) fn refresh_missing_thumbnails(&mut self) {
         if let Some(path) = self.home_view.project_path().map(PathBuf::from) {
@@ -1361,6 +1384,7 @@ impl App {
         let Some(view) = self.project_view_of(path).map(Arc::clone) else {
             return;
         };
+        self.thumbnails.of(path).forgotten = false;
         // What waits from before the project opened renders with its models, built once for both.
         let waiting: Vec<_> = self
             .thumbnails

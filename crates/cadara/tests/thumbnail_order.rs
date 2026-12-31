@@ -109,3 +109,20 @@ fn an_open_draft_keeps_thumbnails_from_starting() {
     shell.msg("tab:0");
     assert!(shell.starts_thumbnails(), "its tab is no longer on screen");
 }
+
+#[test]
+fn coming_back_to_the_page_from_an_unchanged_document_asks_for_nothing_again() {
+    let mut shell = example_page();
+    let documents = shell.thumbnails().len();
+    let waiting = shell.thumbnails_asked_for();
+    assert!(waiting >= documents, "{waiting} for {documents} documents");
+    let mut come_back = || {
+        shell.msg("opendoc:0");
+        let before = shell.thumbnails_asked_for();
+        shell.msg("tab:0");
+        shell.thumbnails_asked_for() - before
+    };
+    // The first time asks for the document and those placing it.
+    come_back();
+    assert_eq!(come_back(), 0, "of {documents} documents");
+}

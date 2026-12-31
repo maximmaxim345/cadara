@@ -768,8 +768,7 @@ impl App {
             self.refresh_shown_thumbnail();
         }
         self.active_tab = home::ActiveTab::Projects;
-        // A switch of branch since forgot those of the project whose page it is.
-        self.refresh_missing_thumbnails();
+        self.refresh_forgotten_thumbnails();
         self.look_at_library();
     }
 
