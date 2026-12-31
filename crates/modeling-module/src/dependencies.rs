@@ -29,7 +29,7 @@ use crate::step_error::{
     WalkError,
 };
 use crate::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -70,6 +70,30 @@ pub fn later_picks(steps: &[Step]) -> HashMap<Uuid, Vec<TopoRef>> {
         }
     }
     later
+}
+
+/// For each step picking pieces, the steps named by their faces that still follow it.
+/// A cut moved past the pick does not mean the piece has rejoined its body.
+pub fn later_marks(steps: &[Step]) -> HashMap<Uuid, Vec<Uuid>> {
+    let mut marked = HashMap::new();
+    let Some(first) = steps.iter().position(|step| !step.piece_marks.is_empty()) else {
+        return marked;
+    };
+    let mut later = HashSet::new();
+    for step in steps[first..].iter().rev() {
+        let ids: Vec<_> = step
+            .piece_marks
+            .iter()
+            .flat_map(|mark| &mark.faces)
+            .map(|face| face.step)
+            .filter(|id| later.contains(id))
+            .collect();
+        if !ids.is_empty() {
+            marked.insert(step.id, ids);
+        }
+        later.insert(step.id);
+    }
+    marked
 }
 
 impl ModelingOperation {

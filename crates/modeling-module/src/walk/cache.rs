@@ -60,7 +60,7 @@ pub struct Walking<'a> {
 
 /// The running walk that keeps its steps, for the walks beside it that share steps with it.
 struct Ahead {
-    plan: Vec<(WalkedStep, Option<bool>)>,
+    plan: Vec<(WalkedStep, Option<bool>, Vec<Uuid>)>,
     suppressed: HashMap<Uuid, String>,
     reserved: BTreeSet<u32>,
     part_names: Vec<(BodyId, String)>,
@@ -117,6 +117,8 @@ pub(super) struct Link {
     previewed: Option<bool>,
     /// The picks of later steps that kept pieces from the step.
     later_picks: Vec<TopoRef>,
+    /// The steps in piece marks that still come after this step.
+    later_marks: Vec<Uuid>,
     /// The attachments the step read, and whether the project held them.
     attachments: Vec<(AttachmentId, bool)>,
     after: Arc<Saved>,
@@ -194,6 +196,7 @@ pub(super) struct Planned<'p, 's> {
     pub(super) role: Role,
     pub(super) previewed: Option<bool>,
     pub(super) later_picks: Vec<TopoRef>,
+    pub(super) later_marks: Vec<Uuid>,
     pub(super) walked: crate::inputs::WalkedStep,
 }
 
@@ -238,6 +241,7 @@ fn walked_alike(
                 && link.error == *error
                 && link.previewed == planned.previewed
                 && link.later_picks == planned.later_picks
+                && link.later_marks == planned.later_marks
                 && (same_reserved || !link.after.bodies.read_reserved())
                 && (same_part_names || !link.after.read_part_names)
                 && link
@@ -251,11 +255,17 @@ fn walked_alike(
 /// The steps of `planned` a walk applies, as another walk compares them before they are walked.
 fn plan<'p>(
     planned: &'p [Planned<'_, '_>],
-) -> impl Iterator<Item = (WalkedStep, Option<bool>)> + 'p {
+) -> impl Iterator<Item = (WalkedStep, Option<bool>, Vec<Uuid>)> + 'p {
     planned
         .iter()
         .take_while(|planned| planned.role == Role::Apply)
-        .map(|planned| (planned.walked, planned.previewed))
+        .map(|planned| {
+            (
+                planned.walked,
+                planned.previewed,
+                planned.later_marks.clone(),
+            )
+        })
 }
 
 impl Ahead {
@@ -276,7 +286,7 @@ impl Ahead {
 
     /// The step this walk is on, `None` once it walked them all.
     fn walks(&self) -> Option<WalkedStep> {
-        self.plan.get(self.took.len()).map(|(step, _)| *step)
+        self.plan.get(self.took.len()).map(|(step, ..)| *step)
     }
 }
 
@@ -550,6 +560,7 @@ impl Link {
             error: error.clone(),
             previewed: planned.previewed,
             later_picks: planned.later_picks.clone(),
+            later_marks: planned.later_marks.clone(),
             attachments: recorder.take(),
             after: Arc::new(state.save()),
         }

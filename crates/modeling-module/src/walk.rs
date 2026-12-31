@@ -238,6 +238,7 @@ impl PersistentData {
             .map(|(s, _)| s.resolved(&values))
             .collect();
         let mut later_picks = crate::dependencies::later_picks(steps);
+        let mut later_marks = crate::dependencies::later_marks(steps);
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps
@@ -254,6 +255,7 @@ impl PersistentData {
                     previewed: (plan.preview == Some(step.id))
                         .then_some(plan.dragged == Some(step.id)),
                     later_picks: later_picks.remove(&step.id).unwrap_or_default(),
+                    later_marks: later_marks.remove(&step.id).unwrap_or_default(),
                     walked,
                 }
             })
@@ -270,7 +272,7 @@ impl PersistentData {
             state.later_picks.clone_from(&planned.later_picks);
             match planned.role {
                 Role::Apply => {
-                    state.apply(planned.step, planned.walked);
+                    state.apply(planned);
                     // What the clock ended is tried again by the next walk, so it and what follows isn't kept.
                     let ended = state.ended_by_clock;
                     if let Some(cache) = cache.filter(|cache| cache.keeps() && !ended) {
@@ -281,7 +283,7 @@ impl PersistentData {
                 Role::Trial => {
                     // Builds the hidden draft aside so its failure still reaches the dialog.
                     let mut trial = state.clone();
-                    trial.apply(planned.step, planned.walked);
+                    trial.apply(planned);
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                     state.notes = trial.notes;
@@ -1217,7 +1219,7 @@ impl<'a> WalkState<'a> {
     /// `step` with each picked piece of a cut body under the id it has now, by its mark. Warns
     /// about each field holding one that has another id now, or that may be another piece than the
     /// one picked. Looks right stores the pieces the step takes now, with their marks.
-    fn take_pieces<'s>(&mut self, step: &'s Step) -> Cow<'s, Step> {
+    fn take_pieces<'s>(&mut self, step: &'s Step, later: &[Uuid]) -> Cow<'s, Step> {
         let fields = step.operation.body_fields();
         if fields.iter().all(|(ids, _)| ids.is_empty()) {
             return Cow::Borrowed(step);
@@ -1238,8 +1240,6 @@ impl<'a> WalkState<'a> {
             })
             .collect();
         let taken = |id: &BodyId| led.get(id).and_then(|(_, taken)| taken.clone());
-        let from_here = self.steps.iter().skip_while(|s| s.id != step.id);
-        let later: HashSet<Uuid> = from_here.skip(1).map(|s| s.id).collect();
         let mut warnings = Vec::new();
         for (ids, pick_again) in &fields {
             let now: Vec<BodyId> = ids.iter().filter_map(taken).collect();
@@ -1384,14 +1384,16 @@ impl<'a> WalkState<'a> {
         }
     }
 
-    /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
-    fn apply(&mut self, resolved: &(Cow<'_, Step>, Option<InputError>), walked: WalkedStep) {
+    /// Applies the planned step, still walking a failed sketch so it stays visible.
+    fn apply(&mut self, planned: &cache::Planned<'_, '_>) {
+        let resolved = planned.step;
+        let walked = planned.walked;
         let step = &resolved.0;
         if !self.check(resolved) {
             self.snapshots.push((step.id, self.body.clone()));
             return;
         }
-        let step = &self.take_pieces(step);
+        let step = &self.take_pieces(step, &planned.later_marks);
         if let Some(halt) = self.sources.halted(walked) {
             self.fail(step.id, halt);
             self.snapshots.push((step.id, self.body.clone()));

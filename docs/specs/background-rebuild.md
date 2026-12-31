@@ -72,7 +72,10 @@ Nothing new is saved. Both caches live in memory for the session:
   and replaces what follows. A step whose result depends on more than its own
   inputs records that too: an imported STEP file it read (held or missing),
   the suppressed steps of the part and, for a body numbered by the walk, the
-  part numbers stored on later steps.
+  part numbers stored on later steps. For a picked piece it also records
+  which steps named by its faces still follow the pick. Deleting a Split
+  that moved past the pick brings back the warning about the whole body,
+  even when another build of the part is still running.
 - The model cache keeps a part's session model while the parts of the session
   the walk reads stay the same: the open draft's step, where it sits and
   whether it is previewed, the rollback bar, the hidden parts and whether a
