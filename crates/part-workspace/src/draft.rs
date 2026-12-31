@@ -336,8 +336,9 @@ impl PartWorkspace {
                 hole.line_up(&Self::model_in_view(cx), &Self::steps(cx));
             }
         }
-        if matches!(operation, ModelingOperation::MoveFace(_)) {
-            crate::selection::start_direction(&Self::model_in_view(cx), None, &[], operation);
+        if let ModelingOperation::MoveFace(m) = operation {
+            let model = Self::model_in_view(cx);
+            modeling_module::tool::move_face::start_direction(m, &model, None, &[]);
         }
         filled
     }
@@ -346,8 +347,7 @@ impl PartWorkspace {
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
         let built = Self::tool(cx).built_steps();
         let sizes = Self::start_sizes(cx);
-        let size = |fraction| sizes.fraction(fraction);
-        let StartSizes { last, rounding, .. } = sizes;
+        let rounding = sizes.rounding;
         match operation {
             ModelingOperation::Extrude(extrude) => {
                 modeling_module::tool::extrude::start(extrude, built, &**cx.view, rounding);
@@ -384,7 +384,7 @@ impl PartWorkspace {
                 modeling_module::tool::offset_face::start(offset, &sizes);
             }
             ModelingOperation::MoveFace(m) => {
-                m.distance = size(0.1).unwrap_or(m.distance);
+                modeling_module::tool::move_face::start(m, &sizes);
             }
             ModelingOperation::Hole(hole) => {
                 modeling_module::tool::hole::start(hole, &sizes);

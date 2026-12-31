@@ -113,7 +113,6 @@ const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef
     match operation {
         ModelingOperation::Shell(s) => Some(&mut s.faces),
         ModelingOperation::DeleteFace(d) => Some(&mut d.faces),
-        ModelingOperation::MoveFace(m) => Some(&mut m.faces),
         _ => None,
     }
 }

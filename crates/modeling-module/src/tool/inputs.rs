@@ -10,14 +10,15 @@ use super::fillet::FilletInput;
 use super::hole::HoleInput;
 use super::loft::LoftInput;
 use super::move_body::MoveInput;
+use super::move_face::MoveFaceInput;
 use super::pattern::PatternInput;
 use super::revolve::RevolveInput;
 use super::scale::ScaleInput;
 use super::split::SplitInput;
 use super::sweep::SweepInput;
 use super::{
-    chamfer, coil, combine, datum, draft, extrude, fillet, hole, loft, move_body, pattern, revolve,
-    scale, split, sweep, StepDialog,
+    chamfer, coil, combine, datum, draft, extrude, fillet, hole, loft, move_body, move_face,
+    pattern, revolve, scale, split, sweep, StepDialog,
 };
 use crate::body::Body;
 use crate::built_model::BuiltModel;
@@ -55,6 +56,7 @@ pub enum StepInput {
     Lid,
     Thicken,
     OffsetFace,
+    MoveFace(MoveFaceInput),
     Datum(DatumInput),
 }
 
@@ -82,6 +84,7 @@ impl StepInput {
             ModelingOperation::Split(_) => all(&SplitInput::ALL, Self::Split),
             ModelingOperation::Draft(_) => all(&DraftInput::ALL, Self::Draft),
             ModelingOperation::Coil(c) => all(coil::inputs(c), Self::Coil),
+            ModelingOperation::MoveFace(_) => all(&MoveFaceInput::ALL, Self::MoveFace),
             ModelingOperation::Datum(d) => all(datum::inputs(&d.kind), Self::Datum),
             ModelingOperation::Chamfer(_) => vec![Self::Chamfer],
             ModelingOperation::Shell(_) => vec![Self::Shell],
@@ -112,6 +115,7 @@ impl StepInput {
             (Self::Split(input), _) => input.hint(),
             (Self::Draft(input), _) => input.hint(),
             (Self::Coil(input), _) => input.hint(),
+            (Self::MoveFace(input), ModelingOperation::MoveFace(m)) => input.hint(m),
             (Self::Datum(input), ModelingOperation::Datum(d)) => input.hint(&d.kind),
             (Self::Chamfer, _) => words::inputs_chamfer_edges(),
             (Self::Shell, _) => words::inputs_shell_faces(),
@@ -121,7 +125,7 @@ impl StepInput {
             (Self::Lid, _) => words::inputs_lid_rim(),
             (Self::Thicken, _) => words::inputs_thicken_faces(),
             (Self::OffsetFace, _) => words::inputs_offset_face_faces(),
-            (Self::Fillet(_) | Self::Loft(_) | Self::Datum(_), _) => "",
+            (Self::Fillet(_) | Self::Loft(_) | Self::MoveFace(_) | Self::Datum(_), _) => "",
         };
         hint.into()
     }
@@ -169,6 +173,9 @@ impl StepInput {
             (Self::Coil(input), ModelingOperation::Coil(c)) => {
                 coil::clear(c, input);
             }
+            (Self::MoveFace(input), ModelingOperation::MoveFace(m)) => {
+                move_face::clear(m, input);
+            }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::clear(d, input);
             }
@@ -196,7 +203,8 @@ impl StepInput {
             | Self::Draft(DraftInput::Faces)
             | Self::Thread
             | Self::Thicken
-            | Self::OffsetFace => Some(SubshapeKind::Face),
+            | Self::OffsetFace
+            | Self::MoveFace(MoveFaceInput::Faces) => Some(SubshapeKind::Face),
             _ => None,
         }
     }
@@ -212,6 +220,7 @@ impl StepInput {
             (Self::Thread, ModelingOperation::Thread(t)) => &t.faces,
             (Self::Thicken, ModelingOperation::Thicken(t)) => &t.faces,
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => &f.faces,
+            (Self::MoveFace(MoveFaceInput::Faces), ModelingOperation::MoveFace(m)) => &m.faces,
             _ => &[],
         }
     }
@@ -230,6 +239,9 @@ impl StepInput {
             (Self::Thread, ModelingOperation::Thread(t)) => t.faces = refs,
             (Self::Thicken, ModelingOperation::Thicken(t)) => t.faces = refs,
             (Self::OffsetFace, ModelingOperation::OffsetFace(f)) => f.faces = refs,
+            (Self::MoveFace(MoveFaceInput::Faces), ModelingOperation::MoveFace(m)) => {
+                m.faces = refs;
+            }
             _ => {}
         }
     }
@@ -290,6 +302,9 @@ impl StepInput {
             (Self::Coil(CoilInput::Axis), ModelingOperation::Coil(c)) => {
                 coil::take_axis(c, reference, model);
             }
+            (Self::MoveFace(MoveFaceInput::Axis), ModelingOperation::MoveFace(m)) => {
+                move_face::take_axis(m, reference, model);
+            }
             (Self::Datum(input), ModelingOperation::Datum(d)) => {
                 datum::take_axis(d, input, reference, model);
             }
@@ -319,6 +334,7 @@ pub fn missing(operation: &ModelingOperation, dialog: &StepDialog) -> Option<Ste
         ModelingOperation::Split(s) => split::missing(s).map(StepInput::Split),
         ModelingOperation::Draft(d) => draft::missing(d).map(StepInput::Draft),
         ModelingOperation::Coil(c) => coil::missing(c).map(StepInput::Coil),
+        ModelingOperation::MoveFace(m) => move_face::missing(m).map(StepInput::MoveFace),
         ModelingOperation::Datum(d) => datum::missing(d).map(StepInput::Datum),
         ModelingOperation::Chamfer(c) => chamfer::edges(c).is_empty().then_some(StepInput::Chamfer),
         ModelingOperation::Shell(s) => s.faces.is_empty().then_some(StepInput::Shell),

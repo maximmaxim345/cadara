@@ -48,6 +48,7 @@ use modeling_module::tool::extrude::ExtentChoice;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::loft;
 use modeling_module::tool::move_body;
+use modeling_module::tool::move_face;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::tool::scale;
@@ -1368,16 +1369,9 @@ impl PartWorkspace {
         if m.kind == kind {
             return;
         }
-        m.kind = kind;
         let built = Self::model_in_view(&cx.read());
-        let chosen = self.dialog.chosen_axis.as_ref();
-        if (m.axis.as_ref())
-            .is_some_and(|axis| crate::selection::is_started(&built, chosen, &m.faces, axis))
-        {
-            m.axis = None;
-        }
-        let mut operation = ModelingOperation::MoveFace(m);
-        crate::selection::start_direction(&built, chosen, &[], &mut operation);
+        move_face::set_kind(&mut m, kind, &built, self.dialog.chosen_axis.as_ref());
+        let operation = ModelingOperation::MoveFace(m);
         let opening = PickField::opening(&operation);
         self.edit_draft(cx, |op| *op = operation);
         self.deactivate_field(cx);

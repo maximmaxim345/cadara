@@ -51,6 +51,7 @@ pub mod last_sizes;
 pub mod lid;
 pub mod loft;
 pub mod move_body;
+pub mod move_face;
 pub mod offset_face;
 pub mod pattern;
 pub mod revolve;

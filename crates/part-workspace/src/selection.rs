@@ -52,9 +52,10 @@ use modeling_module::tool::{
     fillet::{self, FilletInput},
     flange, gear,
     hole::{self, HoleInput},
-    inputs::{in_held_order, repicked_axis, StepInput},
+    inputs::{in_held_order, StepInput},
     loft::{self, LoftInput},
     move_body::{self, MoveInput},
+    move_face::{self, MoveFaceInput},
     offset_face,
     pattern::{self, PatternInput},
     revolve::{self, RevolveInput},
@@ -167,7 +168,8 @@ impl PickField {
             StepInput::Revolve(RevolveInput::Axis)
             | StepInput::Datum(DatumInput::Axis)
             | StepInput::Pattern(PatternInput::Direction | PatternInput::Axis)
-            | StepInput::Coil(CoilInput::Axis) => Self::Axis,
+            | StepInput::Coil(CoilInput::Axis)
+            | StepInput::MoveFace(MoveFaceInput::Axis) => Self::Axis,
             StepInput::Datum(DatumInput::SecondAxis)
             | StepInput::Pattern(PatternInput::SecondDirection) => Self::SecondAxis,
             StepInput::Datum(DatumInput::SecondPlane) => Self::SecondPlane,
@@ -178,7 +180,8 @@ impl PickField {
             | StepInput::Draft(DraftInput::Faces)
             | StepInput::Thread
             | StepInput::Thicken
-            | StepInput::OffsetFace => Self::Faces,
+            | StepInput::OffsetFace
+            | StepInput::MoveFace(MoveFaceInput::Faces) => Self::Faces,
             StepInput::Pattern(PatternInput::Features) => Self::Features,
             StepInput::Pattern(PatternInput::Bodies)
             | StepInput::Scale(ScaleInput::Bodies)
@@ -777,19 +780,9 @@ impl PickField {
                 }
                 _ => "Pick the edges to round, or faces for all their edges.",
             },
-            Self::Axis => match operation {
-                ModelingOperation::MoveFace(m) => match m.kind {
-                    MoveFaceKind::Along => "Pick the direction to move the faces along.",
-                    MoveFaceKind::Turn => "Pick the edge or axis to turn the faces around.",
-                },
-                _ => "",
-            },
             Self::Plane => "Pick the plane.",
             Self::Faces if matches!(operation, ModelingOperation::DeleteFace(_)) => {
                 "Pick the faces to delete."
-            }
-            Self::Faces if matches!(operation, ModelingOperation::MoveFace(_)) => {
-                "Pick the faces to move."
             }
             Self::Curve if matches!(operation, ModelingOperation::ContourFlange(_)) => {
                 "Pick a sketch curve for the sheet."
@@ -844,7 +837,6 @@ impl PickField {
             ModelingOperation::DeleteFace(_) => {
                 vec![Self::Faces]
             }
-            ModelingOperation::MoveFace(_) => vec![Self::Faces, Self::Axis],
             ModelingOperation::ReferenceImage(_) => vec![Self::Plane],
             ModelingOperation::ContourFlange(_) => vec![Self::Curve],
             ModelingOperation::ConvertToSheet(_) => vec![Self::Face, Self::Edges],
@@ -1059,8 +1051,6 @@ impl PickField {
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends.clear(),
             (Self::Faces, ModelingOperation::DeleteFace(d)) => d.faces.clear(),
-            (Self::Faces, ModelingOperation::MoveFace(m)) => m.faces.clear(),
-            (Self::Axis, ModelingOperation::MoveFace(m)) => m.axis = None,
             (Self::Curve, ModelingOperation::ContourFlange(f)) => f.curve.curves.clear(),
             (Self::Plane, ModelingOperation::ReferenceImage(i)) => {
                 i.plane = SketchPlane::default();
@@ -1124,11 +1114,7 @@ impl PickField {
                 state.view.selected.extend(face);
             }
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => show_edges(state, &c.bends),
-            (
-                Self::Faces,
-                ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::MoveFace(MoveFace { faces, .. }),
-            ) => {
+            (Self::Faces, ModelingOperation::DeleteFace(DeleteFace { faces })) => {
                 state
                     .view
                     .selected
@@ -1787,11 +1773,7 @@ impl PickField {
             (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
                 c.bends = refs(state, SubshapeKind::Edge, &c.bends);
             }
-            (
-                Self::Faces,
-                ModelingOperation::DeleteFace(DeleteFace { faces })
-                | ModelingOperation::MoveFace(MoveFace { faces, .. }),
-            ) => {
+            (Self::Faces, ModelingOperation::DeleteFace(DeleteFace { faces })) => {
                 *faces = refs(state, SubshapeKind::Face, faces);
             }
             (Self::Rim, ModelingOperation::Lid(l)) => {
@@ -2576,12 +2558,6 @@ fn put_axis(
 ) {
     if let Some(input) = field.input(operation) {
         input.take_axis(operation, reference, model);
-        return;
-    }
-    let axis = repicked_axis(axis_in(field, operation), reference, model);
-    match operation {
-        ModelingOperation::MoveFace(m) => m.axis = Some(axis),
-        _ => {}
     }
 }
 
@@ -3221,41 +3197,6 @@ fn settle_round_pick(state: &mut ModelingViewportState, context: &ReadContext) {
         points.remove(index);
     } else {
         points.push(center);
-    }
-}
-
-/// Whether the first of `faces` started `axis`, and the user did not choose it.
-pub fn is_started(
-    built: &BuiltModel,
-    chosen: Option<&Axis>,
-    faces: &[TopoRef],
-    axis: &Axis,
-) -> bool {
-    let start = faces.first().map(|face| built.start_direction(face));
-    chosen != Some(axis) && start.as_ref() == Some(axis)
-}
-
-/// Gives faces that move along nothing yet, or along what the first one of `before` started with, the direction the
-/// first of them starts with.
-pub fn start_direction(
-    built: &BuiltModel,
-    chosen: Option<&Axis>,
-    before: &[TopoRef],
-    operation: &mut ModelingOperation,
-) {
-    if let ModelingOperation::MoveFace(MoveFace {
-        faces,
-        axis,
-        kind: MoveFaceKind::Along,
-        ..
-    }) = operation
-    {
-        if axis
-            .as_ref()
-            .is_none_or(|axis| is_started(built, chosen, before, axis))
-        {
-            *axis = faces.first().map(|face| built.start_direction(face));
-        }
     }
 }
 
@@ -4417,8 +4358,8 @@ impl PartWorkspace {
                     *axis = start;
                 }
             }
-            if field == PickField::Faces {
-                start_direction(&built, chosen.as_ref(), faces_of(&before), op);
+            if let (PickField::Faces, ModelingOperation::MoveFace(m)) = (field, &mut *op) {
+                move_face::start_direction(m, &built, chosen.as_ref(), faces_of(&before));
             }
         });
         // A cleared Center holds the origin, and picking on would hide the gear there.
@@ -4631,13 +4572,9 @@ impl PartWorkspace {
                 }
             }
         }
-        if field == PickField::Faces {
-            start_direction(
-                &built,
-                self.dialog.chosen_axis.as_ref(),
-                faces_of(&draft.item.operation),
-                &mut operation,
-            );
+        if let (PickField::Faces, ModelingOperation::MoveFace(m)) = (field, &mut operation) {
+            let chosen = self.dialog.chosen_axis.as_ref();
+            move_face::start_direction(m, &built, chosen, faces_of(&draft.item.operation));
         }
         if field == PickField::Axis {
             self.dialog.chosen_axis = axis_of(&operation).cloned();
