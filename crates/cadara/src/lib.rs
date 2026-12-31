@@ -105,6 +105,8 @@ struct App {
     scale_factor: Option<f32>,
     /// How long a drag along the timeline of History rests on a point before it builds.
     drag_rest: iced::time::Duration,
+    /// How History reads what its timeline shows.
+    history_manner: history_mode::Manner,
     /// The shell's own notice at the bottom of the document page, shown on the tab of this data until the time it goes.
     shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
     /// The export that goes on without its dialog.
@@ -466,6 +468,7 @@ impl App {
             touchpad_seen: false,
             scale_factor: None,
             drag_rest: history_mode::REST,
+            history_manner: history_mode::Manner::default(),
             shell_notice: None,
             export: export_notice::ExportState::default(),
             title_height: 40.0,

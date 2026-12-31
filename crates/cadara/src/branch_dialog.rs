@@ -136,7 +136,8 @@ impl App {
         }
         let done = match dialog.asks {
             Asks::New => {
-                let at = self.shown_history().map(|history| history.fork_point().0);
+                let history = self.shown_history();
+                let at = history.map(|history| history.fork_point(&self.project));
                 self.new_branch(&path, &dialog.name, at)
             }
             Asks::Rename(branch) => self.rename_branch(&path, branch, &dialog.name),
@@ -183,7 +184,7 @@ impl App {
         let (title, starts, action) = match dialog.asks {
             Asks::New => {
                 let project = library::project_name(self.project_path()?);
-                let (_, from, when) = history.fork_point();
+                let (from, when) = history.fork_start();
                 let copy = when.map_or_else(
                     || words::history_copy(&project, &from),
                     |when| words::history_copy_at(&project, &from, when),

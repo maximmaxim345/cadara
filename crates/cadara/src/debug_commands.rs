@@ -237,6 +237,9 @@ impl App {
         if on_projects && self.page_thumbnails_rendering() {
             running.push("thumbnails of the Projects page".into());
         }
+        if self.reads_history() && !self.history_manner.held {
+            running.push("the history being read".into());
+        }
         let review = self.shown_history().and_then(|history| history.review());
         if review.is_some_and(crate::history_mode::MergeReview::unsettled) {
             running.push("the merge review".into());

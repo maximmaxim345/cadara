@@ -49,7 +49,10 @@ fn name_document(shell: &mut ShellHarness, name: &str) {
 
 /// The steps of the Part on screen as JSON, to tell which offsets they have.
 fn steps(shell: &ShellHarness) -> String {
-    let view = shell.project_view().expect("a project is open");
+    steps_in(&shell.project_view().expect("a project is open"), shell)
+}
+
+fn steps_in(view: &project::ProjectView, shell: &ShellHarness) -> String {
     let data = shell.tab_data().expect("a tab is open");
     let part = view
         .open_data_by_id::<ModelingModule>(data)
@@ -863,6 +866,36 @@ fn an_item_left_open_is_settled_at_once_as_one_step_of_undo() {
     shell.msg("history");
     shell.settle_view();
     assert!(!shell.shows_text("Resolve 1 conflict"));
+}
+
+#[test]
+fn a_settled_item_shows_before_the_changes_are_read_again() {
+    let _serial = serial();
+    let mut shell = left_open();
+    shell.read_history_like_the_window(false);
+    shell.msg("history");
+    shell.settle();
+    shell.msg("historyhold:on");
+    shell.click_text("Resolve 1 conflict");
+    shell.settle_review();
+    shell.click_text("30 mm");
+    shell.settle_review();
+    let shown = |shell: &ShellHarness| steps_in(&shell.view_on_screen(), shell);
+    let settled = shown(&shell);
+    assert!(settled.contains("30.0") && !settled.contains("20.0"));
+    shell.click_text("Close");
+    shell.settle_view();
+    let button = "Resolve 1 conflict";
+    assert_eq!(shown(&shell), settled);
+    assert!(shell.shows_text("Read only · Present"));
+    assert!(!shell.shows_text(button), "{:?}", shell.texts());
+    let dump = shell.history_dump();
+    assert!(!has(&dump, "Offset 20 to 30 mm"), "{dump:?}");
+    shell.msg("historyhold:off");
+    shell.settle_view();
+    assert!(!shell.shows_text(button), "{:?}", shell.texts());
+    let dump = shell.history_dump();
+    assert!(has(&dump, "Offset 20 to 30 mm"), "{dump:?}");
 }
 
 #[test]

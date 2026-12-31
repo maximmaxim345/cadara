@@ -555,6 +555,12 @@ The complete list found, since it is the part most likely to matter:
 - The Projects page listing, which reads and hashes every log whose card
   changed since the last listing and replays those without a current
   `card.cache` (`scan`, section 3.9).
+- Opening History copies the project to its present and draws it. What the
+  timeline lists is read away from it (`history_mode/reading.rs`), for which
+  opening waits up to 100 ms and a frame after a change to the log up to
+  16 ms (`Manner`), and in the browser each frame reads for 12 ms (`SLICE`),
+  however many messages come before it (`FRAME`).
+  Making the marks of what was read runs here.
 - Natively, waiting for a build just started before the model built last
   stands in: up to 16 ms (`WAIT`), or up to 100 ms for the first build of a
   data (`FIRST_WAIT`, both in `crates/model-cache/src/background.rs`).
@@ -768,8 +774,11 @@ the file format.
   version 1 replays each entry on every branch. The lines are never shared
   with views, since the light registry keeps the module ids a snapshot's
   fingerprint checks. The history is built whole and not cached. The
-  History timeline of the shell builds it when History opens and again
-  when the log grew (section 3.9).
+  History timeline of the shell reads it when History opens and again
+  when the log grew, away from the UI thread (section 3.9).
+  `Project::history_in_parts` and `Project::review_items_in_parts` await a
+  pause between two entries, merges or fields, so the page can do it in
+  slices, and dropping either stops it. `parts::whole` runs them through.
 - `Project::read_only_at` (`read_only.rs`) copies the project right after
   one entry, a full `LogKey`: the entries up to it in key order, with
   `UserStateAt::Present` the per user state entries after it, and no
@@ -2262,7 +2271,20 @@ instances.
   the points it passes. `poll_history` (after the
   workspace's refresh) takes the camera of the tab's own viewport over once
   the new one exists, keeps automatic framing off, notes the point on screen
-  and adds the marks of changes made in other tabs. The point on screen is
+  and adds the marks of changes made in other tabs. What the timeline
+  lists (`Read`: the project's `History`, the points and marks of each
+  branch, where the lines of merges start and the number of items left to
+  review) is read by a `Reading`
+  (`history_mode/reading.rs`) from a copy of the project, on a thread that
+  wakes the window (section 4), and in the browser on the page in slices.
+  The worker of the web build holds the view of the project and not its log,
+  and handing it the log would serialize all of it on the page.
+  `HistoryMode::read` is `None` until the first list is there, with the
+  present as the only point. A `Reading` carries the mark of the log and the
+  open branch it is of (`Of`), which the list keeps. Where the log grew
+  meanwhile, the next one starts once it landed (`App::read_on`). It is only
+  dropped, which stops it, where another branch opened, the log lost entries
+  or the review of the items left settled some. The point on screen is
   the one whose copy shows the drawn model (`ModelCache::is_shown`), the
   selected one or one passed on the way.
   The selected one landed once the viewport drew its copy
@@ -3285,6 +3307,8 @@ cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `build_with`). Natively an export meshes and writes on a thread of
 `background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
 and an opened 3D print dialog reads its bodies on another (`export/print.rs`).
+The changes History lists are read on a thread of it too, which only reads a
+copy of the project (`history_mode/reading.rs`).
 The click takes the model, whose shapes nothing changes once they are
 published, and the thread only reads them: meshing and STEP both work on
 copies. The dialog holds the running export (`Job`) for its first half second

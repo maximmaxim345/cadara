@@ -2192,6 +2192,16 @@ impl GoalText {
     }
 }
 
+/// The app, whose frames wait for the changes History reads, so a test finds them however busy the
+/// machine is.
+fn app_of_a_test(offer: bool) -> crate::App {
+    let mut app = crate::App::new(offer);
+    let long = std::time::Duration::from_secs(60);
+    app.history_manner.open = long;
+    app.history_manner.changed = long;
+    app
+}
+
 /// The shell without a window, over a projects folder of its own.
 ///
 /// Touch density is process wide, and starting a shell points `CADARA_PROJECTS_DIR` at its
@@ -2354,7 +2364,7 @@ impl ShellHarness {
         std::env::set_var("CADARA_SESSIONS_HERE", "1");
         Self {
             root,
-            app: crate::App::new(false),
+            app: app_of_a_test(false),
             held: None,
             closes: false,
             held_meshes: None,
@@ -2373,7 +2383,7 @@ impl ShellHarness {
         let mut shell = Self::new();
         std::fs::remove_dir_all(&shell.root).expect("the shell's folder is there");
         std::fs::create_dir_all(&shell.root).expect("the temporary folder is writable");
-        shell.app = crate::App::new(true);
+        shell.app = app_of_a_test(true);
         shell
     }
 
@@ -2391,7 +2401,7 @@ impl ShellHarness {
         std::env::set_var("CADARA_SESSIONS_HERE", "1");
         Self {
             root,
-            app: crate::App::new(false),
+            app: app_of_a_test(false),
             held: None,
             closes: false,
             held_meshes: None,
@@ -2407,7 +2417,7 @@ impl ShellHarness {
         workspace_kit::export::slicer::stand_in(None);
         Self {
             root: root.to_path_buf(),
-            app: crate::App::new(false),
+            app: app_of_a_test(false),
             held: None,
             closes: false,
             held_meshes: None,
@@ -2752,6 +2762,13 @@ impl ShellHarness {
         let tab = self.app.tab().map(|tab| tab.path.as_path());
         let path = tab.or_else(|| self.app.home_view.project_path())?;
         self.app.project_view_of(path).cloned()
+    }
+
+    /// The project as the view of the tab on screen shows it, in History an earlier state or that of
+    /// a review.
+    #[must_use]
+    pub fn view_on_screen(&self) -> std::sync::Arc<project::ProjectView> {
+        std::sync::Arc::clone(self.app.shown_view())
     }
 
     /// Imports the `.cadara` archive `file` as a new project, without the picker.
@@ -3127,7 +3144,7 @@ impl ShellHarness {
 
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
-        self.app = crate::App::new(false);
+        self.app = app_of_a_test(false);
         self.ui = Ui::new();
         self.drawn = iced_runtime::user_interface::Cache::default();
     }
@@ -3135,7 +3152,7 @@ impl ShellHarness {
     /// Starts the shell again on the same projects folder outside a debug session, as the user
     /// starts the app.
     pub fn launch(&mut self) {
-        self.app = crate::App::new(true);
+        self.app = app_of_a_test(true);
         self.ui = Ui::new();
         self.drawn = iced_runtime::user_interface::Cache::default();
     }
@@ -3150,7 +3167,7 @@ impl ShellHarness {
     pub fn another_window(&self) -> Self {
         Self {
             root: self.root.clone(),
-            app: crate::App::new(false),
+            app: app_of_a_test(false),
             held: None,
             closes: false,
             held_meshes: None,
@@ -3707,6 +3724,35 @@ impl ShellHarness {
             }
         }
         self.frame();
+    }
+
+    /// Reads the history `on_page`, as in the browser, or on a thread, and waits for it as long as
+    /// the window does. A frame of a test waits until it is read otherwise.
+    pub fn read_history_like_the_window(&mut self, on_page: bool) {
+        self.app.history_manner = crate::history_mode::Manner {
+            on_page,
+            ..crate::history_mode::Manner::default()
+        };
+    }
+
+    /// Reads the history on the page, a single part of it per frame.
+    pub fn read_history_in_parts(&mut self) {
+        self.app.history_manner = crate::history_mode::Manner {
+            on_page: true,
+            open: std::time::Duration::ZERO,
+            slice: std::time::Duration::ZERO,
+            ..crate::history_mode::Manner::default()
+        };
+    }
+
+    /// From now on no reading of the history starts, or each fails at its end where `starts`.
+    #[cfg(debug_driver)]
+    pub const fn break_history_readings(&mut self, starts: bool) {
+        self.app.history_manner.broken = Some(if starts {
+            crate::history_mode::Broken::End
+        } else {
+            crate::history_mode::Broken::Start
+        });
     }
 
     /// Lets a drag along the timeline of History rest on a point after `rest`, whatever time the
@@ -5339,6 +5385,12 @@ impl ShellHarness {
     #[must_use]
     pub fn marks_pending(&self) -> usize {
         self.app.history_marks_pending()
+    }
+
+    /// Whether History still reads its changes or looks up what those on the timeline did.
+    #[must_use]
+    pub fn reads_history(&self) -> bool {
+        self.app.reads_history() || self.app.lacks_words()
     }
 
     /// The line the debug driver's `dump` logs of the settings of the app while their box is open.

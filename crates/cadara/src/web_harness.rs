@@ -31,8 +31,12 @@ impl WebShell {
         self.run(Message::Home(HomeMessage::Explorer(part)));
     }
 
+    /// Opens History and draws frames until its changes are read.
     pub fn open_history(&mut self) {
         self.run(Message::History(HistoryMessage::Open));
+        while self.app.reads_history() {
+            self.run(Message::Poll);
+        }
     }
 
     /// What the selected change did, `None` in the present.
