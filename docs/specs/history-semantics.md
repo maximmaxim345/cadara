@@ -1097,7 +1097,8 @@ id.
   data, an entry of about 400 bytes of JSON. A body that takes a material
   only a merge brought adds that material again too, with the values it
   has, and so does the copy of a document for the materials its bodies
-  name. Someone who may not write the library adds none
+  name, also a copy into another project. Someone who may not write the
+  library adds none
   (`a_guest_with_a_branch_of_their_own_keeps_all_of_it_when_main_undoes_the_merge`).
   Whatever the order of writes, merges, Undo and Redo on two devices, what
   was added on a branch shows there

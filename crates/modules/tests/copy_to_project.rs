@@ -28,8 +28,8 @@ use modeling_module::ModelingModule;
 use modules::{copy_document, Copied, CopyDocumentError};
 use peers::{bracket_of, depth, plain_rectangle, sketch_edit, EXTRUDE, SKETCH};
 use project::{
-    Access, ChangeBuilder, DataId, DocumentId, ModuleRegistry, PlanDocumentsError, Project,
-    ProjectView, TakeDocumentsError, WritesState,
+    Access, BranchId, ChangeBuilder, DataId, DocumentId, ModuleRegistry, PlanDocumentsError,
+    Project, ProjectView, TakeDocumentsError, UserId, WritesState,
 };
 use render_setup::RenderSetupModule;
 use serde_json::Value;
@@ -774,6 +774,51 @@ fn materials_are_reused_or_added_under_a_free_name() {
     let name = &held.get(first[0]).unwrap().name;
     assert_eq!(held.get(third).unwrap().name, format!("{name} (2)"));
     assert_ne!(held.get(third).unwrap().density, Some(123.0));
+}
+
+/// The other project has the material only through a merge. A copy made there keeps it when that
+/// merge is undone.
+#[test]
+fn a_copy_keeps_a_material_a_merge_brought_the_other_project() {
+    let reg = modules::registry();
+    let source = open("body-materials", &reg);
+    let from = view(&source, &reg);
+    let given = |view: &ProjectView, data: &[DataId]| -> Vec<Uuid> {
+        data.iter()
+            .filter_map(|data| view.open_data_by_id::<ModelingModule>(*data))
+            .flat_map(|part| part.persistent.body_materials())
+            .filter_map(|(_, material)| *material)
+            .collect()
+    };
+    let mut documents = from.documents();
+    let document = documents.find(|document| !given(&from, document.data()).is_empty());
+    let document = document.expect("a part with a material").id;
+
+    let mut target = Project::new();
+    let (main, idea) = (target.current_branch(), BranchId::new());
+    target.create_branch(idea, "Idea", &reg).unwrap();
+    copy_document(&from, document, &mut target, &reg).unwrap();
+    let taken = target.heads();
+    target.switch_branch(main);
+    target.merge_branch_at(idea, main, taken).unwrap();
+
+    // Someone else makes the copy, so that Undo here takes back the merge.
+    let mut other = target.fork_replica(UserId::new());
+    let copied = copy_document(&from, document, &mut other, &reg).unwrap();
+    let made = other.log().to_vec();
+    target.receive(&made, &reg);
+    target.undo();
+    let shown = view(&target, &reg);
+    let mut documents = shown.documents();
+    assert_eq!(documents.next().map(|left| left.id), Some(copied.document));
+    assert!(documents.next().is_none(), "the merge is undone");
+    let copies: Vec<DataId> = copied.data.iter().map(|(_, copy)| *copy).collect();
+    let named = given(&shown, &copies);
+    assert!(!named.is_empty());
+    let library = materials::library(&shown, materials::library_id(&target)).unwrap();
+    for id in named {
+        assert!(library.get(id).is_some(), "{id} is gone with the merge");
+    }
 }
 
 #[test]

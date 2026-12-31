@@ -111,20 +111,11 @@ pub fn library(view: &ProjectView, id: DataId) -> Option<&Library> {
         .map(|data| data.persistent)
 }
 
-/// Plans creating the library at `id` when `view` lacks it.
-pub fn plan_library(view: &ProjectView, id: DataId, cb: &mut ChangeBuilder) {
-    if view.module_of(id).is_none() {
-        cb.push(Change::EnsureData {
-            id,
-            module: fixed::MATERIALS_MODULE,
-            owner: None,
-            purpose: fixed::MATERIAL_LIBRARY.to_string(),
-        });
-    }
-}
-
 /// Plans adding `material` to the library `id`, creating the library where it is missing.
-fn push_add(id: DataId, material: Material, cb: &mut ChangeBuilder) {
+///
+/// Whatever adds a material does it here, so each one also stays when the Undo of a merge takes
+/// back the entry that made the library first.
+pub fn push_add(id: DataId, material: Material, cb: &mut ChangeBuilder) {
     cb.push(Change::EnsureData {
         id,
         module: fixed::MATERIALS_MODULE,

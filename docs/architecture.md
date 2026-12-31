@@ -746,8 +746,8 @@ the file format.
 - `copying.rs` gives what a copy holds its new ids, for `duplicate.rs` and
   for a copy into another project. That one goes `ProjectView::take_documents`,
   which takes a document with everything it reads,
-  `materials::plan_copied`, which finds or adds the materials,
-  and `Project::plan_documents`, which writes the changes and proves on empty
+  `materials::plan_copied`, which finds or adds the materials and keeps those
+  only a merge brought, and `Project::plan_documents`, which writes the changes and proves on empty
   data that they give what was taken and name no document or data of either
   project. `modules::copy_document` runs the three
   and applies them only when all succeed.
@@ -1071,7 +1071,8 @@ same library (`docs/specs/materials.md` section 2,
 `docs/specs/saved-format.md` sections 14.6 and 15). It does not exist until
 the first material is used: `materials::plan_use` and `plan_add`
 (`crates/materials/src/write.rs`) write `EnsureData` in the entry of
-every add, in the library's own undo scope, which no tab undoes. Edits and
+every add (`push_add` there, also for a copy from another project), in the
+library's own undo scope, which no tab undoes. Edits and
 deletes go in the scope of the tab they were made in. A built in material
 (`crates/materials/src/built_in.rs`) is copied in on use with its built in
 values, so a project never reads the app's list again. Each `Edit` sets one

@@ -37,7 +37,7 @@ pub struct Copied {
 ///
 /// Every document it reads comes along, with the files they name and the materials they use, as
 /// one change that Undo takes back. The materials it adds are a change of their own, which stays
-/// like after every use of a material.
+/// like after every use of a material, also when a merge that brought one is undone.
 ///
 /// # Errors
 /// Returns [`CopyDocumentError`] when `target` takes no change now or a part of the copy can't be
@@ -54,7 +54,7 @@ pub fn copy_document(
     let mut taken = source.take_documents(document, reg)?;
     let view = target.create_view(reg)?;
     let library = materials::library_id(target);
-    let materials = materials::plan_copied(source, &mut taken, &view, library)?;
+    let materials = materials::plan_copied(source, &mut taken, target, &view)?;
     let planned = target.plan_documents(&view, &taken, reg)?;
     // Whatever refuses a change refuses this one first, and both are checked by now.
     target.apply_changes_in(materials, library, reg)?;
