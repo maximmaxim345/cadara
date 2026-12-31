@@ -43,7 +43,8 @@ target=$(MENU=$(cygpath -w "$menu") powershell -NoProfile -Command '(New-Object 
 [ "$(cygpath -u "$target")" = "$app/hinagata.exe" ] || fail "The Start menu opens $target."
 "$ci/release-smoke.sh" start "$app/hinagata.exe" "$dir/start"
 
-echo old > "$app/licenses/old.txt"
+# A file of the user inside a folder of the app.
+echo mine > "$app/licenses/receipt.txt"
 # Some bytes at the end tell the old programs from the new ones and don't matter to Windows.
 mkdir "$dir/new" "$dir/old" "$dir/projects"
 cp "$app/hinagata.exe" "$app/hinagata-mcp.exe" "$dir/new/"
@@ -62,7 +63,6 @@ sleep 20
 kill -0 "$window" 2> /dev/null || fail "The app did not stay open for the update, see open.log."
 if run_setup refused; then fail "The installer went on while the app was open."; fi
 all_are old "after an update that was refused"
-[ -e "$app/licenses/old.txt" ] || fail "The refused update removed a file."
 kill -0 "$window" 2> /dev/null || fail "The installer ended the open app."
 # Asks the window to close, as its close button does.
 taskkill //PID "$(cat "/proc/$window/winpid")"
@@ -78,18 +78,21 @@ sleep 2
 kill -0 "$helper" 2> /dev/null || fail "The stand-in for the helper did not run."
 install update
 all_are new "after the update"
-[ ! -e "$app/licenses/old.txt" ] || fail "The update kept a file of the version before."
+[ "$(cat "$app/licenses/receipt.txt")" = mine ] || fail "The update removed a file of the user."
 if kill -0 "$helper" 2> /dev/null; then fail "The helper that hung still runs after the update."; fi
 "$ci/release-smoke.sh" start "$app/hinagata.exe" "$dir/updated"
 
 MSYS2_ARG_CONV_EXCL='*' "$app/unins000.exe" "${silent[@]}"
 # It goes on from a copy of itself, which also removes its own file.
 for _ in $(seq 60); do
-    [ -e "$app" ] || break
+    [ -e "$app/unins000.exe" ] || break
     sleep 0.5
 done
-[ ! -e "$app" ] || fail "Removing Hinagata left $(ls -A "$app")."
+sleep 1
+left=$(cd "$app" && find . -type f)
+[ "$left" = ./licenses/receipt.txt ] || fail "Removing Hinagata should leave the file of the user alone, but left: $left"
+rm -r "$app"
 [ ! -e "$menu" ] || fail "Removing Hinagata left it in the Start menu."
 [ "$(cat "$project")" = kept ] || fail "Removing Hinagata touched a project."
 rm -r "$(dirname "$project")"
-echo "Installed, started, updated and removed Hinagata, and refused an update while it was open. The project stayed."
+echo "Installed, started, updated and removed Hinagata, and refused an update while it was open. The project and a file of the user stayed."
