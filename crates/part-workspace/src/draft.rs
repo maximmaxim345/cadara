@@ -7,20 +7,12 @@ use crate::boundary::KeptDraft;
 use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
-use modeling_module::operation::{
-    extrude::{ExtrudeExtent, RegionSelection},
-    hole::{Hole, HoleChange, HoleKind},
-    hole_size::HoleSize,
-    lid::Lid,
-    sketch::SketchPlane,
-    sweep::{RoundProfile, Sweep},
-    thread::Thread,
-    thread_step::ThreadKind,
-    ModelingChange, ModelingOperation, Operation,
-};
+use modeling_module::operation::{sketch::SketchPlane, sweep::RoundProfile, ModelingOperation};
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
-pub use modeling_module::tool::sizes::{default_depth, Rounding};
+use modeling_module::tool::inputs;
+use modeling_module::tool::kind::NewStep;
+use modeling_module::tool::last_sizes::StartSizes;
 use modeling_module::tool::{StepDialog, StepTool};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
@@ -122,7 +114,10 @@ impl PartWorkspace {
         if edits.is_empty() {
             return;
         }
-        edits.extend(self.line_up_pocket(&cx.read(), &edits));
+        let read = cx.read();
+        let placed_on = || self.model_picked_on(&read, PickField::Centers);
+        let lined_up = Self::tool(&read).pocket_edit(&edits, placed_on);
+        edits.extend(lined_up);
         let picks_model = Self::draft(&cx.read()).is_some_and(|draft| {
             self.active_field
                 .is_some_and(|f| f.hides_preview(&draft.item.operation))
@@ -132,49 +127,6 @@ impl PartWorkspace {
         self.dialog.thread_by_hand.forget_undone(depth);
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
-    }
-
-    /// The edit lining the pocket `edits` leave up with the face it lands on, for a hole they
-    /// move or make a pocket, and forgetting it for a round hole.
-    fn line_up_pocket(
-        &self,
-        cx: &ViewCx<'_>,
-        edits: &[ModelingTransaction],
-    ) -> Option<ModelingTransaction> {
-        let draft = &Self::draft(cx)?.item;
-        let ModelingOperation::Hole(before) = &draft.operation else {
-            return None;
-        };
-        let mut after = before.clone();
-        for edit in edits {
-            if let ModelingTransaction::Edit {
-                change: ModelingChange::Hole(change),
-                ..
-            } = edit
-            {
-                after.apply_change(change.clone());
-            }
-        }
-        let stays = before.is_pocket()
-            && before.is_placed()
-            && before.plane == after.plane
-            && before.points.as_ref().map(|p| p.sketch) == after.points.as_ref().map(|p| p.sketch);
-        let along = if !after.is_pocket() {
-            None
-        } else if stays {
-            before.along.clone()
-        } else {
-            let mut placed = after.clone();
-            placed.line_up(
-                &self.model_picked_on(cx, PickField::Centers),
-                &Self::steps(cx),
-            );
-            placed.along
-        };
-        (along != after.along).then_some(ModelingTransaction::Edit {
-            step_id: draft.id,
-            change: ModelingChange::Hole(HoleChange::SetAlong(along)),
-        })
     }
 
     /// Drops typed number text so the fields show the draft's values.
@@ -256,7 +208,7 @@ impl PartWorkspace {
         ) {
             let built = Self::model_in_view(&cx.read());
             let single = matches!(operation, ModelingOperation::MoveFace(_));
-            crate::selection::bring_faces(&built, single, None, &mut operation);
+            modeling_module::tool::faces::bring_faces(&built, single, None, &mut operation);
         }
         if filled {
             let model = Self::model_in_view(&cx.read());
@@ -321,13 +273,7 @@ impl PartWorkspace {
     ) -> Filled {
         Self::start_values(cx, operation);
         if let Some(preset) = preset {
-            preset.apply(operation);
-        }
-        if let ModelingOperation::Sweep(Sweep {
-            round: Some(round), ..
-        }) = operation
-        {
-            *round = Self::new_round_profile(cx);
+            preset.apply(operation, &Self::start_sizes(cx), &Self::model_in_view(cx));
         }
         // A datum type chosen by name wins over the type its picks ask for.
         let typed = matches!(preset, Some(Preset::Datum(_)));
@@ -341,117 +287,50 @@ impl PartWorkspace {
                 hole.line_up(&Self::model_in_view(cx), &Self::steps(cx));
             }
         }
-        if matches!(operation, ModelingOperation::MoveFace(_)) {
-            crate::selection::start_direction(&Self::model_in_view(cx), None, &[], operation);
+        if let ModelingOperation::MoveFace(m) = operation {
+            let model = Self::model_in_view(cx);
+            modeling_module::tool::move_face::start_direction(m, &model, None, &[]);
         }
         filled
     }
 
-    /// Binds a new step to the latest unsuppressed sketch before the rollback bar and sizes it from the last accepted step or the scene.
+    /// Starts a new step from the steps before the rollback bar, the sizes accepted last and the scene.
     fn start_values(cx: &ViewCx<'_>, operation: &mut ModelingOperation) {
-        let built = Self::tool(cx).built_steps();
-        let last_sketch = built
-            .iter()
-            .rev()
-            .find(|s| !s.suppressed && matches!(s.operation, ModelingOperation::Sketch(_)))
-            .map(|s| s.id);
-        let size = |fraction| Self::body_fraction(cx, fraction);
+        let model = Self::shown_model(cx);
+        let from = NewStep {
+            steps: Self::tool(cx).built_steps(),
+            inputs: &**cx.view,
+            model: model.as_deref(),
+            sizes: Self::start_sizes(cx),
+            sheet: Self::last_sheet(cx),
+        };
+        inputs::start(operation, &from);
+    }
+
+    /// What a new step starts its sizes from: those accepted last and the smallest side of the scene's bounding box.
+    fn start_sizes<'a>(cx: &'a ViewCx<'_>) -> StartSizes<'a> {
         let rounding = Self::rounding(cx);
-        let last = cx.shared.last_sizes.of(rounding);
-        match operation {
-            ModelingOperation::Extrude(extrude) => {
-                modeling_module::tool::extrude::start(extrude, built, &**cx.view, rounding);
-            }
-            ModelingOperation::ContourFlange(flange) => {
-                modeling_module::tool::contour_flange::start(flange, Self::last_sheet(cx));
-            }
-            ModelingOperation::Flange(flange) => {
-                modeling_module::tool::flange::start(flange, Self::last_sheet(cx));
-            }
-            ModelingOperation::ConvertToSheet(convert) => {
-                modeling_module::tool::convert_to_sheet::start(convert, Self::last_sheet(cx));
-            }
-            ModelingOperation::Revolve(revolve) => {
-                if let Some(sketch) = last_sketch {
-                    revolve.sketch_id = sketch;
-                }
-                revolve.regions = RegionSelection::Regions(vec![]);
-            }
-            ModelingOperation::Sweep(sweep) => {
-                if let Some(sketch) = last_sketch {
-                    sweep.profile_sketch = sketch;
-                }
-                sweep.regions = RegionSelection::Regions(vec![]);
-            }
-            ModelingOperation::Fillet(fillet) => {
-                fillet.radius = last
-                    .fillet
-                    .unwrap_or_else(|| size(0.1).unwrap_or_else(|| rounding.radius()));
-            }
-            ModelingOperation::Chamfer(chamfer) => {
-                chamfer.distance = last
-                    .chamfer
-                    .unwrap_or_else(|| size(0.1).unwrap_or_else(|| rounding.radius()));
-            }
-            ModelingOperation::Shell(shell) => {
-                shell.thickness = last
-                    .shell
-                    .unwrap_or_else(|| -size(0.05).unwrap_or_else(|| rounding.size(0.1, 0.005)));
-            }
-            ModelingOperation::Lid(lid) => {
-                if let Some(last) = &last.lid {
-                    lid.clone_from(last);
-                }
-            }
-            ModelingOperation::Thicken(thicken) => {
-                thicken.thickness = last
-                    .thicken
-                    .unwrap_or_else(|| size(0.05).unwrap_or(thicken.thickness));
-            }
-            ModelingOperation::OffsetFace(offset) => {
-                offset.offset = size(0.05).unwrap_or(offset.offset);
-            }
-            ModelingOperation::MoveFace(m) => {
-                m.distance = size(0.1).unwrap_or(m.distance);
-            }
-            ModelingOperation::Hole(hole) => {
-                *hole = Hole::new(rounding.size(5.0, 0.25));
-                if let Some(last) = &last.hole {
-                    *hole = last.started();
-                }
-            }
-            ModelingOperation::Thread(thread) => {
-                thread.play = last.play(thread.kind);
-            }
-            ModelingOperation::Coil(coil) if rounding == Rounding::Inches => coil.wrap(25.4),
-            _ => {}
+        StartSizes {
+            last: cx.shared.last_sizes.of(rounding),
+            side: Self::scene_side(cx),
+            rounding,
         }
     }
 
-    /// `fraction` of the smallest side of the scene's bounding box, rounded.
-    fn body_fraction(cx: &ViewCx<'_>, fraction: f64) -> Option<f64> {
+    fn scene_side(cx: &ViewCx<'_>) -> Option<f64> {
         let (min, max) = cx
             .viewport
             .state
             .plugin_state::<ModelingViewportState>()?
             .view
             .scene_bounds?;
-        let side = (max - min)
-            .to_array()
-            .into_iter()
-            .map(f64::from)
-            .filter(|side| *side > 0.0)
-            .reduce(f64::min)?;
-        Some(Self::rounding(cx).nice(side * fraction))
+        let sides = (max - min).to_array().into_iter().map(f64::from);
+        sides.filter(|side| *side > 0.0).reduce(f64::min)
     }
 
     /// The round profile a sweep starts with, as wide as suits the scene.
     pub(crate) fn new_round_profile(cx: &ViewCx<'_>) -> RoundProfile {
-        let default = RoundProfile::default();
-        RoundProfile {
-            diameter: Self::body_fraction(cx, 0.1).unwrap_or(default.diameter),
-            ..default
-        }
+        modeling_module::tool::sweep::round_profile(&Self::start_sizes(cx))
     }
 
     /// Opens `step` like a new one, picking into the field a new one would pick into.
@@ -755,111 +634,5 @@ impl PartWorkspace {
             true,
             &workspace_kit::history::cancelling(&name),
         ))
-    }
-}
-
-/// The [`Sizes`] accepted in documents in inches and in all others, as a round size of one is none in the other.
-#[derive(Debug, Default)]
-pub struct LastSizes {
-    millimeters: Sizes,
-    inches: Sizes,
-}
-
-impl LastSizes {
-    pub(crate) const fn of(&self, rounding: Rounding) -> &Sizes {
-        match rounding {
-            Rounding::Millimeters => &self.millimeters,
-            Rounding::Inches => &self.inches,
-        }
-    }
-
-    pub(crate) fn remember(&mut self, operation: &ModelingOperation, rounding: Rounding) {
-        match rounding {
-            Rounding::Millimeters => self.millimeters.remember(operation),
-            Rounding::Inches => self.inches.remember(operation),
-        }
-    }
-}
-
-/// Sizes of the last accepted step of each kind, which new steps of that kind start from.
-#[derive(Debug, Default)]
-pub struct Sizes {
-    pub(crate) hole: Option<LastHole>,
-    pub(crate) fillet: Option<f64>,
-    pub(crate) chamfer: Option<f64>,
-    pub(crate) shell: Option<f64>,
-    /// The last lid without its rim.
-    pub(crate) lid: Option<Lid>,
-    pub(crate) thicken: Option<f64>,
-    /// The play of a thread, which fits one printer.
-    screw_play: Option<f64>,
-    lid_play: Option<f64>,
-}
-
-/// What the next hole takes over from the last one: its type with the numbers, the size it was picked for, its thread and whether it goes through all.
-#[derive(Debug)]
-pub struct LastHole {
-    pub(crate) diameter: f64,
-    /// The type of the hole, a pocket at a turn of 0.
-    kind: HoleKind,
-    size: Option<HoleSize>,
-    thread: Option<Box<Thread>>,
-    through_all: bool,
-}
-
-impl LastHole {
-    /// A new hole like this one, placed nowhere yet and to a depth with room for its recess.
-    fn started(&self) -> Hole {
-        let mut hole = Hole::new(self.diameter);
-        hole.thread.clone_from(&self.thread);
-        hole.pick_size(self.size.clone());
-        // The size starts a type of its own, and its recess may have been changed by hand.
-        hole.kind = self.kind;
-        if self.through_all {
-            hole.extent = ExtrudeExtent::ThroughAll;
-        } else if let ExtrudeExtent::Blind { depth } = hole.extent {
-            hole.seat_recess(depth);
-        }
-        hole
-    }
-}
-
-impl Sizes {
-    /// The play a new thread of `kind` starts with.
-    pub(crate) fn play(&self, kind: ThreadKind) -> f64 {
-        let last = match kind {
-            ThreadKind::Screw => self.screw_play,
-            ThreadKind::JarLid => self.lid_play,
-        };
-        last.unwrap_or_else(|| kind.usual_play())
-    }
-
-    fn remember(&mut self, operation: &ModelingOperation) {
-        match operation {
-            ModelingOperation::Hole(hole) => {
-                self.hole = Some(LastHole {
-                    diameter: hole.diameter(),
-                    size: hole.size.clone(),
-                    thread: hole.thread.clone(),
-                    kind: hole.unturned().unwrap_or(hole.kind),
-                    through_all: hole.extent == ExtrudeExtent::ThroughAll,
-                });
-            }
-            ModelingOperation::Fillet(fillet) => self.fillet = Some(fillet.radius),
-            ModelingOperation::Chamfer(chamfer) => self.chamfer = Some(chamfer.distance),
-            ModelingOperation::Shell(shell) => self.shell = Some(shell.thickness),
-            ModelingOperation::Lid(lid) => {
-                self.lid = Some(Lid {
-                    rim: None,
-                    ..lid.clone()
-                });
-            }
-            ModelingOperation::Thicken(thicken) => self.thicken = Some(thicken.thickness),
-            ModelingOperation::Thread(thread) => match thread.kind {
-                ThreadKind::Screw => self.screw_play = Some(thread.play),
-                ThreadKind::JarLid => self.lid_play = Some(thread.play),
-            },
-            _ => {}
-        }
     }
 }

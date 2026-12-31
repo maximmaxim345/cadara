@@ -1,7 +1,7 @@
 //! Copy a whole body or the material changed by one earlier feature.
 use super::{
-    create_feature, id, problem, profiles, solids, step, whole, wire, Axis, BuiltModel, Edit,
-    Error, ModelingOperation, PersistentData, Step, Target, Tx, WorldAxis,
+    create_feature, id, problem, profiles, solids, step, whole, wire, BuiltModel, Edit, Error,
+    ModelingOperation, PersistentData, Step, Target, Tx, WorldAxis,
 };
 use design_commands::valid_distance_mm;
 use modeling_module::{
@@ -13,6 +13,7 @@ use modeling_module::{
     persistent_data::WalkCache,
     profile::{build_profile, too_busy_for_regions},
     session_data::{Rollback, ShownSession},
+    tool::pattern,
     topo::name::{NameTag, TopoName},
 };
 use occara::shape::Shape;
@@ -508,12 +509,12 @@ fn source(
     }
 }
 
-const fn axis(direction: wire::Axis) -> Axis {
-    Axis::world(match direction {
+const fn axis(direction: wire::Axis) -> WorldAxis {
+    match direction {
         wire::Axis::X => WorldAxis::X,
         wire::Axis::Y => WorldAxis::Y,
         wire::Axis::Z => WorldAxis::Z,
-    })
+    }
 }
 
 pub(super) fn create(
@@ -536,16 +537,11 @@ pub(super) fn create(
             axis: direction,
             count,
             spacing_mm,
-        } => (
-            name,
-            Pattern::Linear {
-                source: pick(*source, step)?,
-                direction: axis(*direction),
-                count: *count,
-                spacing: *spacing_mm,
-                second: None,
-            },
-        ),
+        } => {
+            let source = pick(*source, step)?;
+            let along = axis(*direction);
+            (name, pattern::along(source, along, *count, *spacing_mm))
+        }
         Edit::CircularPattern {
             name,
             source,
@@ -553,27 +549,23 @@ pub(super) fn create(
             axis: around,
             count,
             angle_deg,
-        } => (
-            name,
-            Pattern::Circular {
-                source: pick(*source, step)?,
-                axis: axis(*around),
-                count: *count,
-                angle: angle_deg.to_radians(),
-            },
-        ),
+        } => {
+            let source = pick(*source, step)?;
+            let angle = angle_deg.to_radians();
+            (name, pattern::around(source, axis(*around), *count, angle))
+        }
         Edit::Mirror {
             name,
             source,
             step,
             plane,
-        } => (
-            name,
-            Pattern::Mirror {
-                source: pick(*source, step)?,
-                plane: crate::sketch_edit::base(*plane),
-            },
-        ),
+        } => {
+            let source = pick(*source, step)?;
+            let plane = crate::sketch_edit::base(*plane);
+            let mut mirrored = pattern::mirrored(source);
+            pattern::take_plane(&mut mirrored, plane);
+            (name, mirrored)
+        }
         _ => return Err(Error::Invalid),
     };
     create_feature(part, seed, name, ModelingOperation::Pattern(pattern))

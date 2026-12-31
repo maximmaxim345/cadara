@@ -25,6 +25,8 @@ mod failed_steps;
 mod fillet_ends;
 #[path = "../fillet_sets.rs"]
 mod fillet_sets;
+#[path = "../fillet_tool.rs"]
+mod fillet_tool;
 #[path = "../flange.rs"]
 mod flange;
 #[path = "../flange_numbers.rs"]

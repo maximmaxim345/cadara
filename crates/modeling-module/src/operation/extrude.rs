@@ -110,6 +110,14 @@ pub enum RegionSelection {
     Regions(Vec<RegionRef>),
 }
 
+impl RegionSelection {
+    /// Whether no region is picked.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        matches!(self, Self::Regions(list) if list.is_empty())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Extrude {
     pub sketch_id: Uuid,

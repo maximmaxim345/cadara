@@ -7,13 +7,13 @@ use super::{
 };
 use model_cache::ModelCache;
 use modeling_module::{
-    operation::{
-        chamfer::{Chamfer, ChamferTarget},
-        extrude::RegionSelection,
-        fillet::{Fillet, FilletTarget},
-        shell::Shell,
-    },
+    operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
     profile::{build_profile, too_busy_for_regions, RegionRef},
+    tool::{
+        chamfer,
+        fillet::{self, FilletInput},
+        shell,
+    },
     topo::name::SubshapeKind,
     ModelingModule,
 };
@@ -142,25 +142,34 @@ pub fn plan_selected(
     let (name, operation) = match edit {
         Edit::Fillet {
             name, radius_mm, ..
-        } => (
-            name,
-            ModelingOperation::Fillet(Fillet::new(*radius_mm, FilletTarget::Edges(picks))),
-        ),
+        } => (name, {
+            let mut fillet = Fillet {
+                radius: *radius_mm,
+                ..Fillet::default()
+            };
+            fillet::take_edges(&mut fillet, FilletInput::Edges, picks);
+            ModelingOperation::Fillet(fillet)
+        }),
         Edit::Chamfer {
             name, distance_mm, ..
-        } => (
-            name,
-            ModelingOperation::Chamfer(Chamfer::new(*distance_mm, ChamferTarget::Edges(picks))),
-        ),
+        } => {
+            let mut chamfer = Chamfer {
+                distance: *distance_mm,
+                ..Chamfer::default()
+            };
+            chamfer::take_edges(&mut chamfer, picks);
+            (name, ModelingOperation::Chamfer(chamfer))
+        }
         Edit::Shell {
             name, thickness_mm, ..
-        } => (
-            name,
-            ModelingOperation::Shell(Shell {
-                thickness: -*thickness_mm,
+        } => {
+            let mut shell = Shell {
                 faces: picks,
-            }),
-        ),
+                ..Shell::default()
+            };
+            shell::wall_inside(&mut shell, *thickness_mm);
+            (name, ModelingOperation::Shell(shell))
+        }
         _ => return Err(Error::Invalid),
     };
     let writes = create_feature(part, seed, name, operation)?;

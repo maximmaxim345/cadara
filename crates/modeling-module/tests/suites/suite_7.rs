@@ -43,6 +43,8 @@ mod split_face_names;
 mod start_sizes;
 #[path = "../step_crud.rs"]
 mod step_crud;
+#[path = "../step_tools/main.rs"]
+mod step_tools;
 #[path = "../suppress.rs"]
 mod suppress;
 #[path = "../suppressed_picks.rs"]

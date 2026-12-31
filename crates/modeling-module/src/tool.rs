@@ -7,8 +7,9 @@
 //! with its reason and [`StepTool::refusal`] says what blocks Accept. Builds include the open
 //! draft while its preview is on, and [`StepTool::status`] reads the errors, warnings and info
 //! lines a build gave the draft's step. What the dialog keeps beside the draft between actions
-//! lives in a [`StepDialog`] its caller holds. [`extrude`], [`contour_flange`] and [`datum`] have
-//! the inputs of those steps, [`hole`] what Accept of a Hole waits for.
+//! lives in a [`StepDialog`] its caller holds. Every kind of step says its inputs and
+//! switches in a module of its own, like [`extrude`], as a [`Kind`](kind::Kind), and [`inputs`]
+//! brings them together.
 //!
 //! ```
 //! use modeling_module::tool::{self, StepDialog, StepTool};
@@ -33,13 +34,39 @@
 //! assert!(!writes.is_empty());
 //! ```
 
+pub mod chamfer;
+pub mod coil;
+pub mod combine;
 pub mod contour_flange;
 pub mod convert_to_sheet;
 pub mod datum;
+pub mod delete_face;
+pub mod draft;
 pub mod extrude;
+pub mod faces;
+pub mod fillet;
 pub mod flange;
+pub mod gear;
 pub mod hole;
+pub mod inputs;
+pub mod kind;
+pub mod last_sizes;
+pub mod lid;
+pub mod loft;
+pub mod move_body;
+pub mod move_face;
+pub mod offset_face;
+pub mod pattern;
+pub mod reference_image;
+pub mod revolve;
+pub mod rib;
+pub mod scale;
+pub mod shell;
 pub mod sizes;
+pub mod split;
+pub mod sweep;
+pub mod thicken;
+pub mod thread;
 
 use crate::body::{BodyId, PieceMark};
 use crate::built_model::{BuiltModel, NextSide};
@@ -61,6 +88,7 @@ use crate::session_data::{Draft, DraftOrigin, SessionChange, SessionData, StepDr
 use crate::step_error::{StepError, StepNote, StepWarning};
 use crate::ModelingModule;
 use module::tool::{Batches, Write};
+use std::borrow::Cow;
 use uuid::Uuid;
 
 /// What a step tool writes: steps to the part's log, drafts and the rest to the session.
@@ -87,6 +115,15 @@ pub enum Batch {
     Number(Number),
     /// One drag of a placement manipulator.
     Placement,
+}
+
+/// The newest unsuppressed sketch of `steps`, which a new step takes its profiles from.
+fn newest_sketch(steps: &[Step]) -> Option<(Uuid, &Sketch)> {
+    let mut newest = steps.iter().rev().filter(|step| !step.suppressed);
+    newest.find_map(|step| match &step.operation {
+        ModelingOperation::Sketch(sketch) => Some((step.id, sketch)),
+        _ => None,
+    })
 }
 
 /// What a step dialog keeps beside its draft between actions.
@@ -234,6 +271,16 @@ impl<'a> StepTool<'a> {
     #[must_use]
     pub const fn draft(&self) -> Option<&'a Draft> {
         self.session.draft.as_ref()
+    }
+
+    /// The newest value `read` takes from the open draft's earlier states, so a choice switched
+    /// away and back keeps what was typed.
+    #[must_use]
+    pub fn drafted_before<T>(&self, read: impl Fn(&ModelingOperation) -> Option<T>) -> Option<T> {
+        let earlier = self.draft()?.history.iter().rev();
+        earlier
+            .map(|state| &state.snapshot.operation)
+            .find_map(read)
     }
 
     #[must_use]
@@ -504,28 +551,9 @@ impl<'a> StepTool<'a> {
         };
         let placed = cylinder(operation);
         if placed.is_some() && placed != cylinder(&draft.item.operation) {
-            edits.extend(self.without_expressions(&[Number::FromEnd, Number::Around]));
+            edits.extend(self.dropped_expressions(&[Number::FromEnd, Number::Around]));
         }
         edits
-    }
-
-    /// The edits that drop the expressions the draft's `numbers` have.
-    fn without_expressions(&self, numbers: &[Number]) -> Vec<ModelingTransaction> {
-        let Some(draft) = self.draft() else {
-            return vec![];
-        };
-        let step_id = draft.item.id;
-        numbers
-            .iter()
-            .map(|number| Input::Number(*number))
-            .filter(|input| self.expression_of(step_id, *input).is_some())
-            .map(|input| ModelingTransaction::SetExpression {
-                step_id,
-                input,
-                expression: None,
-                settled: None,
-            })
-            .collect()
     }
 
     /// Makes `edits` to the draft, as a new undo step unless `batch` continues the batch of the
@@ -574,15 +602,20 @@ impl<'a> StepTool<'a> {
             .unwrap_or(mode == ExtrudeMode::NewBody)
     }
 
-    /// The edits that size the drafted hole for `size`, or make it a custom one,
-    /// replacing the expressions of the numbers the size fills.
+    /// The edits that size the drafted hole for `size`, or make it a custom one, replacing the
+    /// expressions of the numbers the size fills. None for a nut or a shaft on a cylinder, where a
+    /// pocket fits no round face.
     #[must_use]
     pub fn size_edits(&self, size: Option<HoleSize>) -> Vec<ModelingTransaction> {
         let Some(ModelingOperation::Hole(before)) = self.draft().map(|d| &d.item.operation) else {
             return vec![];
         };
         let mut hole = before.clone();
+        let for_screw = size.is_some();
         hole.pick_size(size);
+        if for_screw && !hole::fits(HoleShape::of(&hole.kind), before) {
+            return vec![];
+        }
         if hole.size.is_none() {
             return self.sizing_edits(hole, 0, |_| None);
         }
@@ -857,29 +890,7 @@ impl<'a> StepTool<'a> {
     #[must_use]
     pub fn with_mode(&self, mode: ExtrudeMode) -> Option<ModelingOperation> {
         let mut operation = self.draft()?.item.operation.clone();
-        match &mut operation {
-            ModelingOperation::Extrude(e) => {
-                e.pick_mode(mode);
-                e.owns_faces = self.owns_faces_as(mode);
-            }
-            ModelingOperation::Revolve(r) => {
-                r.mode = mode;
-                r.owns_faces = self.owns_faces_as(mode);
-            }
-            ModelingOperation::Sweep(s) => s.mode = mode,
-            ModelingOperation::Loft(l) => {
-                l.mode = mode;
-                l.owns_faces = self.owns_faces_as(mode);
-            }
-            ModelingOperation::Coil(c) => c.mode = mode,
-            // A hole in the shape of a gear is no ring gear, so a gear never subtracts.
-            ModelingOperation::Gear(g) if mode != ExtrudeMode::Subtract => {
-                g.new_body = mode == ExtrudeMode::NewBody;
-            }
-            ModelingOperation::Thicken(t) => t.mode = mode,
-            ModelingOperation::ContourFlange(f) => f.mode = mode,
-            _ => {}
-        }
+        inputs::set_mode(&mut operation, mode, self.owns_faces_as(mode));
         Some(operation)
     }
 
@@ -972,16 +983,11 @@ impl<'a> StepTool<'a> {
         refusal.map_or(Ok(value), |hint| Err(hint.to_string()))
     }
 
-    /// What blocks Accept of the draft besides refused typed values, `None` when nothing does
-    /// or the draft's kind leaves it to its dialog.
+    /// What blocks Accept of the draft besides refused typed values, `None` when nothing does.
     #[must_use]
-    pub fn refusal(&self, dialog: &StepDialog) -> Option<&'static str> {
-        match &self.draft()?.item.operation {
-            ModelingOperation::Extrude(e) => {
-                extrude::missing(e, dialog.end_face_pending).map(extrude::ExtrudeInput::hint)
-            }
-            _ => None,
-        }
+    pub fn refusal(&self, dialog: &StepDialog) -> Option<Cow<'static, str>> {
+        let operation = &self.draft()?.item.operation;
+        inputs::missing(operation, dialog).map(|input| input.hint(operation))
     }
 
     /// Whether `step` is the draft waiting for its End face, whose builds still have the extent

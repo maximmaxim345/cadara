@@ -8,24 +8,20 @@ use crate::align::{align_of, MoveType};
 use crate::design_panel::StepMessage;
 use crate::numbers::{Field, Number, Unit};
 use crate::params::DraftMessage;
-use crate::params::{
-    CoilSizeKind, DatumGroup, DatumType, ExtentKind, HoleExtentKind, HoleType, PatternKind,
-    RevolveExtentKind, SweepExtentKind,
-};
+use crate::params::ExtentKind;
 use crate::selection::PickField;
 use crate::sketch::SketchMessage;
 use crate::step_kind::StepKind;
 use modeling_module::body::PartId;
 use modeling_module::number::{LOOSE_GAP, SLIDING_GAP, TIGHT_GAP};
 use modeling_module::operation::{
-    chamfer::ChamferTarget,
     coil::{Coil, CoilSection, CoilSize},
     combine::{Combine, CombineMode},
     contour_flange::{ContourFlange, WidthSide},
     datum::DatumKind,
     datum_axis::DatumAxis,
     datum_point::DatumPoint,
-    extrude::{ExtrudeExtent, ExtrudeMode, RegionSelection},
+    extrude::{ExtrudeExtent, ExtrudeMode},
     flange::{Flange, FlangePosition, Relief},
     gear::{Gear, GearCenter, GearType},
     hole::{Hole, HoleKind, HoleTip},
@@ -42,9 +38,12 @@ use modeling_module::operation::{
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
-use modeling_module::tool::datum::{self, DatumInput};
-use modeling_module::tool::extrude::{self, ExtrudeInput};
-use modeling_module::tool::hole::{self, HoleInput};
+use modeling_module::tool::coil;
+use modeling_module::tool::datum::{DatumGroup, DatumType};
+use modeling_module::tool::hole::{self, HoleType};
+use modeling_module::tool::pattern::{PatternKind, PatternObjects};
+use modeling_module::tool::sweep;
+use modeling_module::tool::{inputs, revolve};
 use modeling_module::topo::name::{CapSide, TopoName};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -814,7 +813,6 @@ impl PartWorkspace {
                 panel = panel.push(caption("Operation", mode_row(loft.mode)));
             }
             ModelingOperation::Pattern(pattern) => {
-                use crate::params::PatternObjects;
                 use modeling_module::operation::pattern::Pattern;
                 let kind = |label, kind, active| {
                     icara::segment_button(
@@ -1375,7 +1373,7 @@ impl PartWorkspace {
         sweep: &Sweep,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, row};
-        let current = SweepExtentKind::of(sweep);
+        let current = sweep::ExtentKind::of(sweep);
         let extent = |label, kind| {
             icara::segment_button(
                 label,
@@ -1384,19 +1382,19 @@ impl PartWorkspace {
             )
         };
         let length = match current {
-            SweepExtentKind::WholePath => {
+            sweep::ExtentKind::WholePath => {
                 icara::value_field::<Message>(Number::Distance.label(), "Whole path", "").into()
             }
-            SweepExtentKind::Distance => self.step_number_field(cx, operation, Number::Distance),
-            SweepExtentKind::Share => self.step_number_field(cx, operation, Number::Share),
+            sweep::ExtentKind::Distance => self.step_number_field(cx, operation, Number::Distance),
+            sweep::ExtentKind::Share => self.step_number_field(cx, operation, Number::Share),
         };
         column![
             caption(
                 "Extent",
                 row![
-                    extent("Whole path", SweepExtentKind::WholePath),
-                    extent("Distance", SweepExtentKind::Distance),
-                    extent("Percent", SweepExtentKind::Share),
+                    extent("Whole path", sweep::ExtentKind::WholePath),
+                    extent("Distance", sweep::ExtentKind::Distance),
+                    extent("Percent", sweep::ExtentKind::Share),
                 ],
             ),
             row![
@@ -1483,8 +1481,8 @@ impl PartWorkspace {
             caption(
                 "Size by",
                 iced::widget::row![
-                    size("Pitch", CoilSizeKind::Pitch, !by_height),
-                    size("Height", CoilSizeKind::Height, by_height),
+                    size("Pitch", coil::SizeKind::Pitch, !by_height),
+                    size("Height", coil::SizeKind::Height, by_height),
                 ],
             ),
             height,
@@ -1902,100 +1900,7 @@ impl PartWorkspace {
 
     /// The first pick field the draft still needs filled before it can be accepted.
     pub(crate) fn missing_field(&self, operation: &ModelingOperation) -> Option<PickField> {
-        let no_regions = |regions: &RegionSelection| matches!(regions, RegionSelection::Regions(list) if list.is_empty());
-        match operation {
-            ModelingOperation::Extrude(e) => {
-                extrude::missing(e, self.dialog.end_face_pending).map(|input| match input {
-                    ExtrudeInput::Profiles => PickField::Profiles,
-                    ExtrudeInput::EndFace => PickField::EndFace,
-                })
-            }
-            ModelingOperation::Fillet(f) => crate::fillet_sets::first_empty(f),
-            ModelingOperation::Chamfer(c) => {
-                let ChamferTarget::Edges(edges) = &c.target;
-                edges.is_empty().then_some(PickField::Edges)
-            }
-            ModelingOperation::Hole(h) => {
-                hole::missing(h, self.dialog.end_face_pending).map(|input| match input {
-                    HoleInput::Centers => PickField::Centers,
-                    HoleInput::EndFace => PickField::EndFace,
-                })
-            }
-            ModelingOperation::Thread(t) if t.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::Sweep(sw) if sw.round.is_some() => {
-                (sw.path_len() == 0).then_some(PickField::Path)
-            }
-            ModelingOperation::Sweep(sw) => {
-                if no_regions(&sw.regions) {
-                    Some(PickField::Profiles)
-                } else if sw.path_len() == 0 {
-                    Some(PickField::Path)
-                } else if sw.guide.as_ref().is_some_and(|g| g.rail.curves.is_empty()) {
-                    Some(PickField::GuideRail)
-                } else {
-                    None
-                }
-            }
-            ModelingOperation::Shell(s) if s.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::Loft(l)
-                if l.sections.len() < 2 || l.region_count() == 0 || l.closes_too_few() =>
-            {
-                Some(PickField::Sections)
-            }
-            ModelingOperation::Lid(l) if l.rim.is_none() => Some(PickField::Rim),
-            ModelingOperation::Move(m) if m.align.is_some() => PickField::opening(operation),
-            ModelingOperation::Move(m) if m.body.is_none() => Some(PickField::MoveBody),
-            ModelingOperation::Combine(c) if c.target.is_none() => Some(PickField::Target),
-            ModelingOperation::Combine(c) if c.tools.is_empty() => Some(PickField::Tools),
-            ModelingOperation::Split(s) if s.bodies.is_empty() => Some(PickField::Bodies),
-            ModelingOperation::Split(s) if s.tool.is_none() => Some(PickField::Splitter),
-            ModelingOperation::Draft(d) if d.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::Draft(d) if d.neutral.is_none() => Some(PickField::Plane),
-            ModelingOperation::Scale(s) if s.bodies.is_empty() => Some(PickField::Bodies),
-            ModelingOperation::Scale(s) if s.center == ScaleCenter::Vertex(None) => {
-                Some(PickField::Vertex)
-            }
-            ModelingOperation::Pattern(p) => match p.source() {
-                PatternSource::Features(steps) if steps.is_empty() => Some(PickField::Features),
-                PatternSource::Bodies { bodies, .. } if bodies.is_empty() => {
-                    Some(PickField::Bodies)
-                }
-                _ => None,
-            },
-            ModelingOperation::Revolve(r) => {
-                if no_regions(&r.regions) {
-                    Some(PickField::Profiles)
-                } else if r.axis.is_none() {
-                    Some(PickField::Axis)
-                } else {
-                    None
-                }
-            }
-            ModelingOperation::Coil(c) if c.axis.is_none() => Some(PickField::Axis),
-            ModelingOperation::Coil(c)
-                if c.section == CoilSection::Sketch && c.profile.is_none() =>
-            {
-                Some(PickField::Profiles)
-            }
-            ModelingOperation::ContourFlange(f) if f.curve.is_empty() => Some(PickField::Curve),
-            ModelingOperation::Flange(f) if f.edges.is_empty() => Some(PickField::Edges),
-            ModelingOperation::ConvertToSheet(c) if c.face.is_none() => Some(PickField::Face),
-            ModelingOperation::DeleteFace(d) if d.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::OffsetFace(o) if o.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::MoveFace(m) if m.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::MoveFace(m) if m.axis.is_none() => Some(PickField::Axis),
-            ModelingOperation::Thicken(t) if t.faces.is_empty() => Some(PickField::Faces),
-            ModelingOperation::Rib(r) if r.curve.is_empty() => Some(PickField::Curve),
-            ModelingOperation::Datum(d) => datum::missing(d).map(|input| match input {
-                DatumInput::Axis => PickField::Axis,
-                DatumInput::SecondAxis => PickField::SecondAxis,
-                DatumInput::SecondPlane => PickField::SecondPlane,
-                DatumInput::Points => PickField::Points,
-                DatumInput::Point => PickField::Point,
-                DatumInput::Cylinder => PickField::Cylinder,
-            }),
-            _ => None,
-        }
+        inputs::missing(operation, &self.dialog).map(PickField::of)
     }
 
     /// Whether `step` is the draft waiting for its end face, whose build still has the extent from before.
@@ -2004,10 +1909,14 @@ impl PartWorkspace {
     }
 
     /// What a click picks now while the draft can't be accepted: the active field's picks, else the
-    /// missing ones. Nothing while the status block says that no closed shape is there to pick.
+    /// missing ones, also when the step has no such field. Nothing while the status block says that no
+    /// closed shape is there to pick.
     fn pick_hint(&self, cx: &ViewCx<'_>, step: &Step) -> Option<std::borrow::Cow<'static, str>> {
         let missing = self.missing_field(&step.operation)?;
-        let field = self.active_field.unwrap_or(missing);
+        let active = self.active_field;
+        let field = active
+            .filter(|field| field.input(&step.operation).is_some())
+            .unwrap_or(missing);
         if field == PickField::Profiles && self.no_profile_line(cx, step).is_some() {
             return None;
         }
@@ -2023,11 +1932,7 @@ const fn axis_color(index: usize) -> iced::Color {
 
 /// The One side, Symmetric and Two sides switch of the revolve dialog.
 fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
-    let current = match extent {
-        RevolveExtent::OneSide => RevolveExtentKind::OneSide,
-        RevolveExtent::Symmetric => RevolveExtentKind::Symmetric,
-        RevolveExtent::TwoSides { .. } => RevolveExtentKind::TwoSides,
-    };
+    let current = revolve::ExtentKind::of(extent);
     let seg = |label, kind| {
         icara::segment_button(
             label,
@@ -2038,9 +1943,9 @@ fn revolve_extent_row<'a>(extent: RevolveExtent) -> iced::Element<'a, Message> {
     caption(
         "Extent",
         iced::widget::row![
-            seg("One side", RevolveExtentKind::OneSide),
-            seg("Symmetric", RevolveExtentKind::Symmetric),
-            seg("Two sides", RevolveExtentKind::TwoSides),
+            seg("One side", revolve::ExtentKind::OneSide),
+            seg("Symmetric", revolve::ExtentKind::Symmetric),
+            seg("Two sides", revolve::ExtentKind::TwoSides),
         ],
     )
 }
@@ -2152,11 +2057,11 @@ fn hole_rows<'a>(
         icara::segment_button(label, active, Some(Message::Draft(message)))
     };
     let current = if to_face {
-        HoleExtentKind::ToFace
+        hole::ExtentKind::ToFace
     } else if hole.extent == ExtrudeExtent::ThroughAll {
-        HoleExtentKind::ThroughAll
+        hole::ExtentKind::ThroughAll
     } else {
-        HoleExtentKind::Distance
+        hole::ExtentKind::Distance
     };
     let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
     let kind = |label, kind: HoleType| {
@@ -2168,8 +2073,7 @@ fn hole_rows<'a>(
                 | (HoleType::Hexagon, HoleKind::Hexagon { .. })
                 | (HoleType::DShaft, HoleKind::DShaft { .. })
         );
-        let fits =
-            hole.on_cylinder().is_none() || !matches!(kind, HoleType::Hexagon | HoleType::DShaft);
+        let fits = kind.fits(hole);
         icara::segment_button(
             label,
             active,
@@ -2194,9 +2098,9 @@ fn hole_rows<'a>(
         inline_choices("Type", types)
     };
     let extents = row![
-        extent("Distance", HoleExtentKind::Distance),
-        extent("To face", HoleExtentKind::ToFace),
-        extent("All", HoleExtentKind::ThroughAll),
+        extent("Distance", hole::ExtentKind::Distance),
+        extent("To face", hole::ExtentKind::ToFace),
+        extent("All", hole::ExtentKind::ThroughAll),
     ];
     column![shapes, sizes, inline_choices("Extent", extents)]
         .spacing(3)

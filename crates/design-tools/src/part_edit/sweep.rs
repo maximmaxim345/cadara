@@ -9,9 +9,10 @@ use modeling_module::{
     operation::{
         extrude::{ExtrudeMode, RegionSelection},
         sketch::SketchEntity,
-        sweep::{RoundProfile, Sweep},
+        sweep::{PathCurve, RoundProfile, Sweep},
     },
     profile::{build_profile, too_busy_for_regions},
+    tool::sweep,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use texts::untranslated;
@@ -175,28 +176,31 @@ pub(super) fn create(
     if path.contains(&seed) {
         return Err(Error::Invalid);
     }
-    let (profile_sketch, round) = match profile {
+    let mut sweep = Sweep {
+        chain: false,
+        mode,
+        ..Sweep::default()
+    };
+    match profile {
         wire::SweepProfile::Round {
             diameter_mm,
             wall_mm,
-        } => (
-            Uuid::nil(),
-            Some(RoundProfile {
+        } => {
+            let round = RoundProfile {
                 diameter: *diameter_mm,
                 wall: *wall_mm,
-            }),
-        ),
-        wire::SweepProfile::Sketch { sketch } => (id(sketch)?, None),
+            };
+            sweep::set_round(&mut sweep, true, round);
+        }
+        wire::SweepProfile::Sketch { sketch } => {
+            sweep::take_regions(&mut sweep, id(sketch)?, RegionSelection::All);
+        }
+    }
+    let curve = |curve| PathCurve::Sketch {
+        sketch: path_sketch,
+        curve,
     };
-    let sweep = Sweep {
-        profile_sketch,
-        path_sketch,
-        path,
-        chain: false,
-        mode,
-        round,
-        ..Sweep::default()
-    };
+    sweep.set_path_curves(path.into_iter().map(curve).collect());
     create_feature(part, seed, name, ModelingOperation::Sweep(sweep))
 }
 

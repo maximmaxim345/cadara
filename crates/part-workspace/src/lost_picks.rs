@@ -4,8 +4,7 @@ use crate::params::DraftMessage;
 use crate::selection::{pick_snapshot, PickField};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::{
-    chamfer::ChamferTarget, extrude::RegionSelection, fillet::FilletTarget, pattern::PatternSource,
-    sweep::PathCurve, ModelingOperation,
+    extrude::RegionSelection, pattern::PatternSource, sweep::PathCurve, ModelingOperation,
 };
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::Draft;
@@ -14,6 +13,7 @@ use modeling_module::step_error::{
     FlangeError, HoleError, ListPick, LostPick, MoveFaceError, OffsetFaceError, PatternError,
     ProfileError, ScaleError, ShellError, SplitError, ThickenError, ThreadError, WalkError,
 };
+use modeling_module::tool::chamfer;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::{ModelingViewportState, PointPick, SelectedPick};
 use std::sync::Arc;
@@ -108,20 +108,6 @@ const fn regions_of_mut(operation: &mut ModelingOperation) -> Option<&mut Region
     }
 }
 
-/// The faces of a step that picks a list of them.
-const fn faces_mut(operation: &mut ModelingOperation) -> Option<&mut Vec<TopoRef>> {
-    match operation {
-        ModelingOperation::Shell(s) => Some(&mut s.faces),
-        ModelingOperation::Draft(d) => Some(&mut d.faces),
-        ModelingOperation::DeleteFace(d) => Some(&mut d.faces),
-        ModelingOperation::OffsetFace(o) => Some(&mut o.faces),
-        ModelingOperation::Thicken(t) => Some(&mut t.faces),
-        ModelingOperation::MoveFace(m) => Some(&mut m.faces),
-        ModelingOperation::Thread(t) => Some(&mut t.faces),
-        _ => None,
-    }
-}
-
 fn path_pick(curve: &PathCurve) -> ListPick {
     match curve {
         PathCurve::Sketch { curve, .. } => ListPick::SketchItem(*curve),
@@ -174,6 +160,9 @@ impl PickField {
     fn entries(self, operation: &ModelingOperation) -> Vec<ListPick> {
         let steps = |ids: &[Uuid]| ids.iter().copied().map(ListPick::Step).collect();
         let items = |ids: &[Uuid]| ids.iter().copied().map(ListPick::SketchItem).collect();
+        if let Some((input, _)) = self.list_input(operation) {
+            return input.held(operation).iter().map(subshape).collect();
+        }
         match (self, operation) {
             (Self::Profiles, ModelingOperation::Extrude(e)) if !e.faces.is_empty() => {
                 e.faces.iter().map(subshape).collect()
@@ -185,23 +174,6 @@ impl PickField {
                     .collect(),
                 Some(RegionSelection::All) | None => Vec::new(),
             },
-            (Self::Edges, ModelingOperation::Fillet(f)) => match &f.target {
-                FilletTarget::Edges(edges) => edges.iter().map(subshape).collect(),
-                FilletTarget::WholeBody | FilletTarget::Face(_) => Vec::new(),
-            },
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                let ChamferTarget::Edges(edges) = &c.target;
-                edges.iter().map(subshape).collect()
-            }
-            (Self::Edges, ModelingOperation::Flange(f)) => f.edges.iter().map(subshape).collect(),
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => {
-                c.bends.iter().map(subshape).collect()
-            }
-            (Self::SetEdges(set), ModelingOperation::Fillet(f)) => f
-                .set(set)
-                .map_or_default(|set| set.edges.iter().map(subshape).collect()),
-            (Self::Faces, operation) => faces_mut(&mut operation.clone())
-                .map_or_default(|faces| faces.iter().map(subshape).collect()),
             (Self::Features, ModelingOperation::Pattern(p)) => steps(p.source_steps()),
             (Self::Bodies, ModelingOperation::Pattern(p)) => match p.source() {
                 PatternSource::Bodies { bodies, .. } => {
@@ -240,6 +212,10 @@ impl PickField {
     /// Makes `picks` what the list field holds. Regions, reference edges and the curves of a path
     /// not all in one sketch are only dropped.
     fn set_entries(self, operation: &mut ModelingOperation, picks: Vec<ListPick>) {
+        if let Some((input, _)) = self.list_input(operation) {
+            input.take(operation, subshapes(picks));
+            return;
+        }
         let bodies = |picks: Vec<ListPick>| {
             picks
                 .into_iter()
@@ -256,24 +232,6 @@ impl PickField {
             (Self::Profiles, operation) => {
                 if let Some(RegionSelection::Regions(list)) = regions_of_mut(operation) {
                     list.retain(|r| holds(&picks, &ListPick::Region(Box::new(r.clone()))));
-                }
-            }
-            (Self::Edges, ModelingOperation::Fillet(f)) => {
-                f.target = FilletTarget::Edges(subshapes(picks));
-            }
-            (Self::Edges, ModelingOperation::Chamfer(c)) => {
-                c.target = ChamferTarget::Edges(subshapes(picks));
-            }
-            (Self::Edges, ModelingOperation::Flange(f)) => f.edges = subshapes(picks),
-            (Self::Edges, ModelingOperation::ConvertToSheet(c)) => c.bends = subshapes(picks),
-            (Self::SetEdges(id), ModelingOperation::Fillet(f)) => {
-                if let Some(set) = f.more_sets.iter_mut().find(|set| set.id == id) {
-                    set.edges = subshapes(picks);
-                }
-            }
-            (Self::Faces, operation) => {
-                if let Some(faces) = faces_mut(operation) {
-                    *faces = subshapes(picks);
                 }
             }
             (Self::Features, ModelingOperation::Pattern(p)) => {
@@ -402,10 +360,7 @@ impl PickField {
         picks.retain(|pick| found(lost, pick).is_none());
         self.set_entries(operation, picks);
         if let ModelingOperation::Chamfer(c) = operation {
-            let ChamferTarget::Edges(edges) = &c.target;
-            if let Some(uneven) = &mut c.uneven {
-                uneven.sides.retain(|side| edges.contains(&side.edge));
-            }
+            chamfer::drop_sides(c);
         }
     }
 
@@ -543,7 +498,7 @@ impl PartWorkspace {
         self.edit_draft(cx, |op| {
             let before = op.clone();
             field.drop_lost(op, &lost);
-            crate::fillet_sets::follow_ends(op, &before, picked_on.as_deref());
+            crate::fillet_sets::follow_picks(op, &before, field, picked_on.as_deref());
         });
         if self.active_field == Some(field) {
             self.activate_field(cx, field);

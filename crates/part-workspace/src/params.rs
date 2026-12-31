@@ -14,39 +14,41 @@ use crate::selection::Preselection;
 use crate::step_kind::StepKind;
 use crate::suggestions::Preset;
 use crate::thread_dialog::ThreadEdit;
-use modeling_module::body::BodyId;
-use modeling_module::operation::pattern::{Axis, AxisRef, Pattern, PatternSource, WorldAxis};
+use modeling_module::operation::pattern::{AxisRef, Pattern, PatternSource, WorldAxis};
 use modeling_module::operation::{
-    coil::{Coil, CoilSection, CoilSize},
+    coil::CoilSection,
     contour_flange::{ContourFlange, WidthSide},
     convert_to_sheet::ConvertToSheet,
-    datum::{DatumKind, NEW_ANGLE},
-    datum_axis::DatumAxis,
-    datum_point::DatumPoint,
-    extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
+    extrude::{Extrude, ExtrudeMode},
     fillet::Fillet,
     flange::{Flange, FlangePosition, Relief},
     gear::GearType,
-    hole::{Drill, Hole, HoleKind, HoleTip},
-    hole_size::{HoleFit, HoleShape, HoleSize, HoleStandard},
-    loft::LoftEnd,
-    move_body::{default_pivot, MoveBody},
+    hole::Hole,
+    hole_size::{HoleFit, HoleSize, HoleStandard},
+    move_body::MoveBody,
     move_face::MoveFaceKind,
-    revolve::RevolveExtent,
     rib::RibSide,
     scale::{Scale, ScaleCenter},
     sketch::{Sketch, SketchChange, SketchPlane},
     split::Split,
-    sweep::{PartLength, PathEnd, Sweep, SweepGuide, SweepOrientation, SweepPart},
+    sweep::{PathEnd, SweepOrientation},
     thread_step::{ThreadKind, ThreadStep},
     ModelingOperation,
 };
 use modeling_module::persistent_data::{HandleAnchor, ModelingTransaction};
-use modeling_module::placement::Placement;
 use modeling_module::session_data::{DraftOrigin, SessionChange};
+use modeling_module::tool::chamfer;
+use modeling_module::tool::coil;
 use modeling_module::tool::contour_flange::Sheet;
 use modeling_module::tool::datum;
 use modeling_module::tool::extrude::ExtentChoice;
+use modeling_module::tool::hole::{self, HoleSwitch, HoleType};
+use modeling_module::tool::kind::Kind;
+use modeling_module::tool::move_face;
+use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
+use modeling_module::tool::revolve;
+use modeling_module::tool::scale;
+use modeling_module::tool::sweep::{self, BuiltPath, SweepSwitch};
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::shared::Shared;
@@ -65,232 +67,6 @@ pub struct ValueDragStart {
     side_picked: bool,
 }
 
-/// Extents the revolve dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RevolveExtentKind {
-    OneSide,
-    Symmetric,
-    TwoSides,
-}
-
-/// What sizes a chamfer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChamferType {
-    Equal,
-    Two,
-    Angle,
-}
-
-/// The two numbers a coil is given besides its revolutions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CoilSizeKind {
-    Pitch,
-    Height,
-}
-
-/// How much of its path a sweep runs along.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SweepExtentKind {
-    WholePath,
-    Distance,
-    Share,
-}
-
-impl SweepExtentKind {
-    pub(crate) const fn of(sweep: &Sweep) -> Self {
-        match sweep.part {
-            None => Self::WholePath,
-            Some(SweepPart {
-                length: PartLength::Distance(_),
-                ..
-            }) => Self::Distance,
-            Some(SweepPart {
-                length: PartLength::Share(_),
-                ..
-            }) => Self::Share,
-        }
-    }
-}
-
-/// Pattern types the pattern dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PatternKind {
-    Mirror,
-    Linear,
-    Circular,
-}
-
-/// What the datum dialog can make.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatumGroup {
-    Plane,
-    Axis,
-    Point,
-}
-
-impl DatumGroup {
-    /// The type of the group that takes the most of what `kind` holds, else its first one.
-    fn type_for(self, kind: &DatumKind) -> DatumType {
-        let points = !kind.points().is_empty();
-        let planes = kind.second_plane().is_some();
-        let line =
-            kind.line().is_some() || matches!(kind, DatumKind::Tangent { face: Some(_), .. });
-        match self {
-            Self::Plane if line => DatumType::EdgeAndPoint,
-            Self::Plane if points => DatumType::Points,
-            Self::Plane if planes => DatumType::Midway,
-            Self::Plane => DatumType::Offset,
-            Self::Axis if line => DatumType::AxisAlong,
-            Self::Axis if points => DatumType::AxisPoints,
-            Self::Axis if planes => DatumType::AxisPlanes,
-            Self::Axis => DatumType::AxisAlong,
-            Self::Point if points => DatumType::PointAt,
-            Self::Point if line => DatumType::PointLines,
-            Self::Point => DatumType::PointAt,
-        }
-    }
-}
-
-/// Datum types the datum dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatumType {
-    Offset,
-    Angle,
-    Midway,
-    /// Through three points.
-    Points,
-    EdgeAndPoint,
-    Tangent,
-    /// Along an edge, a sketch line or the axis of a face.
-    AxisAlong,
-    AxisPoints,
-    AxisPlanes,
-    PointAt,
-    PointLines,
-    PointLineAndPlane,
-}
-
-impl DatumType {
-    pub const fn of(kind: &DatumKind) -> Self {
-        match kind {
-            DatumKind::Offset => Self::Offset,
-            DatumKind::Angle { .. } => Self::Angle,
-            DatumKind::Midway { .. } => Self::Midway,
-            DatumKind::Points { .. } => Self::Points,
-            DatumKind::LineAndPoint { .. } => Self::EdgeAndPoint,
-            DatumKind::Tangent { .. } => Self::Tangent,
-            DatumKind::Axis(DatumAxis::Line { .. }) => Self::AxisAlong,
-            DatumKind::Axis(DatumAxis::Points { .. }) => Self::AxisPoints,
-            DatumKind::Axis(DatumAxis::Planes { .. }) => Self::AxisPlanes,
-            DatumKind::Point(DatumPoint::At { .. }) => Self::PointAt,
-            DatumKind::Point(DatumPoint::Lines { .. }) => Self::PointLines,
-            DatumKind::Point(DatumPoint::LineAndPlane { .. }) => Self::PointLineAndPlane,
-        }
-    }
-
-    pub const fn group(self) -> DatumGroup {
-        match self {
-            Self::Offset
-            | Self::Angle
-            | Self::Midway
-            | Self::Points
-            | Self::EdgeAndPoint
-            | Self::Tangent => DatumGroup::Plane,
-            Self::AxisAlong | Self::AxisPoints | Self::AxisPlanes => DatumGroup::Axis,
-            Self::PointAt | Self::PointLines | Self::PointLineAndPlane => DatumGroup::Point,
-        }
-    }
-
-    /// The kind a datum switched to this type starts with.
-    pub const fn start(self) -> DatumKind {
-        match self {
-            Self::Offset => DatumKind::Offset,
-            Self::Angle => DatumKind::Angle {
-                axis: None,
-                angle: NEW_ANGLE,
-            },
-            Self::Midway => DatumKind::Midway { second: None },
-            Self::Points => DatumKind::Points {
-                points: Vec::new(),
-                flip: false,
-            },
-            Self::EdgeAndPoint => DatumKind::LineAndPoint {
-                line: None,
-                point: None,
-                along: None,
-            },
-            Self::Tangent => DatumKind::Tangent {
-                face: None,
-                angle: 0.0,
-                flip: false,
-                along: None,
-            },
-            Self::AxisAlong => DatumKind::Axis(DatumAxis::Line {
-                line: None,
-                along: None,
-            }),
-            Self::AxisPoints => DatumKind::Axis(DatumAxis::Points {
-                points: Vec::new(),
-                flip: false,
-            }),
-            Self::AxisPlanes => DatumKind::Axis(DatumAxis::Planes {
-                second: None,
-                along: None,
-                flip: false,
-            }),
-            Self::PointAt => DatumKind::Point(DatumPoint::At { point: None }),
-            Self::PointLines => DatumKind::Point(DatumPoint::Lines {
-                first: None,
-                second: None,
-            }),
-            Self::PointLineAndPlane => DatumKind::Point(DatumPoint::LineAndPlane { line: None }),
-        }
-    }
-}
-
-/// Whether a datum of `kind` has a Flip of its own, beside the one of its Axis field.
-#[cfg(debug_driver)]
-pub fn has_flip(kind: &DatumKind) -> bool {
-    flip_mut(&mut kind.clone()).is_some()
-}
-
-/// Where a datum of `kind` keeps its own Flip, `None` for one without.
-const fn flip_mut(kind: &mut DatumKind) -> Option<&mut bool> {
-    match kind {
-        DatumKind::Points { flip, .. }
-        | DatumKind::Tangent { flip, .. }
-        | DatumKind::Axis(DatumAxis::Points { flip, .. } | DatumAxis::Planes { flip, .. }) => {
-            Some(flip)
-        }
-        _ => None,
-    }
-}
-
-/// What the pattern dialog can copy.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PatternObjects {
-    Features,
-    Bodies,
-}
-
-/// Extents the hole dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HoleExtentKind {
-    Distance,
-    ToFace,
-    ThroughAll,
-}
-
-/// Hole types the hole dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HoleType {
-    Simple,
-    Counterbore,
-    Countersink,
-    Hexagon,
-    DShaft,
-}
-
 /// Draft messages, see `PartWorkspace::update_params`.
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
@@ -307,7 +83,7 @@ pub enum DraftMessage {
     RemoveLost(PickField),
     SetExtrudeExtent(ExtentKind),
     SetExtrudeMode(ExtrudeMode),
-    SetRevolveExtent(RevolveExtentKind),
+    SetRevolveExtent(revolve::ExtentKind),
     /// Puts the origin axis into the draft's Axis field.
     SetAxis(WorldAxis),
     /// Puts the origin axis into the Second line field of a datum point or the Direction 2 field of a pattern.
@@ -323,13 +99,13 @@ pub enum DraftMessage {
     /// Runs the drafted Distance or To next extrude the other way.
     FlipExtrude,
     SetPatternKind(PatternKind),
-    SetDatumType(DatumType),
+    SetDatumType(datum::DatumType),
     SetMoveType(MoveType),
     /// Puts the plane into the To field of an Align.
     SetAlignPlane(SketchPlane),
     FlipAlign,
     /// Makes a plane, an axis or a point of the drafted datum.
-    SetDatumGroup(DatumGroup),
+    SetDatumGroup(datum::DatumGroup),
     /// Moves the drafted faces along the axis or turns them around it.
     SetMoveFaceKind(MoveFaceKind),
     SetPatternObjects(PatternObjects),
@@ -363,12 +139,12 @@ pub enum DraftMessage {
     UseOneRadius(usize),
     /// Starts the changing radius of the fillet's set at this place at the other end.
     SwapRadiusEnds(usize),
-    SetChamferType(ChamferType),
+    SetChamferType(chamfer::SizeKind),
     /// Swaps the faces a chamfer's sizes lie on.
     FlipChamfer,
     SetHoleType(HoleType),
     /// Drills the hole to its depth, to a face or through everything.
-    SetHoleExtent(HoleExtentKind),
+    SetHoleExtent(hole::ExtentKind),
     /// Gives the hole an angled drill tip, or a flat one.
     SetHoleAngledTip(bool),
     FlipHole,
@@ -383,7 +159,7 @@ pub enum DraftMessage {
     /// The sweep's Profile: regions of a sketch, or a round one.
     SetSweepRound(bool),
     ToggleSweepHollow,
-    SetSweepExtent(SweepExtentKind),
+    SetSweepExtent(sweep::ExtentKind),
     /// Measures the sweep's part from the other end of its path.
     FlipSweep,
     /// The sweep's Type: along the path alone, or with a guide rail.
@@ -391,7 +167,7 @@ pub enum DraftMessage {
     /// The Profile scaling of a guide rail sweep.
     SetGuideScale(bool),
     /// The coil's Size by, keeping the coil as it is.
-    SetCoilSize(CoilSizeKind),
+    SetCoilSize(coil::SizeKind),
     SetCoilSection(CoilSection),
     SetGearType(GearType),
     /// Grows the rib to the other side of its curve.
@@ -455,7 +231,6 @@ impl PartWorkspace {
                 self.clear_field(cx, *field);
             }
             DraftMessage::SetExtrudeExtent(kind) => self.set_extrude_extent(cx, *kind),
-            DraftMessage::SetRevolveExtent(kind) => self.set_revolve_extent(cx, *kind),
             DraftMessage::SetExtrudeMode(mode) => {
                 let turn_back = Self::tool(&cx.read()).turns_back(&self.dialog, *mode);
                 self.dialog.mode_turned = None;
@@ -468,17 +243,6 @@ impl PartWorkspace {
                     self.load_numbers();
                 }
             }
-            DraftMessage::SetCoilSize(kind) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Coil(c) = op {
-                        c.size = match kind {
-                            CoilSizeKind::Pitch => CoilSize::Pitch { pitch: c.pitch() },
-                            CoilSizeKind::Height => CoilSize::Height { height: c.height() },
-                        };
-                    }
-                });
-                self.load_numbers();
-            }
             DraftMessage::SetCoilSection(section) => {
                 let resize = self.wraps_coil(&cx.read());
                 let Some(mut operation) = Self::draft(&cx.read()).map(|d| d.item.operation.clone())
@@ -486,12 +250,10 @@ impl PartWorkspace {
                     return;
                 };
                 if let ModelingOperation::Coil(c) = &mut operation {
-                    c.section = *section;
-                    if resize {
-                        c.set_pitch(Self::rounding(&cx.read()).size(Coil::default().pitch(), 0.25));
-                        let model = Self::model_in_view(&cx.read());
-                        Self::size_to_first_pick(&cx.read(), &model, &mut operation);
-                    }
+                    let model = Self::model_in_view(&cx.read());
+                    Self::with_first_pick(&cx.read(), &model, |pick| {
+                        coil::set_section(c, *section, resize.then_some(pick));
+                    });
                 }
                 self.edit_draft(cx, |op| *op = operation);
                 self.load_numbers();
@@ -501,60 +263,27 @@ impl PartWorkspace {
                     self.deactivate_field(cx);
                 }
             }
-            DraftMessage::SetGearType(kind) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Gear(gear) = op {
-                        gear.kind = *kind;
-                    }
-                });
-                self.load_numbers();
-            }
             DraftMessage::SetAxis(world) => {
                 self.set_axis_field(cx, PickField::Axis, AxisRef::World(*world));
             }
             DraftMessage::SetSecondAxis(world) => {
                 self.set_axis_field(cx, PickField::SecondAxis, AxisRef::World(*world));
             }
-            DraftMessage::FlipAxis => {
-                let mut direction = false;
-                self.edit_draft(cx, |op| {
-                    direction = crate::selection::sets_direction(PickField::Axis, op);
-                    if let Some(axis) = crate::selection::axis_of_mut(op) {
-                        axis.flip = !axis.flip;
-                    }
-                });
-                self.direction_set[0] |= direction;
-            }
-            DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Datum(datum) = op {
-                    if let Some(flip) = flip_mut(&mut datum.kind) {
-                        *flip = !*flip;
-                    }
-                }
-            }),
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
-            DraftMessage::FlipPull => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Draft(d) = op {
-                    d.flipped = !d.flipped;
-                }
-            }),
             DraftMessage::SetPatternKind(kind) => self.set_pattern_kind(cx, *kind),
             DraftMessage::SetDatumType(kind) => self.set_datum_type(cx, *kind),
             DraftMessage::SetMoveType(kind) => self.set_move_type(cx, *kind),
             DraftMessage::SetAlignPlane(plane) => {
                 self.set_plane_field(cx, PickField::AlignTo, plane.clone());
             }
-            DraftMessage::FlipAlign => self.edit_draft(cx, |op| {
-                if let Some(align) = crate::align::align_of_mut(op) {
-                    align.flip = !align.flip;
-                }
-            }),
             DraftMessage::SetDatumGroup(group) => {
                 let current = Self::draft(&cx.read()).and_then(|d| match &d.item.operation {
                     ModelingOperation::Datum(datum) => Some(datum.kind.clone()),
                     _ => None,
                 });
-                if let Some(kind) = current.filter(|kind| DatumType::of(kind).group() != *group) {
+                if let Some(kind) =
+                    current.filter(|kind| datum::DatumType::of(kind).group() != *group)
+                {
                     self.set_datum_type(cx, group.type_for(&kind));
                 }
             }
@@ -569,42 +298,11 @@ impl PartWorkspace {
             DraftMessage::UseOneRadius(place) => self.use_one_radius(cx, *place),
             DraftMessage::SwapRadiusEnds(place) => self.swap_radius_ends(cx, *place),
             DraftMessage::SetChamferType(of) => self.set_chamfer_type(cx, *of),
-            DraftMessage::FlipChamfer => self.flip_chamfer(cx),
             DraftMessage::SetHoleType(kind) => self.set_hole_type(cx, *kind),
             DraftMessage::SetHoleExtent(kind) => self.set_hole_extent(cx, *kind),
-            DraftMessage::SetHoleAngledTip(angled) => {
-                let angle = Self::drafted_before(&cx.read(), |hole| match hole.drill?.tip {
-                    HoleTip::Angle { angle } => Some(angle),
-                    HoleTip::Flat => None,
-                })
-                .unwrap_or(Hole::DRILL_TIP_ANGLE);
-                self.edit_hole(cx, |hole| {
-                    if let Some(drill) = &mut hole.drill {
-                        drill.tip = match (angled, drill.tip) {
-                            (false, _) => HoleTip::Flat,
-                            (true, tip @ HoleTip::Angle { .. }) => tip,
-                            (true, HoleTip::Flat) => HoleTip::Angle { angle },
-                        };
-                    }
-                });
-            }
-            DraftMessage::FlipHole => self.edit_hole(cx, |hole| {
-                if let Some(Drill { flipped, .. }) = &mut hole.drill {
-                    *flipped = !*flipped;
-                }
-            }),
-            // The list has no such sizes there, a hexagon or D fits no round face.
-            DraftMessage::SetHoleSize(Some((HoleStandard::HexNut | HoleStandard::DShaft, _)))
-                if Self::hole_on_cylinder(&cx.read()) => {}
             DraftMessage::SetHoleSize(size) => {
-                let fit = Self::drafted_hole(&cx.read()).map_or(HoleFit::Normal, |hole| {
-                    let unsized_fit = if hole.thread.is_some() {
-                        HoleFit::TapDrill
-                    } else {
-                        HoleFit::Normal
-                    };
-                    hole.size.map_or(unsized_fit, |size| size.fit)
-                });
+                let fit = Self::drafted_hole(&cx.read())
+                    .map_or(HoleFit::Normal, |hole| hole::kept_fit(&hole));
                 let size = size.map(|(standard, name)| HoleSize::new(standard, name, fit));
                 let edits = Self::tool(&cx.read()).size_edits(size);
                 self.size_hole(cx, edits);
@@ -619,168 +317,63 @@ impl PartWorkspace {
             }
             DraftMessage::MakePrintable => self.make_printable(cx),
             DraftMessage::Thread(edit) => self.edit_thread(cx, *edit),
-            DraftMessage::SetSweepOrientation(orientation) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(s) = op {
-                    s.orientation = *orientation;
-                }
-            }),
             DraftMessage::SetSweepRound(round) => self.set_sweep_round(cx, *round),
             DraftMessage::ToggleSweepHollow => {
-                let wall = Self::drafted_operation_before(&cx.read(), |op| match op {
+                let wall = Self::tool(&cx.read()).drafted_before(|op| match op {
                     ModelingOperation::Sweep(s) => s.round?.wall,
                     _ => None,
                 });
                 self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Sweep(Sweep {
-                        round: Some(round), ..
-                    }) = op
-                    {
-                        round.wall = match round.wall {
-                            Some(_) => None,
-                            None => Some(wall.unwrap_or_else(|| round.default_wall())),
-                        };
+                    if let ModelingOperation::Sweep(s) = op {
+                        sweep::toggle_hollow(s, wall);
                     }
                 });
                 self.load_numbers();
             }
             DraftMessage::SetSweepExtent(kind) => self.set_sweep_extent(cx, *kind),
-            DraftMessage::FlipSweep => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(Sweep {
-                    part: Some(part), ..
-                }) = op
-                {
-                    part.flipped = !part.flipped;
-                }
-            }),
-            DraftMessage::SetThickenInside(inside) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Thicken(t) = op {
-                    let size = t.thickness.abs();
-                    t.thickness = if *inside { -size } else { size };
-                }
-            }),
             DraftMessage::SetSweepGuided(guided) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Sweep(s) = op {
-                        if s.guide.is_some() != *guided {
-                            s.guide = guided.then(SweepGuide::default);
-                        }
-                    }
-                });
+                self.switch(cx, message);
                 if *guided {
                     self.activate_field(cx, PickField::GuideRail);
                 } else if self.active_field == Some(PickField::GuideRail) {
                     self.deactivate_field(cx);
                 }
             }
-            DraftMessage::SetGuideScale(scale) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(s) = op {
-                    if let Some(guide) = &mut s.guide {
-                        guide.scale = *scale;
-                    }
-                }
-            }),
-            DraftMessage::FlipRib => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Rib(r) = op {
-                    r.flipped = !r.flipped;
-                }
-            }),
-            DraftMessage::SetRibSide(side) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Rib(r) = op {
-                    r.side = *side;
-                }
-            }),
-            DraftMessage::FlipSheet => self.edit_draft(cx, |op| {
-                if let ModelingOperation::ContourFlange(f) = op {
-                    f.flip();
-                }
-            }),
-            DraftMessage::SetWidthSide(side) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::ContourFlange(f) = op {
-                    f.side = *side;
-                }
-            }),
-            DraftMessage::SetFlangePosition(position) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Flange(f) = op {
-                    f.position = *position;
-                }
-            }),
-            DraftMessage::SetRelief(relief) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Flange(f) = op {
-                    f.relief = *relief;
-                }
-            }),
             DraftMessage::SetPatternObjects(objects) => self.set_pattern_objects(cx, *objects),
             DraftMessage::SetSecondDirection(on) => self.set_second_direction(cx, *on),
-            DraftMessage::FlipSecondAxis => {
-                self.direction_set[1] = true;
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Pattern(p) = op {
-                        if let Some(second) = p.second_mut() {
-                            second.direction.flip = !second.direction.flip;
-                        }
-                    }
-                });
-            }
-            DraftMessage::TogglePatternNewBody => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Pattern(p) = op {
-                    if let PatternSource::Bodies { new_body, .. } = p.source_mut() {
-                        *new_body = !*new_body;
-                    }
-                }
-            }),
-            DraftMessage::SetCombineMode(mode) => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Combine(c) = op {
-                    c.mode = *mode;
-                }
-            }),
             DraftMessage::SetScaleCenter(center) => self.set_scale_center(cx, center),
-            DraftMessage::ToggleKeepTools => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Combine(c) = op {
-                    c.keep_tools = !c.keep_tools;
-                }
-            }),
             DraftMessage::SetGap(gap) => self.set_gap(cx, *gap),
             DraftMessage::ToggleConnectedFaces => {
                 self.dialog.single_faces = !self.dialog.single_faces;
             }
-            DraftMessage::ToggleSnapFit => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Lid(l) = op {
-                        l.snap = !l.snap;
-                    }
-                });
-                self.load_numbers();
-            }
-            DraftMessage::ToggleSweepChain => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Sweep(s) = op {
-                    s.chain = !s.chain;
-                }
-            }),
-            DraftMessage::SetLoftTangent(side, tangent) => {
-                self.edit_draft(cx, |op| {
-                    if let ModelingOperation::Loft(l) = op {
-                        let end = match side {
-                            CapSide::Start => &mut l.start,
-                            CapSide::End => &mut l.end,
-                        };
-                        if end.is_free() == *tangent {
-                            *end = if *tangent {
-                                LoftEnd::Tangent {
-                                    weight: LoftEnd::WEIGHT,
-                                }
-                            } else {
-                                LoftEnd::Free
-                            };
-                        }
-                    }
-                });
-                self.load_numbers();
-            }
-            DraftMessage::ToggleLoftClosed => self.edit_draft(cx, |op| {
-                if let ModelingOperation::Loft(l) = op {
-                    l.closed = !l.closed;
-                }
-            }),
+            DraftMessage::SetRevolveExtent(_)
+            | DraftMessage::SetCoilSize(_)
+            | DraftMessage::SetGearType(_)
+            | DraftMessage::FlipAxis
+            | DraftMessage::FlipDatum
+            | DraftMessage::FlipPull
+            | DraftMessage::FlipAlign
+            | DraftMessage::FlipChamfer
+            | DraftMessage::SetHoleAngledTip(_)
+            | DraftMessage::FlipHole
+            | DraftMessage::SetSweepOrientation(_)
+            | DraftMessage::FlipSweep
+            | DraftMessage::SetThickenInside(_)
+            | DraftMessage::SetGuideScale(_)
+            | DraftMessage::FlipRib
+            | DraftMessage::SetRibSide(_)
+            | DraftMessage::FlipSheet
+            | DraftMessage::SetWidthSide(_)
+            | DraftMessage::SetFlangePosition(_)
+            | DraftMessage::SetRelief(_)
+            | DraftMessage::FlipSecondAxis
+            | DraftMessage::TogglePatternNewBody
+            | DraftMessage::SetCombineMode(_)
+            | DraftMessage::ToggleKeepTools
+            | DraftMessage::ToggleSnapFit
+            | DraftMessage::ToggleSweepChain
+            | DraftMessage::SetLoftTangent(..)
+            | DraftMessage::ToggleLoftClosed => self.switch(cx, message),
             DraftMessage::SetPlane(plane) if self.plane_pick.is_some() => {
                 self.choose_sketch_plane(cx, plane.clone());
             }
@@ -818,127 +411,35 @@ impl PartWorkspace {
         }
     }
 
-    /// Whether the drafted hole sits on a cylinder.
-    fn hole_on_cylinder(cx: &ViewCx<'_>) -> bool {
-        Self::drafted_hole(cx).is_some_and(|hole| hole.on_cylinder().is_some())
-    }
-
     /// Switches the drafted hole's type, keeping what was typed for each since it was sized.
     fn set_hole_type(&mut self, cx: &mut Cx<'_>, kind: HoleType) {
-        let shape = match kind {
-            HoleType::Simple | HoleType::Counterbore | HoleType::Countersink => HoleShape::Round,
-            HoleType::Hexagon => HoleShape::Hexagon,
-            HoleType::DShaft => HoleShape::DShaft,
-        };
-        if shape != HoleShape::Round && Self::hole_on_cylinder(&cx.read()) {
-            return;
-        }
-        let reshaped = Self::tool(&cx.read()).reshaped(shape);
-        if shape != HoleShape::Round {
-            if let Some(hole) = reshaped {
-                let edits = Self::tool(&cx.read()).reshape_edits(hole);
-                self.size_hole(cx, edits);
+        if let Some(edits) = Self::tool(&cx.read()).hole_type_edits(kind) {
+            if matches!(kind, HoleType::Hexagon | HoleType::DShaft) {
+                self.size_list = None;
             }
-            return;
+            self.write_draft_edits(cx, None, edits);
+            self.load_numbers();
         }
-        let depth = match reshaped.as_ref().map(|hole| &hole.extent) {
-            Some(ExtrudeExtent::Blind { depth }) => Some(*depth),
-            _ => Self::tool(&cx.read()).resting_depth(),
-        };
-        let Some(mut hole) = reshaped.or_else(|| Self::drafted_hole(&cx.read())) else {
-            return;
-        };
-        let size = hole.size.clone();
-        // Numbers held for another screw don't fit the head of this one.
-        let same = |hole: &Hole| match (&hole.size, &size) {
-            (Some(a), Some(b)) => a.same_screw(b),
-            (a, b) => a.is_none() && b.is_none(),
-        };
-        let bore = Self::drafted_before(&cx.read(), |hole| match hole.kind {
-            HoleKind::Counterbore {
-                bore_diameter,
-                bore_depth,
-                ..
-            } if same(hole) => Some((bore_diameter, bore_depth)),
-            _ => None,
-        });
-        let sink = Self::drafted_before(&cx.read(), |hole| match hole.kind {
-            HoleKind::Countersink {
-                sink_diameter,
-                angle,
-                ..
-            } if same(hole) => Some((sink_diameter, angle)),
-            _ => None,
-        });
-        let diameter = hole.diameter();
-        hole.kind = match (kind, hole.kind, bore, sink) {
-            (HoleType::Counterbore, kept @ HoleKind::Counterbore { .. }, ..)
-            | (HoleType::Countersink, kept @ HoleKind::Countersink { .. }, ..) => kept,
-            (HoleType::Counterbore, _, Some((bore_diameter, bore_depth)), _) => {
-                HoleKind::Counterbore {
-                    diameter,
-                    bore_diameter,
-                    bore_depth,
-                }
-            }
-            (HoleType::Countersink, _, _, Some((sink_diameter, angle))) => HoleKind::Countersink {
-                diameter,
-                sink_diameter,
-                angle,
-            },
-            (HoleType::Counterbore, ..) => hole.counterbore(),
-            (HoleType::Countersink, ..) => hole.countersink(),
-            _ => HoleKind::Simple { diameter },
-        };
-        if let Some(depth) = depth {
-            hole.seat_recess(depth);
-        }
-        let tool = Self::tool(&cx.read());
-        let edits = if Self::drafted_hole(&cx.read()).is_some_and(|hole| hole.is_pocket()) {
-            tool.reshape_edits(hole)
-        } else {
-            tool.edits(&ModelingOperation::Hole(hole))
-        };
-        self.write_draft_edits(cx, None, edits);
-        self.load_numbers();
     }
 
     /// Switches the drafted hole's extent. `To face` waits for a face pick.
-    fn set_hole_extent(&mut self, cx: &mut Cx<'_>, kind: HoleExtentKind) {
-        let Some(ModelingOperation::Hole(hole)) =
-            Self::draft(&cx.read()).map(|d| d.item.operation.clone())
-        else {
+    fn set_hole_extent(&mut self, cx: &mut Cx<'_>, kind: hole::ExtentKind) {
+        let Some(choice) = Self::tool(&cx.read()).hole_extent(kind) else {
             return;
         };
-        let extent = match (kind, hole.extent.clone()) {
-            (HoleExtentKind::ToFace, extent) => {
-                if !extent.ends_on_face_or_datum() {
+        let extent = match choice {
+            hole::ExtentChoice::AwaitsEndFace(pending) => {
+                if pending {
                     self.dialog.end_face_pending = true;
                 }
                 self.activate_field(cx, PickField::EndFace);
                 return;
             }
-            (HoleExtentKind::Distance, extent @ ExtrudeExtent::Blind { .. }) => extent,
-            (HoleExtentKind::Distance, _) => ExtrudeExtent::Blind {
-                depth: Self::drafted_before(&cx.read(), |before| match before.extent {
-                    // The depth of an insert or nut is no other size's.
-                    ExtrudeExtent::Blind { depth }
-                        if before.size == hole.size
-                            || (hole.size_depth().is_none()
-                                && before.size_depth() != Some(depth)) =>
-                    {
-                        Some(depth)
-                    }
-                    _ => None,
-                })
-                .or_else(|| hole.size_depth())
-                .unwrap_or_else(|| 2.0 * hole.diameter()),
-            },
-            (HoleExtentKind::ThroughAll, _) => ExtrudeExtent::ThroughAll,
+            hole::ExtentChoice::Set(extent) => extent,
         };
         self.dialog.end_face_pending = false;
         let left_end_face = self.active_field == Some(PickField::EndFace);
-        self.edit_hole(cx, |hole| hole.extent = extent);
+        self.edit_hole(cx, |hole| hole.switch(HoleSwitch::Extent(extent)));
         if left_end_face {
             self.pick_after_end_face(cx);
         }
@@ -952,36 +453,16 @@ impl PartWorkspace {
         }
     }
 
-    /// The newest value `read` takes from the open draft's earlier states, so a choice switched away and back keeps what was typed.
-    fn drafted_operation_before<T>(
-        cx: &ViewCx<'_>,
-        read: impl Fn(&ModelingOperation) -> Option<T>,
-    ) -> Option<T> {
-        Self::draft(cx)?
-            .history
-            .iter()
-            .rev()
-            .find_map(|state| read(&state.snapshot.operation))
-    }
-
-    /// [`Self::drafted_operation_before`] of a hole.
-    fn drafted_before<T>(cx: &ViewCx<'_>, read: impl Fn(&Hole) -> Option<T>) -> Option<T> {
-        Self::drafted_operation_before(cx, |op| match op {
-            ModelingOperation::Hole(hole) => read(hole),
-            _ => None,
-        })
-    }
-
     /// Gives the drafted sweep a round profile or the regions of a sketch, and picks what it then misses.
     fn set_sweep_round(&mut self, cx: &mut Cx<'_>, round: bool) {
-        let before = Self::drafted_operation_before(&cx.read(), |op| match op {
+        let before = Self::tool(&cx.read()).drafted_before(|op| match op {
             ModelingOperation::Sweep(s) => s.round,
             _ => None,
-        })
-        .unwrap_or_else(|| Self::new_round_profile(&cx.read()));
+        });
+        let start = before.unwrap_or_else(|| Self::new_round_profile(&cx.read()));
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Sweep(s) = op {
-                s.round = round.then(|| s.round.unwrap_or(before));
+                sweep::set_round(s, round, start);
             }
         });
         self.load_numbers();
@@ -1013,63 +494,31 @@ impl PartWorkspace {
     }
 
     /// Switches how much of its path the drafted sweep runs along. Between a distance and a share it ends where it did.
-    fn set_sweep_extent(&mut self, cx: &mut Cx<'_>, kind: SweepExtentKind) {
+    fn set_sweep_extent(&mut self, cx: &mut Cx<'_>, kind: sweep::ExtentKind) {
         let Some(ModelingOperation::Sweep(sweep)) = Self::resolved_draft(&cx.read()) else {
             return;
         };
-        if SweepExtentKind::of(&sweep) == kind {
+        if sweep::ExtentKind::of(&sweep) == kind {
             return;
         }
-        let path = Self::drafted_path_length(&cx.read());
-        let end = sweep
-            .part
-            .zip(path)
-            .map(|(part, path)| (part.length.of(path).min(path), path));
-        let before = |fits: fn(&PartLength) -> bool| {
-            Self::drafted_operation_before(&cx.read(), |op| match op {
-                ModelingOperation::Sweep(s) => s.part.map(|part| part.length).filter(fits),
-                _ => None,
-            })
+        let part = {
+            let read = cx.read();
+            let path = BuiltPath {
+                length: Self::drafted_path_length(&read),
+                start: Self::drafted_path_start(&read),
+            };
+            Self::tool(&read).sweep_part(&sweep, kind, path, Self::rounding(&read))
         };
-        let hundredths = |value: f64| (value * 100.0).round() / 100.0;
-        let length = match (kind, end) {
-            (SweepExtentKind::WholePath, _) => None,
-            (SweepExtentKind::Distance, Some((end, path))) => {
-                Some(PartLength::Distance(hundredths(end).min(path)))
-            }
-            (SweepExtentKind::Share, Some((end, path))) => {
-                Some(PartLength::Share(hundredths(end / path * 100.0)))
-            }
-            (SweepExtentKind::Distance, None) => {
-                let half = path.map_or(10.0, |path| Self::rounding(&cx.read()).nice(path / 2.0));
-                let typed = before(|length| matches!(length, PartLength::Distance(_)));
-                Some(typed.unwrap_or(PartLength::Distance(half)))
-            }
-            (SweepExtentKind::Share, None) => {
-                let typed = before(|length| matches!(length, PartLength::Share(_)));
-                Some(typed.unwrap_or(PartLength::Share(50.0)))
-            }
-        };
-        let before = Self::drafted_operation_before(&cx.read(), |op| match op {
-            ModelingOperation::Sweep(s) => s.part,
-            _ => None,
-        });
-        let shown = Self::drafted_path_start(&cx.read());
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Sweep(s) = op {
-                let part = s.part.or(before);
-                s.part = length.map(|length| SweepPart {
-                    length,
-                    flipped: part.is_some_and(|part| part.flipped),
-                    start: part.and_then(|part| part.start).or(shown),
-                });
+                s.switch(SweepSwitch::Part(part));
             }
         });
         self.load_numbers();
         self.number_target = match kind {
-            SweepExtentKind::WholePath => None,
-            SweepExtentKind::Distance => Some(Number::Distance),
-            SweepExtentKind::Share => Some(Number::Share),
+            sweep::ExtentKind::WholePath => None,
+            sweep::ExtentKind::Distance => Some(Number::Distance),
+            sweep::ExtentKind::Share => Some(Number::Share),
         };
     }
 
@@ -1086,11 +535,8 @@ impl PartWorkspace {
             return;
         };
         self.edit_draft(cx, |op| {
-            if let ModelingOperation::Sweep(Sweep {
-                part: Some(part), ..
-            }) = op
-            {
-                part.start = Some(shown);
+            if let ModelingOperation::Sweep(s) = op {
+                s.switch(SweepSwitch::StartsAt(shown));
             }
         });
     }
@@ -1274,18 +720,12 @@ impl PartWorkspace {
                 ModelingOperation::Pattern(Self::default_linear(cx, PatternSource::default())),
                 "Pattern",
             ),
-            StepKind::Move => (ModelingOperation::Move(Self::new_move(cx)), "Move"),
+            StepKind::Move => (ModelingOperation::Move(MoveBody::default()), "Move"),
             StepKind::Combine => (
                 ModelingOperation::Combine(modeling_module::operation::combine::Combine::default()),
                 "Combine",
             ),
-            StepKind::Split => (
-                ModelingOperation::Split(Split {
-                    bodies: Self::only_body(cx),
-                    tool: None,
-                }),
-                "Split",
-            ),
+            StepKind::Split => (ModelingOperation::Split(Split::default()), "Split"),
             StepKind::Rib => (
                 ModelingOperation::Rib(modeling_module::operation::rib::Rib::default()),
                 "Rib",
@@ -1325,13 +765,7 @@ impl PartWorkspace {
                 ModelingOperation::ConvertToSheet(ConvertToSheet::default()),
                 "Convert to sheet",
             ),
-            StepKind::Scale => (
-                ModelingOperation::Scale(Scale {
-                    bodies: Self::only_body(cx),
-                    ..Scale::default()
-                }),
-                "Scale",
-            ),
+            StepKind::Scale => (ModelingOperation::Scale(Scale::default()), "Scale"),
             // Images and imports open their file pickers.
             StepKind::Image | StepKind::Import => return None,
         })
@@ -1594,56 +1028,21 @@ impl PartWorkspace {
 
     /// A linear pattern of `source` before its features size it.
     fn default_linear(cx: &ViewCx<'_>, source: PatternSource) -> Pattern {
-        // Twice the latest sketch's size leaves a gap between copies.
-        let spacing = Self::tool(cx)
-            .built_steps()
-            .iter()
-            .rev()
-            .find_map(|s| match &s.operation {
-                ModelingOperation::Sketch(sketch) => Some(crate::draft::default_depth(
-                    sketch,
-                    &**cx.view,
-                    Self::rounding(cx),
-                )),
-                _ => None,
-            })
-            .map_or_else(|| Self::rounding(cx).radius(), |half| half * 4.0);
-        Pattern::Linear {
-            source,
-            direction: Axis::world(WorldAxis::X),
-            count: 3,
-            spacing,
-            second: None,
-        }
+        let steps = Self::tool(cx).built_steps();
+        pattern::linear(source, steps, &**cx.view, Self::rounding(cx))
     }
 
     /// Switches the drafted pattern's type, keeping its features.
     fn set_pattern_kind(&mut self, cx: &mut Cx<'_>, kind: PatternKind) {
-        let source = match Self::draft(&cx.read()).map(|d| &d.item.operation) {
-            Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
-            _ => PatternSource::default(),
-        };
-        let linear = Self::default_linear(&cx.read(), source);
+        let linear = Self::default_linear(&cx.read(), PatternSource::default());
         if kind != PatternKind::Linear {
             self.direction_set = [false; 2];
             self.axes_picked = [false; 2];
         }
         self.edit_draft(cx, |op| {
-            let ModelingOperation::Pattern(pattern) = op else {
-                return;
-            };
-            let source = pattern.source().clone();
-            *pattern = match (kind, &*pattern) {
-                (PatternKind::Mirror, Pattern::Mirror { .. })
-                | (PatternKind::Linear, Pattern::Linear { .. })
-                | (PatternKind::Circular, Pattern::Circular { .. }) => return,
-                (PatternKind::Mirror, _) => Pattern::Mirror {
-                    source,
-                    plane: SketchPlane::World(modeling_module::operation::sketch::Plane::YZ),
-                },
-                (PatternKind::Linear, _) => linear,
-                (PatternKind::Circular, _) => Self::default_circular(source),
-            };
+            if let ModelingOperation::Pattern(p) = op {
+                pattern::set_kind(p, kind, linear);
+            }
         });
         // Every type keeps the Features and Bodies fields, the other fields belong to the old type.
         if self
@@ -1665,16 +1064,9 @@ impl PartWorkspace {
         if m.kind == kind {
             return;
         }
-        m.kind = kind;
         let built = Self::model_in_view(&cx.read());
-        let chosen = self.dialog.chosen_axis.as_ref();
-        if (m.axis.as_ref())
-            .is_some_and(|axis| crate::selection::is_started(&built, chosen, &m.faces, axis))
-        {
-            m.axis = None;
-        }
-        let mut operation = ModelingOperation::MoveFace(m);
-        crate::selection::start_direction(&built, chosen, &[], &mut operation);
+        move_face::set_kind(&mut m, kind, &built, self.dialog.chosen_axis.as_ref());
+        let operation = ModelingOperation::MoveFace(m);
         let opening = PickField::opening(&operation);
         self.edit_draft(cx, |op| *op = operation);
         self.deactivate_field(cx);
@@ -1685,7 +1077,7 @@ impl PartWorkspace {
     }
 
     /// Switches the drafted datum's type, keeping the picks the new one takes, and picks into its first empty field.
-    fn set_datum_type(&mut self, cx: &mut Cx<'_>, kind: DatumType) {
+    fn set_datum_type(&mut self, cx: &mut Cx<'_>, kind: datum::DatumType) {
         let mut switched = None;
         let model = Self::model_in_view(&cx.read());
         let saved = match Self::saved_step(&cx.read()).map(|step| step.operation) {
@@ -1694,10 +1086,7 @@ impl PartWorkspace {
         };
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Datum(datum) = op {
-                if DatumType::of(&datum.kind) != kind {
-                    let before = datum.clone();
-                    datum.kind = datum::switched(&before.kind, kind.start(), &model);
-                    datum::settle(datum, &before, saved.as_ref(), &model);
+                if datum::set_type(datum, kind, saved.as_ref(), &model) {
                     switched = Some(op.clone());
                 }
             }
@@ -1712,40 +1101,21 @@ impl PartWorkspace {
         }
     }
 
-    /// A new circular pattern of `source`: four copies all around the Z axis.
-    pub(crate) const fn default_circular(source: PatternSource) -> Pattern {
-        Pattern::Circular {
-            source,
-            axis: Axis::world(WorldAxis::Z),
-            count: 4,
-            angle: std::f64::consts::TAU,
-        }
-    }
-
     /// Switches what the drafted pattern copies, emptying its picks and picking the new kind.
     fn set_pattern_objects(&mut self, cx: &mut Cx<'_>, objects: PatternObjects) {
-        let source = match Self::draft(&cx.read()).map(|d| &d.item.operation) {
-            Some(ModelingOperation::Pattern(pattern)) => pattern.source().clone(),
-            _ => return,
-        };
-        let (source, field) = match (objects, source) {
-            (PatternObjects::Features, PatternSource::Features(_))
-            | (PatternObjects::Bodies, PatternSource::Bodies { .. }) => return,
-            (PatternObjects::Features, _) => (PatternSource::default(), PickField::Features),
-            (PatternObjects::Bodies, _) => (
-                PatternSource::Bodies {
-                    bodies: Vec::new(),
-                    new_body: false,
-                },
-                PickField::Bodies,
-            ),
-        };
+        let mut switched = false;
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Pattern(p) = op {
-                *p.source_mut() = source;
+                switched = pattern::set_objects(p, objects);
             }
         });
-        self.activate_field(cx, field);
+        if switched {
+            let field = match objects {
+                PatternObjects::Features => PickField::Features,
+                PatternObjects::Bodies => PickField::Bodies,
+            };
+            self.activate_field(cx, field);
+        }
     }
 
     /// The selection a new step starts from.
@@ -1761,20 +1131,8 @@ impl PartWorkspace {
     pub(crate) fn pick_bodies(preselection: &Preselection, operation: &mut ModelingOperation) {
         if let ModelingOperation::Pattern(pattern) = operation {
             if preselection.body().is_some() && !preselection.has_faces() {
-                *pattern.source_mut() = PatternSource::Bodies {
-                    bodies: Vec::new(),
-                    new_body: false,
-                };
+                pattern::set_objects(pattern, PatternObjects::Bodies);
             }
-        }
-    }
-
-    /// The body of a part that has one, which a step on bodies starts with until a pick chooses others.
-    fn only_body(cx: &ViewCx<'_>) -> Vec<BodyId> {
-        let model = Self::shown_model(cx);
-        match model.as_ref().map(|model| model.bodies.as_slice()) {
-            Some([only]) => vec![only.id.clone()],
-            _ => Vec::new(),
         }
     }
 
@@ -1783,9 +1141,7 @@ impl PartWorkspace {
         let mut vertex = false;
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Scale(s) = op {
-                if std::mem::discriminant(&s.center) != std::mem::discriminant(center) {
-                    s.center = center.clone();
-                }
+                scale::set_center(s, center);
                 vertex = s.center == ScaleCenter::Vertex(None);
             }
         });
@@ -1794,43 +1150,6 @@ impl PartWorkspace {
         } else if self.active_field == Some(PickField::Vertex) {
             self.deactivate_field(cx);
         }
-    }
-
-    /// A move of the only body, until a pick chooses another.
-    fn new_move(cx: &ViewCx<'_>) -> MoveBody {
-        let body = Self::shown_model(cx).and_then(|model| match model.bodies.as_slice() {
-            [only] => Some(only.clone()),
-            _ => None,
-        });
-        MoveBody {
-            pivot: body
-                .as_ref()
-                .and_then(|b| default_pivot(&b.shape))
-                .unwrap_or_default(),
-            body: body.map(|b| b.id),
-            placement: Placement::default(),
-            align: None,
-        }
-    }
-
-    /// Switches the drafted revolve's extent, keeping its Angle.
-    fn set_revolve_extent(&mut self, cx: &mut Cx<'_>, kind: RevolveExtentKind) {
-        self.edit_draft(cx, |op| {
-            if let ModelingOperation::Revolve(r) = op {
-                r.extent = match kind {
-                    RevolveExtentKind::OneSide => RevolveExtent::OneSide,
-                    RevolveExtentKind::Symmetric => RevolveExtent::Symmetric,
-                    RevolveExtentKind::TwoSides => match r.extent {
-                        two @ RevolveExtent::TwoSides { .. } => two,
-                        _ => RevolveExtent::TwoSides {
-                            second_angle: r.angle.signum()
-                                * r.angle.abs().min(std::f64::consts::TAU - r.angle.abs()),
-                        },
-                    },
-                };
-            }
-        });
-        self.load_numbers();
     }
 
     /// Switches the drafted extrude's extent. `To face` waits for a face pick.

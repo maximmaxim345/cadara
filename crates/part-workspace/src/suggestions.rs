@@ -6,7 +6,7 @@ use crate::export::ExportMessage;
 use crate::flat_pattern::FlatMessage;
 use crate::glyphs::element_name;
 use crate::material_dialog::MaterialMessage;
-use crate::params::{DatumType, DraftMessage};
+use crate::params::DraftMessage;
 use crate::parts_panel::PanelMessage;
 use crate::row_selection::RowSelection;
 use crate::selection::{describe, pick_snapshot, PickField, PickSnapshot, Preselection};
@@ -23,7 +23,7 @@ use icara::Icon;
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::RegionSelection;
-use modeling_module::operation::pattern::{Axis, AxisRef, Pattern};
+use modeling_module::operation::pattern::AxisRef;
 use modeling_module::operation::sketch::{
     axis_line, Plane, Sketch, SketchChange, SketchConstraint, SketchEntity, SketchPlane, ORIGIN,
     X_AXIS, Y_AXIS,
@@ -34,13 +34,15 @@ use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::operation::sketch_polygon::PolygonPart;
 use modeling_module::operation::sketch_solve;
 use modeling_module::operation::sketch_spline::held_by_arms;
-use modeling_module::operation::sweep::RoundProfile;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::operation::Operation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
 use modeling_module::session_data::{ConstraintKind, Rollback, SessionChange};
+use modeling_module::tool::datum::DatumType;
+use modeling_module::tool::last_sizes::StartSizes;
+use modeling_module::tool::{extrude, move_body, pattern, revolve, sweep};
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;
@@ -99,37 +101,38 @@ pub enum Preset {
 }
 
 impl Preset {
-    pub fn apply(&self, operation: &mut ModelingOperation) {
+    /// Gives the new step `operation` what it takes. `model` is the one in view.
+    pub fn apply(&self, operation: &mut ModelingOperation, sizes: &StartSizes, model: &BuiltModel) {
         match (self, operation) {
-            (Self::Circular, ModelingOperation::Pattern(pattern)) => {
-                *pattern = PartWorkspace::default_circular(pattern.source().clone());
+            (Self::Circular, ModelingOperation::Pattern(p)) => {
+                *p = pattern::circular(p.source().clone());
             }
-            (Self::Mirror, ModelingOperation::Pattern(pattern)) => {
-                *pattern = Pattern::Mirror {
-                    source: pattern.source().clone(),
-                    plane: SketchPlane::World(Plane::YZ),
-                };
+            (Self::Mirror, ModelingOperation::Pattern(p)) => {
+                *p = pattern::mirrored(p.source().clone());
             }
             (Self::Round, ModelingOperation::Sweep(sweep)) => {
-                sweep.round = Some(RoundProfile::default());
+                sweep::set_round(sweep, true, sweep::round_profile(sizes));
             }
             (Self::RevolveAbout { sketch, line }, ModelingOperation::Revolve(revolve)) => {
-                revolve.sketch_id = *sketch;
-                revolve.axis = Some(Axis::picked(AxisRef::SketchLine {
+                revolve::take_regions(revolve, *sketch, revolve.regions.clone());
+                let line = AxisRef::SketchLine {
                     sketch: *sketch,
                     entity: *line,
-                }));
+                };
+                revolve::take_axis(revolve, line, model);
             }
             (Self::Regions { sketch, regions }, ModelingOperation::Extrude(extrude)) => {
-                extrude.sketch_id = *sketch;
-                extrude.regions = RegionSelection::Regions(regions.clone());
+                let regions = RegionSelection::Regions(regions.clone());
+                extrude::take_regions(extrude, *sketch, regions);
             }
             (Self::Datum(kind), ModelingOperation::Datum(datum))
                 if DatumType::of(&datum.kind) != *kind =>
             {
                 datum.kind = kind.start();
             }
-            (Self::Align, ModelingOperation::Move(m)) => m.align = Some(Box::default()),
+            (Self::Align, ModelingOperation::Move(m)) => {
+                move_body::set_aligned(m, true);
+            }
             _ => {}
         }
     }

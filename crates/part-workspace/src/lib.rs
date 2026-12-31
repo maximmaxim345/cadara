@@ -66,6 +66,7 @@ mod sketch_texts;
 mod sketch_transforms;
 mod step_kind;
 mod suggestions;
+mod switches;
 mod thread_dialog;
 mod tool_fit;
 mod tool_help;
@@ -479,7 +480,7 @@ pub struct PartSession {
     pub look_ups: workspace_kit::look_up::LookUps,
     /// Height of the open parameter dialog, for the free part of the view.
     pub dialog_height: f32,
-    pub last_sizes: crate::draft::LastSizes,
+    pub last_sizes: modeling_module::tool::last_sizes::LastSizes,
     /// Every constraint glyph shows, kept in the library state for all documents.
     pub show_constraints: bool,
     /// The variant each Draw button runs, kept in the library state for all documents.
@@ -512,7 +513,7 @@ impl PartSession {
             parts_collapsed: false,
             look_ups: workspace_kit::look_up::LookUps::default(),
             dialog_height: 0.0,
-            last_sizes: draft::LastSizes::default(),
+            last_sizes: modeling_module::tool::last_sizes::LastSizes::default(),
             show_constraints: library.show_constraints,
             draw_variants: library.draw_variants,
             polygon_sides: library.polygon_sides.filter(|sides| {

@@ -14,6 +14,7 @@ use modeling_module::{
     },
     placement::Placement,
     profile::build_profile,
+    tool::{combine, kind::Kind, loft, move_body, scale},
 };
 use texts::untranslated;
 use uuid::Uuid;
@@ -65,6 +66,7 @@ pub(super) fn check_cutter(target: &Body, tool: &Body) -> Result<(), Error> {
 }
 
 fn combine(
+    model: &BuiltModel,
     target: &Body,
     tools: &[&Body],
     mode: wire::CombineMode,
@@ -75,17 +77,18 @@ fn combine(
             check_cutter(target, tool)?;
         }
     }
-    Ok(Combine {
-        target: Some(target.id.clone()),
-        tools: tools.iter().map(|tool| tool.id.clone()).collect(),
+    let mut combine = Combine {
         mode: match mode {
             wire::CombineMode::Add => CombineMode::Join,
             wire::CombineMode::Subtract => CombineMode::Cut,
             wire::CombineMode::Intersect => CombineMode::Intersect,
         },
         keep_tools,
-        gap: 0.,
-    })
+        ..Combine::default()
+    };
+    combine::take_target(&mut combine, target.id.clone(), model);
+    combine.tools = tools.iter().map(|tool| tool.id.clone()).collect();
+    Ok(combine)
 }
 
 fn section(part: &PersistentData, model: &BuiltModel, target: &Target) -> Result<Uuid, Error> {
@@ -127,15 +130,11 @@ pub(super) fn create(
             if mode == ExtrudeMode::Subtract && model.bodies.is_empty() {
                 return Err(Error::Invalid);
             }
-            let loft = Loft {
-                sections: sections
-                    .iter()
-                    .map(|t| section(part, model, t))
-                    .collect::<Result<_, _>>()?,
-                mode,
-                owns_faces: mode == ExtrudeMode::NewBody,
-                ..Loft::new()
-            };
+            let sections = sections.iter().map(|t| section(part, model, t));
+            let sections = sections.collect::<Result<Vec<_>, _>>()?;
+            let mut loft = Loft::new();
+            loft.set_mode(mode, mode == ExtrudeMode::NewBody);
+            loft::take_sections(&mut loft, &sections, Vec::new());
             (name, ModelingOperation::Loft(loft))
         }
         Edit::Combine {
@@ -150,7 +149,7 @@ pub(super) fn create(
                 .iter()
                 .map(|t| current_body(part, model, t))
                 .collect::<Result<Vec<_>, _>>()?;
-            let combine = combine(target, &tools, *mode, *keep_tools)?;
+            let combine = combine(model, target, &tools, *mode, *keep_tools)?;
             (name, ModelingOperation::Combine(combine))
         }
         Edit::Move {
@@ -160,18 +159,19 @@ pub(super) fn create(
         } => {
             let selected = current_body(part, model, body_step)?;
             // A later rotation edit turns about the body's center before translation.
-            let pivot = default_pivot(&selected.shape)
-                .filter(|center| center.iter().all(|n| n.is_finite()))
-                .ok_or(Error::Failed)?;
-            let movement = MoveBody {
-                body: Some(selected.id.clone()),
-                pivot,
+            if !default_pivot(&selected.shape)
+                .is_some_and(|center| center.iter().all(|n| n.is_finite()))
+            {
+                return Err(Error::Failed);
+            }
+            let mut movement = MoveBody {
                 placement: Placement {
                     translation: *translation_mm,
                     ..Placement::default()
                 },
-                align: None,
+                ..MoveBody::default()
             };
+            move_body::take_body(&mut movement, selected);
             (name, ModelingOperation::Move(movement))
         }
         Edit::Scale {
@@ -180,17 +180,17 @@ pub(super) fn create(
             center,
             factor,
         } => {
-            let scale = Scale {
-                bodies: body_steps
-                    .iter()
-                    .map(|t| body(part, model, t))
-                    .collect::<Result<_, _>>()?,
-                center: match center {
-                    wire::ScaleCenter::Bodies => ScaleCenter::Bodies,
-                    wire::ScaleCenter::Origin => ScaleCenter::Origin,
-                },
+            let bodies = body_steps.iter().map(|t| body(part, model, t));
+            let mut scale = Scale {
+                bodies: bodies.collect::<Result<_, _>>()?,
                 factor: *factor,
+                ..Scale::default()
             };
+            let center = match center {
+                wire::ScaleCenter::Bodies => ScaleCenter::Bodies,
+                wire::ScaleCenter::Origin => ScaleCenter::Origin,
+            };
+            scale::set_center(&mut scale, &center);
             (name, ModelingOperation::Scale(scale))
         }
         _ => return Err(Error::Invalid),

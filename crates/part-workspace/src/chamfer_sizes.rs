@@ -1,30 +1,18 @@
 //! What sizes a Chamfer: one distance, two of them or a distance and an angle, and the faces the distance lies on.
 
 use crate::numbers::Number;
-use crate::params::{ChamferType, DraftMessage};
+use crate::params::DraftMessage;
 use crate::selection::PickField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
-use modeling_module::operation::chamfer::{
-    Chamfer, ChamferSide, ChamferTarget, SecondSize, Uneven,
-};
+use modeling_module::operation::chamfer::{Chamfer, ChamferSide, ChamferTarget, Uneven};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::session_data::Draft;
+use modeling_module::tool::chamfer::{self, SizeKind};
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::state::SelectedPick;
-use std::f64::consts::FRAC_PI_4;
 use workspace::Read;
-
-const fn type_of(chamfer: &Chamfer) -> ChamferType {
-    match &chamfer.uneven {
-        None => ChamferType::Equal,
-        Some(uneven) => match uneven.size {
-            SecondSize::Distance(_) => ChamferType::Two,
-            SecondSize::Angle(_) => ChamferType::Angle,
-        },
-    }
-}
 
 /// The edges `operation` rounds or cuts with one size.
 pub fn edges_of(operation: &ModelingOperation) -> &[TopoRef] {
@@ -128,29 +116,6 @@ fn uneven_before(draft: &Draft) -> Option<(usize, &Uneven)> {
     })
 }
 
-/// Gives every edge of a chamfer with a second size the face its distance lies on, keeping those that have one.
-/// An edge without one takes the face `clicked` for it, also with the flip on.
-fn follow_sides(
-    operation: &mut ModelingOperation,
-    clicked: &[ChamferSide],
-    model: Option<&BuiltModel>,
-) {
-    let (ModelingOperation::Chamfer(chamfer), Some(model)) = (operation, model) else {
-        return;
-    };
-    let ChamferTarget::Edges(edges) = &chamfer.target;
-    if let Some(uneven) = &mut chamfer.uneven {
-        let stored = |side: &&ChamferSide| uneven.sides.iter().any(|s| s.edge == side.edge);
-        // The faces clicked last come first, so they decide for the chains they lie on.
-        let mut known: Vec<ChamferSide> = clicked.iter().filter(|s| !stored(s)).cloned().collect();
-        if uneven.flip && !known.is_empty() {
-            known = model.chamfer_sides_across(&known);
-        }
-        known.extend(uneven.sides.iter().cloned());
-        uneven.sides = model.chamfer_sides(edges, &known);
-    }
-}
-
 impl PartWorkspace {
     /// The rows of a drafted chamfer: its type, its edges and its sizes, the distance beside Flip where the sizes differ.
     pub(crate) fn chamfer_rows<'a>(
@@ -160,7 +125,7 @@ impl PartWorkspace {
         chamfer: &Chamfer,
     ) -> iced::Element<'a, Message> {
         use iced::widget::{column, container, row, text};
-        let current = type_of(chamfer);
+        let current = SizeKind::of(chamfer);
         let segment = |label, of| {
             icara::segment_button(
                 label,
@@ -169,11 +134,11 @@ impl PartWorkspace {
             )
         };
         let as_fillet = match current {
-            ChamferType::Equal => None,
-            ChamferType::Two => {
+            SizeKind::Equal => None,
+            SizeKind::Two => {
                 Some("A fillet takes the Distance as its radius and drops Distance 2.")
             }
-            ChamferType::Angle => {
+            SizeKind::Angle => {
                 Some("A fillet takes the Distance as its radius and drops the Angle.")
             }
         };
@@ -186,9 +151,9 @@ impl PartWorkspace {
             icara::caption(
                 "Chamfer type",
                 row![
-                    segment("Equal", ChamferType::Equal),
-                    segment("Two sizes", ChamferType::Two),
-                    segment("Size + angle", ChamferType::Angle),
+                    segment("Equal", SizeKind::Equal),
+                    segment("Two sizes", SizeKind::Two),
+                    segment("Size + angle", SizeKind::Angle),
                 ],
             ),
             self.pick_field(cx, PickField::Edges, operation),
@@ -224,18 +189,14 @@ impl PartWorkspace {
         model: Option<&BuiltModel>,
     ) {
         let clicked = faces_of_edges(operation, faces);
-        if let ModelingOperation::Chamfer(Chamfer {
-            uneven: Some(uneven),
-            ..
-        }) = operation
-        {
-            uneven
-                .sides
-                .retain(|side| clicked.iter().all(|c| c.edge != side.edge));
+        if let ModelingOperation::Chamfer(chamfer) = operation {
+            chamfer::forget_sides(chamfer, &clicked);
+            let mut known = clicked.clone();
+            known.extend(faces_clicked(&self.face_clicks, draft, 0));
+            if let Some(model) = model {
+                chamfer::follow_sides(chamfer, &known, model);
+            }
         }
-        let mut known = clicked.clone();
-        known.extend(faces_clicked(&self.face_clicks, draft, 0));
-        follow_sides(operation, &known, model);
 
         let is_edit = *operation != draft.item.operation;
         let at = draft.history.len() + usize::from(is_edit);
@@ -255,57 +216,39 @@ impl PartWorkspace {
 
     /// Switches what sizes the drafted chamfer. The new size starts so that a square edge keeps its shape, and typing goes to it.
     /// A chamfer that had a second size before gets its faces and its flip back.
-    pub(crate) fn set_chamfer_type(&mut self, cx: &mut Cx<'_>, of: ChamferType) {
+    pub(crate) fn set_chamfer_type(&mut self, cx: &mut Cx<'_>, of: SizeKind) {
         let Some(ModelingOperation::Chamfer(chamfer)) = Self::resolved_draft(&cx.read()) else {
             return;
         };
         Self::keep_edge_kind(&cx.read());
-        if type_of(&chamfer) == of {
+        if SizeKind::of(&chamfer) == of {
             return;
         }
         self.end_typing(cx);
-        let size = match of {
-            ChamferType::Equal => None,
-            ChamferType::Two => Some(SecondSize::Distance(chamfer.distance)),
-            ChamferType::Angle => Some(SecondSize::Angle(FRAC_PI_4)),
-        };
         let model = self.edges_picked_on(&cx.read());
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        let (since, mut sides, flip) = uneven_before(&draft)
-            .map_or_else(Default::default, |(at, uneven)| {
-                (at + 1, uneven.sides.clone(), uneven.flip)
-            });
+        let before = uneven_before(&draft);
+        let since = before.map_or(0, |(at, _)| at + 1);
         let clicked = faces_clicked(&self.face_clicks, &draft, since);
-        sides.retain(|side| clicked.iter().all(|c| c.edge != side.edge));
         self.dialog.batch.end();
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Chamfer(c) = op {
-                c.uneven = size.map(|size| Box::new(Uneven { size, sides, flip }));
+                let held = before.map(|(_, uneven)| uneven);
+                chamfer::set_size_kind(c, of, chamfer.distance, held, &clicked);
+                if let Some(model) = &model {
+                    chamfer::follow_sides(c, &clicked, model);
+                }
             }
-            follow_sides(op, &clicked, model.as_deref());
         });
         self.dialog.batch.end();
         self.load_numbers();
         self.number_target = match of {
-            ChamferType::Equal => None,
-            ChamferType::Two => Some(Number::SecondDistance),
-            ChamferType::Angle => Some(Number::ChamferAngle),
+            SizeKind::Equal => None,
+            SizeKind::Two => Some(Number::SecondDistance),
+            SizeKind::Angle => Some(Number::ChamferAngle),
         };
-    }
-
-    /// Puts the distance of the drafted chamfer on the other face of every edge.
-    pub(crate) fn flip_chamfer(&mut self, cx: &mut Cx<'_>) {
-        self.edit_draft(cx, |op| {
-            if let ModelingOperation::Chamfer(Chamfer {
-                uneven: Some(uneven),
-                ..
-            }) = op
-            {
-                uneven.flip = !uneven.flip;
-            }
-        });
     }
 
     /// Stores the side of every edge picked before the model it lies on was built.
@@ -313,16 +256,15 @@ impl PartWorkspace {
         let Some(draft) = Self::draft(&cx.read()).cloned() else {
             return;
         };
-        let mut operation = draft.item.operation.clone();
-        let missing = matches!(&operation, ModelingOperation::Chamfer(c) if c.uneven.is_some() && {
-            let ChamferTarget::Edges(edges) = &c.target;
-            edges.iter().any(|edge| c.sides().iter().all(|side| side.edge != *edge))
-        });
-        if missing {
-            let model = self.edges_picked_on(&cx.read());
-            let clicked = faces_clicked(&self.face_clicks, &draft, 0);
-            follow_sides(&mut operation, &clicked, model.as_deref());
-            self.edit_draft(cx, |op| *op = operation);
+        let ModelingOperation::Chamfer(mut chamfer) = draft.item.operation.clone() else {
+            return;
+        };
+        if chamfer::misses_sides(&chamfer) {
+            if let Some(model) = self.edges_picked_on(&cx.read()) {
+                let clicked = faces_clicked(&self.face_clicks, &draft, 0);
+                chamfer::follow_sides(&mut chamfer, &clicked, &model);
+            }
+            self.edit_draft(cx, |op| *op = ModelingOperation::Chamfer(chamfer));
         }
     }
 }

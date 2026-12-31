@@ -5,10 +5,7 @@ use crate::design_panel::StepMessage;
 use crate::glyphs::{constraint_picks, element_name};
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
-use crate::params::{
-    ChamferType, CoilSizeKind, DraftMessage, ExtentKind, HoleExtentKind, HoleType,
-    RevolveExtentKind, SweepExtentKind,
-};
+use crate::params::{DraftMessage, ExtentKind};
 use crate::parts_panel::PanelMessage;
 use crate::replace_file::FileMessage;
 use crate::selection::PickField;
@@ -37,6 +34,12 @@ use modeling_module::operation::{
 };
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::coil;
+use modeling_module::tool::datum;
+use modeling_module::tool::hole::{self, HoleType};
+use modeling_module::tool::pattern::{PatternKind, PatternObjects};
+use modeling_module::tool::sweep;
+use modeling_module::tool::{chamfer, revolve};
 use modeling_module::topo::name::CapSide;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::constrain;
@@ -1117,30 +1120,30 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "ptype" => Message::Draft(DraftMessage::SetPatternKind(match arg {
-                "mirror" => crate::params::PatternKind::Mirror,
-                "linear" => crate::params::PatternKind::Linear,
-                "circular" => crate::params::PatternKind::Circular,
+                "mirror" => PatternKind::Mirror,
+                "linear" => PatternKind::Linear,
+                "circular" => PatternKind::Circular,
                 _ => return None,
             })),
             "dtype" => Message::Draft(DraftMessage::SetDatumType(match arg {
-                "offset" => crate::params::DatumType::Offset,
-                "angle" => crate::params::DatumType::Angle,
-                "midway" => crate::params::DatumType::Midway,
-                "points" => crate::params::DatumType::Points,
-                "edgepoint" => crate::params::DatumType::EdgeAndPoint,
-                "tangent" => crate::params::DatumType::Tangent,
-                "axis" => crate::params::DatumType::AxisAlong,
-                "axispoints" => crate::params::DatumType::AxisPoints,
-                "axisplanes" => crate::params::DatumType::AxisPlanes,
-                "point" => crate::params::DatumType::PointAt,
-                "pointlines" => crate::params::DatumType::PointLines,
-                "pointplane" => crate::params::DatumType::PointLineAndPlane,
+                "offset" => datum::DatumType::Offset,
+                "angle" => datum::DatumType::Angle,
+                "midway" => datum::DatumType::Midway,
+                "points" => datum::DatumType::Points,
+                "edgepoint" => datum::DatumType::EdgeAndPoint,
+                "tangent" => datum::DatumType::Tangent,
+                "axis" => datum::DatumType::AxisAlong,
+                "axispoints" => datum::DatumType::AxisPoints,
+                "axisplanes" => datum::DatumType::AxisPlanes,
+                "point" => datum::DatumType::PointAt,
+                "pointlines" => datum::DatumType::PointLines,
+                "pointplane" => datum::DatumType::PointLineAndPlane,
                 _ => return None,
             })),
             "dgroup" => Message::Draft(DraftMessage::SetDatumGroup(match arg {
-                "plane" => crate::params::DatumGroup::Plane,
-                "axis" => crate::params::DatumGroup::Axis,
-                "point" => crate::params::DatumGroup::Point,
+                "plane" => datum::DatumGroup::Plane,
+                "axis" => datum::DatumGroup::Axis,
+                "point" => datum::DatumGroup::Point,
                 _ => return None,
             })),
             "mtype" => Message::Draft(match arg {
@@ -1151,8 +1154,8 @@ impl PartWorkspace {
                 _ => return None,
             }),
             "psource" => Message::Draft(DraftMessage::SetPatternObjects(match arg {
-                "features" => crate::params::PatternObjects::Features,
-                "bodies" => crate::params::PatternObjects::Bodies,
+                "features" => PatternObjects::Features,
+                "bodies" => PatternObjects::Bodies,
                 _ => return None,
             })),
             "psecond" => Message::Draft(DraftMessage::SetSecondDirection(match arg {
@@ -1216,7 +1219,7 @@ impl PartWorkspace {
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
                     matches!(&d.item.operation, ModelingOperation::Datum(datum)
-                        if crate::params::has_flip(&datum.kind))
+                        if datum::has_flip(&datum.kind))
                 }) =>
             {
                 Message::Draft(DraftMessage::FlipDatum)
@@ -1276,9 +1279,9 @@ impl PartWorkspace {
                 Message::Draft(DraftMessage::FlipChamfer)
             }
             "chamfertype" => Message::Draft(DraftMessage::SetChamferType(match arg {
-                "equal" => ChamferType::Equal,
-                "two" => ChamferType::Two,
-                "angle" => ChamferType::Angle,
+                "equal" => chamfer::SizeKind::Equal,
+                "two" => chamfer::SizeKind::Two,
+                "angle" => chamfer::SizeKind::Angle,
                 _ => return None,
             })),
 
@@ -1338,9 +1341,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "hextent" => Message::Draft(DraftMessage::SetHoleExtent(match arg {
-                "distance" => HoleExtentKind::Distance,
-                "toface" => HoleExtentKind::ToFace,
-                "all" => HoleExtentKind::ThroughAll,
+                "distance" => hole::ExtentKind::Distance,
+                "toface" => hole::ExtentKind::ToFace,
+                "all" => hole::ExtentKind::ThroughAll,
                 _ => return None,
             })),
             "htip" => Message::Draft(DraftMessage::SetHoleAngledTip(match arg {
@@ -1669,9 +1672,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "rextent" => Message::Draft(DraftMessage::SetRevolveExtent(match arg {
-                "oneside" => RevolveExtentKind::OneSide,
-                "symmetric" => RevolveExtentKind::Symmetric,
-                "twosides" => RevolveExtentKind::TwoSides,
+                "oneside" => revolve::ExtentKind::OneSide,
+                "symmetric" => revolve::ExtentKind::Symmetric,
+                "twosides" => revolve::ExtentKind::TwoSides,
                 _ => return None,
             })),
             "emode" => Message::Draft(DraftMessage::SetExtrudeMode(match arg {
@@ -1681,8 +1684,8 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "coilsize" => Message::Draft(DraftMessage::SetCoilSize(match arg {
-                "pitch" => CoilSizeKind::Pitch,
-                "height" => CoilSizeKind::Height,
+                "pitch" => coil::SizeKind::Pitch,
+                "height" => coil::SizeKind::Height,
                 _ => return None,
             })),
             "coilsection" => Message::Draft(DraftMessage::SetCoilSection(match arg {
@@ -1703,9 +1706,9 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "sweepextent" => Message::Draft(DraftMessage::SetSweepExtent(match arg {
-                "whole" => SweepExtentKind::WholePath,
-                "distance" => SweepExtentKind::Distance,
-                "share" => SweepExtentKind::Share,
+                "whole" => sweep::ExtentKind::WholePath,
+                "distance" => sweep::ExtentKind::Distance,
+                "share" => sweep::ExtentKind::Share,
                 _ => return None,
             })),
             "hollow" => Message::Draft(DraftMessage::ToggleSweepHollow),

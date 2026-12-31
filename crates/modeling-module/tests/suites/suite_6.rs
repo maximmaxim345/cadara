@@ -17,6 +17,8 @@ mod replace_import;
 mod resized_circles;
 #[path = "../revolve.rs"]
 mod revolve;
+#[path = "../revolve_tool.rs"]
+mod revolve_tool;
 #[path = "../rib.rs"]
 mod rib;
 #[path = "../rollback.rs"]
