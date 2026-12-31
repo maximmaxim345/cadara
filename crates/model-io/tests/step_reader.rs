@@ -40,6 +40,18 @@ fn child_that_hangs() {
     }
 }
 
+/// Takes far more memory than its file asks for.
+#[test]
+#[ignore = "the other tests start it"]
+fn child_that_takes_much() {
+    if is_child() {
+        std::hint::black_box(vec![1_u8; 400 << 20]);
+    }
+    while is_child() {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
 /// Answers a part of `kind` that says it holds `length` bytes.
 fn say(kind: u8, length: u64, bytes: &[u8]) {
     let mut out = std::io::stdout().lock();
@@ -246,6 +258,29 @@ fn files_that_don_t_fit_the_memory_together_are_read_one_after_another() {
         }
     });
     assert!(since.elapsed() >= patience * 3);
+}
+
+#[test]
+fn a_file_that_took_much_memory_before_is_read_alone() {
+    let patience = Duration::from_secs(2);
+    let read = |file: &[u8]| {
+        let reader = reader("child_that_takes_much").with_patience(patience);
+        let read = reader
+            .with_memory(2 << 30)
+            .read(file, false, &ReadWatch::new());
+        assert_eq!(read, Err(ImportError::TooSlow));
+    };
+    let both = || {
+        let since = Instant::now();
+        std::thread::scope(|threads| {
+            for file in [b"one", b"two"] {
+                threads.spawn(|| read(file));
+            }
+        });
+        since.elapsed()
+    };
+    both();
+    assert!(both() >= patience * 2, "both together don't fit any more");
 }
 
 /// Each mirrored placement is a copy of the part, so what is read takes far more than the file.

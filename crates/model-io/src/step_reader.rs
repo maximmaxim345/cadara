@@ -7,6 +7,7 @@
 //! kernel prints there too, so each part of an answer starts with a mark.
 
 mod confine;
+mod peak;
 mod turns;
 
 use modeling_module::operation::import::{answer, AWAY};
@@ -137,7 +138,7 @@ impl Reader {
         watch: &ReadWatch,
     ) -> Result<Vec<u8>, ImportError> {
         let memory = self.memory.unwrap_or_else(turns::memory);
-        let turn = Turn::wait(file.len(), memory, watch).ok_or(ImportError::Unreadable)?;
+        let turn = Turn::wait(file, memory, watch).ok_or(ImportError::Unreadable)?;
         let mut child = self.start().map_err(|e| {
             log::error!("starting the reader of STEP files failed: {e}");
             ImportError::NoReader
@@ -169,10 +170,13 @@ impl Reader {
             }
             let (mut started, mut furthest) = (false, None);
             let mut still = Duration::ZERO;
+            let mut took = 0;
             let read = loop {
                 if watch.stopped() {
                     break Err(ImportError::Unreadable);
                 }
+                // One that is gone doesn't tell any more.
+                took = peak::of(&child.0).unwrap_or(0).max(took);
                 let since = Instant::now();
                 let answer = told.recv_timeout(TICK);
                 // No more than a tick each time, as the clock may go on while the computer sleeps.
@@ -204,6 +208,10 @@ impl Reader {
                     break Err(ImportError::TooSlow);
                 }
             };
+            took = peak::of(&child.0).unwrap_or(0).max(took);
+            if took > 0 {
+                turn.took(took, read.is_ok());
+            }
             drop(child);
             read
         });

@@ -2,12 +2,14 @@
 
 use super::TICK;
 use occara::step::ReadWatch;
-use std::collections::VecDeque;
-use std::sync::{Condvar, Mutex, OnceLock, PoisonError};
+use project::AttachmentId;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// Reads at once at most, however small.
 const AT_ONCE: usize = 4;
-/// What a child takes for each byte of its file, 8 on Linux and 11 on macOS for one of 99 MB.
+/// What a child takes for each byte of its file, 8 on Linux and 11 on macOS for one of 99 MB. One
+/// that places mirrored parts very often takes far more, which only its first read tells.
 const TIMES_THE_FILE: u64 = 12;
 /// What a child takes for the smallest file.
 const AT_LEAST: u64 = 64 << 20;
@@ -34,16 +36,26 @@ static LINE: Mutex<Line> = Mutex::new(Line {
 });
 static MOVED: Condvar = Condvar::new();
 
+/// The memory the last read of each file took.
+static TOOK: Mutex<BTreeMap<AttachmentId, u64>> = Mutex::new(BTreeMap::new());
+
+fn took() -> MutexGuard<'static, BTreeMap<AttachmentId, u64>> {
+    TOOK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Lets a read run until it drops. Whoever has one waits for no other read, so all come to an end.
 pub struct Turn {
+    file: AttachmentId,
     needs: u64,
 }
 
 impl Turn {
-    /// Waits until a file of `size` bytes can be read beside what runs, in `memory` bytes. One that
-    /// needs more than its part runs alone. `None` once `watch` stopped the read.
-    pub fn wait(size: usize, memory: u64, watch: &ReadWatch) -> Option<Self> {
-        let needs = AT_LEAST.saturating_add((size as u64).saturating_mul(TIMES_THE_FILE));
+    /// Waits until `file` can be read beside what runs, in `memory` bytes. One that needs more than
+    /// its part runs alone. `None` once `watch` stopped the read.
+    pub fn wait(file: &[u8], memory: u64, watch: &ReadWatch) -> Option<Self> {
+        let guess = AT_LEAST.saturating_add((file.len() as u64).saturating_mul(TIMES_THE_FILE));
+        let file = AttachmentId::of(file);
+        let needs = took().get(&file).copied().unwrap_or(guess);
         let mut line = LINE.lock().unwrap_or_else(PoisonError::into_inner);
         let ticket = line.next;
         line.next += 1;
@@ -56,7 +68,7 @@ impl Turn {
                 line.taken = line.taken.saturating_add(needs);
                 drop(line);
                 MOVED.notify_all();
-                return Some(Self { needs });
+                return Some(Self { file, needs });
             }
             let waited = MOVED.wait_timeout(line, TICK);
             line = waited.unwrap_or_else(PoisonError::into_inner).0;
@@ -65,6 +77,17 @@ impl Turn {
         drop(line);
         MOVED.notify_all();
         None
+    }
+
+    /// Notes for the next read of the file that this one took `memory` bytes, `whole` unless it was
+    /// ended before it was done.
+    pub fn took(&self, memory: u64, whole: bool) {
+        let needs = if whole {
+            memory
+        } else {
+            memory.max(self.needs)
+        };
+        took().insert(self.file, needs);
     }
 }
 
