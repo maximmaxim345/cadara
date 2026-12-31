@@ -1255,7 +1255,7 @@ and its step warns. No known project comes near.
 
 Outside the promise: `draft.recovery` (a kept draft that no longer reads
 is reported and dropped, the project still opens), `waiting.entries`,
-`viewer.state`, `host.state`, `join.state` and
+`viewer.state`, `host.state`, `join.state`, `given.state` and
 `.library/connection.json` (section 14.16),
 `.library/state.json`
 (section 9) and session and shared data, which are never saved.
@@ -2387,7 +2387,7 @@ folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
     host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","name":"Sam","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -2404,6 +2404,12 @@ nothing of them reaches the log:
   `user` is the user of the install that hosts, and no other one goes on
   with it. `folder` tells the project from a copy of its folder. `written`
   moves with every write.
+  The session's `key` is the secret half of the key pair by which guests know
+  this host again (`joining.md` section 5). It stays in the inactive record,
+  so the next session of the same install in this folder has it too. A file
+  without one, of an older build, gets one when it is read.
+  Each pass also keeps the `name` its guest was let in under, which the host
+  tells them when they come back. Where missing the project admission says it.
 - `generation` is the value of `.library/hosting/<project>.end.bin` when
   hosting starts, absent or null before the first end. End replaces this
   value with a fresh random UUID (16 bytes), even during a project save.
@@ -2439,7 +2445,12 @@ nothing of them reaches the log:
   End and project saves do not wait for room in `localStorage`.
 - `join.state` lies with a guest: the service the session was joined over
   (`null` on the local network), the pass that brings it back and, once it
-  doesn't come back any more, why. `told` is what the host said to have
+  doesn't come back any more, why. `host_id` is the public key of the host the
+  copy came from, by which a guest who joins with a code finds the copy to go
+  on in. It may be missing, as in files of older builds, until a host with one
+  takes the pass. `name` is what the guest called themselves when they were let
+  in, under which they go on writing. Without one, as in older files, that is the
+  last name they wrote under. `told` is what the host said to have
   stored, to hold aside and to have refused, per session as runs of clocks,
   and whether it spoke of the guest's own entries only. From it the guest
   knows after a restart which changes still wait. It holds no secret. It is
@@ -2458,8 +2469,12 @@ nothing of them reaches the log:
   autosave left an older grant in `viewer.state`. The guest keeps the
   receipts so it can recover the same offline work if the shorter log
   didn't reach disk.
-- On Unix the app writes `host.state`, `join.state`, `viewer.state` and
-  `.library/connection.json` with mode 0600, including the temporary file
+- `host.state` stays after `End session`, with the secret key by which guests
+  know this host. So whoever gets the whole project folder can pass as the
+  host towards them. To give a project away, use `Export project…`, which holds
+  none of these files.
+- On Unix the app writes `host.state`, `join.state`, `given.state`,
+  `viewer.state` and `.library/connection.json` with mode 0600, including the temporary file
   used to replace each one. On reading an older file it tries to remove
   group and other access without adding owner rights. It leaves links and
   files with several names alone. On Windows the files have the rights of
@@ -2468,6 +2483,37 @@ nothing of them reaches the log:
   they say counts. Nobody gets a pass the host could forget. One that
   doesn't read is reported and kept as it is. The project opens without
   its session, as `Edit` or as whatever `viewer.state` says.
+
+The attachments of this device the project was given (`sync.md` section 4) are
+in a file of their own, whoever hosts:
+
+    given.state  {"version":1,"project":"P","files":["<file>"]}
+
+- The project shows every attachment its log names that is on the device, and
+  sends and exports only those in `files`.
+- Nothing takes a file off the list. Each write joins what is on disk with
+  what the window has, so an older window or browser tab removes nothing.
+- It is written before the log with the entries that add the files. A write
+  that fails holds up nothing else and is tried again. A new project and a
+  copy are created with one.
+- As a project opens, a file its log names that is on the device and not on
+  the list joins it unless another project names it too (`sync.md` section 4).
+  So a project of an older app gets its list then, and one whose list is lost
+  a new one. This writes the list, never the log.
+- The desktop app keeps an empty `given.lock` beside it, which it locks to write
+  the list. With that file or a `given.unread.state` a missing list counts as
+  lost, not as one there never was. The browser has no such file, as its
+  storage loses no single record. A copy made while the list isn't known yet
+  gets an empty `given.unread.state`.
+- One that doesn't read, of a newer `version` or of another project counts as
+  lost. It is kept as `given.unread.state` before a new one takes its place,
+  unless one is kept there that doesn't read either. One kept there that reads,
+  as after an update, counts beside the list. A read that fails moves nothing.
+  None of that stops the project from opening, being exported, copied or
+  shared.
+- An older app doesn't know the file and gives out every attachment. A folder
+  synced with an old list lacks files on it, which are looked at like those of
+  an older app.
 
 How sessions connect is a setting of the install, in
 `.library/connection.json` of the projects folder:

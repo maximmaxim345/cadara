@@ -23,7 +23,9 @@ merged histories (`history-semantics.md`).
 - Everyone who opens the project sees the same threads. Who wrote a comment
   and when is saved with it. The time is the clock of the writer's device.
 - A person's name is the one they last opened the project with, from the
-  sessions of the log (`Project::user_names`).
+  sessions of the log (`Project::user_names`). One no session would take
+  (`sessions.md` section 2), as a file from elsewhere may hold, shows as
+  nobody's name.
 
 ## 2. What is saved
 

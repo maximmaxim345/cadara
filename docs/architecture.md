@@ -914,10 +914,18 @@ the file format.
   the `Peer` of one project and what connects it, and are pumped with the
   project lent as a `Local`. They end no exchange over a change of the
   network: a guest keeps its `Peer` through every reconnect and comes back
-  with its pass. What must outlive the app lies in `host.state` and
-  `join.state` in the project folder (`docs/specs/saved-format.md` section
-  14.16). `Device` holds what all sessions share, the network thread, the
-  settings and the search on the local network. In the browser the
+  with its pass. A guest goes on in a copy it has only with the host the copy
+  came from (`GuestSession::has_copy_in`, `joining::HostKey`). What must
+  outlive the app lies in `host.state` and `join.state` in the project folder
+  (`docs/specs/saved-format.md` section 14.16). Which files of this device may
+  leave it belongs to the project, not to a session: `Project::is_given`
+  (`crates/project/src/given.rs`) knows the files the user added, a peer sent or
+  an archive held, `sync` and the export ask it, and the autosave joins the list
+  into `given.state` before it writes the log. `storage::beside::read` adds what
+  the list lacks as a project opens, and asks `storage::named` which files the
+  other projects name. `Device` holds what all sessions
+  share, the network thread, the settings and the search on the local network.
+  In the browser the
   `storage/src/fs/browser/connection.rs` reads and cleans the connection
   file in one IndexedDB transaction before it enters the mirror. On Save
   the same transaction compares the file with the mirror before changing

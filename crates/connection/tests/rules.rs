@@ -69,6 +69,7 @@ fn a_guest_that_leaves_as_it_comes_back_is_not_shown() {
     table.host_says("the guest is gone", |event| {
         matches!(event, HostEvent::Disconnected { .. }).then_some(())
     });
+    table.until_found();
     let mut guest = Raw::new(&table.network, &service.address(), way, person("Alex"));
     let bell: &Bell = &network().1;
     // From here on the window of the host is busy.

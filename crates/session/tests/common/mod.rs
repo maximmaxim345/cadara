@@ -5,7 +5,9 @@
 use connection::{Network, ServiceAddress};
 use joining::{Caller, Code, Name, Person};
 use modeling_module::ModelingModule;
-use project::{Access, ChangeBuilder, ModuleRegistry, Project, UserId};
+use project::{
+    Access, AttachmentId, Change, ChangeBuilder, ModuleRegistry, Project, ProjectSource, UserId,
+};
 use session::{
     Device, DeviceFiles, GuestNews, GuestSession, HostNews, HostSession, NotJoined, Refusal,
     ServiceState, Settings, Stage,
@@ -28,9 +30,10 @@ pub const QUIET: u32 = 40;
 
 /// Why a join fails when the machine is so busy that a deadline passes, or that the guest asks
 /// before the service knows the session. Joining again helps, as it does for a user.
-pub const UNDER_LOAD: [NotJoined; 5] = [
+pub const UNDER_LOAD: [NotJoined; 6] = [
     NotJoined::NoService,
-    NotJoined::NoWay,
+    NotJoined::NoWay { nearby: false },
+    NotJoined::NoWay { nearby: true },
     NotJoined::Refused(Refusal::Absent),
     NotJoined::Refused(Refusal::Lost),
     NotJoined::Refused(Refusal::Broken),
@@ -54,6 +57,7 @@ impl Here {
             listen,
             stun: None,
             behind_proxy: false,
+            refuse_pages: false,
             limits: Limits::default(),
         };
         let service = runtime.block_on(Service::bind(options)).unwrap();
@@ -85,7 +89,7 @@ pub fn person(text: &str) -> Person {
 /// The app of one user, with the folder of one project.
 pub struct App {
     pub me: Person,
-    root: PathBuf,
+    pub root: PathBuf,
     pub folder: PathBuf,
     pub device: Device,
     pub reg: ModuleRegistry,
@@ -95,6 +99,8 @@ pub struct App {
     pub disk_works: bool,
     /// What [`Self::join`] joined with last.
     joins: Option<Code>,
+    /// The copy from an earlier session, which goes on once the host is known.
+    copy: Option<Project>,
 }
 
 impl App {
@@ -114,6 +120,7 @@ impl App {
             saved: None,
             disk_works: true,
             joins: None,
+            copy: None,
         }
     }
 
@@ -153,6 +160,41 @@ impl App {
         let path = path.to_owned().try_into().unwrap();
         let _ = view.create_document::<ModelingModule>(&mut changes, path);
         project.apply_changes(changes, &self.reg).unwrap();
+        self.save();
+    }
+
+    /// Names a file in the project that this app does not have.
+    pub fn name_file(&mut self, file: AttachmentId) {
+        let project = self.project.as_mut().unwrap();
+        let view = project.create_view(&self.reg).unwrap();
+        let mut changes = ChangeBuilder::from(&view);
+        changes.push(Change::AddAttachment(file));
+        project.apply_changes(changes, &self.reg).unwrap();
+        self.save();
+    }
+
+    /// Another project of this user, which holds a file of `bytes`.
+    pub fn other_project(&self, bytes: &[u8]) -> AttachmentId {
+        let file = AttachmentId::of(bytes);
+        storage::layout::store_attachment(&self.root, file, bytes).unwrap();
+        let mut other = Project::new();
+        other.set_user(self.user(), None);
+        let mut changes = ChangeBuilder::from(&other);
+        changes.add_attachment(bytes.to_vec());
+        other.apply_changes(changes, &self.reg).unwrap();
+        let folder = self.root.join("Another project");
+        storage::files::create_project_folder(&folder, &other, &self.reg).unwrap();
+        file
+    }
+
+    /// Names `file` in an entry that says `user` added it.
+    pub fn name_file_as(&mut self, user: UserId, file: AttachmentId) {
+        let project = self.project.as_mut().unwrap();
+        let mut forged = project.fork_replica(user);
+        let mut changes = ChangeBuilder::from(&forged);
+        changes.push(Change::AddAttachment(file));
+        forged.apply_changes(changes, &self.reg).unwrap();
+        project.receive(&forged.missing_in(project), &self.reg);
         self.save();
     }
 
@@ -209,6 +251,11 @@ impl App {
         GuestSession::join(&self.device, code, self.me.clone(), &self.reg)
     }
 
+    /// Closes the project until the host of the next session shares it.
+    pub fn close_copy(&mut self) {
+        self.copy = self.project.take();
+    }
+
     /// Pumps the guest, which takes the project once it comes, as the app does.
     pub fn pump_guest(&mut self, session: &mut GuestSession) -> Vec<GuestNews> {
         let failed = matches!(session.stage(), Stage::NotJoined(why) if UNDER_LOAD.contains(why));
@@ -218,7 +265,12 @@ impl App {
         let news = self.lend(|device, local| session.pump(device, local));
         for one in &news {
             if let GuestNews::Shared { project, root } = one {
-                self.keep(Project::for_guest(*project, *root, self.user()));
+                if let Some(copy) = self.copy.take() {
+                    assert!(session.has_copy_in(&self.folder, copy.uuid()));
+                    self.project = Some(copy);
+                } else {
+                    self.keep(Project::for_guest(*project, *root, self.user()));
+                }
                 session.keep_in(self.folder.clone());
             }
         }
@@ -258,6 +310,7 @@ impl App {
             saved: None,
             disk_works: true,
             joins: None,
+            copy: None,
         }
     }
 
@@ -266,7 +319,7 @@ impl App {
         let log = std::fs::read(storage::layout::log_path(&self.folder)).unwrap();
         let mut project = Project::from_bytes(&log, &self.reg).unwrap();
         project.set_user(self.user(), None);
-        storage::beside::read(&self.folder, &mut project, &self.reg);
+        storage::beside::read(&self.root, &self.folder, &mut project, &self.reg);
         let saved = Autosave::opened(
             self.folder.clone(),
             &project,

@@ -219,6 +219,10 @@ sessions-host-service = Host's server address
 # Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
 
+# Error below a field for the address of the signaling service. ws:// and wss:// are typed as they
+# stand here. An address with ws:// is not encrypted.
+sessions-service-unencrypted = An address that starts with ws:// only works on your local network. Enter one that starts with wss://.
+
 # Button that asks the host to let the user in. A few short words.
 sessions-ask = Request to join
 
@@ -377,6 +381,15 @@ sessions-no-way = Couldn't connect directly to { $host }. Try another network or
 # server that passes data on between them.
 sessions-no-way-unnamed = Couldn't connect directly to the host. Try another network or add a relay in { sessions-connection }.
 
+# Error: the two devices can't connect directly after they found each other through Hinagata's own
+# server, which passes no project data on. A relay is a server of the user's that does. "The same
+# network" is the one the other device is in, such as one Wi-Fi.
+# $host: the host, for example "Robin".
+sessions-no-way-free = Couldn't connect directly to { $host }. The project never goes through Hinagata's free server. { sessions-other-networks } Use the same network or add a relay in { sessions-connection }.
+
+# Error, the same as the one above, where the name of the host is not known.
+sessions-no-way-free-unnamed = Couldn't connect directly to the host. The project never goes through Hinagata's free server. { sessions-other-networks } Use the same network or add a relay in { sessions-connection }.
+
 # Error after the user pressed Enter before the code had all its signs. A code is written in two
 # groups of four with a dash between, as in the example.
 sessions-no-code = Enter all 8 characters, as in 4K7P-WQ2M. You can leave out the dash.
@@ -460,12 +473,24 @@ sessions-service-hint = Sees network addresses and the first half of the session
 # "Our server" is Hinagata's. Cloudflare may keep separate logs.
 sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
 
+# Sentence inside the three notices and errors that name Hinagata's free server. A relay is a server
+# of a user's own that passes the data on. "Usually" matters: some networks allow it.
+sessions-other-networks = Devices on different networks usually can't connect without a relay.
+
+# Notice in Invite and Join, below the one above, only for Hinagata's signaling service and while the
+# user has no relay. It should inform, not scare.
+sessions-direct = The project goes from device to device, never through Hinagata's free server. { sessions-other-networks } Use the same network or a relay of your own.
+
+# Notice in Connection settings, the same as the one above but longer. It shows below the hint of the
+# session server and above the field for the relay.
+sessions-direct-explained = Hinagata's server only brings your devices together. The project goes from device to device, never through the server, which keeps it free. { sessions-other-networks } Use the same network or enter a relay of your own below.
+
 # Label over the text field for the address of the relay, a server that passes data on between
 # devices which can't connect directly.
 sessions-relay = Relay address
 
 # Hint below the address of the relay. "It" is the relay.
-sessions-relay-hint = Only needed on networks that block direct connections. All session traffic passes through it, encrypted.
+sessions-relay-hint = Only needed when devices can't connect directly. Session traffic then passes through it, encrypted.
 
 # Label over the text field for the user name the relay asks for.
 sessions-relay-user = Relay username
@@ -571,3 +596,12 @@ sessions-host-ip = If you admit this guest, you may see each other's IP addresse
 
 # Notice on desktop when local network discovery is enabled, below the IP address notice.
 sessions-nearby-ip = Local discovery can reveal local addresses before admission.
+
+## What a host hears while the session runs
+
+# Notice for the host of a session, once, when the people in it have added as many files, such as
+# imported parts and pictures, as one session takes, 2 GB together. "It" is the session. What they
+# add from then on is kept on their own devices, in a separate project. The two sentences have to
+# say what still works and how to go on.
+# $project: the name of the project, for example "Desk lamp".
+sessions-files-full = Guests can't add more files to { $project } in this session. To take more, end it and start a new one. Files they add until then stay in copies on their devices.

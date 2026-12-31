@@ -30,7 +30,10 @@ between two devices on one network.
 The desktop app looks for others and can be called only while a session of
 it runs or while someone joins. The system may ask whether Hinagata may use
 the local network or accept connections. After a no, the service still
-works.
+works. The desktop app of a host refuses web pages that call it, also one open
+in a browser on the same machine. It takes 100 connections, at most 8 of each
+other device and 60 of all others together, so the app itself always reaches
+its own listener.
 
 | When | What it says |
 |---|---|
@@ -125,6 +128,16 @@ project's files.
   connection history and never receives the project. Both the notice and
   the hint for other services explain that after removal the service can
   carry encrypted edit IDs and receipts.
+- For the same address, and only while no relay is set, a second notice says
+  what a free service can't do: the project goes from device to device, never
+  through the server, and "Devices on different networks usually can't connect
+  without a relay." It names what helps, the same network or a relay. Join
+  leaves it out while it shows an error, and Connection settings shows it while
+  the field for the relay is empty. The reason is that Hinagata's service tells
+  no device its public address (STUN,
+  [signaling-tunnel.md](../signaling-tunnel.md#where-traffic-goes)). That fails
+  between two home networks too, and in browsers nearly always. The sentence
+  stands once in `texts/en/sessions.ftl` (`sessions-other-networks`).
 - `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
@@ -155,7 +168,15 @@ project's files.
   Off, the app neither looks there nor can be found there.
 - An address the app can't use says so in the box: "Enter an address
   that starts with wss://." or "Enter an address that starts with turn: or
-  turns:." The desktop app also takes `ws://`, a browser doesn't.
+  turns:." A browser takes only `wss://`. The desktop app also takes `ws://`,
+  which is not encrypted, for an address that can only be local: this
+  device, a private or link-local address, one of a VPN (`100.64.0.0/10`), a
+  name of one word or one ending in `.local`, `.lan`, `.internal`
+  or `.home.arpa`. For any other it says "An address that starts with ws://
+  only works on your local network. Enter one that starts with wss://." Saved
+  settings with such an address count as settings with an invalid one, and
+  a project joined over one says so when it opens and does not go back to
+  its session.
 
 On first use the hosted editor at `cad.hinagata.app` uses
 `wss://signal.hinagata.app/`, so the code alone is enough. Desktop and
@@ -170,8 +191,10 @@ even for that guest. The browser removes old passwords on open (`web.md`).
 
 If a direct connection fails, the guest sees "Couldn't connect directly to
 the host. Try another network or add a relay in Connection settings."
-With a relay set, the message is "Can't connect to the host, even through the relay. Check
-the relay address in Connection settings." Once the app knows the host's name it
+When both found each other over Hinagata's own service and not on the local
+network, the error gives the reason and the help of the notice above instead.
+With a relay set, the message is "Can't connect to the host, even through the
+relay. Check the relay address in Connection settings." Once the app knows the host's name it
 stands in place of "the host".
 
 ## 4. Who sees what
@@ -229,6 +252,16 @@ stands in place of "the host".
 - The app connects again on its own while the project is open: after 1 s,
   then after twice as long each time, at most every minute. `Try again now` in
   the box that `Session…` in the project's menu opens tries at once.
+- A host has a key pair for each project it hosts, made with the first session
+  and kept for the later ones. It proves with every admission and every
+  return that it has the key, and the guest's app keeps the public half with
+  its copy. Which project a host names proves nothing, since everybody who was
+  ever in it knows its id. So a guest who joins with a code goes on in the
+  copy they have only when the host proves the key of that copy. Otherwise the
+  project arrives in a new folder, the copy stays as it is, and nothing of it
+  is sent (`sessions.md` section 2). A copy of an older build learns the key
+  when its pass brings it back. A host with an older app proves none, so
+  joining it with a code always makes a new folder.
 - The secret belongs to the install. On another device, in another browser
   or after the browser's data was cleared, the guest asks again with the
   code. When the host already has a person of the same install, `Admit Alex`
@@ -296,6 +329,9 @@ stands in place of "the host".
    after restarting. A guest who was away keeps their local work offline.
 10. A `.cadara` export, a saved copy and a duplicate of a hosted and of a
     joined project hold no code and no secret.
+11. Somebody who has the project hosts it with a code of their own, and a
+    guest of the first host joins there: it arrives in a new folder, and
+    nothing the guest wrote in the first copy reaches the second host.
 
 ## 8. Debug driver
 

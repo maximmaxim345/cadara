@@ -1810,8 +1810,10 @@ fn sweep_read(
     for (path, record) in read(paths)?.iter().zip(read(records)?.iter()) {
         let path = PathBuf::from(path.as_string().unwrap_or_default());
         match decode(&record) {
-            Some(Node::File { bytes, .. }) if is_saved(&path) => {
-                named.extend(names(&path, &bytes)?);
+            Some(Node::File { bytes, modified }) if is_saved(&path) => {
+                let names = names(&path, &bytes)?;
+                crate::named::note(&path, modified, crate::layout::now_secs(), &names);
+                named.extend(names);
             }
             Some(Node::File { modified, .. }) => {
                 dates.insert(path, modified);
@@ -1982,8 +1984,8 @@ impl super::Store for BrowserStore {
         create_dir_all(path)
     }
 
-    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
-        folders::create_folder(path, file)
+    fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
+        folders::create_folder(path, files)
     }
 
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {

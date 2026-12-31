@@ -11,6 +11,8 @@ pub struct Raw {
     socket: Socket,
     pub connection: Option<Connection>,
     pub hold_confirmation: bool,
+    /// Whether the connection to the service ended.
+    pub is_cut_off: bool,
 }
 
 impl Raw {
@@ -21,6 +23,7 @@ impl Raw {
             socket: Socket::new(network, service),
             connection: None,
             hold_confirmation: false,
+            is_cut_off: false,
         }
     }
 
@@ -36,10 +39,15 @@ impl Raw {
                     ConnectionEvent::Control(message) => self.guest.control(&message),
                     ConnectionEvent::Closed => self.guest.disconnected(),
                 }
-            } else if let Ok(Some(message)) = self.socket.receive() {
-                self.guest.service(message)
             } else {
-                return done;
+                match self.socket.receive() {
+                    Ok(Some(message)) => self.guest.service(message),
+                    Ok(None) => return done,
+                    Err(_) => {
+                        self.is_cut_off = true;
+                        return done;
+                    }
+                }
             };
             for step in steps {
                 match &step {

@@ -1,13 +1,20 @@
 //! The addresses a user enters under `Connection settings…`.
 
 use signaling::MAX_SEALED;
+use std::net::Ipv4Addr;
 use url::{Host, Url};
+
+texts::area!(words, "sessions");
 
 /// An address the app can't use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum BadAddress {
     #[error("Enter an address that starts with wss://.")]
     Service,
+    /// One without encryption that may lead through the internet, where anybody on the way sees the
+    /// first half of the code and can keep people apart.
+    #[error("{}", words::sessions_service_unencrypted())]
+    Unencrypted,
     #[error("Enter an address that starts with turn: or turns:.")]
     Relay,
 }
@@ -17,16 +24,20 @@ pub enum BadAddress {
 pub struct ServiceAddress(Url);
 
 impl ServiceAddress {
-    /// Takes `wss://`, and natively also `ws://`, which a service on the local network has.
+    /// Takes `wss://`, and natively also `ws://` for a service on the local network.
     ///
     /// # Errors
-    /// Returns [`BadAddress::Service`] for anything else.
+    /// Returns [`BadAddress::Unencrypted`] for `ws://` to anywhere else, and
+    /// [`BadAddress::Service`] for what is no address of a service.
     pub fn parse(text: &str) -> Result<Self, BadAddress> {
         let url = Url::parse(text.trim()).map_err(|_| BadAddress::Service)?;
         let plain = url.scheme() == "ws" && cfg!(not(target_arch = "wasm32"));
         let secret = !url.username().is_empty() || url.password().is_some();
         if !(plain || url.scheme() == "wss") || url.host().is_none() || secret {
             return Err(BadAddress::Service);
+        }
+        if plain && !url.host().is_some_and(|host| is_local(&host)) {
+            return Err(BadAddress::Unencrypted);
         }
         Ok(Self(url))
     }
@@ -47,6 +58,31 @@ impl ServiceAddress {
     pub fn stun(&self, port: u16) -> String {
         let host = self.0.host().map(|host| host.to_string());
         format!("stun:{}:{port}", host.unwrap_or_default())
+    }
+}
+
+/// Whether `host` can only be this device or one on a network of the user's, also one of a VPN. A
+/// name counts when none on the internet can be like it.
+fn is_local(host: &Host<&str>) -> bool {
+    let v4 = |ip: Ipv4Addr| {
+        // Shared among the customers of a carrier or the devices of a VPN such as Tailscale.
+        let shared = ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64;
+        ip.is_loopback() || ip.is_private() || ip.is_link_local() || shared
+    };
+    match host {
+        Host::Ipv4(ip) => v4(*ip),
+        Host::Ipv6(ip) => ip.to_ipv4_mapped().map_or_else(
+            || ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+            v4,
+        ),
+        Host::Domain(name) => {
+            let name = name.trim_end_matches('.');
+            let last = name.rsplit('.').next();
+            // One label is a name the router or the system knows.
+            !name.contains('.')
+                || name.ends_with(".home.arpa")
+                || matches!(last, Some("local" | "localhost" | "lan" | "internal"))
+        }
     }
 }
 

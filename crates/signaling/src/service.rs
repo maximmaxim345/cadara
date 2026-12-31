@@ -12,7 +12,8 @@ use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
-use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::http::StatusCode;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
@@ -36,6 +37,9 @@ pub struct Options {
     /// Takes the address of a peer from the last one in `X-Forwarded-For`, which the web server in
     /// front adds. Without one there, anybody could write it.
     pub behind_proxy: bool,
+    /// Refuses whoever sends an `Origin`, as every browser does for a page. For the listener inside
+    /// an app, which only apps come to: a page open on that machine would count as one of them.
+    pub refuse_pages: bool,
     pub limits: Limits,
 }
 
@@ -53,6 +57,7 @@ pub struct Service {
     tcp: TcpListener,
     udp: Option<UdpSocket>,
     behind_proxy: bool,
+    refuse_pages: bool,
     connections: usize,
     shared: Arc<Shared>,
 }
@@ -157,12 +162,17 @@ impl Service {
             stun: udp.as_ref().and_then(port),
             state: Mutex::new(State { rooms, waiting }),
         });
-        let Options { behind_proxy, .. } = options;
+        let Options {
+            behind_proxy,
+            refuse_pages,
+            ..
+        } = options;
         let connections = options.limits.connections;
         Ok(Self {
             tcp,
             udp,
             behind_proxy,
+            refuse_pages,
             connections,
             shared,
         })
@@ -182,9 +192,14 @@ impl Service {
             tcp,
             udp,
             behind_proxy,
+            refuse_pages,
             connections,
             shared,
         } = self;
+        let who = Who {
+            behind_proxy,
+            refuse_pages,
+        };
         let mut peers = JoinSet::new();
         let mut packet = [0; 1500];
         let mut tick = interval(Duration::from_secs(1));
@@ -195,7 +210,7 @@ impl Service {
                 stream = tcp.accept() => match stream {
                     // One that does not fit is closed by dropping it.
                     Ok((stream, from)) => if peers.len() < connections {
-                        peers.spawn(serve(stream, from.ip(), behind_proxy, Arc::clone(&shared)));
+                        peers.spawn(serve(stream, from.ip(), who, Arc::clone(&shared)));
                     },
                     Err(error) => {
                         log::warn!("Taking a connection failed: {error}");
@@ -234,7 +249,15 @@ fn forwarded(request: &Request) -> Option<IpAddr> {
     last.rsplit(',').next()?.trim().parse().ok()
 }
 
-async fn serve(stream: TcpStream, mut from: IpAddr, behind_proxy: bool, shared: Arc<Shared>) {
+/// What tells who comes, as in [`Options`].
+#[derive(Clone, Copy)]
+struct Who {
+    behind_proxy: bool,
+    refuse_pages: bool,
+}
+
+async fn serve(stream: TcpStream, mut from: IpAddr, who: Who, shared: Arc<Shared>) {
+    let behind_proxy = who.behind_proxy;
     // Nothing counts per address before the web server's request told it.
     let early = if behind_proxy {
         None
@@ -252,6 +275,11 @@ async fn serve(stream: TcpStream, mut from: IpAddr, behind_proxy: bool, shared: 
     // Its error type is the library's.
     #[allow(clippy::result_large_err)]
     let look = |request: &Request, response: Response| {
+        if who.refuse_pages && request.headers().contains_key("origin") {
+            let mut refusal = ErrorResponse::new(None);
+            *refusal.status_mut() = StatusCode::FORBIDDEN;
+            return Err(refusal);
+        }
         if behind_proxy {
             from = forwarded(request).unwrap_or(from);
         }

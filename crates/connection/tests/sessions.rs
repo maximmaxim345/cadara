@@ -29,8 +29,12 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
     });
     assert!(table.host.connection(ALEX).is_none());
     let mut guest = table.visit(&service, way.clone(), "Alex");
-    let host = name("Robin");
-    assert_eq!(table.guest_says(&mut guest), GuestEvent::Welcome { host });
+    let event = table.guest_says(&mut guest);
+    let GuestEvent::Welcome { host, id, .. } = event else {
+        panic!("{event:?}");
+    };
+    assert_eq!(host, name("Robin"));
+    assert!(id.is_some());
     table.talk(&mut guest, ALEX);
 
     // The host's app ends, and starts again with what it stored.
@@ -48,9 +52,15 @@ fn a_guest_joins_comes_back_and_hears_of_the_end() {
         )
         .then_some(())
     });
-    let mut guest = table.visit(&service, way.clone(), "Alex");
+    let (mut guest, welcome) = table.arrives(|table| table.visit(&service, way.clone(), "Alex"));
     let host = name("Robin");
-    assert_eq!(table.guest_says(&mut guest), GuestEvent::Welcome { host });
+    // It is known as the same host after its restart.
+    let event = GuestEvent::Welcome {
+        host,
+        id,
+        name: Some(name("Alex")),
+    };
+    assert_eq!(welcome, event);
     table.host.change(Host::end);
     assert_eq!(table.guest_says(&mut guest), refused(Refusal::Ended));
     let mut guest = table.visit(&service, way, "Alex");
@@ -147,8 +157,7 @@ fn a_service_that_is_not_there_is_told_and_tried_again() {
         )
         .then_some(())
     });
-    let mut guest = table.visit(&service, way, "Alex");
-    let event = table.guest_says(&mut guest);
+    let (_, event) = table.arrives(|table| table.visit(&service, way, "Alex"));
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
 }
 
@@ -469,6 +478,47 @@ fn an_address_is_checked_as_it_is_typed() {
             "{bad}"
         );
     }
+    for local in [
+        "localhost:8900",
+        "127.0.0.2",
+        "10.1.2.3:8900/cadara",
+        "172.31.0.1",
+        "192.168.1.7",
+        "169.254.3.4",
+        "100.64.0.1",
+        "[fd00::7]:8900",
+        "[fe80::1]",
+        "[::ffff:192.168.1.7]",
+        "server",
+        "server.local.",
+        "Server.Local",
+        "server.lan",
+        "server.home.arpa",
+        "server.corp.internal",
+    ] {
+        let parsed = ServiceAddress::parse(&format!("ws://{local}"));
+        assert!(parsed.is_ok(), "{local}");
+    }
+    for public in [
+        "example.org",
+        "local.example.org",
+        "localhost.example.org",
+        "home.arpa.example.org",
+        "93.184.216.34",
+        "100.128.0.1",
+        "172.32.0.1",
+        "0.0.0.0",
+        "[2001:db8::1]",
+        "[::ffff:93.184.216.34]",
+        "1572395042",
+    ] {
+        assert_eq!(
+            ServiceAddress::parse(&format!("ws://{public}")),
+            Err(BadAddress::Unencrypted),
+            "{public}"
+        );
+        assert!(ServiceAddress::parse(&format!("wss://{public}")).is_ok());
+    }
     let relay = |address| Relay::new(address, "alex", "secret");
     for good in [
         "turn:example.org",
@@ -561,16 +611,18 @@ fn neither_device_gathers_relay_candidates_until_the_host_approves() {
     let service = Here::start();
     let mut table = Table::new(&service);
     table.host.use_relay(Some(host_relay));
-    let mut guest = Visiting::new(
-        table.network.clone(),
-        Some(service.address()),
-        None,
-        Some(guest_relay),
-        Way::Code(table.code()),
-        person("Alex"),
-    );
-    let GuestEvent::Waiting { code, .. } = table.guest_says(&mut guest) else {
-        panic!("no request")
+    let (mut guest, event) = table.arrives(|table| {
+        Visiting::new(
+            table.network.clone(),
+            Some(service.address()),
+            None,
+            Some(guest_relay),
+            Way::Code(table.code()),
+            person("Alex"),
+        )
+    });
+    let GuestEvent::Waiting { code, .. } = event else {
+        panic!("no request, but {event:?}")
     };
     let caller = table
         .said

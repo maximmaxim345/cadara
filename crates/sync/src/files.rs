@@ -5,7 +5,7 @@
 
 use crate::link::LinkId;
 use crate::message::{Piece, Want};
-use project::AttachmentId;
+use project::{AttachmentId, Project};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use uuid::Uuid;
 
@@ -16,6 +16,17 @@ pub const MAX_FILE: u64 = 1 << 30;
 /// peers that left.
 pub const MAX_HELD: u64 = project::MAX_ENTRY_FILE_BYTES;
 pub const MAX_FILES: usize = project::MAX_ENTRY_FILES;
+
+/// The most bytes of files a host takes from all its guests together, since the project keeps them
+/// in memory. A browser has 4 GiB for everything.
+pub const MAX_TAKEN: u64 = if cfg!(target_arch = "wasm32") {
+    1 << 30
+} else {
+    2 << 30
+};
+
+/// What a file counts towards [`MAX_TAKEN`] at least, also one that is only named.
+pub const SMALLEST: u64 = 4096;
 
 /// The most files asked of one peer at once.
 pub const MAX_ASKED: usize = 64;
@@ -52,6 +63,8 @@ struct Arriving {
     total: Option<u64>,
     /// Some of its bytes came by an earlier connection.
     resumed: bool,
+    /// When it was asked for or its last bytes came.
+    moved: u64,
     /// When the connection was lost.
     left: u64,
 }
@@ -108,8 +121,16 @@ pub struct Fetching {
     pub named: BTreeSet<AttachmentId>,
     /// Those of them the project does not hold, and whether this device was asked for them.
     pub missing: BTreeMap<AttachmentId, bool>,
-    /// Files of entries not in the log yet that this device had stored before.
-    pub found: HashSet<AttachmentId>,
+    /// Files of entries not in the log yet that the project was given before and this device has
+    /// stored, with their lengths.
+    pub found: BTreeMap<AttachmentId, u64>,
+    /// The bytes a host takes from its guests in all ([`MAX_TAKEN`]), `None` where nobody is a
+    /// guest.
+    pub most: Option<u64>,
+    /// How many of them it took: every file they named, and the bytes of those that came.
+    pub taken: u64,
+    /// The files that guests named first.
+    pub of_guests: BTreeSet<AttachmentId>,
     arriving: BTreeMap<AttachmentId, Arriving>,
     here: BTreeMap<AttachmentId, Here>,
     tried: BTreeMap<AttachmentId, Tried>,
@@ -118,6 +139,8 @@ pub struct Fetching {
     requests: u64,
     /// The last connection made.
     pub newest: LinkId,
+    /// Files that stalled in the way of others, with who was asked for them and is to stop.
+    pub stalled: Vec<(AttachmentId, LinkId)>,
 }
 
 /// What a request does.
@@ -142,8 +165,8 @@ pub enum Taken {
     Restart,
     /// The peer sent bytes that are not of the file.
     Wrong,
-    /// The file is more than is held of one peer beside its others. What came is dropped, and the
-    /// file is asked for again once there is room.
+    /// The file is more than is held of one peer beside its others, or than the host takes from its
+    /// guests. What came is dropped, and the file is asked for again once there is room.
     NoRoom,
 }
 
@@ -159,7 +182,7 @@ impl Fetching {
     }
 
     pub fn is_here(&self, id: AttachmentId) -> bool {
-        self.here.contains_key(&id) || self.found.contains(&id)
+        self.here.contains_key(&id) || self.found.contains_key(&id)
     }
 
     pub fn is_arriving(&self, id: AttachmentId) -> bool {
@@ -242,11 +265,17 @@ impl Fetching {
             return Ask::Full;
         }
         let newest = self.newest;
+        let turn = self
+            .tried
+            .get(&id)
+            .and_then(|tried| tried.links.get(&source.link));
+        let total = turn.map_or(0, |turn| turn.total);
+        let over = bytes > 0 && bytes + total > MAX_HELD;
+        if over || total > 0 && !self.fits(total, source.link, now) {
+            return Ask::Waits;
+        }
         if let Some(tried) = self.tried.get_mut(&id) {
             let turn = tried.turn(source.link);
-            if bytes > 0 && bytes + turn.total > MAX_HELD {
-                return Ask::Waits;
-            }
             if turn.vain {
                 // Everybody was asked in vain, so it goes around once more.
                 tried.turns += 1;
@@ -271,6 +300,7 @@ impl Fetching {
             name: source.name,
             request: self.requests,
             resumed: !bytes.is_empty(),
+            moved: now,
             bytes,
             total,
             left: 0,
@@ -337,19 +367,123 @@ impl Fetching {
         sizes.fold((0, 0), |(n, sum), size| (n + 1, sum + size))
     }
 
-    /// Whether what `link` told of the lengths of `files`, which one entry adds, is more than can
-    /// be held of it.
-    pub fn never_fit(&self, files: &BTreeSet<AttachmentId>, link: LinkId) -> bool {
-        let told = |id: &AttachmentId| {
-            if let Some(file) = self.here.get(id) {
-                return file.bytes.len() as u64;
-            }
-            let of_it = self.arriving.get(id).filter(|file| file.from == Some(link));
-            let turn = self.tried.get(id).and_then(|tried| tried.links.get(&link));
-            let total = of_it.and_then(|file| file.total);
-            total.or_else(|| turn.map(|turn| turn.total)).unwrap_or(0)
+    /// The length of the file `id` as far as `link` told it.
+    fn told(&self, id: AttachmentId, link: LinkId) -> u64 {
+        if let Some(file) = self.here.get(&id) {
+            return file.bytes.len() as u64;
+        }
+        let of_it = self.arriving.get(&id);
+        let of_it = of_it.filter(|file| file.from == Some(link));
+        let turn = self.tried.get(&id);
+        let turn = turn.and_then(|tried| tried.links.get(&link));
+        let total = of_it.and_then(|file| file.total);
+        total.or_else(|| turn.map(|turn| turn.total)).unwrap_or(0)
+    }
+
+    /// The length of `files`, which one entry of `link` adds, as far as it is known: of those
+    /// `project` was given, and of the others as `link` told it. That one of them is here for
+    /// another project makes no difference.
+    pub fn length(&self, files: &BTreeSet<AttachmentId>, link: LinkId, project: &Project) -> u64 {
+        let length = |id: &AttachmentId| {
+            let here = project.attachment(*id).filter(|_| project.is_given(*id));
+            let here = here.map(|file| file.len() as u64);
+            here.or_else(|| self.found.get(id).copied())
+                .unwrap_or_else(|| self.told(*id, link))
         };
-        files.iter().map(told).sum::<u64>() > MAX_HELD
+        files.iter().map(length).sum()
+    }
+
+    /// Whether `files`, new ones an entry of the guest on `link` adds that are not stored yet, are
+    /// more than this host still takes, as far as their lengths are told.
+    pub fn is_too_much(&mut self, files: &[AttachmentId], link: LinkId, now: u64) -> bool {
+        // What of them came is counted already.
+        let came = |id: &AttachmentId| {
+            let here = self.here.get(id).filter(|file| !file.stored);
+            let arriving = self.arriving.get(id);
+            let arriving = arriving.filter(|file| file.from == Some(link));
+            let bytes = here.map(|file| &file.bytes);
+            let bytes = bytes.or_else(|| arriving.map(|file| &file.bytes));
+            bytes.map_or(0, |bytes| bytes.len() as u64)
+        };
+        let more = |id: &AttachmentId| self.told(*id, link).max(SMALLEST) - came(id);
+        let more: u64 = files.iter().map(more).sum();
+        !files.is_empty() && !self.fits(more, link, now)
+    }
+
+    /// Whether this host takes `bytes` more from the guest on `link`, beside all that came so far.
+    /// What others only said they will send takes no room from them. Files of others that stand
+    /// still go when that makes the room it takes, and are asked for again once there is some.
+    fn fits(&mut self, bytes: u64, link: LinkId, now: u64) -> bool {
+        let Some(most) = self.most else {
+            return true;
+        };
+        let mut over = self.used().saturating_add(bytes).saturating_sub(most);
+        if over == 0 {
+            return true;
+        }
+        let still = self.arriving.iter().filter_map(|(id, file)| {
+            let from = file.from.filter(|from| *from != link)?;
+            let stands = now.saturating_sub(file.moved) >= PATIENCE && !file.bytes.is_empty();
+            stands.then_some((*id, from, file.bytes.len() as u64))
+        });
+        let still: Vec<_> = still.collect();
+        // They stay when all of them together are not enough.
+        if still.iter().map(|(_, _, came)| came).sum::<u64>() < over {
+            return false;
+        }
+        for (id, from, came) in still {
+            let total = self.told(id, from);
+            self.arriving.remove(&id);
+            self.no_room(id, from, total, now);
+            self.stalled.push((id, from));
+            over = over.saturating_sub(came);
+            if over == 0 {
+                break;
+            }
+        }
+        true
+    }
+
+    /// Whether what came from the guests fills what this host takes, but for a tenth: files rarely
+    /// add up to the last byte. What they only said they will send counts for nothing.
+    pub fn is_full(&self) -> bool {
+        self.most
+            .is_some_and(|most| self.used() >= most - most / 10)
+    }
+
+    /// The bytes of guests this host took, and those of their files that came and are not stored
+    /// yet, whole or in part.
+    fn used(&self) -> u64 {
+        let asked = self.arriving.values().filter(|file| file.from.is_some());
+        let here = self.here.values().filter(|file| !file.stored);
+        let bytes = asked.map(|file| &file.bytes);
+        let bytes = bytes.chain(here.map(|file| &file.bytes));
+        self.taken + bytes.map(|bytes| bytes.len() as u64).sum::<u64>()
+    }
+
+    /// What is still to come of the files on their way by `link`, as far as their lengths are told.
+    fn rest(&self, link: LinkId) -> u64 {
+        let files = self.arriving.values();
+        let files = files.filter(|file| file.from == Some(link));
+        let rest = files.filter_map(|file| Some(file.total? - file.bytes.len() as u64));
+        rest.sum()
+    }
+
+    /// Notes that there was no room for the file `id` of `total` bytes `link` has.
+    fn no_room(&mut self, id: AttachmentId, link: LinkId, total: u64, now: u64) {
+        let tried = self.tried(id);
+        tried.turn(link).total = total;
+        tried.free = now;
+    }
+
+    /// Stops fetching `id` from `link`. Returns whether it was on its way.
+    pub fn stop(&mut self, id: AttachmentId, link: LinkId) -> bool {
+        let file = self.arriving.get(&id);
+        let asked = file.is_some_and(|file| file.from == Some(link));
+        if asked {
+            self.arriving.remove(&id);
+        }
+        asked
     }
 
     pub fn take(&mut self, piece: &Piece, link: LinkId, now: u64) -> Taken {
@@ -368,6 +502,7 @@ impl Fetching {
         let told = file.total.replace(piece.total).is_some();
         if sound {
             file.bytes.extend_from_slice(&piece.bytes);
+            file.moved = now;
         }
         let whole = length == piece.total;
         let good = sound && (!whole || AttachmentId::of(&file.bytes) == piece.id);
@@ -381,15 +516,17 @@ impl Fetching {
         }
         let on_time = self.on_time.entry(link).or_insert(now);
         *on_time = now.min(*on_time + piece.bytes.len() as u64 / PACE);
-        if !told || resumed {
-            let (files, bytes) = self.held(Some(link));
-            if files > MAX_FILES || bytes > MAX_HELD {
-                self.arriving.remove(&piece.id);
-                let tried = self.tried(piece.id);
-                tried.turn(link).total = piece.total;
-                tried.free = now;
-                return Taken::NoRoom;
-            }
+        let (files, bytes) = if told && !resumed {
+            (0, 0)
+        } else {
+            self.held(Some(link))
+        };
+        // With each piece, since others may have sent theirs meanwhile.
+        let over = files > MAX_FILES || bytes > MAX_HELD;
+        if over || !self.fits(self.rest(link), link, now) {
+            self.arriving.remove(&piece.id);
+            self.no_room(piece.id, link, piece.total, now);
+            return Taken::NoRoom;
         }
         if whole {
             self.tried.remove(&piece.id);
@@ -409,7 +546,7 @@ impl Fetching {
     /// The files the project does not hold that can be given to it now.
     pub fn came(&self) -> impl Iterator<Item = AttachmentId> + '_ {
         let here = self.here.iter().filter(|(_, file)| file.stored);
-        let came = here.map(|(id, _)| id).chain(&self.found);
+        let came = here.map(|(id, _)| id).chain(self.found.keys());
         came.filter(|id| self.missing.contains_key(id)).copied()
     }
 
@@ -420,7 +557,12 @@ impl Fetching {
     }
 
     pub fn is_stored(&self, id: AttachmentId) -> bool {
-        self.found.contains(&id) || self.here.get(&id).is_some_and(|file| file.stored)
+        self.found.contains_key(&id) || self.here.get(&id).is_some_and(|file| file.stored)
+    }
+
+    /// Whether the whole file came over a connection and is stored.
+    pub fn has_come(&self, id: AttachmentId) -> bool {
+        self.here.get(&id).is_some_and(|file| file.stored)
     }
 
     /// Gives out a file that is stored, for the project.
@@ -451,7 +593,7 @@ impl Fetching {
             ..
         } = self;
         let mut removed = Vec::new();
-        found.retain(|id| needed.contains(id) || missing.contains_key(id));
+        found.retain(|id, _| needed.contains(id) || missing.contains_key(id));
         let kept = |left: u64| now.saturating_sub(left) < KEPT;
         arriving.retain(|_, file| file.from.is_some() || kept(file.left));
         tried.retain(|id, _| {

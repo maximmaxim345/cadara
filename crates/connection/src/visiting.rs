@@ -5,7 +5,7 @@ use crate::{
     AT_ONCE,
 };
 use joining::proof::RequestCode;
-use joining::{Guest, GuestStep, Name, Pass, Person, Receipt, Refusal, Way, MOST_HOSTS};
+use joining::{Guest, GuestStep, HostId, Name, Pass, Person, Receipt, Refusal, Way, MOST_HOSTS};
 use signaling::FromService;
 use std::collections::VecDeque;
 use sync::Disconnected;
@@ -25,7 +25,10 @@ pub enum NotJoined {
     NoService,
     /// Host and guest know of each other, but no connection between them works. Without a relay on
     /// either side, one may help.
-    NoWay,
+    NoWay {
+        /// The guest found the host on the local network, not over the internet.
+        nearby: bool,
+    },
     /// The two sides ended it, before or after the guest was in.
     Refused(Refusal),
 }
@@ -40,7 +43,7 @@ impl NotJoined {
             Self::Refused(Refusal::OtherIsOlder | Refusal::Update) => 3,
             // From here on the app may not try a code again on its own.
             Self::Refused(Refusal::Broken) => 4,
-            Self::NoWay => 5,
+            Self::NoWay { .. } => 5,
             Self::Refused(Refusal::Busy) => 6,
             Self::Refused(Refusal::Wrong) => 7,
             // Only the host the guest looks for says these.
@@ -57,9 +60,19 @@ pub enum GuestEvent {
     /// The request is with the host's user, who sees `code` beside it.
     Waiting { code: RequestCode, host: Name },
     /// The host let the guest in. The caller stores the pass and comes back with it from now on.
-    Admitted { pass: Pass, project: Name },
-    /// The guest is back in the session.
-    Welcome { host: Name },
+    /// `id` tells who the host is, and is missing for one of an earlier build.
+    Admitted {
+        pass: Pass,
+        project: Name,
+        id: Option<HostId>,
+    },
+    /// The guest is back in the session, which they were let into as `name`. A host of an earlier
+    /// build does not say it.
+    Welcome {
+        host: Name,
+        id: Option<HostId>,
+        name: Option<Name>,
+    },
     /// The answer to an inquiry after removal. Nothing comes after this.
     Receipts(Vec<Receipt>),
     /// It is over. Nothing comes after this.
@@ -368,7 +381,9 @@ impl Call {
                     self.connection = None;
                     let steps = self.guest.disconnected();
                     if self.stage < Stage::Open && !steps.is_empty() {
-                        self.ended = Some(NotJoined::NoWay);
+                        self.ended = Some(NotJoined::NoWay {
+                            nearby: self.nearby,
+                        });
                         return;
                     }
                     steps
@@ -443,13 +458,13 @@ impl Call {
                 self.stage = Stage::Waiting;
                 GuestEvent::Waiting { code, host }
             }
-            GuestStep::Admitted { pass, project } => {
+            GuestStep::Admitted { pass, project, id } => {
                 self.stage = Stage::In;
-                GuestEvent::Admitted { pass, project }
+                GuestEvent::Admitted { pass, project, id }
             }
-            GuestStep::Welcome { host } => {
+            GuestStep::Welcome { host, id, name } => {
                 self.stage = Stage::In;
-                GuestEvent::Welcome { host }
+                GuestEvent::Welcome { host, id, name }
             }
             GuestStep::Receipts(receipts) => {
                 self.socket = None;

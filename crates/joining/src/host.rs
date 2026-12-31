@@ -5,7 +5,9 @@ use crate::control::{
     self, Control, Description, Inquiry, Name, Person, Receipt, Reply, Request, ToGuest, ToHost,
     MAX_CONTROL, MAX_RECEIPTS,
 };
-use crate::proof::{self, Certificates, HostProof, RequestCode, RequestProof, VERSION};
+use crate::proof::{
+    self, Binding, Certificates, HostKey, HostProof, RequestCode, RequestProof, VERSION,
+};
 use serde::{Deserialize, Serialize};
 use signaling::{Claim, FromService, Limits, LinkId, Room, Sealed, ToService, PROTOCOL};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -46,6 +48,9 @@ pub struct Caller(u64);
 struct Known {
     participant: Uuid,
     user: Uuid,
+    /// What they called themselves then. Missing in older states ([`Host::was_called`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<Name>,
     pass: Pass,
     /// Older states kept this only in the project's admission record.
     #[serde(default)]
@@ -82,9 +87,18 @@ pub struct HostState {
     #[serde(skip_deserializing)]
     old: [(); 0],
     known: Vec<Known>,
+    /// By what guests know this host again, in later sessions too. States of earlier builds have
+    /// none, and [`Host::with`] makes one.
+    #[serde(default)]
+    key: Option<HostKey>,
 }
 
 impl HostState {
+    #[must_use]
+    pub const fn key(&self) -> Option<&HostKey> {
+        self.key.as_ref()
+    }
+
     /// Whether this file is for a session that still runs.
     #[must_use]
     pub const fn runs(&self) -> bool {
@@ -176,6 +190,8 @@ enum Stage {
 struct Admission {
     name: Name,
     project: Option<Name>,
+    /// Of the exchange it asked in.
+    binding: Binding,
 }
 
 enum Phase {
@@ -273,6 +289,12 @@ impl Host {
     /// A session that starts now, with a new code. The caller stores [`Host::state`] first.
     #[must_use]
     pub fn new(name: Name, now: u64) -> Self {
+        Self::known_by(HostKey::random(), name, now)
+    }
+
+    /// Like [`Host::new`], for a host whom guests know by `key` from an earlier session.
+    #[must_use]
+    pub fn known_by(key: HostKey, name: Name, now: u64) -> Self {
         let state = HostState {
             running: true,
             claim: crate::random_name(),
@@ -281,6 +303,7 @@ impl Host {
             wrong: 0,
             old: [],
             known: Vec::new(),
+            key: Some(key),
         };
         Self::with(state, name, now)
     }
@@ -291,6 +314,7 @@ impl Host {
         state.known.retain(|known| {
             known.ended.is_none() && known.retired_until.is_none_or(|until| until > now)
         });
+        state.key.get_or_insert_with(HostKey::random);
         if !state.running {
             state.code = None;
             state.invite_claim = None;
@@ -371,6 +395,16 @@ impl Host {
             .chain(known(true))
             .take(Limits::default().rooms_per_host)
             .collect()
+    }
+
+    /// Whether the service at `via` confirmed every room this host waits in, so guests find it.
+    #[must_use]
+    pub fn is_found_at(&self, via: Via) -> bool {
+        let waiting = self.services.get(&via);
+        waiting.is_some_and(|waiting| {
+            let rooms = self.rooms(via);
+            rooms.iter().all(|room| waiting.opened.contains(room))
+        })
     }
 
     /// Opens the rooms every connected service does not have, and closes those no longer needed.
@@ -508,6 +542,14 @@ impl Host {
         known.find(|known| known.participant == participant)
     }
 
+    /// Says that `participant` was let in as `name`, for the state of an older build.
+    pub fn was_called(&mut self, participant: Uuid, name: Name) {
+        let mut known = self.state.known.iter_mut();
+        if let Some(known) = known.find(|known| known.participant == participant) {
+            known.name.get_or_insert(name);
+        }
+    }
+
     /// Lets the guest in as `participant`, who can come back as such from now on, and tells it the
     /// name of the `project`.
     ///
@@ -521,7 +563,7 @@ impl Host {
     ) -> Result<Vec<HostStep>, NotAdmitted> {
         let is_known = self.known(participant).is_some();
         let call = self.calls.get_mut(&caller).ok_or(NotAdmitted::Gone)?;
-        let Stage::Linked(_, phase) = &mut call.stage else {
+        let Stage::Linked(link, phase) = &mut call.stage else {
             return Err(NotAdmitted::Gone);
         };
         let Phase::Asking(person) = phase else {
@@ -533,6 +575,7 @@ impl Host {
         self.state.known.push(Known {
             participant,
             user: person.user,
+            name: Some(person.name.clone()),
             pass: Pass::random(),
             removed: Some(false),
             retired_until: None,
@@ -543,6 +586,7 @@ impl Host {
         *phase = Phase::AwaitingApproval(Admission {
             name,
             project: Some(project),
+            binding: link.channel.binding(),
         });
         let mut out = self.changed();
         out.push(HostStep::Allow(caller));
@@ -947,6 +991,7 @@ impl Host {
                     None => Phase::AwaitingApproval(Admission {
                         name: person.name,
                         project: None,
+                        binding: link.channel.binding(),
                     }),
                 }
             }
@@ -1103,6 +1148,8 @@ impl Host {
         };
         let participant = *participant;
         let name = admission.name.clone();
+        let key = self.state.key.as_ref();
+        let identity = key.map(|key| key.prove(&admission.binding));
         let welcome = if let Some(project) = &admission.project {
             let Some(known) = self.known(participant) else {
                 return self.cut(caller);
@@ -1110,10 +1157,13 @@ impl Host {
             ToGuest::Admitted {
                 pass: known.pass.clone(),
                 project: project.clone(),
+                identity,
             }
         } else {
             ToGuest::Welcome {
                 host: self.name.clone(),
+                identity,
+                name: self.known(participant).and_then(|known| known.name.clone()),
             }
         };
         let mut out = self.leave(participant, &ToGuest::Elsewhere);

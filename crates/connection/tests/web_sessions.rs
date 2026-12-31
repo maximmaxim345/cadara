@@ -262,7 +262,7 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     let mut guest = visit(Way::Pass(pass.clone()));
     let event = guest_says(&bell, &mut host, &mut guest).await;
     let robin = name("Robin");
-    assert_eq!(event, GuestEvent::Welcome { host: robin });
+    assert!(matches!(&event, GuestEvent::Welcome { host, .. } if *host == robin));
     host.change(Host::end);
     let event = guest_says(&bell, &mut host, &mut guest).await;
     let ended = GuestEvent::Ended(NotJoined::Refused(Refusal::Ended));
@@ -294,6 +294,7 @@ async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
                 guest = visit();
             }
         }
+        assert!(!guest.is_cut_off, "the service let the guest go");
         let mut events = host.pump(now()).into_iter();
         events.find_map(|event| match event {
             HostEvent::Asks { caller, .. } => Some(caller),

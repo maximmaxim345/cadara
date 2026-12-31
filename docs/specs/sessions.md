@@ -183,6 +183,10 @@ word.
   past change and attachment. Ending access can't take those back."
 - `Decline` sends "Robin declined your request." and the guest's device
   receives no project data. The session stays open for others.
+- What a guest writes carries the name the host let them in under, and the
+  host takes nothing under another one, so nobody can sign as somebody else
+  later. A name shows only when a session would take it: 1 to 60 characters
+  on one line, none of which turns the text around it.
 - The host approves each guest (5.1A). A display name is what the guest
   typed and grants nothing. Two guests may use the same name, and the
   host tells them apart by their request codes. Neither does the user id
@@ -237,9 +241,15 @@ word.
 - The host stores the admission before connecting. If the connection
   fails before the guest receives a pass, the guest must ask again.
   The host then sees the warning about the same user id.
+- Hinagata's own service is free since it only brings devices together. The
+  project goes from device to device, and Hinagata runs no relay to carry it.
+  Devices on different networks usually can't connect that way. With that
+  service and no relay of their own, users read so in the Invite box, the
+  Join box and Connection settings before they need it, and in the error when
+  it fails (`joining.md` section 3). Devices on one network are not affected.
 - If a direct connection fails and no relay is set, the guest sees
   "Couldn't connect directly to Robin. Try another network or add a relay
-  in Connection settings.",
+  in Connection settings.", or over Hinagata's own service the error above,
   with `Connection settings…` in the box (open point 9). It has the
   `Session server`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
@@ -253,8 +263,9 @@ word.
   way they came, and who connects from then on uses the new ones. When the
   saved settings can't be read, the box says so. The signaling service
   and relay stay empty and local discovery stays off (`joining.md` section 3).
-- A relay, when set, passes all of the session's traffic, encrypted. It
-  sees network addresses, times and sizes (`joining.md` section 4).
+- A relay, when set, passes the session's traffic, encrypted, where devices
+  can't connect directly. It then sees network addresses, times and sizes
+  (`joining.md` section 4).
 
 ### Receiving the project
 
@@ -266,6 +277,14 @@ word.
 - An interrupted transfer resumes where it stopped the next time the guest
   connects, also after a restart. A change that arrives twice is stored
   once.
+- A guest who was in the project before and joins again with a code goes on in
+  the copy they have when it came from this host, also in a later session and
+  after the host's restart. From any other host, the project arrives in a
+  folder of its own ("Workshop (2)"), nothing is asked, and the first copy
+  stays as it is, with its edits. This is so when two people host the same
+  project in turn, each with a copy of the guest, when the host goes on from
+  an export on another device, and once for a copy that ended before the app
+  kept whose it is (`joining.md` section 5).
 - On arrival a notice says what the guest can do: "You can view Workshop.
   Robin decides who can edit.", "You can edit the branch Alex. Main
   changes only when someone who can edit it merges your work." or "You can edit
@@ -490,7 +509,15 @@ connected, with `Disconnect` and `Connect`.
   shared design.", naming the reason (access withdrawn, removed from the
   session, another branch than their own, a merge into a branch the role
   doesn't allow, the session ended before the work arrived). The host passes
-  on none of them.
+  on none of them. Two reasons read "because Robin's project could not take
+  it": all guests together added as many files as one session takes
+  (`sync.md` section 6), and the guest writes under another name than the one
+  they were let in under. The second happens only to an app from before the
+  name was kept, after its user changed their display name. They go back to the
+  name from then or ask to join with a code again.
+- The first time work is refused for its files the host reads "Guests can't
+  add more files to Workshop in this session. To take more, end it and start a
+  new one. Files they add until then stay in copies on their devices."
 - Refused work that only the user sees (camera, sections, hidden parts)
   makes no copy.
 - Waiting changes are dropped only after that copy is stored, also where

@@ -855,7 +855,7 @@ pub fn create_collection(root: &Path, name: &str) -> Result<String, CreateCollec
     if name == PERSONAL || storage::fs::store().exists(&dir) {
         return Err(CreateCollectionError::Exists);
     }
-    let name = project_name(&storage::fs::store().create_folder(&dir, None)?);
+    let name = project_name(&storage::fs::store().create_folder(&dir, &[])?);
     change_state(root, |state| {
         state
             .collections

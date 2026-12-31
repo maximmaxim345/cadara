@@ -794,6 +794,7 @@ impl App {
     /// Goes back to the session the open project at `path` is from, if it is from one.
     pub(crate) fn join_again(&mut self, path: &Path) {
         if self.sessions.guests.contains_key(path) {
+            self.write_as_admitted(path);
             return;
         }
         match GuestSession::resume(path, self.known_person(), &self.reg) {
@@ -802,9 +803,37 @@ impl App {
                     guest.restore_access(project);
                 }
                 self.sessions.guests.insert(path.to_path_buf(), guest);
+                self.write_as_admitted(path);
             }
             Ok(None) => {}
             Err(e) => self.say_session_unreadable(path, &e.to_string()),
+        }
+    }
+
+    /// Has the project at `path` write under the name its host let the user in under, while it is
+    /// in a session. The host takes no work under another one, also when the user goes by another
+    /// name since.
+    pub(crate) fn write_as_admitted(&mut self, path: &Path) {
+        let Some(guest) = self.sessions.guests.get(path) else {
+            return;
+        };
+        if matches!(guest.stage(), Stage::Over(_)) {
+            return;
+        }
+        let name = guest.name().map(|name| name.as_str().to_owned());
+        let Some((project, _, _)) = self.open_project_mut(path) else {
+            return;
+        };
+        let user = project.user();
+        let last = project.user_names().remove(&user);
+        // A copy of an older build does not say it until the host does, but mostly wrote under it
+        // last.
+        if let Some(name) = name.or_else(|| last.clone()) {
+            if last.is_some_and(|last| last != name) {
+                // The host takes nothing more of a session that began under the other one.
+                project.reset_session();
+            }
+            project.set_user(user, Some(name));
         }
     }
 
@@ -933,6 +962,7 @@ impl App {
             }
             HostNews::CodeChanged => self.tell(format!("The session of {name} has a new code, since somebody else uses the old one. People who are in stay.")),
             HostNews::CodeClosed => self.tell(format!("The code of the session of {name} was closed after many wrong tries. Replace it under Session\u{2026} in the project's menu to let others join.")),
+            HostNews::FilesFull => self.tell(crate::session_boxes::words::sessions_files_full(name)),
             HostNews::UnsavedChanged => self.others_drafts.note_news(path),
             // The replay of what arrives looks for itself.
             HostNews::Received => {}
@@ -977,6 +1007,7 @@ impl App {
         let access = |app: &Self| app.project_of(path).map(|(project, _)| project.access());
         let before = access(self);
         let was_elsewhere = matches!(guest.stage(), Stage::Elsewhere);
+        let called = guest.name().cloned();
         let news = self.lend(path, |local| guest.pump(&device, Some(local)));
         self.sessions.device = Some(device);
         let over = match guest.stage() {
@@ -985,7 +1016,11 @@ impl App {
         };
         let is_taken = !was_elsewhere && matches!(guest.stage(), Stage::Elsewhere);
         let host = guest.host().map_or("The host", Name::as_str).to_owned();
+        let is_renamed = guest.name() != called.as_ref();
         self.sessions.guests.insert(path.to_path_buf(), guest);
+        if is_renamed {
+            self.write_as_admitted(path);
+        }
         for news in news.into_iter().flatten() {
             self.take_guest_news(path, &news);
         }
@@ -994,6 +1029,8 @@ impl App {
         if is_taken {
             self.say_session_taken(path);
         } else if let Some(over) = over {
+            // What they write from now on is theirs alone.
+            self.write_as_user();
             let what = match over {
                 Over::Ended => format!("{host} ended the session of {name}."),
                 Over::Removed => format!("{host} ended your access to {name}."),
@@ -1056,10 +1093,11 @@ impl App {
         let guest = self.sessions.joining.take();
         let mut guest = guest.expect("it was just pumped");
         let title = guest.title().map_or("", Name::as_str).to_owned();
-        match self.folder_for(project, root, &title) {
+        match self.folder_for(&guest, project, root, &title) {
             Ok(path) => {
                 guest.keep_in(path.clone());
                 self.sessions.guests.insert(path.clone(), guest);
+                self.write_as_admitted(&path);
                 self.sessions.arriving = Some(path);
             }
             Err(e) => {
@@ -1073,16 +1111,17 @@ impl App {
         }
     }
 
-    /// The open project of a session just joined: the one this device has from that session, else
-    /// a new one called `title`.
+    /// The open project of a session just joined: the one this device has from that host, else a
+    /// new one called `title`. A copy from another host stays as it is and is told nothing.
     fn folder_for(
         &mut self,
+        guest: &GuestSession,
         project: uuid::Uuid,
         root: uuid::Uuid,
         title: &str,
     ) -> Result<PathBuf, String> {
         let mut listed = self.home_listing.projects.iter();
-        let same = listed.find(|listed| GuestSession::project_in(&listed.path) == Some(project));
+        let same = listed.find(|listed| guest.has_copy_in(&listed.path, project));
         if let Some(path) = same.map(|same| same.path.clone()) {
             let host = self.sessions.hosts.get(&path);
             if host.is_some_and(HostSession::runs) {
@@ -1197,7 +1236,9 @@ impl App {
         let who = match refused {
             AdmitError::Taken(who) | AdmitError::Removed(who) => who,
             AdmitError::Wrote { name } => {
-                return Some(name.clone().unwrap_or_else(|| "Somebody".into()));
+                let name = name.clone().and_then(|name| Name::try_from(name).ok());
+                let name = name.map(|name| name.as_str().to_owned());
+                return Some(name.unwrap_or_else(|| "Somebody".into()));
             }
             AdmitError::Host | AdmitError::Nobody => return None,
         };

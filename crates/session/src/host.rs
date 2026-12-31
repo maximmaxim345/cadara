@@ -308,6 +308,8 @@ pub enum HostNews {
     UnsavedChanged,
     /// A file of a guest could not be stored. It is tried again.
     FileNotStored(io::Error),
+    /// The guests have added as many files as this session takes. Told once.
+    FilesFull,
     /// The exchange with this participant ended for another reason than a lost connection.
     Ended(ParticipantId, LinkError),
 }
@@ -409,6 +411,21 @@ impl HostSession {
         project: &Project,
     ) -> Result<Self, NotStarted> {
         let left = storage::fs::store().read(&storage::layout::host_state_path(folder));
+        let before = left.as_ref().ok().and_then(|left| {
+            let file: File<HostState> = read_state(left, VERSION).ok()?;
+            (file.project == project.uuid()).then_some(file)
+        });
+        // From now on others write into the project, and its files say so. What an app without a list
+        // left in it has to be listed before.
+        if let Some(given) = project.given_files() {
+            if let Err(e) = storage::beside::write_given(folder, given) {
+                log::error!("listing the files of {} failed: {e}", folder.display());
+            }
+        }
+        // Guests of an earlier session know this host again.
+        let before = before
+            .filter(|file| file.user == me.user)
+            .and_then(|file| file.session.key().cloned());
         let kept = Kept {
             folder: folder.to_path_buf(),
             project: project.uuid(),
@@ -428,7 +445,11 @@ impl HostSession {
             writing: None,
             retry: None,
         };
-        let session = Self::run(device, Host::new(me.name, now_secs()), kept, None);
+        let host = match before {
+            Some(key) => Host::known_by(key, me.name, now_secs()),
+            None => Host::new(me.name, now_secs()),
+        };
+        let session = Self::run(device, host, kept, None);
         if session.is_elsewhere() {
             return Err(HostedElsewhere.into());
         }
@@ -460,6 +481,7 @@ impl HostSession {
         let place = storage::layout::hosting_path(&device.root, file.project);
         let marker = place.with_extension(END_MARKER);
         let last = generation(&marker)?;
+        let is_unknown = file.session.key().is_none();
         let mut host = Host::with(file.session, me.name, now_secs());
         if !host.runs() || file.generation != last {
             // An older host had no marker, or the inactive file landed but the
@@ -519,13 +541,21 @@ impl HostSession {
             Admission::from_bytes(&kept.admission, &project, &project::ModuleRegistry::new())
         {
             for (id, who) in admission.participants() {
+                // Nothing is listening yet. The next normal write keeps the change.
                 if who.is_removed() {
-                    // Nothing is listening yet. The next normal write keeps the change.
                     host.remove(id.uuid());
+                }
+                if let Ok(name) = Name::try_from(who.name.clone()) {
+                    host.was_called(id.uuid(), name);
                 }
             }
         }
-        Ok(Some(Self::run(device, host, kept, hold)))
+        let mut session = Self::run(device, host, kept, hold);
+        if is_unknown && !session.is_elsewhere() {
+            // Guests keep the new key, so it has to last.
+            session.hosting.change(|_| vec![HostStep::Store]);
+        }
+        Ok(Some(session))
     }
 
     /// The project whose session the folder `folder` keeps.
@@ -991,6 +1021,7 @@ impl HostSession {
                     Event::Received(_) => HostNews::Received,
                     Event::UnsavedChanged => HostNews::UnsavedChanged,
                     Event::FileNotStored(_, error) => HostNews::FileNotStored(error),
+                    Event::FilesFull => HostNews::FilesFull,
                     // `hosting` tells a lost connection too, once it read the last message.
                     Event::Ended(LinkError::Disconnected(Disconnected))
                     | Event::Agreed

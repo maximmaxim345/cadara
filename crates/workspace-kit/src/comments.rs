@@ -13,6 +13,7 @@ mod pins;
 use crate::words;
 use annotations::{AnnotationsChange, Comment, Pin, PinState, Target, Thread};
 use icara::text_area::{TextAreaChange, TextAreaContent};
+use joining::Name;
 use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, UserId};
@@ -114,7 +115,7 @@ pub struct Comments {
     states: HashMap<Uuid, PinState>,
     /// The finished model the pins are looked up in is there.
     model_ready: bool,
-    names: HashMap<UserId, String>,
+    names: HashMap<UserId, Name>,
     /// The project view `names` were read from.
     named: std::sync::Weak<project::ProjectView>,
     sight: Sight,
@@ -576,7 +577,11 @@ impl Comments {
             return;
         }
         self.named = std::sync::Arc::downgrade(cx.view);
-        self.names = cx.project.user_names();
+        // A project may hold any text for one.
+        let names = cx.project.user_names().into_iter();
+        self.names = names
+            .filter_map(|(user, name)| Some((user, Name::try_from(name).ok()?)))
+            .collect();
         let read = cx.read();
         let gone = |id| thread(&read, id).is_none();
         if matches!(self.card, Some(Card::Thread(id)) if gone(id)) {
@@ -650,7 +655,7 @@ impl Comments {
         } else {
             words::kit_comment_someone()
         };
-        self.names.get(&user).map_or(unnamed, String::as_str)
+        self.names.get(&user).map_or(unnamed, Name::as_str)
     }
 }
 

@@ -36,7 +36,7 @@ impl Files for DeviceFiles<'_> {
     }
 
     fn write(&mut self, id: AttachmentId, bytes: &[u8]) -> std::io::Result<()> {
-        storage::layout::store_attachment(self.root, id, bytes)
+        storage::layout::store_sent_attachment(self.root, id, bytes)
     }
 
     fn remove(&mut self, _id: AttachmentId) {

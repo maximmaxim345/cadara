@@ -301,15 +301,15 @@ pub trait Store: Send + Sync {
     fn create_dir_all(&self, path: &Path) -> io::Result<()>;
 
     /// Creates the folder `path`, or beside it with the next free number in its name when that is
-    /// taken, holding `file` by its name and bytes, and returns where. Other windows see it with
-    /// its file or not at all, and nothing stays when it fails.
+    /// taken, holding `files`, each by its name and bytes, and returns where. Other windows see it
+    /// with all of them or not at all, and nothing stays when it fails.
     ///
     /// A store whose writes finish later may learn only then that another window took the name. The
     /// folder then gets the next number, which a later [`Store::take_folders`] tells.
     ///
     /// # Errors
     /// Returns the [`io::Error`] of the failed creation.
-    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf>;
+    fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf>;
 
     /// Returns once the names in the folder at `path` outlive a power cut, where the store can tell.
     /// What is written afterwards then never outlives them.
@@ -349,6 +349,15 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] of the failed write.
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Like [`Store::write_blob`], for one a peer sent: it takes as long when the blob is there
+    /// already, since a file of another project is nobody's business.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write.
+    fn write_sent_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.write_blob(path, bytes)
+    }
 
     /// Tries once to write `bytes`, which the app can make anew, at `path`. A failed write is logged
     /// and lost, and nothing waits for this one: no other write, and neither does [`Store::busy`]

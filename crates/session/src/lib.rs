@@ -72,6 +72,9 @@ pub enum ReadStateError {
     Damaged,
     #[error("The file is from a newer version of Hinagata.")]
     Newer,
+    /// The address of the signaling service in it is one this build does not use.
+    #[error(transparent)]
+    Address(#[from] BadAddress),
     #[error(transparent)]
     Admission(#[from] project::ReadBesideError),
 }

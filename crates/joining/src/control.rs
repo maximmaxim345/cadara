@@ -2,6 +2,7 @@
 //! pass through the service before.
 
 use crate::code::{Pass, Secret};
+use crate::proof::HostIdentity;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use signaling::Sealed;
@@ -142,8 +143,22 @@ pub enum ToHost {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToGuest {
-    Admitted { pass: Pass, project: Name },
-    Welcome { host: Name },
+    Admitted {
+        pass: Pass,
+        project: Name,
+        /// Hosts of earlier builds have none, and guests of those skip it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<HostIdentity>,
+    },
+    Welcome {
+        host: Name,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        identity: Option<HostIdentity>,
+        /// What the guest called themselves when they were let in, under which they write. As new
+        /// as `identity`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<Name>,
+    },
     Removed,
     Ended,
     Elsewhere,

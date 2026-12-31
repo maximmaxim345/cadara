@@ -330,9 +330,9 @@ enum Message {
     /// Name and bytes of the `.cadara` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
-    /// The archive of an export to download under this name, and how many attachments it lacks.
+    /// The archive of an export to download under this name, and the attachments it lacks.
     #[cfg(target_arch = "wasm32")]
-    ProjectArchived(String, Result<Vec<u8>, String>, usize),
+    ProjectArchived(String, Result<Vec<u8>, String>, project_io::LeftOut),
     /// Name and bytes of the STEP file picked in the browser for a place in a project.
     #[cfg(target_arch = "wasm32")]
     StepPicked(
@@ -813,8 +813,8 @@ impl App {
             Message::ExportProject(path) => return self.export_project(&path),
             Message::SaveACopy(path) => self.save_a_copy(&path),
             #[cfg(target_arch = "wasm32")]
-            Message::ProjectArchived(file_name, archived, missing) => {
-                if let Some(bytes) = self.finish_export(archived, missing) {
+            Message::ProjectArchived(file_name, archived, left_out) => {
+                if let Some(bytes) = self.finish_export(archived, left_out) {
                     if let Err(e) = workspace_kit::ui::download::offer(&file_name, &bytes) {
                         self.report_file_error(format!("Export failed. {e}"));
                     }
@@ -1051,6 +1051,10 @@ fn sweep_unused() {
     let root = storage::layout::projects_root();
     let now = storage::layout::now_secs();
     log_sweep(storage::unused::sweep(storage::fs::store(), &root, now));
+    // The first project that asks what the others name then waits for less.
+    if let Err(e) = storage::named::look_through(storage::fs::store(), &root) {
+        log::warn!("{e}");
+    }
 }
 
 /// Removes imported files no project names any more, once per start.

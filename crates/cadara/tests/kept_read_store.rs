@@ -92,8 +92,8 @@ impl Store for Stuck {
         DiskStore.list(dir)
     }
 
-    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf> {
-        DiskStore.create_folder(path, file)
+    fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
+        DiskStore.create_folder(path, files)
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {

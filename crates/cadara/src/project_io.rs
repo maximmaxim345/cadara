@@ -78,7 +78,19 @@ pub enum EditProjectError<E> {
 struct ExportContents {
     project_file: Vec<u8>,
     loaded: Vec<(project::AttachmentId, Arc<project::Attachment>)>,
-    missing: std::collections::BTreeSet<project::AttachmentId>,
+    /// Each with whether the project was given it, so that it goes along once it is read.
+    missing: Vec<(project::AttachmentId, bool)>,
+    /// How many it holds that stay out ([`LeftOut::foreign`]).
+    foreign: usize,
+}
+
+/// How many attachments of its project an archive does not hold.
+#[derive(Debug, Clone, Copy)]
+pub struct LeftOut {
+    /// Those that are not on this device.
+    missing: usize,
+    /// Those the project shows but was not given ([`project::Project::is_given`]).
+    foreign: usize,
 }
 
 /// A project loaded besides the one the App fields edit: shown on the
@@ -342,7 +354,8 @@ impl App {
         }
     }
 
-    /// Has every open project write as the user of the install.
+    /// Has every open project write as the user of the install, one in a session under the name its
+    /// host knows.
     pub(crate) fn write_as_user(&mut self) {
         let open = self
             .open_projects
@@ -358,6 +371,10 @@ impl App {
                     .expect("modules of a loaded project are registered"),
             );
         }
+        let joined: Vec<_> = self.sessions.taking_part().collect();
+        for path in joined {
+            self.write_as_admitted(&path);
+        }
     }
 
     /// Autosaves every open project once its changes settle.
@@ -367,12 +384,14 @@ impl App {
         let mut results: Vec<Result<(), storage::files::SaveError>> = Vec::new();
         if let Some(autosave) = &mut self.autosave {
             results.extend(autosave.poll(&self.project, &self.project_view, &self.reg, now));
+            autosave.take_given(&mut self.project);
         }
         for open in &mut self.open_projects {
             results.extend(
                 open.autosave
                     .poll(&open.project, &open.view, &self.reg, now),
             );
+            open.autosave.take_given(&mut open.project);
         }
         self.keep_cards();
         self.receive_attachments();
@@ -483,6 +502,7 @@ impl App {
             a.check_drafts();
             let flushed = a.flush_within(patience, &self.project, &self.project_view, &self.reg);
             a.compare_stored();
+            a.take_given(&mut self.project);
             flushed
         });
         for open in &mut self.open_projects {
@@ -491,6 +511,7 @@ impl App {
                 open.autosave
                     .flush_within(patience, &open.project, &open.view, &self.reg);
             open.autosave.compare_stored();
+            open.autosave.take_given(&mut open.project);
             if result.is_ok() {
                 result = flushed;
             }
@@ -715,6 +736,8 @@ impl App {
             }
         };
         autosave.rebase(stored, upgraded);
+        // The other window listed what the user gave the project there before it saved the log.
+        storage::beside::join_given(path, project);
         self.show_joined(path, &gone);
         Ok(None)
     }
@@ -971,7 +994,8 @@ impl App {
                 );
                 // What waited beside the log shows once it is replayed, like what arrives later.
                 project.defer_arrivals(true);
-                storage::beside::read(path, &mut project, &self.reg);
+                let root = storage::layout::projects_root();
+                storage::beside::read(&root, path, &mut project, &self.reg);
                 let open = project
                     .open_branch_of_user(&self.reg)
                     .expect("modules of a loaded project are registered");
@@ -1393,17 +1417,24 @@ impl App {
             iced::Task::perform(
                 async move {
                     let mut read = Vec::new();
-                    let mut missing = 0;
-                    for id in contents.missing {
+                    let mut left_out = LeftOut {
+                        missing: 0,
+                        foreign: contents.foreign,
+                    };
+                    for (id, given) in contents.missing {
                         let blob = storage::layout::read_attachment(&root, id).await;
                         match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
                             Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
-                                read.push((id, bytes));
+                                if given {
+                                    read.push((id, bytes));
+                                } else {
+                                    left_out.foreign += 1;
+                                }
                             }
-                            Ok(_) => missing += 1,
+                            Ok(_) => left_out.missing += 1,
                             Err(e) => {
                                 log::error!("reading the attachment {id} failed: {e}");
-                                missing += 1;
+                                left_out.missing += 1;
                             }
                         }
                     }
@@ -1412,9 +1443,9 @@ impl App {
                         &contents.project_file,
                         attachments.chain(read.iter().map(|(id, bytes)| (*id, &bytes[..]))),
                     );
-                    (archived.map_err(|e| e.to_string()), missing)
+                    (archived.map_err(|e| e.to_string()), left_out)
                 },
-                move |(archived, missing)| Message::ProjectArchived(file_name, archived, missing),
+                move |(archived, left)| Message::ProjectArchived(file_name, archived, left),
             )
         }
     }
@@ -1428,9 +1459,11 @@ impl App {
             &contents.project_file,
             contents.loaded.iter().map(|(id, a)| (*id, &a[..])),
         );
-        let Some(bytes) =
-            self.finish_export(archived.map_err(|e| e.to_string()), contents.missing.len())
-        else {
+        let left_out = LeftOut {
+            missing: contents.missing.len(),
+            foreign: contents.foreign,
+        };
+        let Some(bytes) = self.finish_export(archived.map_err(|e| e.to_string()), left_out) else {
             return;
         };
         if let Err(e) = std::fs::write(target, bytes) {
@@ -1492,13 +1525,16 @@ impl App {
             }
         };
         let (project, _) = self.project_of(path)?;
+        let (loaded, foreign): (Vec<_>, Vec<_>) = project
+            .attachments()
+            .map(|(id, a)| (id, a.clone()))
+            .partition(|(id, _)| project.is_given(*id));
+        let missing = project.missing_attachments().into_iter();
         Some(ExportContents {
             project_file,
-            loaded: project
-                .attachments()
-                .map(|(id, a)| (id, a.clone()))
-                .collect(),
-            missing: project.missing_attachments(),
+            loaded,
+            missing: missing.map(|id| (id, project.is_given(id))).collect(),
+            foreign: foreign.len(),
         })
     }
 
@@ -1506,12 +1542,22 @@ impl App {
     pub(crate) fn finish_export(
         &mut self,
         archived: Result<Vec<u8>, String>,
-        missing: usize,
+        left_out: LeftOut,
     ) -> Option<Vec<u8>> {
         match archived {
             Ok(bytes) => {
-                if missing > 0 {
-                    self.report_file_error(words::projects_export_incomplete(missing));
+                let LeftOut { missing, foreign } = left_out;
+                let notice = match (missing, foreign) {
+                    (0, 0) => None,
+                    (_, 0) => Some(words::projects_export_incomplete(missing)),
+                    (0, _) => Some(words::projects_export_foreign(foreign)),
+                    _ => Some(words::projects_export_incomplete_foreign(
+                        words::projects_export_incomplete(missing),
+                        foreign,
+                    )),
+                };
+                if let Some(notice) = notice {
+                    self.report_file_error(notice);
                 }
                 Some(bytes)
             }
