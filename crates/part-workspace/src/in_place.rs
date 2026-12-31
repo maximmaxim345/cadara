@@ -202,6 +202,15 @@ impl PartWorkspace {
         cx: &ViewCx<'_>,
         errors: &[StepError],
     ) -> Vec<icara::StatusLine<'static, Message>> {
+        let placements = Self::placements(cx).unwrap_or_default();
+        let others = placements.iter().filter(|placement| !placement.edited);
+        // Only values of their own let a placement fail where the part does not.
+        if others
+            .clone()
+            .all(|placement| placement.overrides.is_empty())
+        {
+            return Vec::new();
+        }
         // A step the part's own values fail at says so on its own.
         let Some(own) = self.cache.drafted_ready(cx.view, cx.data) else {
             return Vec::new();
@@ -211,8 +220,6 @@ impl PartWorkspace {
             known.any(|error| error.step == step)
         };
         let runs = self.placed_runs(cx);
-        let placements = Self::placements(cx).unwrap_or_default();
-        let others = placements.iter().filter(|placement| !placement.edited);
         let mut lines: Vec<_> = others
             .filter_map(|placement| {
                 let id = model_cache::override_id(cx.view, cx.data, &placement.overrides)?;

@@ -73,6 +73,12 @@ impl Lamp {
 
     /// Edits the Plinth in the lamp.
     fn enter(&mut self) {
+        self.ask_for_the_plinth();
+        self.shell.settle();
+        assert_eq!(self.shell.tab_data(), Some(self.plinth.1));
+    }
+
+    fn ask_for_the_plinth(&mut self) {
         let at = |within, id| {
             let placed = instances(&self.shell, within);
             placed
@@ -84,10 +90,8 @@ impl Lamp {
             at(self.lamp, self.pedestal.0),
             at(self.pedestal.1, self.plinth.0),
         );
-        let shell = &mut self.shell;
-        shell.workspace_msg(&format!("partinplace:{pedestal}/{plinth}"));
-        shell.settle();
-        assert_eq!(shell.tab_data(), Some(self.plinth.1));
+        let message = format!("partinplace:{pedestal}/{plinth}");
+        self.shell.workspace_msg(&message);
     }
 
     /// Where the Plinth lies in the lamp by the placements stored.
@@ -278,4 +282,19 @@ fn a_click_beside_the_plinth_names_the_part_and_not_the_pedestal_around_both() {
     }
     assert!(names.contains("Collar"), "{names:?}");
     assert!(!names.contains("Pedestal"), "{names:?}");
+}
+
+#[test]
+fn an_open_step_asks_for_the_lamp_alone_while_no_placement_has_values_of_its_own() {
+    let _serial = serial();
+    let mut lamp = Lamp::new();
+    lamp.shell.hold_first_builds();
+    lamp.ask_for_the_plinth();
+    lamp.shell.land_builds();
+    for message in ["add:extrude", "value:30"] {
+        lamp.shell.driver_msg(message);
+        lamp.shell.draw();
+        // The Plinth with its own values would be a second one the window waits for.
+        assert_eq!(lamp.shell.builds_held(), 1, "{message}");
+    }
 }
