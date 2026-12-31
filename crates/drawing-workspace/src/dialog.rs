@@ -471,7 +471,8 @@ impl DrawingWorkspace {
         self.write(cx);
     }
 
-    /// Writes what the dialog chose and closes it.
+    /// Writes what the dialog chose and closes it, which stays open when the project takes no
+    /// change now.
     pub(crate) fn write(&mut self, cx: &mut Cx<'_>) {
         let read = cx.read();
         if !self.can_accept(&read) {
@@ -484,8 +485,9 @@ impl DrawingWorkspace {
         let Some(dialog) = self.dialog.take() else {
             return;
         };
-        if !writes.is_empty() {
-            self.commit(cx, writes);
+        if !writes.is_empty() && !self.commit(cx, writes) {
+            self.dialog = Some(dialog);
+            return;
         }
         self.sheet = dialog.new_sheet().or(self.sheet);
         match &dialog {
