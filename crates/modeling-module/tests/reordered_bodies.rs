@@ -9,6 +9,7 @@ use modeling_module::persistent_data::{
     SetBodyMaterial,
 };
 use modeling_module::session_data::SessionData;
+use modeling_module::tool::{bodies, Writes};
 use module::DataSection;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -158,6 +159,43 @@ fn a_mirror_copy_keeps_its_flat_pattern_when_a_chamfer_of_its_source_moves_up() 
         pattern: None,
     });
     assert_eq!(pd.flat_pattern_in(&built, &now), None);
+}
+
+#[test]
+fn a_body_changed_again_under_its_new_id_keeps_one_entry() {
+    let (mut pd, first) = chamfer_after_mirror();
+    let pattern = |k: f64| FlatPattern {
+        base: None,
+        bend: BendAllowance::KFactor(KFactor::new(k).unwrap()),
+    };
+    let one = |writes: Writes| match &writes.into_persistent()[..] {
+        [change] => change.clone(),
+        other => panic!("one change: {other:?}"),
+    };
+    let built = pd.build();
+    let named = one(bodies::rename(&pd, Some(&built), &first, "Copy"));
+    let flat = one(bodies::lay_flat(&pd, &built, &first, &pattern(0.33)));
+    pd.apply(named);
+    pd.apply(flat);
+    move_chamfer_above_mirror(&mut pd);
+
+    let built = pd.build();
+    let now = body_at(&built, -4.0);
+    assert_ne!(now, first, "the reorder changes the id");
+    assert_eq!(
+        one(bodies::rename(&pd, Some(&built), &now, "Left")),
+        ModelingTransaction::RenameBody(RenameBody {
+            id: first.clone(),
+            new_name: "Left".into(),
+        })
+    );
+    assert_eq!(
+        one(bodies::lay_flat(&pd, &built, &now, &pattern(0.5))),
+        ModelingTransaction::SetFlatPattern {
+            body: first,
+            pattern: Some(Box::new(pattern(0.5))),
+        }
+    );
 }
 
 #[test]

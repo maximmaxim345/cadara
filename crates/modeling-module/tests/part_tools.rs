@@ -2,14 +2,15 @@
 
 use modeling_module::expression::{Expression, Parameter, Units};
 use modeling_module::number::{Input, Number};
-use modeling_module::operation::{hole::Hole, ModelingOperation};
+use modeling_module::operation::sketch::{Plane, Sketch, SketchChange, SketchPlane};
+use modeling_module::operation::{hole::Hole, ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::{
     Create, Delete, ModelingTransaction as T, PersistentData, Reorder,
 };
 use modeling_module::session_data::{Rollback, SessionChange, SessionData};
 use modeling_module::tool::folders::{self, MoveRefusal, RowMove};
 use modeling_module::tool::parameters::{NameRefusal, ParameterTool, Stays};
-use modeling_module::tool::{self, expressions, steps, Writes};
+use modeling_module::tool::{self, expressions, steps, StepTool, Writes};
 use module::tool::Write;
 use module::DataSection;
 use uuid::Uuid;
@@ -84,6 +85,31 @@ fn joins(name: char, before: Option<char>, folder: char) -> T {
         before: before.map(id),
         folder: Some(id(folder)),
     })
+}
+
+#[test]
+fn a_drafted_sketch_moves_to_another_plane_as_an_undo_step_of_its_own() {
+    let data = part(&[]);
+    let sketch = ModelingOperation::Sketch(Sketch::default());
+    let draft = StepTool::new_draft(id('s'), "Sketch 1".into(), sketch, None, None);
+    let mut session = SessionData::default();
+    for change in split(StepTool::open(draft)).1 {
+        session.apply(change);
+    }
+    let tool = StepTool::new(&data, &session);
+    let plane = SketchPlane::World(Plane::YZ);
+    let placed = SessionChange::EditDraft(T::Edit {
+        step_id: id('s'),
+        change: ModelingChange::Sketch(SketchChange::SetBase(plane.clone())),
+    });
+    assert_eq!(
+        split(tool.place_sketch(plane.clone(), true)),
+        (vec![], vec![SessionChange::CheckpointDraft, placed.clone()])
+    );
+    assert_eq!(
+        split(tool.place_sketch(plane, false)),
+        (vec![], vec![placed])
+    );
 }
 
 #[test]
