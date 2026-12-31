@@ -87,6 +87,8 @@ impl Nearby {
             listen: SocketAddr::from((everywhere, 0)),
             stun: None,
             behind_proxy: false,
+            // The web app reaches no listener without TLS, and other pages have no business here.
+            refuse_pages: true,
             limits: Limits {
                 // Anybody on the network may use them up, and an app started from the Finder of
                 // macOS has 256 file handles for everything.

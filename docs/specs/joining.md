@@ -30,7 +30,8 @@ between two devices on one network.
 The desktop app looks for others and can be called only while a session of
 it runs or while someone joins. The system may ask whether Hinagata may use
 the local network or accept connections. After a no, the service still
-works.
+works. The desktop app of a host refuses web pages that call it, also one open
+in a browser on the same machine.
 
 | When | What it says |
 |---|---|
