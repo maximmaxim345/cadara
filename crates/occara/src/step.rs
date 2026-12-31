@@ -40,6 +40,11 @@ pub enum StepReadError {
     Kernel(#[from] KernelError),
     #[error("Reading the file was stopped.")]
     Stopped,
+    #[error("Reading the file took more memory than there is.")]
+    NoMemory,
+    /// The kernel crashes on such shapes in many places.
+    #[error("The file places shapes at points that are no numbers.")]
+    NotFinite,
 }
 
 /// The products of a STEP file and where it places them.
@@ -204,6 +209,11 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
     let tree = ffi::StepTree_read(bytes, &watch.0, as_kernel).map_err(|e| {
         if watch.stopped() {
             StepReadError::Stopped
+        } else if ["std::bad_alloc", "Standard_OutOfMemory"]
+            .iter()
+            .any(|error| e.what().starts_with(error))
+        {
+            StepReadError::NoMemory
         } else {
             KernelError::from(e).into()
         }
@@ -246,7 +256,7 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             color: logged(ffi::StepModel_color(&model, index)).and_then(|color| srgb(&color)),
         })
         .collect();
-    Ok(StepTree {
+    let tree = StepTree {
         products,
         roots: occurrences(&tree, count).map_err(KernelError::from)?,
         flat: StepModel {
@@ -259,7 +269,27 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             .filter_map(|file| file.rsplit(['/', '\\']).next())
             .map(str::to_owned)
             .collect(),
-    })
+    };
+    if is_finite(&tree) {
+        Ok(tree)
+    } else {
+        Err(StepReadError::NotFinite)
+    }
+}
+
+/// Whether every shape and placement lies at points that are numbers.
+fn is_finite(tree: &StepTree) -> bool {
+    let placed = |occurrences: &[Occurrence]| {
+        occurrences.iter().all(|occurrence| {
+            let numbers = occurrence.location.iter().flatten();
+            numbers.chain([&occurrence.scale]).all(|n| n.is_finite())
+        })
+    };
+    placed(&tree.roots)
+        && tree.products.iter().all(|product| match &product.content {
+            TreeContent::Part { solids, .. } => solids.iter().all(|solid| solid.shape.is_finite()),
+            TreeContent::Assembly(occurrences) => placed(occurrences),
+        })
 }
 
 /// What the product at `parent` places, or the file for the number of products.

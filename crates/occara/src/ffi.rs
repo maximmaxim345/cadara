@@ -816,6 +816,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Shape_is_valid(shape: &Shape) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Shape_is_finite(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
         fn Shape_classify_points(
             shape: &Shape,
             points: &[f64],
