@@ -574,7 +574,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         let save = (!runs && busy.is_none()).then_some(save);
         let said = progress.or_else(|| self.failed.clone()).or(busy);
         let choose = move |choices| (!runs).then(|| send(DialogMessage::Choose(choices)));
-        let lacking = if outline.is_some() { &[] } else { lacking };
         let mut body = self
             .first_rows(None, (parts, lacking, rolled_back), runs, send)
             .push(icara::menu_row(

@@ -634,6 +634,7 @@ they are made of, with a number for each that stands at the part in the view too
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
   size when they differ) and
   above that, as warnings, what to know first: a failed step in what a view shows,
+  damaged parts of an imported file in it (`export.md`),
   dimensions that lost what they measured ("1 dimension lost what it measured, so
   the file has no number there.") or may measure something else, own texts with a
   digit in place of the number ("1 dimension has a typed number, which does not follow

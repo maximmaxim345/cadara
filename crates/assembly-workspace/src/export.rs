@@ -11,8 +11,8 @@ use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::export::{
-    DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline, OutlineError, Output,
-    Picked, Solids,
+    left_out_of_imports, DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline,
+    OutlineError, Output, Picked, Solids, SHOWN_GAPS,
 };
 
 /// The open Export dialog over the assembly's instances.
@@ -34,9 +34,6 @@ pub enum ExportMessage {
     SaveTo(Format, std::path::PathBuf),
     Close,
 }
-
-/// The most lines about failing parts the dialog shows, so it stays on a phone's screen.
-const SHOWN_GAPS: usize = 3;
 
 impl AssemblyWorkspace {
     #[cfg_attr(not(debug_driver), allow(clippy::needless_pass_by_value))]
@@ -417,13 +414,29 @@ impl AssemblyWorkspace {
             let place = listed.iter().position(|part| part.id == id);
             place.map_or_else(|| !hidden.contains(&id), |place| checks[place])
         };
+        let outlines = dialog.choices.format == Format::Dxf && !dialog.writes_view(&listed);
+        // The outline of a face lacks only what the steps of its own part did to it.
+        let of_face = match dialog.picked() {
+            Ok(Picked::Face(face)) if outlines => Some(face.name.step),
+            _ => None,
+        };
+        let built = self.built(cx);
         let mut lines: Vec<String> = Vec::new();
         for instance in Self::assembly(cx).instances() {
-            if !checked(instance.id) {
+            let written = if outlines {
+                of_face == Some(instance.id)
+            } else {
+                checked(instance.id)
+            };
+            if !written {
                 continue;
             }
             let failing = self.failure_gaps(cx, instance);
-            for line in failing {
+            let placed = built.iter().flat_map(|built| &built.model.occurrences);
+            let left_out = placed
+                .filter(|placed| placed.id == instance.id && !outlines)
+                .flat_map(|placed| left_out_of_imports(&placed.source, |_| true));
+            for line in failing.into_iter().chain(left_out) {
                 if !lines.contains(&line) {
                     lines.push(line);
                 }

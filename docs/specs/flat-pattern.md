@@ -40,6 +40,9 @@ face, but 0.15748 in here."):
 | A rib or boss that reaches the edge of the sheet, a tab that touches one with another radius or bent the other way | "This stands on the sheet at its rim, so where the sheet ends is unclear." |
 | A rim rounded on both sides | "This rim is rounded on both sides. Suppress this rounding first." |
 
+A step of the part that fails is named first, as in the Export dialog
+(`export.md`), since the sheet lacks what it does.
+
 A warning says what to look at before the sheet is cut. The dialog still
 writes the file, and the places of every warning are marked in the view:
 

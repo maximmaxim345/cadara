@@ -358,6 +358,15 @@ impl DrawingWorkspace {
                 warnings.push(gone_text(drawing, view.id));
             }
             warnings.extend(failure.map(|failure| why(Trouble::Part(failure))));
+            if let Some((model, looking)) = self.lines.looking(&subject, Scale::FULL) {
+                let holds = |part| !looking.left_out.contains(&part);
+                for line in workspace_kit::export::left_out_of_imports(&model, holds) {
+                    // Views of the same part say it once.
+                    if !warnings.contains(&line) {
+                        warnings.push(line);
+                    }
+                }
+            }
             views.push((view, shown.ok_or(ExportError::Working)?));
         }
         let mut written = Written::default();

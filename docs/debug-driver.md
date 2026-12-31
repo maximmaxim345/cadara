@@ -1691,7 +1691,8 @@ exportpart:<n>` adds or removes the n-th part, counted from 0 as the Parts
 panel lists them, `msg exportparts:<all|none>` picks every part, hidden
 ones too, or none, and `msg exportfiles:<one|each>` picks `One file` or
 `One per part`. A click in the view or `msg part:<n>` adds or removes a
-part as well.
+part as well. While the dialog is open `dump` logs what the file will lack of a
+Part, too (`debug dump export gap: ...`).
 With one file per part `msg export:<format>:<path>` takes the folder to
 write into. When that has files of these names the dialog asks, and
 `msg exportreplace` presses its `Replace`.

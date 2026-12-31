@@ -4,6 +4,7 @@ mod dialog;
 mod drawing;
 pub mod files;
 mod job;
+mod left_out;
 mod objects;
 mod outline;
 mod picture;
@@ -22,6 +23,7 @@ pub use job::{running, Job, Making, Progress};
 pub use job::{unfinished, Unfinished};
 #[cfg(target_arch = "wasm32")]
 pub use job::{Away, AWAY};
+pub use left_out::{failed_steps, first_gaps, left_out_of_imports, SHOWN_GAPS};
 pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Picked};
 pub use print::{laying, PrintMessage, Solids};
 pub use view_lines::Direction;
