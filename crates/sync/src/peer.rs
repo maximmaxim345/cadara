@@ -1,6 +1,8 @@
 //! One peer of a project and its connections to others.
 
-use crate::files::{Ask, Fetching, Source, Taken, MAX_ASKED, MAX_FILE, MAX_FILES, MAX_HELD};
+use crate::files::{
+    Ask, Fetching, Source, Taken, MAX_ASKED, MAX_FILE, MAX_FILES, MAX_HELD, MAX_TAKEN, SMALLEST,
+};
 use crate::frame::{split, Joined, ROOM};
 use crate::keys::Keys;
 use crate::link::{Link, LinkId, Other, WINDOW};
@@ -207,8 +209,18 @@ impl Peer {
     /// Makes this peer the host of its project, who judges what the guests of `admission` write,
     /// before it shares the project with anybody.
     /// The caller stores [`Peer::admission`] whenever it changed.
+    ///
+    /// It takes 2 GiB of files from all guests together, in a browser 1 GiB, and refuses an entry
+    /// that adds more ([`Peer::take_files_up_to`]).
     pub fn host(&mut self, admission: Admission) {
         self.admission = Some(admission);
+        self.files.most = Some(MAX_TAKEN);
+    }
+
+    /// Has this host take `bytes` of files from its guests in all, also those of the project they
+    /// added before. Each file counts 4 KiB at least.
+    pub const fn take_files_up_to(&mut self, bytes: u64) {
+        self.files.most = Some(bytes);
     }
 
     #[must_use]
@@ -456,6 +468,12 @@ impl Peer {
     fn catch_up(&mut self, link: &Link, local: &Local) {
         self.count_as_own(local.project.user());
         let ended = self.ended.as_ref().map(|(_, told)| told);
+        let guests: HashSet<UserId> = match &self.admission {
+            Some(admission) if self.index.len() < local.project.log_len() => {
+                admission.participants().map(|(_, who)| who.user).collect()
+            }
+            _ => HashSet::new(),
+        };
         let log = local.project.log();
         for (at, entry) in log.iter().enumerate().skip(self.index.len()) {
             self.index.insert(entry.key(), at);
@@ -475,6 +493,10 @@ impl Peer {
                 }
                 if self.files.named.insert(id) {
                     self.files.missing.insert(id, false);
+                    if writer.is_some_and(|user| guests.contains(user)) {
+                        self.files.of_guests.insert(id);
+                        self.files.taken += SMALLEST;
+                    }
                 }
             }
         }
@@ -660,12 +682,18 @@ impl Peer {
             let (access, removed) = (grant.access, grant.removed);
             events.push(Event::Granted { access, removed });
         }
+        let mut taken = 0;
         for (file, bytes, stored) in self.files.unstored() {
             match local.files.write(file, bytes) {
-                Ok(()) => *stored = true,
+                Ok(()) => {
+                    *stored = true;
+                    taken += bytes.len() as u64;
+                }
                 Err(error) => events.push(Event::FileNotStored(file, error)),
             }
         }
+        // Also those of entries the project never gets, which stay on some devices.
+        self.files.taken += taken;
         loop {
             link.judged.received();
             let ready = self.ready_entries(id, link, local)?;
@@ -819,32 +847,38 @@ impl Peer {
                     break;
                 }
             }
+            let new = files.iter().copied();
+            let new = new.filter(|file| foreign(&self.files, *file) && !self.files.is_given(*file));
+            let new: Vec<AttachmentId> = new.collect();
+            if link.is_guest() && self.files.is_too_much(&new, id) {
+                for file in new {
+                    if self.files.stop(file, id) {
+                        link.want.retain(|want| want.id != file);
+                        link.enough.push(file);
+                    }
+                }
+                refuse_front(link, key)?;
+                continue;
+            }
             if waits {
                 if self.files.never_fit(&files, id) {
                     return Err(LinkError::Broken("the files of a change are too large"));
                 }
                 break;
             }
-            let lacking = files.iter().copied();
-            let lacking = lacking.filter(|file| foreign(&self.files, *file));
-            let lacking = lacking.filter(|file| !self.files.is_given(*file));
-            let lacking: Vec<AttachmentId> = lacking.collect();
-            let new = lacking.iter();
-            let new = new.filter(|file| !self.files.withheld.contains(file));
-            if self.files.withheld.len() + new.count() > MAX_WITHHELD {
+            // None of them comes any more.
+            let more = new.iter();
+            let more = more.filter(|file| !self.files.withheld.contains(file));
+            if self.files.withheld.len() + more.count() > MAX_WITHHELD {
                 if !link.is_guest() {
                     return Err(LinkError::Broken(
                         "it names too many files it does not have",
                     ));
                 }
-                link.judged.refuse(key);
-                refuse(link, key, Denial::Invalid)?;
-                if let Some((_, share)) = link.queue.pop_front() {
-                    link.queue_bytes -= share;
-                }
+                refuse_front(link, key)?;
                 continue;
             }
-            self.files.withheld.extend(lacking);
+            self.files.withheld.extend(new);
             if let Some((entry, share)) = link.queue.pop_front() {
                 link.queue_bytes -= share;
                 ready.push(entry);
@@ -878,26 +912,37 @@ impl Peer {
                 continue;
             };
             let withheld = self.files.withheld.contains(&file);
-            if !withheld && local.project.attachment(file).is_some() {
+            if let Some(here) = local.project.attachment(file).filter(|_| !withheld) {
                 self.files.missing.remove(&file);
+                self.count_taken(file, here.len());
                 continue;
             }
             let looked = withheld || looked && !self.files.found.contains(&file);
-            let read = match self.files.give(file) {
+            let given = self.files.give(file);
+            let came = given.is_some();
+            let read = match given {
                 Some(bytes) => FileRead::Bytes(bytes),
                 None if looked => FileRead::Missing,
                 None => local.files.read(file),
             };
             match read {
-                FileRead::Bytes(bytes) => match local.project.insert_attachment(file, bytes) {
-                    Ok(()) => {
-                        self.files.missing.remove(&file);
-                        continue;
+                FileRead::Bytes(bytes) => {
+                    let length = bytes.len();
+                    match local.project.insert_attachment(file, bytes) {
+                        Ok(()) => {
+                            self.files.missing.remove(&file);
+                            // What came was counted as it was stored.
+                            if !came {
+                                self.count_taken(file, length);
+                            }
+                            continue;
+                        }
+                        Err(
+                            InsertAttachmentError::HashMismatch
+                            | InsertAttachmentError::Unreferenced,
+                        ) => {}
                     }
-                    Err(
-                        InsertAttachmentError::HashMismatch | InsertAttachmentError::Unreferenced,
-                    ) => {}
-                },
+                }
                 FileRead::Later => {
                     self.files.missing.insert(file, false);
                     continue;
@@ -908,6 +953,13 @@ impl Peer {
             if !full && link.opening.done() && !link.lacks.contains(&file) {
                 full = !self.ask(file, id, link);
             }
+        }
+    }
+
+    /// Counts a file guests added that was on this device when the peer began.
+    fn count_taken(&mut self, file: AttachmentId, length: usize) {
+        if self.files.of_guests.contains(&file) {
+            self.files.taken += length as u64;
         }
     }
 
@@ -1541,6 +1593,15 @@ fn refuse(link: &mut Link, key: LogKey, denial: Denial) -> Result<(), LinkError>
         ));
     }
     Ok(())
+}
+
+/// Refuses the entry at `key`, the first in the queue of the guest on `link`, for the files it adds.
+fn refuse_front(link: &mut Link, key: LogKey) -> Result<(), LinkError> {
+    link.judged.refuse(key);
+    if let Some((_, share)) = link.queue.pop_front() {
+        link.queue_bytes -= share;
+    }
+    refuse(link, key, Denial::Invalid)
 }
 
 /// Tells the other peer that this one can't give `file`. Past the bound it won't hear of the

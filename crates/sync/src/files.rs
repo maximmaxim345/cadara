@@ -17,6 +17,17 @@ pub const MAX_FILE: u64 = 1 << 30;
 pub const MAX_HELD: u64 = 1 << 30;
 pub const MAX_FILES: usize = 4096;
 
+/// The most bytes of files a host takes from all its guests together, since the project keeps them
+/// in memory. A browser has 4 GiB for everything.
+pub const MAX_TAKEN: u64 = if cfg!(target_arch = "wasm32") {
+    1 << 30
+} else {
+    2 << 30
+};
+
+/// What a file counts towards [`MAX_TAKEN`] at least, also one that is only named.
+pub const SMALLEST: u64 = 4096;
+
 /// The most files asked of one peer at once.
 pub const MAX_ASKED: usize = 64;
 
@@ -114,6 +125,12 @@ pub struct Fetching {
     /// same hash is on this device, of another project, is nobody else's business: it is asked
     /// for like any other, and not given out until its bytes came over a connection.
     pub withheld: BTreeSet<AttachmentId>,
+    /// The bytes a host takes from its guests in all, `None` where nobody is a guest.
+    pub most: Option<u64>,
+    /// How many of them it took: every file they named, and the bytes of those that came.
+    pub taken: u64,
+    /// The files that guests named first.
+    pub of_guests: BTreeSet<AttachmentId>,
     arriving: BTreeMap<AttachmentId, Arriving>,
     here: BTreeMap<AttachmentId, Here>,
     tried: BTreeMap<AttachmentId, Tried>,
@@ -146,8 +163,8 @@ pub enum Taken {
     Restart,
     /// The peer sent bytes that are not of the file.
     Wrong,
-    /// The file is more than is held of one peer beside its others. What came is dropped, and the
-    /// file is asked for again once there is room.
+    /// The file is more than is held of one peer beside its others, or than the host takes from its
+    /// guests. What came is dropped, and the file is asked for again once there is room.
     NoRoom,
 }
 
@@ -246,9 +263,14 @@ impl Fetching {
             return Ask::Full;
         }
         let newest = self.newest;
+        let full = self
+            .tried
+            .get(&id)
+            .and_then(|tried| tried.links.get(&source.link));
+        let full = full.is_some_and(|turn| self.passes(self.coming() + turn.total));
         if let Some(tried) = self.tried.get_mut(&id) {
             let turn = tried.turn(source.link);
-            if bytes > 0 && bytes + turn.total > MAX_HELD {
+            if bytes > 0 && bytes + turn.total > MAX_HELD || turn.total > 0 && full {
                 return Ask::Waits;
             }
             if turn.vain {
@@ -341,19 +363,57 @@ impl Fetching {
         sizes.fold((0, 0), |(n, sum), size| (n + 1, sum + size))
     }
 
+    /// The length of the file `id` as far as `link` told it.
+    fn told(&self, id: AttachmentId, link: LinkId) -> u64 {
+        if let Some(file) = self.here.get(&id) {
+            return file.bytes.len() as u64;
+        }
+        let of_it = self.arriving.get(&id);
+        let of_it = of_it.filter(|file| file.from == Some(link));
+        let turn = self.tried.get(&id);
+        let turn = turn.and_then(|tried| tried.links.get(&link));
+        let total = of_it.and_then(|file| file.total);
+        total.or_else(|| turn.map(|turn| turn.total)).unwrap_or(0)
+    }
+
     /// Whether what `link` told of the lengths of `files`, which one entry adds, is more than can
     /// be held of it.
     pub fn never_fit(&self, files: &BTreeSet<AttachmentId>, link: LinkId) -> bool {
-        let told = |id: &AttachmentId| {
-            if let Some(file) = self.here.get(id) {
-                return file.bytes.len() as u64;
-            }
-            let of_it = self.arriving.get(id).filter(|file| file.from == Some(link));
-            let turn = self.tried.get(id).and_then(|tried| tried.links.get(&link));
-            let total = of_it.and_then(|file| file.total);
-            total.or_else(|| turn.map(|turn| turn.total)).unwrap_or(0)
-        };
-        files.iter().map(told).sum::<u64>() > MAX_HELD
+        let told = files.iter().map(|id| self.told(*id, link));
+        told.sum::<u64>() > MAX_HELD
+    }
+
+    /// Whether `files`, new ones an entry of the guest on `link` adds that are not stored yet, are
+    /// more than this host still takes, as far as their lengths are told.
+    pub fn is_too_much(&self, files: &[AttachmentId], link: LinkId) -> bool {
+        let told = files.iter().map(|id| self.told(*id, link).max(SMALLEST));
+        let told: u64 = told.sum();
+        told > 0 && self.passes(told)
+    }
+
+    /// Whether `bytes` more from guests are too many.
+    fn passes(&self, bytes: u64) -> bool {
+        let most = self.most.unwrap_or(u64::MAX);
+        self.taken.saturating_add(bytes) > most
+    }
+
+    /// The bytes of the files on their way over all connections, as far as their lengths are told,
+    /// and of those not stored yet. None of them counts as taken so far.
+    fn coming(&self) -> u64 {
+        let asked = self.arriving.values().filter(|file| file.from.is_some());
+        let told = asked.filter_map(|file| file.total);
+        let here = self.here.values().filter(|file| !file.stored);
+        told.chain(here.map(|file| file.bytes.len() as u64)).sum()
+    }
+
+    /// Stops fetching `id` from `link`. Returns whether it was on its way.
+    pub fn stop(&mut self, id: AttachmentId, link: LinkId) -> bool {
+        let file = self.arriving.get(&id);
+        let asked = file.is_some_and(|file| file.from == Some(link));
+        if asked {
+            self.arriving.remove(&id);
+        }
+        asked
     }
 
     pub fn take(&mut self, piece: &Piece, link: LinkId, now: u64) -> Taken {
@@ -387,7 +447,7 @@ impl Fetching {
         *on_time = now.min(*on_time + piece.bytes.len() as u64 / PACE);
         if !told || resumed {
             let (files, bytes) = self.held(Some(link));
-            if files > MAX_FILES || bytes > MAX_HELD {
+            if files > MAX_FILES || bytes > MAX_HELD || self.passes(self.coming()) {
                 self.arriving.remove(&piece.id);
                 let tried = self.tried(piece.id);
                 tried.turn(link).total = piece.total;

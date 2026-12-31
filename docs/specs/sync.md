@@ -237,11 +237,18 @@ others may send:
 | Files asked for in vain that a peer is told of once they are here | 16,384, for more it asks again when it connects |
 | Files held that are not in the project yet, with those on their way at the length told | 4,096 and 1 GiB |
 | Files and bytes of all lost peers together that are not in the project yet | 4,096 and 1 GiB |
+| Files a host takes from all its guests together, each counted as 4 KiB at least | 2 GiB, in a browser 1 GiB |
 | Files named by others that nobody gave | 4,096 |
 | Files it is known of who was asked for them in vain, of all peers together | 4,096 |
 | Unsaved values | 1,024 and 16 MiB of JSON, of a guest at its host 64 and 4 MiB |
 | Entries of a guest its host refuses | 262,144 |
 | Entries waiting aside | 16 MiB (`saved-format.md` section 14.16) |
+
+The total for the files of guests counts those the people let in added to the
+project, also before a restart of the host, and all that came since. The files
+of the host don't count. An entry that would pass it is refused as soon as the
+lengths of its files are told, before they arrive, and the work moves into its
+writer's offline copy (`sessions.md` section 6). Changes without files go on.
 
 An entry above 32 MiB, or one adding more than 4,096 files or 1 GiB of them,
 can't be shared: its sender ends the connection and names it, and so does a
@@ -490,3 +497,7 @@ With several peers in memory, natively and on the web
     its guest (`other_projects.rs`): the answers are the same as without the
     file, nothing is read for them, and nobody gets it, also after a restart.
     A file the guest does give is passed on.
+16. Two guests add more files than the host takes in all (`files_total.rs`):
+    it holds no more on its disk and in the project, also after a restart
+    and when the files come long after the entries that name them. The
+    connections go on, and so does the work without files.
