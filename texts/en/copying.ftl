@@ -43,6 +43,9 @@ copying-new-project = New project…
 # Notice below New project when no project matches the filter.
 copying-no-match = No project has this in its name.
 
+# Error above the Copy button when the chosen project could not be verified.
+copying-changed = Couldn't verify the project. Check the list and choose again.
+
 # Button of the dialog. It copies the document to the chosen project.
 copying-copy = Copy
 

@@ -425,3 +425,32 @@ fn an_editor_copies_into_a_session_and_takes_it_back_for_everybody() {
     joining.shell.command_key("z");
     joining.until("the undo", held(1));
 }
+
+#[test]
+fn replacing_the_chosen_folder_requires_a_new_choice() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    shell.msg("save");
+    shell.msg("copyto:0");
+    shell.msg("copydialog:project=Shop");
+    let mut other = shell.another_window();
+    other.msg(&format!("renameproject:{}", other.project_index("Shop")));
+    other.msg("draft:OldShop");
+    other.msg("submitdraft");
+    other.msg("newproject:Personal");
+    rename_project(&mut other, "Shop");
+    let log = |name| storage::layout::log_path(&shell.projects_dir().join(name));
+    let paths = [log("Shop"), log("OldShop")];
+    let before = paths.each_ref().map(|path| std::fs::read(path).unwrap());
+
+    shell.msg("copydialog:accept");
+    assert!(shell.copy_dialog().unwrap().contains("chosen \"\""));
+    assert!(shell.shows_text("Couldn't verify the project. Check the list and choose again."));
+    shell.msg("save");
+    assert_eq!(
+        paths.each_ref().map(|path| std::fs::read(path).unwrap()),
+        before
+    );
+    shell.msg("copydialog:project=OldShop");
+    shell.msg("copydialog:accept");
+    assert_eq!(shell.document_names(), ["Arm"]);
+}

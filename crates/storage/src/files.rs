@@ -323,6 +323,8 @@ pub type KeepDrafts = fn(
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug)]
 pub struct Autosave {
+    /// The folder opened, including across a rename, even when another import shares the log.
+    folder: Option<crate::fs::FolderId>,
     path: std::path::PathBuf,
     keep: KeepDrafts,
     /// Attachments already in the store, which the project file may reference.
@@ -430,6 +432,7 @@ impl Autosave {
         upgraded: bool,
     ) -> Self {
         Self {
+            folder: crate::fs::store().folder_id(&path).ok(),
             base: Some(crate::fs::Revision::of(stored)),
             backup_due: upgraded,
             backed_up: None,
@@ -491,6 +494,12 @@ impl Autosave {
     #[must_use]
     pub fn path(&self) -> &std::path::Path {
         &self.path
+    }
+
+    /// The folder opened, when the store could identify it.
+    #[must_use]
+    pub const fn folder(&self) -> Option<crate::fs::FolderId> {
+        self.folder
     }
 
     /// Whether these log bytes are the revision this window opened or last saved.
