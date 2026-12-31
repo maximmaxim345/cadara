@@ -38,7 +38,7 @@ Mark a task beyond the current editor with `future: true`. Reserve
    client case. Describe any narrower scope with `partial` and `limit`.
 3. Exercise it through the helper. `stdio` means the protocol case in
    `tests/stdio.rs`. Other case names refer to functions in
-   `tests/desktop_client.py` or `tests/pattern_client.py`. The Rust tests check every page, guide and
+   `tests/desktop_client.py`, `tests/assembly_client.py` or `tests/pattern_client.py`. The Rust tests check every page, guide and
    schema. Keep the full schema for each editor in its guide. The batch
    tools derive a compact summary from it so every discovery reply fits
    within 64 KiB.

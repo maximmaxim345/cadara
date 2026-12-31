@@ -262,6 +262,7 @@ fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
     assert!(
         case == "stdio"
             || [
+                include_str!("assembly_client.py"),
                 include_str!("desktop_client.py"),
                 include_str!("pattern_client.py")
             ]

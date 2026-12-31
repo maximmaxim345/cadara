@@ -22,6 +22,7 @@ from jsonschema import Draft202012Validator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from assembly_client import assembly_tools_workflow
 from pattern_client import pattern_workflow
 
 
@@ -193,9 +194,10 @@ async def edit_batch(call, doc):
 async def assembly_drawing(call):
     docs = (await call("documents"))["result"]["items"]
     plate, = [d["document"] for d in docs if d["kind"] == "Part"]
+    workshop, = [d["document"] for d in docs if d["name"] == "Workshop"]
     populated, empty = {}, {}
     for doc in docs:
-        if doc["kind"] in ("Assembly", "Drawing"):
+        if doc["kind"] in ("Assembly", "Drawing") and doc["document"] != workshop:
             rows = await call("inspect", document=doc["document"], section="items")
             group = populated if rows["result"]["items"] else empty
             group[doc["kind"]] = doc["document"]
@@ -229,7 +231,7 @@ async def assembly_drawing(call):
     assert any(r.get("source_document") == assembly for r in sheet)
     assert any("paper_mm" in r for r in sheet)
     print("assembly_drawing passed. Checked joint, placement pin and drawing source.")
-    return plate, assembly, drawing, empty
+    return plate, assembly, drawing, empty, workshop
 
 
 async def nested_workflow(call, source, empty):
@@ -1979,6 +1981,13 @@ async def exercise(tmp, app, extra_workflow=None):
     for block in ["msg view:iso\nmsg fit\nwait", "msg add:joint\nwait",
                   "click world 29 10 8", "click world 79 10 8", "msg accept\nwait",
                   "msg newdrawing\nwait", "msg newassembly\nwait", "msg newemptydrawing\nwait",
+                  # What only the designer makes: a joint on edges and a gear modeled in the Assembly.
+                  "msg newassembly\nwait", "msg docrename\nmsg docname:Workshop\nmsg doccommit",
+                  "msg insertsrc:0\nwait", "msg accept\nwait",
+                  "msg insertsrc:0\nwait", "msg value:x=100\nmsg value:y=20\nmsg accept\nwait",
+                  "msg view:iso\nmsg fit\nwait", "msg add:joint\nwait",
+                  "click world 0 -25 8", "click world 100 -5 8", "msg accept\nwait",
+                  "msg newpart\nwait", "msg add:gear\nwait", "msg accept\nwait", "msg backtohost\nwait",
                   "msg assistants", "msg assistants:on"]:
         await command(block)
 
@@ -2084,11 +2093,12 @@ async def exercise(tmp, app, extra_workflow=None):
             exercised.add(case.__name__)
             return value
 
-        plate, assembly, drawing, empty = await run_case(assembly_drawing)
+        plate, assembly, drawing, empty, workshop = await run_case(assembly_drawing)
         await run_case(literal_extrude, plate)
         await run_case(edit_batch, plate)
         box = await run_case(desktop_workflow)
         await run_case(assembly_workflow, plate, assembly, box)
+        await run_case(assembly_tools_workflow, plate, workshop)
         await run_case(drawing_workflow, drawing, plate)
         await run_case(nested_workflow, assembly, empty)
         await run_case(exact_geometry, box)
