@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 
 use iced::wgpu::{self, util::DeviceExt};
@@ -6,6 +6,8 @@ use project::{Attachment, AttachmentId};
 use std::sync::Arc;
 
 use super::Vertex;
+use crate::viewport::appearance::refine;
+use crate::viewport::outbox::UnreadImages;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
 pub use decode::decodable;
 use decode::{Decode, Levels};
@@ -52,8 +54,8 @@ pub(super) struct ImageRenderer {
     sampler: wgpu::Sampler,
     /// Matches the target's sRGB encoding, so texels reach the target unchanged.
     texture_format: wgpu::TextureFormat,
-    /// Texture of each image file seen, `None` for one that does not decode.
-    textures: HashMap<AttachmentId, Option<wgpu::BindGroup>>,
+    /// Texture of each image file seen, or why it does not decode.
+    textures: HashMap<AttachmentId, Result<wgpu::BindGroup, Arc<str>>>,
     /// The file that decodes, one at a time since a large photo takes much memory meanwhile.
     decoding: Option<(AttachmentId, Decode)>,
     quads: Option<wgpu::Buffer>,
@@ -163,7 +165,7 @@ impl ImageRenderer {
     }
 
     /// Uploads the texture that decoded and starts on the next image without one, `picked` among
-    /// them, drops those neither drawn nor `retained`.
+    /// them, drops those neither drawn nor `retained` and tells `unread` which don't decode.
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
@@ -171,6 +173,7 @@ impl ImageRenderer {
         data: &ImageDrawData,
         picked: Option<&Arc<Attachment>>,
         retained: &BTreeSet<AttachmentId>,
+        unread: &UnreadImages,
     ) {
         let used = |id: &AttachmentId| {
             retained.contains(id) || data.images.iter().any(|quad| quad.image == *id)
@@ -182,14 +185,18 @@ impl ImageRenderer {
                 let id = *id;
                 self.decoding = None;
                 let texture = match decoded {
-                    Ok(levels) => Some(self.upload(device, queue, &levels)),
+                    Ok(levels) => Ok(self.upload(device, queue, &levels)),
                     Err(e) => {
                         log::error!("a reference image does not decode: {e}");
-                        None
+                        Err(e.into())
                     }
                 };
                 self.textures.insert(id, texture);
             }
+        }
+        if unread.set(self.unread()) {
+            // The panels say so with the next frame.
+            refine();
         }
         if self.decoding.is_none() {
             let next = data
@@ -211,7 +218,7 @@ impl ImageRenderer {
         let mut outline: Vec<Vertex> = Vec::new();
         self.draws.clear();
         for quad in &data.images {
-            if matches!(self.textures.get(&quad.image), Some(Some(_))) {
+            if matches!(self.textures.get(&quad.image), Some(Ok(_))) {
                 let start = vertices.len();
                 vertices.extend(quad_vertices(quad));
                 #[allow(clippy::cast_possible_truncation, reason = "a few vertices per image")]
@@ -247,6 +254,14 @@ impl ImageRenderer {
                 outline_count,
             )
         });
+    }
+
+    /// Why the files that don't decode don't.
+    fn unread(&self) -> BTreeMap<AttachmentId, Arc<str>> {
+        let failed = |(id, texture): (&AttachmentId, &Result<_, Arc<str>>)| {
+            Some((*id, Arc::clone(texture.as_ref().err()?)))
+        };
+        self.textures.iter().filter_map(failed).collect()
     }
 
     /// The bind group of a texture holding `levels`.
@@ -320,7 +335,7 @@ impl ImageRenderer {
         render_pass.set_bind_group(0, camera, &[]);
         render_pass.set_vertex_buffer(0, quads.slice(..));
         for (image, range) in &self.draws {
-            if let Some(Some(texture)) = self.textures.get(image) {
+            if let Some(Ok(texture)) = self.textures.get(image) {
                 render_pass.set_bind_group(1, texture, &[]);
                 render_pass.draw(range.clone(), 0..1);
             }

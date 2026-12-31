@@ -146,35 +146,66 @@ fn a_finger_on_the_second_point_opens_the_system_keyboard() {
     assert!(keyboard.0.get().is_some(), "the keyboard opens");
 }
 
+/// A Part whose only step is an image of `pixels`, whose file is `image`.
+fn part_of_an_image(image: project::AttachmentId, pixels: [u32; 2]) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.change_part(ModelingTransaction::Create(Create {
+        id: uuid::Uuid::from_u128(1),
+        before: None,
+        name: "Scan".into(),
+        operation: ModelingOperation::ReferenceImage(ReferenceImage {
+            image,
+            pixels,
+            plane: SketchPlane::World(Plane::XY),
+            center: [0.0, 0.0],
+            rotation_deg: 0.0,
+            width: 100.0,
+            flipped: false,
+            opacity: 100.0,
+        }),
+        part_number: None,
+        joins_touching: false,
+        folder: None,
+    }));
+    part
+}
+
+/// Whether the row in the Design tree and the dialog of the only step warn with `text`.
+fn warns(part: &mut WorkspaceHarness, text: &str) -> [bool; 2] {
+    part.show_side_panels();
+    let row = part.ui_tips().iter().any(|tip| tip.starts_with(text));
+    part.msg("edit:0");
+    assert!(part.has_dialog());
+    let dialog = part.ui_texts().iter().any(|(t, _)| t.starts_with(text));
+    [row, dialog]
+}
+
 #[test]
-fn an_image_with_too_many_pixels_that_is_already_there_says_so_in_its_dialog() {
+fn an_image_with_too_many_pixels_that_is_already_there_says_so() {
     const WARNING: &str = "The image has 22000 x 22000 pixels, too many to show";
-    let warns = |pixels| {
-        let mut part = WorkspaceHarness::part();
-        part.change_part(ModelingTransaction::Create(Create {
-            id: uuid::Uuid::from_u128(1),
-            before: None,
-            name: "Scan".into(),
-            operation: ModelingOperation::ReferenceImage(ReferenceImage {
-                image: project::AttachmentId::of(&[]),
-                pixels,
-                plane: SketchPlane::World(Plane::XY),
-                center: [0.0, 0.0],
-                rotation_deg: 0.0,
-                width: 100.0,
-                flipped: false,
-                opacity: 100.0,
-            }),
-            part_number: None,
-            joins_touching: false,
-            folder: None,
-        }));
-        part.msg("edit:0");
-        assert!(part.has_dialog());
-        part.ui_texts()
-            .iter()
-            .any(|(text, _)| text.starts_with(WARNING))
-    };
-    assert!(warns([22_000, 22_000]));
-    assert!(!warns([10_000, 14_000]));
+    let image = project::AttachmentId::of(&[]);
+    let mut huge = part_of_an_image(image, [22_000, 22_000]);
+    assert_eq!(warns(&mut huge, WARNING), [true, true]);
+    let mut photo = part_of_an_image(image, [4000, 3000]);
+    assert_eq!(warns(&mut photo, "The image"), [false, false]);
+}
+
+#[test]
+fn an_image_that_does_not_decode_says_why() {
+    const WHY: &str = "Corrupt deflate stream";
+    let image = project::AttachmentId::of(b"damaged");
+    let warning = format!(
+        "The image file can't be read, so only its outline shows. \
+         Save it again as PNG or JPEG, then add it again. ({WHY})"
+    );
+    let mut part = part_of_an_image(image, [4000, 3000]);
+    let state = part.view_state();
+    let unread = &state.outbox.unread_images;
+    assert!(unread.set([(image, WHY.into())].into()));
+    assert_eq!(warns(&mut part, &warning), [true, true]);
+
+    let mut other = part_of_an_image(project::AttachmentId::of(&[]), [4000, 3000]);
+    let state = other.view_state();
+    state.outbox.unread_images.set([(image, WHY.into())].into());
+    assert_eq!(warns(&mut other, "The image"), [false, false]);
 }

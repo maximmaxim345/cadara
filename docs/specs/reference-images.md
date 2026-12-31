@@ -172,13 +172,15 @@ again. The image adds nothing to the shape, the names or the bodies.
   a side is refused before anything decodes, since a small file can claim a size
   that takes gigabytes. Picking such a file says so in the banner and adds
   nothing. An image that is already in the Part keeps its place and its outline,
-  and its dialog shows the same sentence as a warning. A sheet of A0 scanned at 300
+  and its dialog and its row in the Design tree show the same sentence as a warning. A sheet of A0 scanned at 300
   dots per inch stays below the limit with 139 million pixels. The pictures an
   assistant asks for stop at 100 million, since it can ask for one after the other.
 - A color file with 8 bits per channel decodes only up to about 178 million pixels,
   or 134 million with transparency, since the `image` crate stops at 512 MiB per file.
-- Any other file that fails to decode draws only the quad's outline and logs the
-  error, the step itself stays valid.
+- A file that fails to decode, for example a damaged one, draws only the quad's
+  outline. The dialog and the row in the Design tree warn that the file can't be
+  read and say why. That shows once the view tried to draw the image, so not
+  for an image that was hidden all along. The step itself stays valid.
 
 An assistant gets its pictures from the software renderer of thumbnails instead
 (`crates/workspace-kit/src/ui/thumbnail/pictures.rs`), which draws the images of a

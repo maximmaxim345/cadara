@@ -572,6 +572,22 @@ fn a_damaged_or_huge_reference_image_keeps_no_later_one_from_showing() {
         view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
         view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
         assert_eq!(middle_once_red(&mut gpu, &view), RED);
+        refusal(&mut gpu, &view, AttachmentId::of(&damaged));
+        let unread = &view.overlays.state.outbox.unread_images;
+        assert_eq!(unread.reason(AttachmentId::of(&file)), None);
+    }
+}
+
+/// Why `view` doesn't show `image`.
+fn refusal(gpu: &mut Gpu, view: &RenderPrimitive, image: AttachmentId) -> Arc<str> {
+    let start = Instant::now();
+    loop {
+        gpu.prepare_once(view);
+        if let Some(why) = view.overlays.state.outbox.unread_images.reason(image) {
+            return why;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "never refused");
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

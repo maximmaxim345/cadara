@@ -414,6 +414,12 @@ tools-image-drops = { tools-image } uses a flat face or plane. It skips { $dropp
 # $height: how many pixels it is high, for example "18000".
 tools-image-too-large = The image has { $width } x { $height } pixels, too many to show. Make it smaller, to at most 200 million pixels and 65535 on a side.
 
+# Sentence that warns in the dialog of an image and at its row in the Design tree that the file is damaged.
+# The view then draws a frame of thin lines where the image would lie.
+# $reason: why reading failed, in English from the part of the app that reads images, for example
+# "Format error decoding Png: Corrupt deflate stream".
+tools-image-unreadable = The image file can't be read, so only its outline shows. Save it again as PNG or JPEG, then add it again. ({ $reason })
+
 # Button in the toolbar of a Part, and the name of the tool in the list and in the search of all
 # tools. It brings the solids of a file into the Part, such as a STEP file of another CAD program.
 # The verb. One word.

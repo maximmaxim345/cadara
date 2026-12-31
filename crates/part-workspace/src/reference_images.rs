@@ -532,8 +532,17 @@ fn image_size(bytes: &[u8]) -> Result<[u32; 2], ImageFileError> {
     too_large(size).map_or(Ok(size), |why| Err(ImageFileError::TooLarge(why)))
 }
 
+/// Why the view shows only the outline of `image`, `None` when nothing keeps it from drawing it.
+pub fn outline_only(
+    state: Option<&ModelingViewportState>,
+    image: &ReferenceImage,
+) -> Option<String> {
+    let unread = || state?.outbox.unread_images.reason(image.image);
+    too_large(image.pixels).or_else(|| Some(words::tools_image_unreadable(&unread()?)))
+}
+
 /// Why an image of `size` pixels never shows, `None` when it does.
-pub fn too_large(size: [u32; 2]) -> Option<String> {
+fn too_large(size: [u32; 2]) -> Option<String> {
     let [width, height] = size.map(|side| side.to_string());
     (!decodable(size)).then(|| words::tools_image_too_large(&width, &height))
 }

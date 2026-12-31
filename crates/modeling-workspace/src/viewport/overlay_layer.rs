@@ -626,6 +626,7 @@ impl OverlayLayer {
             &content.images,
             content.state.inbox.picked_image.as_ref(),
             &content.state.inbox.retained_images,
+            &content.state.outbox.unread_images,
         );
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 
