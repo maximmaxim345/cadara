@@ -25,7 +25,10 @@ pub enum NotJoined {
     NoService,
     /// Host and guest know of each other, but no connection between them works. Without a relay on
     /// either side, one may help.
-    NoWay,
+    NoWay {
+        /// The guest found the host on the local network, not over the internet.
+        nearby: bool,
+    },
     /// The two sides ended it, before or after the guest was in.
     Refused(Refusal),
 }
@@ -40,7 +43,7 @@ impl NotJoined {
             Self::Refused(Refusal::OtherIsOlder | Refusal::Update) => 3,
             // From here on the app may not try a code again on its own.
             Self::Refused(Refusal::Broken) => 4,
-            Self::NoWay => 5,
+            Self::NoWay { .. } => 5,
             Self::Refused(Refusal::Busy) => 6,
             Self::Refused(Refusal::Wrong) => 7,
             // Only the host the guest looks for says these.
@@ -378,7 +381,9 @@ impl Call {
                     self.connection = None;
                     let steps = self.guest.disconnected();
                     if self.stage < Stage::Open && !steps.is_empty() {
-                        self.ended = Some(NotJoined::NoWay);
+                        self.ended = Some(NotJoined::NoWay {
+                            nearby: self.nearby,
+                        });
                         return;
                     }
                     steps

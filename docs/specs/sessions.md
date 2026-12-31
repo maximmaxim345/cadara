@@ -241,9 +241,15 @@ word.
 - The host stores the admission before connecting. If the connection
   fails before the guest receives a pass, the guest must ask again.
   The host then sees the warning about the same user id.
+- Hinagata's own service is free since it only brings devices together. The
+  project goes from device to device, and Hinagata runs no relay to carry it.
+  Devices on different networks usually can't connect that way. With that
+  service and no relay of their own, users read so in the Invite box, the
+  Join box and Connection settings before they need it, and in the error when
+  it fails (`joining.md` section 3). Devices on one network are not affected.
 - If a direct connection fails and no relay is set, the guest sees
   "Couldn't connect directly to Robin. Try another network or add a relay
-  in Connection settings.",
+  in Connection settings.", or over Hinagata's own service the error above,
   with `Connection settings…` in the box (open point 9). It has the
   `Session server`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by
@@ -257,8 +263,9 @@ word.
   way they came, and who connects from then on uses the new ones. When the
   saved settings can't be read, the box says so. The signaling service
   and relay stay empty and local discovery stays off (`joining.md` section 3).
-- A relay, when set, passes all of the session's traffic, encrypted. It
-  sees network addresses, times and sizes (`joining.md` section 4).
+- A relay, when set, passes the session's traffic, encrypted, where devices
+  can't connect directly. It then sees network addresses, times and sizes
+  (`joining.md` section 4).
 
 ### Receiving the project
 

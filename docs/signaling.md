@@ -7,6 +7,12 @@ the request and decision, then the WebRTC offer and answer after approval.
 The service never receives the project and keeps its rooms, links and rate
 limits in memory.
 
+It passes no project on, which keeps it cheap enough to offer
+`signal.hinagata.app` for free. That one also runs without STUN
+([signaling-tunnel.md](signaling-tunnel.md#where-traffic-goes)), so devices
+don't learn their public addresses. On different networks they usually can't
+connect without [a relay of their own](#run-a-relay). Hinagata hosts none.
+
 The hosted web editor uses `wss://signal.hinagata.app/` by default.
 Other builds leave the service empty unless the builder sets
 `CADARA_SIGNALING_URL`. Users can change or clear it in Connection settings.
@@ -48,6 +54,32 @@ minutes. It also reports its listening address and operational errors.
 The [tunnel example](signaling-tunnel.md#what-the-deployment-keeps) discards
 this output. If running it yourself, check how the service manager and web
 server handle logs.
+
+## Run a relay
+
+A relay (TURN server) carries a session's encrypted traffic where devices
+can't connect directly. It needs a machine with a public address and the
+bandwidth of the sessions. Two free ones are
+[coturn](https://github.com/coturn/coturn) and [eturnal](https://eturnal.net).
+For coturn a `turnserver.conf` can start with
+
+```
+listening-port=3478
+min-port=49152
+max-port=65535
+lt-cred-mech
+realm=relay.example.org
+user=workshop:a-long-random-password
+```
+
+with port 3478 and the range above it open for UDP, and 3478 also for TCP. Behind
+a router or a cloud's address translation it also needs `external-ip`. Read
+its own notes on `denied-peer-ip` before running it beside other machines.
+
+In Connection settings enter `turn:relay.example.org:3478`, `workshop` and the
+password. One relay on either side is enough. For networks that let only
+TLS through, set up a certificate and enter
+`turns:relay.example.org:5349?transport=tcp`.
 
 ## What it does
 

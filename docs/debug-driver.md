@@ -1473,7 +1473,7 @@ and requests count from 0 as `dump` lists them.
 
 - `msg signaling:<address>` uses this signaling service
   (`ws://127.0.0.1:8900`), without an address none, `msg
-  relay:<address>:<user>:<password>` a relay, and `msg localnetwork:on` or
+  relay:<address>:<user>:<password>` a relay (`msg relay:` none), and `msg localnetwork:on` or
   `:off` the local network. The projects folder keeps them.
 - `msg invite`, `msg join` and `msg connection` open the Invite or session box
   of the project, the Join box and the connection settings. `msg

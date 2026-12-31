@@ -128,6 +128,16 @@ project's files.
   connection history and never receives the project. Both the notice and
   the hint for other services explain that after removal the service can
   carry encrypted edit IDs and receipts.
+- For the same address, and only while no relay is set, a second notice says
+  what a free service can't do: the project goes from device to device, never
+  through the server, and "Devices on different networks usually can't connect
+  without a relay." It names what helps, the same network or a relay. Join
+  leaves it out while it shows an error, and Connection settings shows it while
+  the field for the relay is empty. The reason is that Hinagata's service tells
+  no device its public address (STUN,
+  [signaling-tunnel.md](../signaling-tunnel.md#where-traffic-goes)). That fails
+  between two home networks too, and in browsers nearly always. The sentence
+  stands once in `texts/en/sessions.ftl` (`sessions-other-networks`).
 - `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
@@ -181,8 +191,10 @@ even for that guest. The browser removes old passwords on open (`web.md`).
 
 If a direct connection fails, the guest sees "Couldn't connect directly to
 the host. Try another network or add a relay in Connection settings."
-With a relay set, the message is "Can't connect to the host, even through the relay. Check
-the relay address in Connection settings." Once the app knows the host's name it
+When both found each other over Hinagata's own service and not on the local
+network, the error gives the reason and the help of the notice above instead.
+With a relay set, the message is "Can't connect to the host, even through the
+relay. Check the relay address in Connection settings." Once the app knows the host's name it
 stands in place of "the host".
 
 ## 4. Who sees what

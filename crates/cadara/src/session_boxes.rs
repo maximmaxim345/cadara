@@ -407,10 +407,22 @@ fn pasted(text: &str) -> (&str, Option<&str>) {
         .map_or((text, None), |(code, address)| (code, Some(address.trim())))
 }
 
+/// Whether `service` is the one Hinagata runs.
+///
 /// A URL fragment never reaches the server. The proxy accepts only the root without a query.
-fn hinagata_notice(service: &ServiceAddress) -> Option<&'static str> {
+fn is_hinagatas(service: &ServiceAddress) -> bool {
     let endpoint = service.as_str().split('#').next();
-    (endpoint == Some("wss://signal.hinagata.app/")).then(words::sessions_hinagata_notice)
+    endpoint == Some("wss://signal.hinagata.app/")
+}
+
+fn hinagata_notice(service: &ServiceAddress) -> Option<&'static str> {
+    is_hinagatas(service).then(words::sessions_hinagata_notice)
+}
+
+/// That nothing carries the project where devices can't connect directly. Hinagata runs no relay.
+fn direct_notice(service: Option<&ServiceAddress>, settings: &Settings) -> Option<&'static str> {
+    let alone = settings.relay.is_none() && service.is_some_and(is_hinagatas);
+    alone.then(words::sessions_direct)
 }
 
 /// An address as people read it.
@@ -442,11 +454,18 @@ pub fn not_joined(why: NotJoined, guest: &GuestSession, settings: &Settings) -> 
                 |host| words::sessions_no_host_service(host.as_str(), address),
             );
         }
-        NotJoined::NoWay if settings.relay.is_some() => {
+        NotJoined::NoWay { .. } if settings.relay.is_some() => {
             let named = |host: &str| words::sessions_no_way_over_relay(host);
             return about(host, named, words::sessions_no_way_over_relay_unnamed);
         }
-        NotJoined::NoWay => {
+        NotJoined::NoWay { nearby: false } if guest.service().is_some_and(is_hinagatas) => {
+            return about(
+                host,
+                |h| words::sessions_no_way_free(h),
+                words::sessions_no_way_free_unnamed,
+            );
+        }
+        NotJoined::NoWay { .. } => {
             return about(
                 host,
                 |h| words::sessions_no_way(h),
@@ -1072,20 +1091,15 @@ impl App {
         } else {
             words::sessions_start()
         };
-        let ready = !starts
-            && !self.boxes.form.name.trim().is_empty()
-            && !self.sessions.settings().needs_relay_password();
+        let settings = self.sessions.settings();
+        let service = settings.service.as_ref();
+        let ready =
+            !starts && !self.boxes.form.name.trim().is_empty() && !settings.needs_relay_password();
         session_modal(
             words::sessions_invite(title),
             column![said(words::sessions_invite_explained())]
-                .push(
-                    self.sessions
-                        .settings()
-                        .service
-                        .as_ref()
-                        .and_then(hinagata_notice)
-                        .map(hint),
-                )
+                .push(service.and_then(hinagata_notice).map(hint))
+                .push(direct_notice(service, &settings).map(hint))
                 .push(self.keep_open_line())
                 .push(self.name_field())
                 .push(self.error_line())
@@ -1410,6 +1424,10 @@ impl App {
             ServiceAddress::parse(host).ok()
         };
         let notice = address.as_ref().and_then(hinagata_notice).map(hint);
+        // An error after a try says it with what to do now.
+        let direct = direct_notice(address.as_ref(), &self.sessions.settings())
+            .filter(|_| error.is_none())
+            .map(hint);
         let has_service = service.is_some();
         let simple = notice.is_some() && !has_service && !paused && error.is_none();
         let other_server = (!has_service).then(|| {
@@ -1438,6 +1456,7 @@ impl App {
             ]
             .push(self.nearby_notice().map(hint))
             .push(notice)
+            .push(direct)
             .push(error)
             .push(reach)
             .push(other_server)
@@ -1492,9 +1511,9 @@ impl App {
             &form.service,
             "wss://",
         );
-        let service_hint = ServiceAddress::parse(&form.service)
+        let typed = ServiceAddress::parse(&form.service).ok();
+        let service_hint = typed
             .as_ref()
-            .ok()
             .and_then(hinagata_notice)
             .unwrap_or_else(words::sessions_service_hint);
         let relay = field(
@@ -1528,8 +1547,10 @@ impl App {
         } else {
             words::sessions_relay_hint()
         };
+        let direct = form.relay.trim().is_empty() && typed.as_ref().is_some_and(is_hinagatas);
+        let direct = direct.then(|| hint(words::sessions_direct_explained()));
         let fields = column![
-            column![service, hint(service_hint)].spacing(4),
+            column![service, hint(service_hint)].push(direct).spacing(4),
             column![relay, hint(relay_hint)].spacing(4),
             user,
             column![password]

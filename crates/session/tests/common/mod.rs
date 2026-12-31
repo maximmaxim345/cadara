@@ -30,9 +30,10 @@ pub const QUIET: u32 = 40;
 
 /// Why a join fails when the machine is so busy that a deadline passes, or that the guest asks
 /// before the service knows the session. Joining again helps, as it does for a user.
-pub const UNDER_LOAD: [NotJoined; 5] = [
+pub const UNDER_LOAD: [NotJoined; 6] = [
     NotJoined::NoService,
-    NotJoined::NoWay,
+    NotJoined::NoWay { nearby: false },
+    NotJoined::NoWay { nearby: true },
     NotJoined::Refused(Refusal::Absent),
     NotJoined::Refused(Refusal::Lost),
     NotJoined::Refused(Refusal::Broken),

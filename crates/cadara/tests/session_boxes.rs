@@ -501,6 +501,51 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
     }
 }
 
+/// What the boxes say of Hinagata's server, which passes no project on.
+const DIRECT: &str = "never through Hinagata's free server";
+
+/// Neither for another service nor with a relay, which carries what can't go directly.
+#[test]
+fn the_boxes_say_that_hinagatas_server_carries_no_project() {
+    let explained = "Hinagata's server only brings your devices together";
+    let mut shell = Hosted::workshop(&Here::start());
+    shell.resize(PHONE.width, PHONE.height);
+    for (service, relay, says_so) in [
+        ("wss://signal.hinagata.app/", "", true),
+        (
+            "wss://signal.hinagata.app/",
+            "turn:relay.example.com:me:secret",
+            false,
+        ),
+        ("wss://meet.example.com", "", false),
+        ("", "", false),
+    ] {
+        shell.msg(&format!("signaling:{service}"));
+        shell.msg(&format!("relay:{relay}"));
+        for open in ["invite", "join"] {
+            shell.msg(open);
+            assert_eq!(says(&shell, DIRECT), says_so, "{open} {service} {relay}");
+            fits(&shell, open);
+            shell.key("Escape");
+        }
+        shell.msg("connection");
+        assert_eq!(says(&shell, explained), says_so, "{service} {relay}");
+        fits(&shell, "Connection settings");
+        shell.key("Escape");
+    }
+
+    // The boxes follow the address in their fields.
+    shell.msg("connection");
+    shell.msg("boxtype:service:wss://signal.hinagata.app");
+    assert!(says(&shell, explained));
+    shell.msg("boxtype:relay:turn:relay.example.com");
+    assert!(!says(&shell, explained));
+    shell.key("Escape");
+    shell.msg("join");
+    shell.msg("boxtype:code:4K7P_WQ2M,_signaling_service_wss://signal.hinagata.app/");
+    assert!(says(&shell, DIRECT));
+}
+
 #[test]
 fn the_host_sees_the_notice_before_starting_a_session() {
     let mut shell = Hosted::workshop(&Here::start());
