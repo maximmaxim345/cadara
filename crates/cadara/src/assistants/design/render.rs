@@ -4,6 +4,7 @@ use super::{problem, Answer, Error};
 use desktop_mcp::policy::render::{Focus, Mode, Render, Standard, Tile, View};
 use desktop_mcp::policy::Limit;
 use glam::{DMat3, DVec3};
+use model_cache::ModelCache;
 use modeling_module::{occurrence::Occurrence, persistent_data::BuiltModel};
 use nalgebra::{Isometry3, Point3};
 use occara::shape::Shape;
@@ -314,17 +315,18 @@ fn framing(
 }
 
 /// `colors` has the color of each body, in the order the viewport numbers them, and `source` the
-/// steps and files of the reference images.
+/// steps and files of the reference images. Those decode until `cache` stops.
 pub(super) fn image(
     model: &BuiltModel,
     placements: &[Occurrence],
     colors: &[[f32; 3]],
     request: &Render,
     source: (&ProjectView, DataId),
+    cache: &ModelCache,
 ) -> Answer {
     let axes = axes(request.view, model)?;
     let project = axes.transpose();
-    let photos = Photos::of(model, request, project, source)?;
+    let photos = Photos::of(model, request, project, source, cache)?;
     let cut = cut(request, project);
     let hatch = cut.is_some_and(|plane| plane.hatch && plane.normal[2] > 0.0);
     let mesh = Mesh::of(

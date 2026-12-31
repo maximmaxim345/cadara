@@ -4,6 +4,7 @@ use design_tools::sketch_edit::frame_report;
 use desktop_mcp::policy::render::{Images, Mode, Render};
 use glam::{DMat3, DVec3};
 use image::codecs::png::CompressionType;
+use model_cache::ModelCache;
 use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{BuiltModel, PlacedImage},
@@ -69,6 +70,8 @@ struct Photo<'a> {
     file: Option<&'a Arc<Attachment>>,
     /// How many more images may decode.
     left: Rc<Cell<usize>>,
+    /// Stops once nobody takes the picture any more, and then no further image decodes for it.
+    cache: &'a ModelCache,
     /// Set once the picture needed it, to why it can't be read if so.
     read: OnceCell<Option<String>>,
 }
@@ -102,6 +105,9 @@ impl Source for Photo<'_> {
         let (Some(file), Some(left)) = (self.file, self.left.get().checked_sub(1)) else {
             return;
         };
+        if self.cache.stopped_builds() {
+            return;
+        }
         self.left.set(left);
         let image = KEPT.of(file);
         let _ = self.read.set(image.0.as_ref().err().cloned());
@@ -128,6 +134,7 @@ impl<'a> Photos<'a> {
         request: &Render,
         project: DMat3,
         (view, data): (&'a ProjectView, DataId),
+        cache: &'a ModelCache,
     ) -> Result<Self, Error> {
         let isolate = request
             .focus
@@ -174,6 +181,7 @@ impl<'a> Photos<'a> {
                 opacity,
                 file: view.attachment(placed.image),
                 left: Rc::clone(&left),
+                cache,
                 read: OnceCell::new(),
             });
         }

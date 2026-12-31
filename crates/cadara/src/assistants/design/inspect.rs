@@ -320,7 +320,7 @@ fn model_image(
         &model.occurrences
     };
     let colors = thumbnail::bases(materials::of_bodies(&**view, data, &model));
-    super::render::image(&model, placements, &colors, request, (view, data))
+    super::render::image(&model, placements, &colors, request, (view, data), cache)
 }
 
 pub(super) fn build(

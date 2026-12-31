@@ -80,6 +80,13 @@ impl ModelCache {
         self.building.end();
     }
 
+    /// Whether [`Self::stop_builds`] was called, so other work for an answer can end as well.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn stopped_builds(&self) -> bool {
+        self.building.ended()
+    }
+
     /// Notes that the build in `claim` starts `step`, or with `None` that it ended.
     pub(crate) fn note(&self, claim: Option<u64>, step: Option<PartStep>) {
         let (Some(hears), Some(claim)) = (&self.notes, claim) else {

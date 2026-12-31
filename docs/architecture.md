@@ -3317,7 +3317,7 @@ place of the page's start function. It is a crate of its own since
   last, with at most 2048 pixels on their longer side and 128 MiB in total. It is not in a
   model cache because each call of an assistant has one of its own. It holds the files
   weakly, so an image goes with the last project that has its file. Decoding takes turns
-  with that of the window.
+  with that of the window. Once a call ends early, no further image decodes for it.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a

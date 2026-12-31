@@ -6,6 +6,7 @@ use assembly_module::{
 };
 use desktop_mcp::policy::{Call, Tool};
 use image::RgbaImage;
+use model_cache::ModelCache;
 use modeling_module::{
     operation::{
         reference_image::ReferenceImage,
@@ -14,6 +15,7 @@ use modeling_module::{
     },
     persistent_data::ModelingTransaction,
 };
+use modeling_workspace::viewport::reference_images::hold_decoding;
 use project::{Attachment, DataId, DocumentId};
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, io::Cursor, sync::Arc};
@@ -547,6 +549,42 @@ fn a_picture_shows_no_more_images_than_it_lists() {
         r > 200 && g < 60
     });
     assert_eq!(shown.count(), 32);
+}
+
+#[test]
+fn no_image_decodes_once_nobody_takes_the_picture() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(0.);
+    let beside = |x| ReferenceImage {
+        center: [x, 0.5],
+        ..on(SketchPlane::World(Plane::XY))
+    };
+    // Files that can't be read say so once they were.
+    place(&mut f, data, STEP, vec![1, 2, 3], beside(3.));
+    place(&mut f, data, STEP + 1, vec![4, 5, 6], beside(8.));
+    let mut project = f.project().fork_replica(f.project().user());
+    let cache = ModelCache::new(modules::kinds());
+    let mut read = |images: &str, cache: &ModelCache| {
+        let args = json!({"grant":Uuid::new_v4(),"document":doc,"view":"top","images":images});
+        let call = Call::parse("render", args).unwrap();
+        let answer = design::execute(&mut project, call.tool(), cache, Default::default()).unwrap();
+        let rows = answer["images"].as_array().cloned().unwrap_or_default();
+        rows.iter().filter(|r| r.get("problem").is_some()).count()
+    };
+    // Builds the model, which a stopped cache doesn't.
+    assert_eq!(read("none", &cache), 0);
+
+    let held = hold_decoding();
+    let decoded = std::thread::scope(|scope| {
+        let picture = scope.spawn(|| read("shown", &cache));
+        // Long enough to wait for its first image.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        cache.stop_builds();
+        drop(held);
+        picture.join().unwrap()
+    });
+    assert!(decoded <= 1, "{decoded} images decoded");
+    assert_eq!(read("shown", &ModelCache::new(modules::kinds())), 2);
 }
 
 #[test]
