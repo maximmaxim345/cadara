@@ -72,8 +72,8 @@ fn planned(h: &WorkspaceHarness, edit: Value) -> Vec<AssemblyTransaction> {
     .writes
 }
 
-/// What the workspace writes for `messages`: the changes of the Assembly and how many other
-/// changes of data go with them.
+/// What the workspace writes for `messages` as one undo step: the changes of the Assembly and how
+/// many other changes of data go with them.
 fn made(h: &mut WorkspaceHarness, messages: &[&str]) -> (Vec<AssemblyTransaction>, usize) {
     let before = h.project().log_len();
     for message in messages {
@@ -81,10 +81,12 @@ fn made(h: &mut WorkspaceHarness, messages: &[&str]) -> (Vec<AssemblyTransaction
     }
     let mut changes = Vec::new();
     let mut others = 0;
+    let mut steps = 0;
     for entry in &h.project().log()[before..] {
         let LogPayload::Changes(entry) = entry.payload() else {
             continue;
         };
+        let found = (changes.len(), others);
         for change in entry {
             if let Some((_, change)) = change.transaction::<AssemblyModule>() {
                 changes.push(change.clone());
@@ -92,7 +94,9 @@ fn made(h: &mut WorkspaceHarness, messages: &[&str]) -> (Vec<AssemblyTransaction
                 others += 1;
             }
         }
+        steps += usize::from((changes.len(), others) != found);
     }
+    assert!(steps <= 1, "{messages:?} leaves {steps} undo steps");
     (changes, others)
 }
 
@@ -299,7 +303,12 @@ fn joint_numbers_and_limits() {
     );
     same_beyond(
         &mut h,
-        &["editjoint:0", "value:Maximum_angle=60", "accept"],
+        &[
+            "editjoint:0",
+            "value:Maximum_angle=6",
+            "value:Maximum_angle=60",
+            "accept",
+        ],
         json!({"action":"set_limit","joint":id,"field":"angle_deg","bound":"max","value":60.0}),
         puts_the_joint_back,
     );
