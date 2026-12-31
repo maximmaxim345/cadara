@@ -11,6 +11,10 @@ on:
         description: Version to release, empty to run the checks of a build on main and package it as 0.0.0
         type: string
         default: ''
+      commit:
+        description: Version commit that ci/release-version.sh makes on top of ref for the version
+        type: string
+        default: ''
       notices:
         description: Artifact holding the license notices that go into each package, a stand-in when empty
         type: string
@@ -44,6 +48,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Make the version commit
+        if: inputs.version != ''
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: ci/release-version.sh "$VERSION" "$COMMIT"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install cargo-nextest

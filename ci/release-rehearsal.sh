@@ -3,11 +3,12 @@
 #
 #   ci/release-rehearsal.sh
 #
-# ci/release-check.sh runs on a scratch repository with version bumps, merges, later commits and
-# changed format and module versions. ci/release-github.sh runs against ci/release-fake-gh.py: the
-# lookups, a first release, failed and broken off uploads with the attempts after them, a second
-# run with new packages, a failed final check, dry runs, other drafts and the refusals. The import
-# check of ci/release-package.sh runs against a stand-in for dumpbin.
+# ci/release-check.sh and ci/release-version.sh run on a scratch repository with merges, releases,
+# changed format and module versions and a tag that was never published. ci/release-github.sh runs
+# against ci/release-fake-gh.py and a scratch remote: the lookups, a first release, failed and broken
+# off uploads with the attempts after them, a tag without its release, a second run with new packages,
+# a failed final check, dry runs, other drafts, the site and the refusals. The import check of
+# ci/release-package.sh runs against a stand-in for dumpbin.
 set -euo pipefail
 
 ci=$(cd "$(dirname "$0")" && pwd)
@@ -51,18 +52,18 @@ holds() {
     if "$@"; then pass "$what"; else miss "$what"; fi
 }
 
-echo "== ci/release-check.sh"
+echo "== ci/release-check.sh and ci/release-version.sh"
 repo=$scratch/repo
 mkdir -p "$repo/ci" "$repo/crates/project/src" "$repo/crates/part/src" "$repo/.github/workflows"
-cp "$ci/release-check.sh" "$repo/ci/"
+cp "$ci/release-check.sh" "$ci/release-version.sh" "$repo/ci/"
 git -C "$repo" init -q -b main
 git -C "$repo" config user.name rehearsal
 git -C "$repo" config user.email rehearsal@localhost
 set_version() {
     printf '[workspace]\n\n[workspace.package]\nversion = "%s"\n\n[patch.crates-io]\n' "$1" > "$repo/Cargo.toml"
-    printf '[[package]]\nname = "cadara"\nversion = "%s"\n' "${2:-$1}" > "$repo/Cargo.lock"
+    printf '[[package]]\nname = "cadara"\nversion = "%s"\ndependencies = [\n "other",\n]\n\n[[package]]\nname = "other"\nversion = "0.2.0"\nsource = "registry"\n\n[[package]]\nname = "storage"\nversion = "%s"\n' "$1" "${2:-$1}" > "$repo/Cargo.lock"
 }
-set_format() { printf 'pub const FORMAT_VERSION: u16 = %s;\n' "$1" > "$repo/crates/project/src/format.rs"; }
+set_format() { mkdir -p "$repo/crates/project/src" && printf 'pub const FORMAT_VERSION: u16 = %s;\n' "$1" > "$repo/crates/project/src/format.rs"; }
 set_module() { printf 'impl module::Module for Part {\n    fn name() -> String {\n        "Part".to_string()\n    }\n\n    fn version() -> u32 {\n        %s\n    }\n}\n' "$1" > "$repo/crates/part/src/${2:-lib.rs}"; }
 move_module() {
     git -C "$repo" mv crates/part/src/lib.rs crates/part/src/module.rs
@@ -83,67 +84,103 @@ merge() {
     git -C "$repo" branch -q -d topic
     git -C "$repo" rev-parse HEAD
 }
-check() { (cd "$repo" && ci/release-check.sh "$@"); }
+# Runs the check on the tip of main, as a run of the workflow does, and goes back there.
+check() {
+    local status=0
+    (cd "$repo" && ci/release-check.sh "$@") || status=$?
+    git -C "$repo" checkout -q main
+    return "$status"
+}
+gave() { sed -n "s/^$1=//p" "$scratch/out"; }
+# Tags the commit of the last check as a release that got as far as its tag.
+tag() { git -C "$repo" tag "$1" "$(gave commit)"; }
 
-set_version 0.1.0 && set_format 1 && set_module 1
+set_version 0.0.0-dev && set_format 1 && set_module 1
 start=$(commit "feat: start")
-git -C "$repo" tag v0.1.0
-merge "fix: a fix" set_module 1 > /dev/null
-bump=$(merge "chore: release 0.1.1" set_version 0.1.1)
-merge "feat: merged after the bump" set_format 1 > /dev/null
-expect "finds the bump commit behind a later merge" check 0.1.1 v0.1.0
-holds "names the merge commit of the bump" grep -q "commit=$bump" "$scratch/out"
-merge "docs: merged while the release runs" set_format 1 > /dev/null
-expect "a commit merged after the first check changes nothing" check 0.1.1 v0.1.0
-holds "names the same commit again" grep -q "commit=$bump" "$scratch/out"
-holds "gives no notes baseline after a release" grep -q '^from=$' "$scratch/out"
-refuse "refuses a version without a bump commit" "No commit" check 0.1.2 v0.1.0
-refuse "refuses a version that is not higher than the last release" "not higher" check 0.1.1 v0.1.1
-refuse "refuses a malformed version" "no version of the form" check v0.1.2
+refuse "refuses a first release without release-drafter.yml" "FIRST_VERSION" check "" ""
+set_drafter 0.2.0 "$start"
+tip=$(merge "ci: draft release notes" true)
+expect "takes the first version when none is typed" check "" ""
+holds "and it is FIRST_VERSION" test "$(gave version)" = 0.2.0
+holds "made on the tip of main" test "$(gave parent)" = "$tip"
+holds "with FIRST_FROM as the start of the notes" test "$(gave from)" = "$start"
+first=$(gave commit)
+expect "the version commit changes the two files" git -C "$repo" diff --stat "$tip" "$first" -- . ':!Cargo.toml' ':!Cargo.lock'
+holds "and nothing else" test ! -s "$scratch/out"
+holds "it gives every package of the workspace the version" test "$(git -C "$repo" show "$first:Cargo.lock" | grep -c '^version = "0.2.0"$')" = 3
+holds "it keeps the rest of the files byte for byte" test "$(git -C "$repo" show "$first:Cargo.lock" | sed '3s/0.2.0/0.0.0-dev/; 15s/0.2.0/0.0.0-dev/')" = "$(cat "$repo/Cargo.lock")"
+holds "main stays at the development version" test "$(git -C "$repo" show main:Cargo.toml | grep -c '0.0.0-dev')" = 1
+refuse "refuses a first release other than FIRST_VERSION" "The first release is 0.2.0" check "" "" 0.3.0
+refuse "refuses a malformed version" "no version of the form" check "" "" v0.2.0
+expect "takes the first version typed" check "" "" 0.2.0
+holds "and makes the same commit again" test "$(gave commit)" = "$first"
 
-bump=$(merge "chore: release 0.1.2" set_version 0.1.2 0.1.1)
-refuse "refuses a Cargo.lock that disagrees" "Cargo.lock" check 0.1.2 v0.1.0
-merge "fix: lock" set_version 0.1.2 > /dev/null
-git -C "$repo" tag v0.1.2 "$bump"
+git clone -q --depth 1 "file://$repo" "$scratch/shallow"
+other() { (cd "$scratch/shallow" && env TZ=Asia/Tokyo GIT_AUTHOR_NAME=x ci/release-version.sh "$@"); }
+expect "another computer makes the same version commit" other 0.2.0 "$first"
+holds "and has it checked out" test "$(git -C "$scratch/shallow" rev-parse HEAD)" = "$first"
+holds "without a change left over" test -z "$(git -C "$scratch/shallow" status --porcelain)"
+git -C "$scratch/shallow" checkout -q main
+refuse "refuses another version commit than the one expected" "not $first" other 0.2.1 "$first"
+
+expect "finds the first version once more" check "" ""
+tag v0.2.0
+later=$(merge "fix: merged after the tag" set_format 1)
+expect "finishes a tag that was not published" check "" ""
+holds "on the commit of that tag" test "$(gave commit)" = "$first"
+holds "and not on the newer tip" test "$(gave parent)" = "$tip"
+refuse "refuses another version while a tag is not published" "tagged but not published" check "" "" 0.3.0
+
+expect "takes the version of the merged pull requests" check v0.2.0 0.2.1
+holds "and it is 0.2.1" test "$(gave version)" = 0.2.1
+holds "made on the tip" test "$(gave parent)" = "$later"
+holds "with no start of the notes, release-drafter knows it" test -z "$(gave from)"
+expect "takes a higher version when it is typed" check v0.2.0 0.2.1 0.3.0
+holds "and it is 0.3.0" test "$(gave version)" = 0.3.0
+refuse "refuses a typed version below the merged pull requests" "at least 0.3.0" check v0.2.0 0.3.0 0.2.1
+refuse "refuses a version that is not higher than the last release" "not higher" check v0.2.0 0.2.0 0.2.0
+refuse "refuses to go on without a version from release-drafter" "gave no version" check v0.2.0 ""
 
 merge "refactor: move the module" move_module > /dev/null
-merge "chore: release 0.1.3" set_version 0.1.3 > /dev/null
-expect "takes a patch release when a module only moved to another file" check 0.1.3 v0.1.2
-
+expect "takes a patch release when a module only moved to another file" check v0.2.0 0.2.1
+holds "and it is 0.2.1 too" test "$(gave version)" = 0.2.1
 merge "fix: raise the module version" set_module 2 module.rs > /dev/null
-merge "chore: release 0.1.4" set_version 0.1.4 > /dev/null
-refuse "refuses a patch release after a module version rose" "must raise the minor" check 0.1.4 v0.1.2
-merge "chore: release 0.2.1" set_version 0.2.1 > /dev/null
-refuse "refuses a minor release that does not start at patch 0" "must raise the minor" check 0.2.1 v0.1.2
-merge "chore: release 0.2.0" set_version 0.2.0 > /dev/null
-refuse "refuses a version that goes down" "no raise" check 0.2.0 v0.1.2
-bump=$(merge "chore: release 0.3.0" set_version 0.3.0)
-expect "takes a minor release after a module version rose" check 0.3.0 v0.1.2
-git -C "$repo" tag v0.3.0 "$bump"
+refuse "refuses a typed patch release after a module version rose" "at least 0.3.0" check v0.2.0 0.2.1 0.2.1
+refuse "refuses a typed minor release that does not start at patch 0" "must raise the minor" check v0.2.0 0.2.1 0.3.1
+expect "raises the minor by itself after a module version rose" check v0.2.0 0.2.1
+holds "and it is 0.3.0 too" test "$(gave version)" = 0.3.0
+tag v0.3.0
+refuse "refuses a release with nothing new" "Nothing was merged" check v0.3.0 0.3.1
 
 merge "fix: raise the format version" set_format 2 > /dev/null
-merge "chore: release 0.3.1" set_version 0.3.1 > /dev/null
-refuse "refuses a patch release after the format version rose" "must raise the minor" check 0.3.1 v0.3.0
+expect "raises the minor by itself after the format version rose" check v0.3.0 0.3.1
+holds "and it is 0.4.0" test "$(gave version)" = 0.4.0
 merge "refactor: name the module version" constant_module > /dev/null
-merge "chore: release 0.4.0" set_version 0.4.0 > /dev/null
-refuse "refuses a module version it cannot read" "is no number" check 0.4.0 v0.3.0
+refuse "refuses a module version it cannot read" "is no number" check v0.3.0 0.4.0
 merge "fix: read the version again" set_module 2 module.rs > /dev/null
 rm "$repo/crates/project/src/format.rs"
 merge "refactor: move the format version" true > /dev/null
-merge "chore: release 0.5.0" set_version 0.5.0 > /dev/null
-refuse "refuses a format version it cannot find" "No FORMAT_VERSION" check 0.5.0 v0.3.0
+refuse "refuses a format version it cannot find" "No FORMAT_VERSION" check v0.3.0 0.4.0
+merge "fix: put the format version back" set_format 2 > /dev/null
 
-refuse "refuses a first release without release-drafter.yml" "FIRST_VERSION" check 0.5.0
-set_drafter 0.4.0 "$start"
-commit "ci: draft release notes" > /dev/null
-refuse "refuses a first release other than FIRST_VERSION" "The first release is 0.4.0" check 0.5.0
-set_drafter 0.5.0 "$start"
-commit "ci: start at 0.5.0" > /dev/null
-expect "takes the first release that release-drafter.yml names" check 0.5.0
-holds "gives FIRST_FROM as the notes baseline" grep -q "^from=$start$" "$scratch/out"
-drop_first() { set_version 0.5.1 && set_drafter 0.5.1 "$start"; }
-merge "chore: release 0.5.1 instead of the dropped 0.5.0" drop_first > /dev/null
-expect "takes a dropped first release's successor once FIRST_VERSION follows" check 0.5.1
+merge "chore: a version on main" set_version 0.4.0 > /dev/null
+refuse "refuses a main without the development version" "does not hold the version 0.0.0-dev" check v0.3.0 0.4.0
+half() { set_version 0.0.0-dev 0.1.0; }
+merge "chore: half a version" half > /dev/null
+refuse "refuses a Cargo.lock that disagrees" "Not every package" check v0.3.0 0.4.0
+merge "chore: the development version" set_version 0.0.0-dev > /dev/null
+
+git -C "$repo" tag v0.4.0 main
+refuse "refuses a tag that is no version commit" "is no version commit" check v0.3.0 0.4.0
+git -C "$repo" tag -d v0.4.0 > /dev/null
+git -C "$repo" checkout -q --detach v0.3.0^
+echo else > "$repo/else" && commit "feat: elsewhere" > /dev/null
+elsewhere=$(cd "$repo" && ci/release-version.sh 0.4.0)
+git -C "$repo" checkout -q main
+git -C "$repo" tag v0.4.0 "$elsewhere"
+refuse "refuses a tag that is not on main" "not on main" check v0.3.0 0.4.0
+git -C "$repo" tag v0.5.0 v0.3.0
+refuse "refuses several tags that are not published" "Several tags" check v0.3.0 0.4.0
 
 echo "== ci/release-github.sh"
 mkdir "$scratch/bin"
@@ -151,30 +188,42 @@ printf '#!/bin/sh\nexec "%s" -I "%s" "$@"\n' "$python" "$ci/release-fake-gh.py" 
 chmod +x "$scratch/bin/gh"
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo FAKE_GH_STATE=$scratch/state.json FAKE_GH_LOG=$scratch/log
 unset GITHUB_OUTPUT GITHUB_STEP_SUMMARY RELEASE_DRY_RUN RELEASE_FAIL_AFTER FAKE_GH_FAIL FAKE_GH_FAIL_UPLOAD FAKE_GH_CORRUPT_UPLOAD FAKE_GH_STRAY_ASSET
-built=1111111111111111111111111111111111111111
-other=2222222222222222222222222222222222222222
+# The checkout of the job that publishes, with a remote of its own.
+remote=$scratch/remote.git
+git clone -q --no-tags "file://$repo" "$scratch/checkout"
+cd "$scratch/checkout"
+parent=$(git rev-parse HEAD)
+built=$(git commit-tree "$parent^{tree}" -p "$parent" -m built)
+other=$(git commit-tree "$parent^{tree}" -p "$parent" -m other)
 github=$ci/release-github.sh
+tags() { git -C "$remote" for-each-ref --format='%(refname) %(objectname)' refs/tags; }
 
-# Writes five packages with their .sha256 into the folder $1, their content marked by $2.
+# Writes six packages with their .sha256 into the folder $1, their content marked by $2.
 packages() {
     local name
     mkdir -p "$1"
-    for name in hinagata-0.2.0-macos-arm64.dmg hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip; do
+    for name in hinagata-0.2.0-macos-arm64.dmg hinagata-0.2.0-windows-x64.zip hinagata-0.2.0-linux-x86_64.tar.gz hinagata-0.2.0-web.zip hinagata-0.2.0-licenses.zip hinagata-0.2.0-flatpak-repository.tar; do
         printf '%s %s\n' "$name" "$2" > "$1/$name"
+        case $name in *.tar) echo "$2" > "$scratch/repository/flatpak/build" && tar -cf "$1/$name" -C "$scratch/repository" flatpak ;; esac
         (cd "$1" && if command -v sha256sum > /dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi) > "$1/$name.sha256"
     done
 }
+mkdir -p "$scratch/repository/flatpak/repo"
+echo summary > "$scratch/repository/flatpak/repo/summary"
 packages "$scratch/dist1" "first build"
 packages "$scratch/dist2" "second build"
 echo "- Feature (#1)" > "$scratch/notes.md"
 
 state() {
-    "$python" -I -c "import json, sys; json.dump({'next_id': 100, 'refs': {}, 'releases': [], 'runs': []}, open(sys.argv[1], 'w'))" "$FAKE_GH_STATE"
+    "$python" -I -c "import json, sys; json.dump({'next_id': 100, 'releases': [], 'runs': []}, open(sys.argv[1], 'w'))" "$FAKE_GH_STATE"
     : > "$FAKE_GH_LOG"
+    rm -rf "$remote"
+    git init -q --bare "$remote"
+    git remote set-url origin "$remote"
 }
 query() { "$python" -I -c "import json, sys; state = json.load(open(sys.argv[1])); print(eval(sys.argv[2]))" "$FAKE_GH_STATE" "$1"; }
 change() { "$python" -I -c "import json, sys; state = json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(state, open(sys.argv[1], 'w'))" "$FAKE_GH_STATE" "$1"; }
-ours() { query "sorted(a['name'] + ':' + a['state'] for r in state['releases'] if r['prerelease'] and r.get('author', {}).get('login') == 'github-actions[bot]' for a in r['assets'])"; }
+ours() { query "sorted(a['name'] + ':' + a['state'] for r in state['releases'] if r['body'] != 'kept' for a in r['assets'])"; }
 # Adds a release: TAG, draft or published, pre or normal, and its author.
 add_release() {
     change "state['next_id'] += 1
@@ -184,9 +233,12 @@ state['releases'].append({'id': state['next_id'], 'tag_name': '$1', 'draft': '$2
 add_run() {
     change "state['runs'].append({'name': '$1', 'run_number': $2, 'run_attempt': $3, 'status': 'completed', 'conclusion': '$4', 'head_sha': '$5', 'event': 'push'})"
 }
-publish() { "$github" publish 0.2.0 "${2:-$built}" "$scratch/notes.md" "$scratch/$1"; }
-all_six="['SHA256SUMS:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
-no_sums="['hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+publish() { "$github" publish 0.2.0 "$parent" "${2:-$built}" "$scratch/notes.md" "$scratch/$1"; }
+released() { query "[(r['draft'], r['prerelease'], r['target_commitish'], r.get('make_latest')) for r in state['releases'] if r['body'] != 'kept']"; }
+public="[(False, False, '$parent', 'true')]"
+hidden="[(True, True, '$parent', None)]"
+all_seven="['SHA256SUMS:uploaded', 'hinagata-0.2.0-flatpak-repository.tar:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
+no_sums="['hinagata-0.2.0-flatpak-repository.tar:uploaded', 'hinagata-0.2.0-licenses.zip:uploaded', 'hinagata-0.2.0-linux-x86_64.tar.gz:uploaded', 'hinagata-0.2.0-macos-arm64.dmg:uploaded', 'hinagata-0.2.0-web.zip:uploaded', 'hinagata-0.2.0-windows-x64.zip:uploaded']"
 
 state
 expect "last gives nothing when no release exists" "$github" last
@@ -213,72 +265,85 @@ refuse "checks fails when the runs cannot be listed" "502" env FAKE_GH_FAIL="GET
 state
 add_release v0.2.0 draft normal 'github-actions[bot]'
 add_release v0.2.0 draft normal someone
-expect "a first run tags, drafts and uploads" publish dist1
-holds "the tag points at the built commit" test "$(query "state['refs']")" = "{'refs/tags/v0.2.0': '$built'}"
-holds "the new draft is a pre-release at the built commit" test "$(query "[(r['draft'], r['prerelease'], r['target_commitish']) for r in state['releases'] if r['body'] != 'kept']")" = "[(True, True, '$built')]"
-holds "the draft holds the packages and SHA256SUMS" test "$(ours)" = "$all_six"
+expect "a first run uploads, tags and publishes" publish dist1
+holds "the tag points at the version commit" test "$(tags)" = "refs/tags/v0.2.0 $built"
+holds "the release is public, the latest and no pre-release" test "$(released)" = "$public"
+holds "it holds the packages and SHA256SUMS" test "$(ours)" = "$all_seven"
+holds "it turns public after everything else" grep -q "^publish release" <(tail -n 1 "$FAKE_GH_LOG")
 holds "release-drafter's and a person's draft stay untouched" test "$(query "[(r['author']['login'], r['body'], r['draft'], r['prerelease']) for r in state['releases'] if r['body'] == 'kept']")" = "[('github-actions[bot]', 'kept', True, False), ('someone', 'kept', True, False)]"
-holds "the log names the draft to publish" grep -q "Publish only draft" "$scratch/out"
+: > "$FAKE_GH_LOG"
+expect "the same job once more has nothing to do" publish dist1
+holds "and writes nothing" test ! -s "$FAKE_GH_LOG"
+refuse "refuses other packages for a published release" "already published with other packages" publish dist2
+holds "and writes nothing for them" test ! -s "$FAKE_GH_LOG"
 
 state
-expect "a dry run passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
+add_release v0.10.0 published normal someone
+refuse "an old run repeated after a newer release publishes nothing" "newer than v0.2.0" publish dist1
+holds "and writes nothing" test ! -s "$FAKE_GH_LOG"
+
+state
+expect "a dry run passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
 holds "a dry run writes nothing" test ! -s "$FAKE_GH_LOG"
+holds "and tags nothing" test -z "$(tags)"
 
 state
 add_release v0.2.0 draft pre someone
-refuse "the rehearsed failed upload stops after one asset" "Rehearsal: stopping after 1 uploads" env RELEASE_FAIL_AFTER=1 "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
-holds "the draft holds one asset and no SHA256SUMS" test "$(ours)" = "['hinagata-0.2.0-licenses.zip:uploaded']"
-expect "a second attempt of the same run completes the draft" publish dist1
-holds "the second attempt keeps the uploaded asset" grep -q "Kept hinagata-0.2.0-licenses.zip" "$scratch/out"
-holds "the draft holds everything" test "$(ours)" = "$all_six"
+refuse "the rehearsed failed upload stops after one asset" "Rehearsal: stopping after 1 uploads" env RELEASE_FAIL_AFTER=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+holds "the draft holds one asset and no SHA256SUMS" test "$(ours)" = "['hinagata-0.2.0-flatpak-repository.tar:uploaded']"
+holds "nothing is public or tagged" test "$(released)$(tags)" = "$hidden"
+expect "a second attempt of the same run publishes" publish dist1
+holds "the second attempt keeps the uploaded asset" grep -q "Kept hinagata-0.2.0-flatpak-repository.tar" "$scratch/out"
+holds "the draft holds everything" test "$(ours)" = "$all_seven"
 holds "a person's pre-release draft stays untouched" test "$(query "[(r['body'], len(r['assets'])) for r in state['releases'] if r['author']['login'] == 'someone']")" = "[('kept', 0)]"
-holds "there is still one draft of this workflow" test "$(query "len(state['releases'])")" = 2
+holds "there is one release of this workflow" test "$(released)" = "$public"
 
 state
-refuse "an upload that breaks off fails the run" "broke off" env FAKE_GH_FAIL_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "an upload that breaks off fails the run" "broke off" env FAKE_GH_FAIL_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+cp "$FAKE_GH_STATE" "$scratch/before.json"
+expect "a dry run on a broken draft passes" env RELEASE_DRY_RUN=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+holds "and changes nothing" cmp -s "$FAKE_GH_STATE" "$scratch/before.json"
 expect "the next attempt replaces the broken asset" publish dist1
 holds "the broken asset was deleted" grep -q "delete asset hinagata-0.2.0-web.zip" "$FAKE_GH_LOG"
-holds "the draft holds everything after the broken upload" test "$(ours)" = "$all_six"
+holds "the release holds everything after the broken upload" test "$(ours)" = "$all_seven"
 
-dry_log=$(mktemp)
-cp "$FAKE_GH_STATE" "$scratch/before.json"
-expect "a dry run on a finished draft passes" env RELEASE_DRY_RUN=1 FAKE_GH_LOG="$dry_log" "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist2"
-holds "a dry run on a finished draft changes nothing" cmp -s "$FAKE_GH_STATE" "$scratch/before.json"
-rm -f "$dry_log"
-
+state
+refuse "a run that breaks off before it publishes fails" "502" env FAKE_GH_FAIL_PUBLISH=1 "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
+holds "it leaves the tag and a complete draft" test "$(released)$(tags)" = "${hidden}refs/tags/v0.2.0 $built"
 rm "$scratch/dist2/hinagata-0.2.0-licenses.zip" "$scratch/dist2/hinagata-0.2.0-licenses.zip.sha256"
 : > "$FAKE_GH_LOG"
-expect "a second run with new packages replaces them all" publish dist2
-holds "SHA256SUMS goes before anything else changes" test "$(head -n 1 "$FAKE_GH_LOG")" = "delete asset SHA256SUMS"
-holds "SHA256SUMS comes last" test "$(tail -n 1 "$FAKE_GH_LOG")" = "upload SHA256SUMS"
-holds "the second run makes no other release" test "$(query "len(state['releases'])")" = 1
-holds "the second run leaves the tag" test "$(query "state['refs']")" = "{'refs/tags/v0.2.0': '$built'}"
-holds "the asset the second run did not build is deleted" grep -q "delete asset hinagata-0.2.0-licenses.zip" "$FAKE_GH_LOG"
-holds "the second run uploads 4 packages and SHA256SUMS" test "$(grep -c '^upload ' "$FAKE_GH_LOG")" = 5
-
-: > "$FAKE_GH_LOG"
-expect "a run with the same packages passes" publish dist2
-holds "it keeps every package and uploads only SHA256SUMS" test "$(grep '^upload ' "$FAKE_GH_LOG")" = "upload SHA256SUMS"
-
 refuse "refuses to move a tag" "never moves a tag" publish dist2 "$other"
-change "state['releases'][0].update(draft=False, prerelease=False)"
-refuse "refuses a published release" "already published" publish dist2
+holds "and writes nothing then" test ! -s "$FAKE_GH_LOG"
+expect "a new run with new packages replaces them all" publish dist2
+holds "SHA256SUMS goes before anything else changes" test "$(head -n 1 "$FAKE_GH_LOG")" = "delete asset SHA256SUMS"
+holds "SHA256SUMS comes last" test "$(grep -v '^publish' "$FAKE_GH_LOG" | tail -n 1)" = "upload SHA256SUMS"
+holds "the new run makes no other release" test "$(released)" = "$public"
+holds "the new run leaves the tag" test "$(tags)" = "refs/tags/v0.2.0 $built"
+holds "the asset the new run did not build is deleted" grep -q "delete asset hinagata-0.2.0-licenses.zip" "$FAKE_GH_LOG"
+holds "the new run uploads 5 packages and SHA256SUMS" test "$(grep -c '^upload ' "$FAKE_GH_LOG")" = 6
 
 state
-refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_GH_CORRUPT_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
+git push -q "$remote" "$other:refs/tags/v0.2.0"
+refuse "refuses a tag somebody else made" "never moves a tag" publish dist1
+holds "and writes nothing beside it" test ! -s "$FAKE_GH_LOG"
+
+state
+refuse "a failed final check fails the run" "do not match SHA256SUMS" env FAKE_GH_CORRUPT_UPLOAD=hinagata-0.2.0-web.zip "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
 holds "and leaves the draft without SHA256SUMS" test "$(ours)" = "$no_sums"
+holds "not public and not tagged" test "$(released)$(tags)" = "$hidden"
 expect "the next attempt replaces the corrupted asset" publish dist1
-holds "the draft holds everything after the corrupted upload" test "$(ours)" = "$all_six"
+holds "the draft holds everything after the corrupted upload" test "$(ours)" = "$all_seven"
 
 state
-refuse "an asset SHA256SUMS does not list fails the run" "does not list" env FAKE_GH_STRAY_ASSET=stray.txt "$github" publish 0.2.0 "$built" "$scratch/notes.md" "$scratch/dist1"
+refuse "an asset SHA256SUMS does not list fails the run" "does not list" env FAKE_GH_STRAY_ASSET=stray.txt "$github" publish 0.2.0 "$parent" "$built" "$scratch/notes.md" "$scratch/dist1"
 holds "and leaves the draft without SHA256SUMS" test "$(query "sorted(a['name'] for r in state['releases'] for a in r['assets'] if a['name'] == 'SHA256SUMS')")" = "[]"
 
 state
-change "state['refs']['refs/tags/v0.2.0'] = 'tagobject'
-state['annotated'] = {'refs/tags/v0.2.0': {'object': 'tagobject', 'commit': '$built'}}"
-expect "takes an annotated tag at the built commit" publish dist1
+git -c user.name=x -c user.email=x tag -a -m annotated v0.2.0 "$built"
+git push -q "$remote" refs/tags/v0.2.0
+expect "takes an annotated tag at the version commit" publish dist1
 refuse "refuses an annotated tag at another commit" "never moves a tag" publish dist1 "$other"
+git tag -d v0.2.0 > /dev/null
 
 state
 packages "$scratch/dist3" "third build"
@@ -291,6 +356,35 @@ add_release v0.2.0 draft pre 'github-actions[bot]'
 add_release v0.2.0 draft pre 'github-actions[bot]'
 refuse "refuses two draft pre-releases of this workflow for one version" "Several draft pre-releases" publish dist1
 holds "two drafts of this workflow write nothing" test ! -s "$FAKE_GH_LOG"
+
+state
+export RELEASE_WAIT=0
+hosted=$scratch/hosted
+fresh() { rm -rf "$hosted" && mkdir "$hosted" && echo app > "$hosted/index.html"; }
+fresh
+expect "the site before the first release is the web app alone" "$github" site "$hosted"
+holds "with nothing added" test "$(ls "$hosted")" = index.html
+holds "there are no versions before the first release" test "$("$github" previous "$scratch/previous")" = none
+publish dist1 > /dev/null
+expect "the site takes the Flatpak repository of the release" "$github" site "$hosted" 0.2.0
+holds "as the folder flatpak" test "$(cat "$hosted/flatpak/repo/summary")" = summary
+holds "release.json names the version and its page" test "$(jq -r '.version + " " + .date + " " + .page' "$hosted/release.json")" = "0.2.0 2026-12-31 https://github.com/owner/repo/releases/tag/v0.2.0"
+holds "and every package with its size and checksum" test "$(jq -r '.files[] | select(.name | endswith(".dmg")) | "\(.size) \(.sha256) \(.url)"' "$hosted/release.json")" = "$(wc -c < "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg" | tr -d ' ') $(cut -d' ' -f1 "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg.sha256") https://github.com/owner/repo/releases/download/v0.2.0/hinagata-0.2.0-macos-arm64.dmg"
+holds "but not SHA256SUMS" test "$(jq '.files | length' "$hosted/release.json")" = 6
+fresh
+refuse "refuses a site for another version than the last release" "not v0.3.0" "$github" site "$hosted" 0.3.0
+expect "the next release takes the repository of this one" "$github" previous "$scratch/previous"
+holds "and it is the same file" cmp -s "$(cat "$scratch/out")" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
+refuse "a repository that cannot be downloaded stops the run" "Could not" env FAKE_GH_FAIL="GET releases/assets" "$github" previous "$scratch/previous"
+refuse "files that cannot be listed stop the run" "Could not list" env FAKE_GH_FAIL="GET releases/1" "$github" previous "$scratch/previous"
+change "[a.update(data='00') for r in state['releases'] for a in r['assets'] if a['name'].endswith('.tar')]"
+refuse "a changed repository stops the run" "does not match SHA256SUMS" "$github" previous "$scratch/previous"
+refuse "and the site" "no Flatpak repository" "$github" site "$hosted"
+change "[r['assets'].remove(a) for r in state['releases'] for a in list(r['assets']) if a['name'].endswith('.tar')]"
+expect "a release without a repository starts a new one" "$github" previous "$scratch/previous"
+holds "with a warning" grep -q "::warning::v0.2.0 has no Flatpak repository" "$scratch/out"
+refuse "but no site goes out without it" "no Flatpak repository" "$github" site "$hosted"
+cd "$ci/.."
 
 echo "== ci/release-package.sh native"
 expect "native archives include the desktop helper and notices" "$ci/release-package-test.sh"

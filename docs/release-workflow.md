@@ -1,148 +1,178 @@
 # The Release workflow
 
-`.github/workflows/release.yml` turns one commit on `main` into a draft
-release with the native packages, the web app, the license notices and
-their checksums. The workflow never publishes: a person reads the draft and
-publishes it with a click in GitHub's web interface.
+The owner opens Actions, Release, presses "Run workflow" and waits. The
+workflow checks the tip of `main`, builds and starts every package,
+publishes the release with its tag and notes, and deploys
+[cad.hinagata.app](https://cad.hinagata.app) with the same web app and the
+Flatpak repository. Nothing is public before every package was built and
+started. Nothing else starts a release.
 
-## Before the run
+## Once, before the first release
 
-1. Merge a pull request `chore: release X.Y.Z` that sets `version` under
-   `[workspace.package]` in `Cargo.toml` to the new version and updates
-   `Cargo.lock` (`cargo update --workspace`). Reviewing that pull request is
-   where the version is confirmed. The minor rises when the saved format
-   version or a module version rose since the last release, the patch only
-   for releases with nothing but fixes. The workflow refuses a version below
-   what release-drafter calls for. The first release has no earlier one to
-   compare with, so it must be `FIRST_VERSION` of
-   `.github/workflows/release-drafter.yml`, and its notes start at
-   `FIRST_FROM` there.
-2. Wait for "Build and Test", "Test macOS and Windows", "Lint Rust Source",
-   "Lint Rust Documentation" and "Release Builds" to pass on the merge
-   commit. Run a cancelled one again.
+Run `ci/flatpak-key.sh create FOLDER` with a folder on a USB stick. It asks
+for a passphrase and makes the key that signs the Flatpaks. A copy locked
+with the passphrase goes into the folder, the key itself becomes the secret
+`FLATPAK_SIGNING_KEY` of the environment `release`, which only runs from
+`main` can read, and the public key goes to
+`packaging/flatpak/hinagata.asc`. Merge that file. Without it and the secret
+a release fails. When the script stops halfway, run it again with the same
+folder.
 
-## The run
+The key has no end date. An installed app learns of a new key only through
+an update signed with one it knows already, so a key that ended would cut
+off everybody who missed that update.
 
-Start "Release" from `main` with the version, for example `0.2.0`. The
-workflow:
+## Each release
 
-1. Finds the commit on `main`'s first-parent line that raised the version to
-   it (`ci/release-check.sh`), so commits merged after it change nothing,
-   checks `Cargo.lock`, the last published release, the format and module
-   versions and the five runs above. A failed lookup stops the run.
-2. Writes the license notices once (`ci/release-notices.sh`), including
-   the Rust crates of the desktop assistant helper.
-3. Builds the app and `hinagata-mcp` on macOS arm64, Windows x64 and Linux
-   x86_64 from that commit, packs both with the notices (`ci/release-package.sh`: a zipped
-   ad hoc signed `Hinagata.app`, a zip and a tarball) and starts the packed app.
-   The helper sits beside the executable, inside `Contents/MacOS` on macOS,
-   where it is signed before the bundle. Windows checks both executables for
-   runtime imports. See [setting up an assistant](specs/mcp.md).
-   Builds the web app and packs it into a zip with the notices and no helper.
-4. Tags the commit `vX.Y.Z`, writes the notes up to it with release-drafter
-   and uploads everything with `SHA256SUMS` into a draft of its own, marked
-   as a pre-release, which keeps release-drafter from rewriting it
-   (`ci/release-github.sh`). It then downloads every asset and checks it.
+1. Look at the draft that release-drafter keeps on the Releases page. It
+   shows the version and the notes. Labels and titles of the merged pull
+   requests decide both.
+2. Press "Run workflow" on Release. Leave the version empty to take that
+   one, or type a higher one. `dry-run` does everything but publish and
+   deploy.
 
-The workflow files and the scripts of the check job come from `main` as
-dispatched, the scripts of the later jobs from the release commit.
+The five workflows "Build and Test", "Test macOS and Windows", "Lint Rust
+Source", "Lint Rust Documentation" and "Release Builds" must have passed on
+the tip of `main`. Run a cancelled one again.
 
-`dry-run` builds and checks everything and only prints what it would
-change on GitHub.
+## The version
 
-The Windows app links the C and C++ runtime of MSVC in, the UCRT included
-(`.cargo/config.toml`), so it needs no Visual C++ Redistributable and runs
-on Windows 10 or later, x64. "Release Builds" fails when `hinagata.exe`
+`main` always carries the version `0.0.0-dev`, and a build of it calls
+itself a development build. The first release is `FIRST_VERSION` of
+`.github/workflows/release-drafter.yml`, with notes from `FIRST_FROM` on.
+Every later one is at least the version release-drafter works out from the
+merged pull requests, and raises the minor when the saved format or the
+version of a module changed since the last release
+(`ci/release-check.sh`). A typed version follows the same rules.
+
+The workflow makes the version commit itself (`ci/release-version.sh`): a
+commit on top of the tip of `main` that changes the version in `Cargo.toml`
+and `Cargo.lock` and nothing else. Every job makes the same commit, since
+its author, date and message follow from its parent and the version. Only
+the tag `vX.Y.Z` points at it, it is on no branch.
+
+## The jobs
+
+1. **Check** refuses anybody but the owner and any branch but `main`,
+   checks the public key, decides the version and looks for the five green
+   runs.
+2. **Notices** writes the license notices (`ci/release-notices.sh`).
+3. **Native** builds the app and `hinagata-mcp` for each system, packs them
+   (`ci/release-package.sh`, `ci/release-flatpak.sh`) and starts each
+   package. macOS gets a disk image with an ad hoc signed `Hinagata.app` for
+   Apple chips, Windows an installer for the current user and a zip, Linux a
+   tar file and a Flatpak made of the same program. The installer asks the
+   user to close an open Hinagata and changes nothing before. Nothing is notarized or signed for
+   Windows. "Release Builds" does the same on every merge.
+4. **Web** builds the web app twice, for the download and for
+   cad.hinagata.app, which also knows the signaling service, and starts both
+   in a headless Chrome (`ci/release-web-test.py`).
+5. **Sign** is the only job with the signing key. It refuses an app that asks
+   for other permissions than `ci/release-flatpak.sh` lists, and adds the Flatpak to the
+   repository of the release before and keeps the last three versions. The
+   next job has no key, installs the signed app and starts it.
+6. **Publish** uploads everything to a draft, downloads it again and checks
+   it against `SHA256SUMS`, pushes the tag and makes the release public last
+   (`ci/release-github.sh`).
+7. **Site** and **Deploy** put the web app, the Flatpak repository and
+   `release.json`, which the website reads for its download buttons, on
+   cad.hinagata.app.
+
+The Windows programs link the C and C++ runtime of MSVC in, the UCRT
+included (`.cargo/config.toml`), so they need no Visual C++ Redistributable
+and run on Windows 10 or later, x64. The build fails when one of them
 imports a DLL of that runtime (`VCRUNTIME*`, `MSVCP*`, `CONCRT*`,
 `ucrtbase.dll`, `api-ms-win-crt-*`). Other API sets such as
-`api-ms-win-core-synch-l1-2-0.dll` (`WaitOnAddress`, which Rust's standard
-library uses) are contracts of Windows itself that the loader maps to its own
-DLLs, so the check lets them pass. Starting the app on the runner proves
-nothing about a PC without the runtime, since the runner has it installed:
-the import check is what shows it.
+`api-ms-win-core-synch-l1-2-0.dll` are part of Windows, so the check lets
+them pass. The runner has the runtime installed, so only this check shows
+that a PC without it can start the app.
 
-## Runs that fail
+The tar file needs a Linux with a glibc at least as new as the one of
+GitHub's `ubuntu-latest`. The Flatpak brings its own.
 
-Re-running a failed run, or a new run for the same version, is safe. It
-never moves an existing tag and refuses a version that is already
-published. It reuses its own draft of the version, keeps an asset whose
-name and sha256 match, and replaces or deletes every other one.
-`SHA256SUMS` is deleted before anything else changes and uploaded last,
-and deleted again when the final check fails, so a draft without
-`SHA256SUMS` is incomplete. Other drafts of the tag, release-drafter's or
-a person's, stay as they are. A run writes the notes of its own draft again
-and replaces any edit, so edit them after the last run.
+## When a run fails
 
-To drop a version, delete its draft and its tag by hand, then merge a new
-version bump. Before the first release, that pull request also raises
-`FIRST_VERSION` in `.github/workflows/release-drafter.yml` to the new
-version. After a release, the new version follows the same rule: when the
-saved format or a module version rose since the last release, it raises
-the minor again, so a dropped 0.3.0 is followed by 0.4.0.
+- **Before "Publish the release"**: nothing is public. When a download or a
+  machine failed, press "Re-run failed jobs". When you merged a fix, press
+  "Run workflow", since a repeated run keeps its old commit.
+- **In "Publish the release"**: press "Re-run failed jobs". It keeps the
+  files the draft holds already. When the tag was pushed but the release is
+  still a draft, a new run finds the tag and finishes that version on its
+  old commit, also when `main` moved on. GitHub may refuse the tag when a
+  workflow file changed on `main` meanwhile. Nothing is public then, and a
+  new run works.
+- **After it**: the release is public and only the deploy is missing. Press
+  "Re-run failed jobs". A new run would find nothing to release.
 
-## Publishing
+A release never moves a tag and never changes a published release. To give
+up a version whose tag exists but which was never published, delete the
+workflow's draft of it, the one marked "Pre-release", and the tag. Leave
+release-drafter's draft of the same version alone.
 
-Publishing is done by hand in GitHub's web interface, the workflow has no
-input for it. Open the draft the run summary names, the one marked
-"Pre-release" that holds the assets. Press Edit, untick "Set as a pre-release", tick "Set as
-the latest release" and press "Publish release". Leave release-drafter's
-draft of the same tag alone: once the release is published, release-drafter
-moves it to the next version.
+## Deploying the web app by hand
+
+"Deploy Web App" builds the tip of `main` and puts it on cad.hinagata.app,
+for emergencies. The Flatpak repository and `release.json` come from the
+last release, so installed Flatpaks still find their updates. The web app is
+then newer than the desktop app until the next release.
+
+## The Flatpak repository
+
+The release holds it as `hinagata-X.Y.Z-flatpak-repository.tar`, and every
+deploy unpacks that file into `/flatpak/`. GitHub Pages takes 1 GB, and a
+deploy fails before that. A release without the file is followed by a
+repository that starts anew, which installed Flatpaks accept as well.
+
+## When something happens to the signing key
+
+- **The stick is lost, or you forgot the passphrase.** Releases go on, since
+  GitHub has the key. To have a copy again, run
+  `ci/flatpak-key.sh change FOLDER` with a new stick and merge the two
+  public key files. Releases are then signed with the old and the new key,
+  and installed apps follow by themselves. This works only once, and the old
+  key stays valid: installed apps still accept what it signed. Do it only
+  when nobody can have both the stick and the passphrase, otherwise the key
+  leaked. When a change was started over with another stick, destroy the
+  copy on the first one.
+- **A secret on GitHub is gone.** Run the command again that made it, with
+  the stick it wrote: `create` for `FLATPAK_SIGNING_KEY`, `change` for
+  `FLATPAK_NEXT_SIGNING_KEY`. It puts the same key back. When the first key
+  is lost everywhere, `create` with the stick of the new one takes that
+  instead, after it asked. Everybody who has not updated since the change
+  must then open the link again, as after a leak. When the first key turns
+  up later, `create` with its stick repairs this.
+- **The key leaked**, for example the secret on GitHub was read. Whoever has
+  it can sign a Flatpak that installed apps accept, but must also get it
+  onto cad.hinagata.app. So first make sure that nobody else can use the
+  GitHub account. Then:
+  1. Delete `FLATPAK_SIGNING_KEY` and, when it is there,
+     `FLATPAK_NEXT_SIGNING_KEY` under Settings, Environments, `release`.
+  2. Delete the `.asc` files in `packaging/flatpak` in a checkout of `main` and
+     `hinagata-flatpak-key.asc` and `hinagata-flatpak-new-key.asc` on the
+     stick.
+  3. Run `ci/flatpak-key.sh create FOLDER`, merge the public key and
+     release.
+  4. Tell people on the website and in the release notes. An installed
+     Flatpak keeps working but finds no update any more, and
+     `flatpak update` only says "Nothing to update". They have to remove it
+     and its source once and open the link again. Projects and settings
+     stay:
+
+     ```
+     flatpak uninstall app.hinagata.Hinagata
+     flatpak remote-delete hinagata
+     ```
+
+  When both the stick and the secret are lost, the steps are the same.
 
 ## Rehearsal
 
-`ci/release-rehearsal.sh` rehearses the scripts on a scratch repository and
-a stand-in for the GitHub API, and runs on every pull request that changes
-them. `ci/release-package-test.sh` exercises the native layout on synthetic
-archives, including the signed app bundle when run on macOS.
-
-There is no rehearsal on GitHub before the first release. The first real
-run is the rehearsal: it makes a draft that nobody sees until a person
-publishes it, and that person goes through these checks first, with the
-first version, `FIRST_VERSION` of `.github/workflows/release-drafter.yml`:
-
-1. Merge the `chore: release X.Y.Z` bump. Pass: "Build and Test",
-   "Test macOS and Windows", "Lint Rust Source", "Lint Rust Documentation"
-   and "Release Builds" are green on the merge commit.
-2. Run "Release" for the version with `dry-run`. Pass: green, the summary
-   names the merge commit, the last step prints `dry run: gh api ...` lines,
-   and no tag or release appears.
-3. Merge any other pull request into `main` while step 4 runs.
-4. Run "Release" for the version with `rehearse-failed-upload`. Pass: the
-   release job fails with "Rehearsal: stopping after 1 uploads", tag
-   `vX.Y.Z` points at the merge commit of step 1 and not at the newer tip,
-   and one draft marked Pre-release holds exactly one asset and no
-   `SHA256SUMS`.
-5. Press "Re-run failed jobs". Pass: green, the same tag, the same draft
-   (the summary's id equals the one step 4 logged as "Created the draft
-   release N") with the 3 native packages, the web zip, the licenses zip
-   and `SHA256SUMS`, and the log says "Kept" for the asset of step 4.
-   Release-drafter's draft of `vX.Y.Z` is still there, not changed by the
-   Release run.
-6. Run "Release" for the version again. Pass: green, every package rebuilt
-   and replaced (the builds differ byte for byte), `SHA256SUMS` deleted
-   first and uploaded last, and still one draft of the workflow.
-7. Download every asset. Pass: `shasum -a 256 -c SHA256SUMS` passes, and
-   each package holds `licenses/` with `LICENSE`, `NOTICE.txt`,
-   `OpenCASCADE/`, `fonts/` and `THIRD-PARTY-LICENSES.html`, plus `libcxx/`
-   in the web and licenses zips.
-8. Read the notes and edit them if needed, then publish the draft as above.
-   Pass: the release is public, marked as the latest, with the tag of
-   step 4.
-9. Run "Release" for the version once more. Pass: the check job fails with
-   "is not higher than the last release", and the tag and the release are
-   unchanged.
-
-When a check before step 8 fails, nothing is published, and the version is
-dropped:
-
-1. On the Releases page, open the workflow's draft of the version, the one
-   marked "Pre-release", and delete it. Leave release-drafter's draft
-   alone.
-2. Delete the tag: `git push origin --delete refs/tags/vX.Y.Z`, and
-   `git tag -d vX.Y.Z` in a checkout that fetched it.
-3. Merge the fix, then a new version bump that also raises `FIRST_VERSION`,
-   as described under "Runs that fail", and go through the checks again
-   with the new version. A run for the same version would build the same
-   commit again, so only a failure that a re-run cures, like a cancelled
-   runner, is retried under the old version.
+"Lint Release Workflow" runs on every pull request that changes these files.
+`ci/release-rehearsal.sh` tries the scripts on a scratch repository and a
+stand-in for GitHub, with failures at every step.
+`ci/release-flatpak-test.sh` makes throwaway keys, installs a signed
+Flatpak, updates it, also after a change of the key and a leak, and tries
+wrong signatures and permissions. `ci/release-package-test.sh`
+packs small programs. "Release Builds" packs, installs and starts the real
+app on all three systems. A run with `dry-run` tries everything but the
+publishing and the deploy.

@@ -1,10 +1,11 @@
-"""A stand-in for `gh api` that keeps releases, tags and workflow runs in a JSON file.
+"""A stand-in for `gh api` that keeps releases and workflow runs in a JSON file.
 
 ci/release-rehearsal.sh puts it on PATH as `gh`. FAKE_GH_STATE names the JSON file and
 FAKE_GH_LOG gets one line per request that changes something. Faults to rehearse:
 FAKE_GH_FAIL_UPLOAD names an asset whose upload breaks off and leaves the asset in the state
 `starter`, as GitHub does. FAKE_GH_CORRUPT_UPLOAD names an asset that is stored with other bytes.
 FAKE_GH_STRAY_ASSET names an asset that appears beside SHA256SUMS when that is uploaded.
+FAKE_GH_FAIL_PUBLISH makes the request that turns a draft public fail.
 FAKE_GH_FAIL makes every request whose method and path start with it fail, as `GET releases`.
 """
 
@@ -17,6 +18,8 @@ from urllib.parse import parse_qs, urlparse
 
 
 def fail(status, message):
+    # The real one prints the answer of GitHub where the result goes otherwise.
+    print(json.dumps({"message": message, "status": str(status)}), end="")
     print(f"gh: {message} (HTTP {status})", file=sys.stderr)
     sys.exit(1)
 
@@ -127,27 +130,6 @@ def main():
         if name == "SHA256SUMS" and stray:
             item["assets"].append({"id": next_id(), "name": stray, "size": 0, "state": "uploaded", "digest": "sha256:" + hashlib.sha256(b"").hexdigest(), "data": ""})
         result = asset_view(asset)
-    elif route[:2] == ["git", "matching-refs"]:
-        prefix = "refs/" + "/".join(route[2:])
-        result = [
-            {"ref": ref, "object": {"type": "tag", "sha": tag["object"]} if (tag := state.get("annotated", {}).get(ref)) else {"type": "commit", "sha": sha}}
-            for ref, sha in sorted(state["refs"].items())
-            if ref.startswith(prefix)
-        ]
-    elif route[:2] == ["git", "tags"]:
-        for tag in state.get("annotated", {}).values():
-            if tag["object"] == route[2]:
-                result = {"sha": tag["object"], "object": {"type": "commit", "sha": tag["commit"]}}
-                break
-        else:
-            fail(404, f"no tag object {route[2]}")
-    elif route == ["git", "refs"] and method == "POST":
-        fields = json.loads(body_of(args))
-        if fields["ref"] in state["refs"]:
-            fail(422, "Reference already exists")
-        state["refs"][fields["ref"]] = fields["sha"]
-        log(f"tag {fields['ref']} {fields['sha']}")
-        result = {"ref": fields["ref"]}
     elif route == ["actions", "runs"]:
         sha = query["head_sha"][0]
         event = query.get("event", [None])[0]
@@ -166,6 +148,11 @@ def main():
         releases.append(item)
         log(f"create release {item['id']} {fields['tag_name']} draft={fields['draft']} prerelease={fields['prerelease']} target={fields['target_commitish']}")
         result = public(item)
+    elif route[:2] == ["releases", "tags"]:
+        found = [item for item in releases if item["tag_name"] == route[2] and not item["draft"]]
+        if not found:
+            fail(404, f"no published release {route[2]}")
+        result = public(found[0])
     elif route[:2] == ["releases", "assets"]:
         for item in releases:
             for asset in item["assets"]:
@@ -191,8 +178,14 @@ def main():
             result = public(item)
         elif method == "PATCH":
             fields = json.loads(body_of(args))
+            if fields.get("draft") is False and os.environ.get("FAKE_GH_FAIL_PUBLISH"):
+                fail(502, "the release was not published")
             item.update(fields)
-            log(f"update release {item['id']} target={fields.get('target_commitish')}")
+            if fields.get("draft") is False:
+                item["published_at"] = "2026-12-31T12:00:00Z"
+                log(f"publish release {item['id']} prerelease={item['prerelease']} latest={fields.get('make_latest')}")
+            else:
+                log(f"update release {item['id']} target={fields.get('target_commitish')}")
             result = public(item)
         elif method == "DELETE":
             releases.remove(item)

@@ -4,17 +4,20 @@
 #   ci/release-github.sh last                prints the tag of the last published release, if any
 #   ci/release-github.sh checks COMMIT       fails unless the workflows in RELEASE_REQUIRED (one name per
 #                                            line) have a successful push run on COMMIT
-#   ci/release-github.sh publish VERSION COMMIT NOTES DIST
-#                                            tags COMMIT as vVERSION and makes the draft release with the
-#                                            notes in the file NOTES and the packages in DIST
+#   ci/release-github.sh previous DIR        downloads the Flatpak repository of the last release into DIR
+#                                            and prints its path, or "none" when no release has one
+#   ci/release-github.sh publish VERSION PARENT COMMIT NOTES DIST
+#                                            publishes the packages in DIST with the notes in the file NOTES
+#                                            and tags COMMIT, made on PARENT of main, as vVERSION
+#   ci/release-github.sh site DIR [VERSION]  adds the Flatpak repository and release.json of the last
+#                                            release, which must be VERSION, to the web app in DIR
 #
-# publish keeps one draft per version, made by this workflow and marked as a pre-release so that
-# release-drafter leaves it alone. Other drafts of the tag stay as they are. A run replaces the
-# draft's whole set of assets with its own: an asset with the same name and sha256 stays, every
-# other one is deleted or replaced. SHA256SUMS is deleted before anything else changes and uploaded
-# last. The run ends by downloading every asset and checking it, and deletes SHA256SUMS again when
-# that fails, so a draft without SHA256SUMS is incomplete. It never moves a tag and never touches
-# a published release.
+# publish works on a draft of its own, marked as a pre-release so that release-drafter leaves it alone.
+# Other drafts of the tag stay as they are. A run replaces the draft's whole set of assets with its
+# own: an asset with the same name and sha256 stays, every other one is deleted or replaced. Then it
+# downloads every asset and checks it against SHA256SUMS. Only after that it pushes the tag, and the
+# release turns public last. It never moves a tag and never touches a published release: with the same
+# packages it is done already, with others it fails.
 #
 # RELEASE_DRY_RUN=1 makes publish print its writes instead of sending them. RELEASE_FAIL_AFTER=N
 # makes it fail after N uploads, to rehearse a failed upload.
@@ -22,6 +25,8 @@ set -euo pipefail
 
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY missing}
 dry_run=${RELEASE_DRY_RUN:-}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
 fail() {
     echo "::error::$*" >&2
@@ -65,15 +70,11 @@ checks() {
     [ "$missing" = 0 ]
 }
 
+# The commit the tag $1 points at on GitHub, if there is one.
 tag_commit() {
-    local tag=$1 ref
-    ref=$(gh api "repos/$repo/git/matching-refs/tags/$tag" --jq ".[] | select(.ref == \"refs/tags/$tag\") | .object.type + \" \" + .object.sha")
-    case $ref in
-        '') ;;
-        'commit '*) echo "${ref#commit }" ;;
-        'tag '*) gh api "repos/$repo/git/tags/${ref#tag }" --jq .object.sha ;;
-        *) fail "refs/tags/$tag points at $ref." ;;
-    esac
+    local refs
+    refs=$(git ls-remote origin "refs/tags/$1" "refs/tags/$1^{}") || fail "Could not look up the tag $1."
+    tail -n 1 <<< "$refs" | cut -f1
 }
 
 list_assets() {
@@ -82,8 +83,10 @@ list_assets() {
 
 # Deletes the draft's SHA256SUMS, which marks it as incomplete.
 discard_sums() {
-    local aid
-    for aid in $(list_assets "$1" | awk -F'\t' '$2 == "SHA256SUMS" { print $1 }'); do
+    local aid list
+    list=$(list_assets "$1") || fail "Could not list the files of the release $1."
+    list=$(awk -F'\t' '$2 == "SHA256SUMS" { print $1 }' <<< "$list")
+    for aid in $list; do
         write -X DELETE "repos/$repo/releases/assets/$aid"
         echo "Deleted SHA256SUMS, the draft counts as incomplete until it is uploaded again."
     done
@@ -93,9 +96,11 @@ discard_sums() {
 verify() {
     local check aid name listed status=0
     check=$(mktemp -d)
-    listed=$(gh api --paginate "repos/$repo/releases/$1/assets" --jq '.[] | [.id, .name] | @tsv')
+    listed=$(gh api --paginate "repos/$repo/releases/$1/assets" --jq '.[] | [.id, .name] | @tsv') ||
+        fail "Could not list the files of the release $1."
     while IFS=$'\t' read -r aid name; do
-        gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$check/$name"
+        gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$check/$name" ||
+            fail "Could not download $name to check it."
     done <<< "$listed"
     if ! (cd "$check" && if command -v sha256sum > /dev/null; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi); then
         status=1
@@ -108,7 +113,7 @@ verify() {
 }
 
 publish() {
-    local version=$1 commit=$2 notes=$3 dist=$4
+    local version=$1 parent=$2 commit=$3 notes=$4 dist=$5
     local tag=v$version
     dist=$(cd "$dist" && pwd)
 
@@ -126,14 +131,26 @@ publish() {
     [ ${#files[@]} -gt 0 ] || fail "$dist holds no packages."
     for file in "${files[@]}"; do cat "$file.sha256"; done > "$dist/SHA256SUMS"
 
-    local releases published ours others
+    local releases published ours
     releases=$(gh api --paginate "repos/$repo/releases" \
         --jq ".[] | select(.tag_name == \"$tag\") | [.id, .draft, .prerelease, .author.login] | @tsv")
     published=$(awk -F'\t' '$2 == "false" { print $1 }' <<< "$releases")
     ours=$(awk -F'\t' '$2 == "true" && $3 == "true" && $4 == "github-actions[bot]" { print $1 }' <<< "$releases")
-    [ -z "$published" ] || fail "$tag is already published (release $published). Raise the version for a new release."
+    local tagged
+    tagged=$(tag_commit "$tag")
+    [ -z "$tagged" ] || [ "$tagged" = "$commit" ] || fail "$tag points at $tagged, not at $commit. A release never moves a tag."
+    if [ -n "$published" ]; then
+        if [ -z "$tagged" ] || ! asset "$published" SHA256SUMS "$work/published" || ! cmp -s "$work/published" "$dist/SHA256SUMS"; then
+            fail "$tag is already published with other packages. Start a new run for a new version."
+        fi
+        echo "$tag is already published with these packages."
+        return
+    fi
+    local newest
+    newest=$(last)
+    [ "$(printf '%s\n' "$newest" "$tag" | sort -V | tail -n 1)" = "$tag" ] ||
+        fail "$newest is published already and newer than $tag. Press Run workflow for a new version."
     [ "$(wc -w <<< "$ours")" -le 1 ] || fail "Several draft pre-releases of this workflow carry $tag: $(tr '\n' ' ' <<< "$ours")Delete all but one."
-    others=$(awk -F'\t' -v ours="$ours" '$2 == "true" && $1 != ours { print $1 }' <<< "$releases")
 
     local id assets=
     if [ -n "$ours" ]; then
@@ -142,26 +159,15 @@ publish() {
         discard_sums "$id"
     fi
 
-    local tagged
-    tagged=$(tag_commit "$tag")
-    if [ -z "$tagged" ]; then
-        write "repos/$repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$commit" > /dev/null
-        echo "Tagged $commit as $tag."
-    elif [ "$tagged" = "$commit" ]; then
-        echo "$tag already points at $commit."
-    else
-        fail "$tag points at $tagged, not at $commit. A release never moves a tag."
-    fi
-
     local payload
-    payload=$(jq -n --arg tag "$tag" --arg commit "$commit" --rawfile body "$notes" \
+    payload=$(jq -n --arg tag "$tag" --arg commit "$parent" --rawfile body "$notes" \
         '{tag_name: $tag, target_commitish: $commit, name: $tag, body: $body, draft: true, prerelease: true}')
     if [ -n "$ours" ]; then
         write -X PATCH "repos/$repo/releases/$id" --input - <<< "$payload" > /dev/null
-        echo "Updated the draft release $id and replaced its notes, edit them after the last run."
+        echo "Updated the draft release $id."
     elif [ -n "$dry_run" ]; then
         write "repos/$repo/releases" --input - <<< "$payload"
-        echo "Dry run: no draft of this workflow exists yet, so no assets are compared."
+        echo "Dry run: would publish ${#files[@]} packages and SHA256SUMS as $tag at $commit."
         return
     else
         id=$(gh api "repos/$repo/releases" --input - --jq .id <<< "$payload")
@@ -212,32 +218,88 @@ publish() {
         fail "The assets on the draft do not match SHA256SUMS, so SHA256SUMS is deleted again and the draft stays incomplete."
     fi
 
-    local url others_text=
-    url=$(gh api "repos/$repo/releases/$id" --jq .html_url)
-    echo "The draft $id is ready: $url"
-    if [ -n "$others" ]; then
-        others_text="Other drafts carry $tag too (ids $(tr '\n' ' ' <<< "$others")), release-drafter's or a person's. This run left them alone. Publish only draft $id, the one marked Pre-release with the assets. Release-drafter moves its own draft to the next version once $tag is published."
-        echo "$others_text"
+    if [ -z "$tagged" ]; then
+        git push -q origin "$commit:refs/tags/$tag"
+        echo "Tagged $commit as $tag."
     fi
+    write -X PATCH "repos/$repo/releases/$id" --input - <<< '{"draft": false, "prerelease": false, "make_latest": "true"}' > /dev/null
+    local url
+    url=$(gh api "repos/$repo/releases/$id" --jq .html_url)
+    echo "Published $tag: $url"
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-        cat >> "$GITHUB_STEP_SUMMARY" << EOF
-### Draft release $tag
-
-Draft $id ([$tag]($url)) is built from $commit and holds ${#files[@]} files and SHA256SUMS, checked after the upload.
-
-Each run writes the notes again and replaces any edit, so edit them after the last run.
-
-To publish it, open it with Edit, untick "Set as a pre-release", tick "Set as the latest release" and press "Publish release".
-
-$others_text
-EOF
+        echo "Published [Hinagata $version]($url) with ${#files[@]} packages, built from $commit." >> "$GITHUB_STEP_SUMMARY"
     fi
 }
 
+# Downloads the asset $2 of the release $1 into the file $3. Exits 1 when the release has none.
+asset() {
+    local list aid
+    list=$(list_assets "$1") || fail "Could not list the files of the release $1."
+    aid=$(awk -F'\t' -v name="$2" '$2 == name { print $1 }' <<< "$list")
+    [ -n "$aid" ] || return 1
+    gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$aid" > "$3" || fail "Could not download $2."
+}
+
+# Downloads the Flatpak repository of the published release with the tag $1 into the folder $2,
+# checks it and prints its path. Exits 1 when the release has none.
+flatpak_repository() {
+    local tag=$1 dir=$2 id name expected
+    name=hinagata-${tag#v}-flatpak-repository.tar
+    id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id) || fail "Could not look up the release $tag."
+    asset "$id" "$name" "$dir/$name" || return 1
+    asset "$id" SHA256SUMS "$work/sums" || fail "The release $tag has no SHA256SUMS."
+    expected=$(awk -v name="$name" '$2 == name { print $1 }' "$work/sums")
+    [ "$(sha256 "$dir/$name")" = "$expected" ] || fail "$name does not match SHA256SUMS of $tag."
+    echo "$dir/$name"
+}
+
+previous() {
+    local dir=$1 tag
+    tag=$(last)
+    mkdir -p "$dir"
+    if [ -z "$tag" ]; then
+        echo none
+    elif ! flatpak_repository "$tag" "$dir"; then
+        echo "::warning::$tag has no Flatpak repository, so the new one starts without earlier versions." >&2
+        echo none
+    fi
+}
+
+site() {
+    local dir=$1 version=${2:-} tag archive id size
+    tag=$(last)
+    # The list may lag behind the release that was published just now.
+    for _ in 1 2 3 4 5; do
+        if [ -z "$version" ] || [ "$tag" = "v$version" ]; then break; fi
+        sleep "${RELEASE_WAIT:-5}"
+        tag=$(last)
+    done
+    [ -z "$version" ] || [ "$tag" = "v$version" ] || fail "The last release is ${tag:-none}, not v$version."
+    if [ -z "$tag" ]; then
+        echo "There is no release yet, so the web app goes out alone."
+        return
+    fi
+    archive=$(flatpak_repository "$tag" "$work") || fail "$tag has no Flatpak repository, and without it the installed Flatpaks would find no updates."
+    tar -xf "$archive" -C "$dir"
+    [ -s "$dir/flatpak/repo/summary" ] || fail "$(basename "$archive") holds no Flatpak repository."
+    id=$(gh api "repos/$repo/releases/tags/$tag" --jq .id)
+    # The website reads this for its download buttons.
+    gh api "repos/$repo/releases/$id" --jq '{tag: .tag_name, page: .html_url, date: (.published_at // "")[:10]}' > "$work/release"
+    gh api --paginate "repos/$repo/releases/$id/assets" --jq '.[] | {name, size}' |
+        jq -s --slurpfile release "$work/release" --rawfile sums "$work/sums" --arg files "https://github.com/$repo/releases/download/$tag" '
+            ($sums | split("\n") | map(select(. != "") | split("  ") | {(.[1]): .[0]}) | add) as $sha256
+            | $release[0] + {version: ($release[0].tag | ltrimstr("v")), files: map(select($sha256[.name]) | . + {url: "\($files)/\(.name)", sha256: $sha256[.name]})}
+            | del(.tag)' > "$dir/release.json"
+    # Pages takes no site above 1 GB.
+    size=$(du -sk "$dir" | cut -f1)
+    [ "$size" -lt 950000 ] || fail "The site has $((size / 1000)) MB and Pages takes 1000. Keep fewer versions in ci/release-flatpak.sh."
+    echo "Added the Flatpak repository of $tag, the site has $((size / 1000)) MB."
+}
+
 case "${1:-}:$#" in
-    last:1 | checks:2 | publish:5) "$@" ;;
+    last:1 | checks:2 | previous:2 | publish:6 | site:2 | site:3) "$@" ;;
     *)
-        sed -n '4,10p' "$0" | cut -c3- >&2
+        sed -n '4,14p' "$0" | cut -c3- >&2
         exit 2
         ;;
 esac
