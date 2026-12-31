@@ -1,9 +1,10 @@
 //! The place of a part inserted before its model was built, which it takes once that lands.
 
 use crate::{AssemblyWorkspace, Cx, ViewCx};
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::build::placement_beside_others;
-use assembly_module::session::{DraftItem, DraftOrigin, SessionChange};
+use assembly_module::session::{DraftItem, DraftOrigin};
+use assembly_module::tool::insert::inserted_at;
 use assembly_module::tool::Writes;
 use model_cache::Soon;
 use modeling_module::placement::Placement;
@@ -78,7 +79,10 @@ impl AssemblyWorkspace {
             Next::Leave => {}
             Next::Wait => self.placing = Some(placing),
             Next::Place(place) => match placing.accepted {
-                None => Self::place_draft(cx, placing.placed, place),
+                None => {
+                    let placed = Self::tool(&cx.read()).draft_placed(placing.placed, place);
+                    Self::commit_writes(cx, placed);
+                }
                 Some(accepted) => Self::accept_again(cx, accepted.changes, place),
             },
         }
@@ -150,37 +154,10 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Puts the part of the Insert dialog at `to`, also in its undo steps that have it at `from`.
-    fn place_draft(cx: &mut Cx<'_>, from: Placement, to: Placement) {
-        let Some(mut open) = Self::draft(&cx.read()).cloned() else {
-            return;
-        };
-        let steps = (open.draft.history.iter_mut())
-            .chain(&mut open.draft.redo)
-            .map(|step| &mut step.snapshot);
-        for item in steps.chain([&mut open.draft.item]) {
-            if let DraftItem::Instance(instance) = item {
-                if instance.placement == from {
-                    instance.apply_change(InstanceChange::SetPlacement(to));
-                }
-            }
-        }
-        Self::commit_session(cx, SessionChange::OpenDraft(open));
-    }
-
     /// Accepts the insert `changes` made again with its part at `to` in place of the first time,
     /// so it stays one undo step.
-    fn accept_again(cx: &mut Cx<'_>, mut changes: Vec<AssemblyTransaction>, to: Placement) {
-        for change in &mut changes {
-            if let AssemblyTransaction::AddInstance(instance) = change {
-                instance.placement = to;
-            }
-        }
+    fn accept_again(cx: &mut Cx<'_>, changes: Vec<AssemblyTransaction>, to: Placement) {
         cx.step_history(false);
-        Self::commit(cx, |data, cb| {
-            for change in changes {
-                data.apply_persistent(change, cb);
-            }
-        });
+        Self::commit_writes(cx, inserted_at(changes, to));
     }
 }

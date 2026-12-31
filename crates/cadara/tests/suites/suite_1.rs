@@ -15,6 +15,8 @@ mod arrivals;
 mod assembly_comments;
 #[path = "../assembly_delete_key.rs"]
 mod assembly_delete_key;
+#[path = "../assembly_edits_match.rs"]
+mod assembly_edits_match;
 #[path = "../assembly_tools.rs"]
 mod assembly_tools;
 #[path = "../assembly_units.rs"]

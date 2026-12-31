@@ -9,6 +9,7 @@ use crate::step_import::Place;
 use crate::workspaces::PART;
 use crate::{App, Message};
 use assembly_module::assembly::InlinePart;
+use assembly_module::tool::ItemTool;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::LengthUnit;
 use project::{FolderPath, Path as DocPath};
@@ -535,7 +536,7 @@ impl App {
         Rename::Unchanged
     }
 
-    /// Renames the inline part `part` of `assembly` into the undo history of `scope`, or the project's own for `None`.
+    /// Renames the inline part `part` of `assembly` like its Parts panel, into the undo history of `scope`, or the project's own for `None`.
     pub(crate) fn rename_inline_part(
         &mut self,
         path: &Path,
@@ -546,13 +547,8 @@ impl App {
     ) {
         let _ = self.edit_project(path, scope, |view, cb| {
             if let Some(host) = view.open_data_by_id::<AssemblyModule>(assembly) {
-                host.apply_persistent(
-                    assembly_module::assembly::AssemblyTransaction::RenameInlinePart {
-                        data: part,
-                        name: name.to_string(),
-                    },
-                    cb,
-                );
+                let renamed = ItemTool::of(&host).rename_part(part, name);
+                assembly_module::tool::record(renamed, &host, cb);
             }
             Ok::<(), std::convert::Infallible>(())
         });

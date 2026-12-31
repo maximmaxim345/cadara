@@ -7,7 +7,11 @@
 //! preview is on, and [`ItemTool::status`] reads what a build said about the drafted item.
 //! [`joint`], [`pattern`], [`motion_link`] and [`explode`] have the inputs of the Joint, the
 //! Pattern, the Motion link and the Explode dialog, their refusals and what blocks their Accept,
-//! and [`suggest`] fills the Explode dialog with a first guess.
+//! and [`suggest`] fills the Explode dialog with a first guess. [`numbers`] sets the numbers of
+//! parts and joints, and [`insert`] places a source.
+//!
+//! What a row of a panel does without a dialog are actions of the same tool:
+//! [`ItemTool::rename`], [`ItemTool::remove`], and what [`copies`] does to the copies of a pattern.
 //!
 //! ```
 //! use assembly_module::assembly::Assembly;
@@ -31,9 +35,17 @@
 
 pub mod copies;
 pub mod explode;
+pub mod host;
+pub mod insert;
 pub mod joint;
 pub mod motion_link;
+pub mod numbers;
+pub mod overrides;
+pub mod parameters;
 pub mod pattern;
+pub mod positions;
+mod remove;
+mod rename;
 pub mod suggest;
 
 use crate::assembly::{Assembly, AssemblyTransaction, InstanceChange};
@@ -48,6 +60,7 @@ use joint::SnapField;
 use modeling_module::step_error::InputError;
 use module::tool::{Batches, Write};
 use module::DataSection;
+use uuid::Uuid;
 
 /// What an assembly tool writes: instances, joints, patterns and exploded views to the log, drafts to the session.
 pub type Writes = module::tool::Writes<AssemblyTransaction, SessionChange>;
@@ -64,6 +77,16 @@ pub fn record(
             Write::Session(change) => data.apply_session(change, cb),
         }
     }
+}
+
+/// What an assembly holds beside its own parts, by its id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ItemId {
+    Instance(Uuid),
+    Joint(Uuid),
+    Pattern(Uuid),
+    MotionLink(Uuid),
+    Explosion(Uuid),
 }
 
 /// Whether `edits` move joints inside an instance.
@@ -278,7 +301,7 @@ impl<'a> ItemTool<'a> {
     #[must_use]
     pub fn status<'b>(&self, built: &'b BuiltAssembly) -> ItemStatus<'b> {
         let id = self.draft().map(|d| d.draft.item.id());
-        let of_item = |item: &uuid::Uuid| Some(*item) == id;
+        let of_item = |item: &Uuid| Some(*item) == id;
         ItemStatus {
             instance_errors: built
                 .instance_errors

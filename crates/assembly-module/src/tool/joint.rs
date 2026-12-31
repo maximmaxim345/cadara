@@ -11,6 +11,8 @@ use crate::tool::{ItemTool, Writes};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::snap::SnapGeometry;
+use modeling_module::topo::name::TopoRef;
+use occara::shape::Shape;
 use uuid::Uuid;
 
 /// What the Joint dialog keeps beside its draft between actions.
@@ -250,6 +252,34 @@ fn edits(
     changes.into_iter().map(|c| edit_joint(joint, c)).collect()
 }
 
+/// The edge an edge or vertex snap runs along.
+#[must_use]
+pub const fn snap_edge(snap: &Snap) -> Option<&TopoRef> {
+    match &snap.at {
+        SnapGeometry::EdgeMidpoint(edge) | SnapGeometry::Vertex { edge, .. } => Some(edge),
+        _ => None,
+    }
+}
+
+/// The faces of `instance`'s source that touch the stored `edge`, as an instance stores them.
+#[must_use]
+pub fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<TopoRef> {
+    let Some(part) = model.occurrences.iter().find(|o| o.id == instance) else {
+        return Vec::new();
+    };
+    let source = &part.source;
+    let Some(edge) = source.names.resolve_single(&part.placed_reference(edge)) else {
+        return Vec::new();
+    };
+    source
+        .shape
+        .faces()
+        .filter(|f| f.edges().any(|e| Shape::from_edge(&e).is_same(edge)))
+        .filter_map(|f| source.names.reference(&Shape::from_face(&f), &source.shape))
+        .map(|face| part.stored_reference(&face))
+        .collect()
+}
+
 impl ItemTool<'_> {
     /// Whether a joint can be added: no dialog is open and there are two instances to join.
     #[must_use]
@@ -369,6 +399,61 @@ impl ItemTool<'_> {
             }
         }
         Ok(edits(joint, changes))
+    }
+
+    /// The edit picking the snap of `field` again where it lies in `model`. That settles a
+    /// repaired snap, gives one saved by an older build what it lacks and a turned one the frame
+    /// of its geometry. None when it is as picked.
+    #[must_use]
+    pub fn pick_snap_again(
+        &self,
+        field: SnapField,
+        model: &BuiltModel,
+    ) -> Vec<AssemblyTransaction> {
+        let stored = self.joint().and_then(|j| Some((j, field.snap(j)?)));
+        let Some((joint, stored)) = stored else {
+            return Vec::new();
+        };
+        let fresh = Snap {
+            oriented: true,
+            turned: None,
+            ..stored.picked_in(model)
+        };
+        if fresh == *stored {
+            return Vec::new();
+        }
+        vec![edit_joint(joint, field.change(Some(fresh)))]
+    }
+
+    /// The edit putting the edge snap of `field` on the other face along its edge, none for
+    /// another snap or an edge with one face.
+    #[must_use]
+    pub fn on_other_face(&self, field: SnapField, model: &BuiltModel) -> Vec<AssemblyTransaction> {
+        let turned = |stored: &Snap| {
+            let snap = stored.settled(model);
+            let current = snap.on.as_ref().map(|on| &on.name);
+            let other = faces_along(model, snap.instance, snap_edge(&snap)?)
+                .into_iter()
+                .find(|face| Some(&face.name) != current)?;
+            let turned = Snap {
+                on: Some(other),
+                turned: None,
+                ..snap
+            }
+            .picked_in(model);
+            // Only the face is new, an edge that was repaired still has to be checked.
+            Some(Snap {
+                on: turned.on,
+                turned: None,
+                ..stored.clone()
+            })
+        };
+        let snap = self
+            .joint()
+            .and_then(|j| Some((j, field.snap(j).and_then(turned)?)));
+        snap.map(|(joint, snap)| edit_joint(joint, field.change(Some(snap))))
+            .into_iter()
+            .collect()
     }
 
     /// The edit emptying `field` of the drafted joint.

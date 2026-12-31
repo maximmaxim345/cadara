@@ -50,6 +50,13 @@ impl<P, S> Writes<P, S> {
     }
 }
 
+/// Changes to the shared data alone.
+impl<P, S> FromIterator<P> for Writes<P, S> {
+    fn from_iter<I: IntoIterator<Item = P>>(changes: I) -> Self {
+        Self(changes.into_iter().map(Write::Persistent).collect())
+    }
+}
+
 impl<P, S> IntoIterator for Writes<P, S> {
     type Item = Write<P, S>;
     type IntoIter = std::vec::IntoIter<Write<P, S>>;

@@ -1095,8 +1095,15 @@ tool in section 3.4 and the tool of a drawing in section 3.8.
 tool reads. It carries no attachment (the image of a Reference Image or
 the file of an Import is added by the app with `Project::add_attachment`),
 no user state (`Context::commit_user_state`) and no change to another data
-or document (making an inline part writes to the assembly and the new
-part). A tool that needs one of these extends `Writes` first.
+or document. A tool that needs one of these extends `Writes` first. The
+parameters of an Assembly do: a rename or a deletion also rewrites the
+parts made in it, so their tool returns `HostWrites`
+(`crates/assembly-module/src/tool/host.rs`), changes to the assembly and to
+its own parts in the order they apply, which record themselves on one
+`ChangeBuilder`. Making, deleting and moving out an inline part changes
+documents and stays a function of `assembly-module` that records on the
+builder it is given (`new_inline_part`, `delete_inline_part`,
+`move_to_own_document`).
 
 What goes in a tool: a rule that reads only the data, the draft, the
 dialog's struct and the references it is given, with the texts of its
@@ -1402,10 +1409,10 @@ beside its caller's `JointDialog`: a new joint seeded from two selected
 parts, snap picks with the refusal of a second snap on the same part, the
 axis following the second snap until chosen, the type with its default
 name, Flip and what blocks Accept, and `src/tool/motion_link.rs` those of
-the Motion link. The numbers of the dialogs and their
-limits still live in `crates/assembly-workspace/src/dialogs.rs`, and so does
-refusing a typed one (an offset or angle that does not read, a limit past
-the opposite limit): `ItemTool::edit` writes any value it is given. Tests:
+the Motion link. `src/tool/numbers.rs` says what a value of a dialog's
+number or of a drag writes and why a limit or a tilt is refused. Reading
+the typed text and its unit stays in `crates/assembly-workspace/src/dialogs.rs`.
+`ItemTool::edit` writes any value it is given. Tests:
 `tests/joint_tool.rs` and `tests/motion_link_tool.rs`. `src/tool/pattern.rs` holds the same for a
 pattern beside its caller's `PatternDialog` (`tests/pattern_tool.rs`), and
 `src/tool/copies.rs` the edits leaving copies out, taking them out as
@@ -1414,6 +1421,28 @@ instances under their own ids and breaking a pattern up
 pattern, for the question and for the edits. A joint names only the id of
 its copy, so it computes the ids the patterns could give at any count to
 find joints whose copy is not placed now (`tests/removal.rs`).
+
+Every other edit of an assembly is a tool too, so the Assembly workspace and
+`design-tools` call the same function: `ItemTool::rename` and
+`ItemTool::remove` for any item (`ItemId`), `src/tool/insert.rs`,
+`src/tool/overrides.rs` (`OverrideTool`, the parameters an instance sets for
+itself), `src/tool/positions.rs` (the joints inside a flexible instance) and
+`src/tool/parameters.rs` (`ParameterTool`, which also reaches the parts made
+in the assembly). Four rules stand elsewhere: where a drag leaves a part or a
+joint is worked out in `crates/assembly-workspace/src/drag.rs`, that a placement
+without moving joints stays rigid in its `src/positions.rs`, whether a typed
+parameter name is free and valid in `workspace_kit::parameters::edit_error`, and
+grounding, units, Solve together and the switch of a flexible instance are
+methods of `Assembly` and `BuiltAssembly`.
+`crates/assembly-workspace/tests/no_own_transactions.rs`
+reads the sources of the workspace and fails on a transaction built there
+(only `src/undo_names.rs` names them, to say what Undo does),
+`tests/edit_tools.rs` drives the tools, and
+`crates/cadara/tests/assembly_edits_match.rs` makes the same edit in the
+workspace and from a command and compares what they write. The bounds of a
+command (its units, sizes and counts, no formula it would drop) are checks
+of `design-commands` and `design-tools`, not of the tools.
+
 `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every
 instance, then applies joints in list order (`BuildState::join`): a joint between two
@@ -2062,8 +2091,8 @@ sketch tools, typing into numbers, pick fields, tool fit
 viewport picks per operation kind, so every new operation touches them.
 `selection/preselection.rs` seeds a new step from the selection, and
 `selection/failed.rs` names the input a failure points at. The dialogs
-write through `StepTool` (section 3.3), the Assembly's through `ItemTool`
-(section 3.4), and `crates/cadara/tests/tool_sessions.rs` records what
+write through `StepTool` (section 3.3), the Assembly's and its panels through
+the tools of `assembly-module` (section 3.4), and `crates/cadara/tests/tool_sessions.rs` records what
 Extrude and Joint sessions write, so a change to either shows in the log. Part of the
 workspace's state lives in the modeling session data (the draft, the
 rollback, the active tool), part in `PartWorkspace` fields, part in the view
@@ -3614,9 +3643,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    3.9): the other tests of `crates/cadara/tests/` cover recovery, export
    and the baselines, those of `crates/storage/tests/` storage and
    autosave, and the crate exports only its workspace. `RefCell` caches
-   let `view` write state (`src/lib.rs`). The inputs and switches of the steps
-   and the inputs of the Joint are in tools with their own tests (section 3.2). The other
-   dialogs of an Assembly keep theirs in `assembly-workspace`.
+   let `view` write state (`src/lib.rs`). The inputs and switches of the
+   steps are in tools with their own tests (section 3.2).
 3. **The project log grows forever.** (user-visible) Nothing compacts it
    (section 4). Opening and saving cost more the older a project is,
    whatever its size, and so does each import of a branch and each Undo of
@@ -4339,9 +4367,9 @@ Exercise it over stdio and against the real window with scratch projects
 ([debug driver](debug-driver.md)). Keep the helper independent of startup,
 project storage and the debug driver.
 
-**Extension point.** The tools of section 3.2 for the step dialogs and
-the assembly dialogs, whose inputs and switches are there for every kind of
-step, and the inputs for the Joint.
+**Extension point.** The tools of section 3.2 for the step dialogs, whose
+inputs and switches are there for every kind of step, and for every edit of
+an Assembly.
 Below the UI, `project`, `module`,
 `modeling-module`, `assembly-module`, `model-cache`, `model-io`,
 `model-mesh`, `scene`, `storage`, `view-lines`, `sketch-solver` and `occara` depend on neither iced nor wgpu. Above them, the workspaces with
@@ -4365,8 +4393,8 @@ in `crates/part-workspace` and `crates/assembly-workspace`, and the
   and a draft is edited through `SessionChange`
   (`crates/modeling-module/src/session_data.rs`). `StepTool` and
   `ItemTool` give the changes a dialog writes (`tool::record` records
-  them), with the inputs and switches of every kind of step and the inputs of
-  the Joint (sections 3.3 and 3.4). A front end reads its own picks into references.
+  them), with the inputs and switches of every kind of step and every edit of an Assembly
+  (sections 3.3 and 3.4). A front end reads its own picks into references.
   `DrawingTool` gives every edit of a drawing (section 3.8).
 - Meshing: `model_mesh::rich_mesh` (`rich_mesh`, `RichMesh`) and
   `model_mesh::mesh_cache::MeshCache`, attached to the model cache like

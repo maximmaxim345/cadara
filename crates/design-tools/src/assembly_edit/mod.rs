@@ -11,15 +11,13 @@ use super::inspection::GeometryKey;
 use super::wire::assembly_edit::{Edit, Target};
 use crate::PlanError as Error;
 use assembly_module::{
-    assembly::{Assembly, AssemblyTransaction as Tx, Instance, InstanceChange, InstanceTarget},
+    assembly::{Assembly, AssemblyTransaction as Tx, Instance},
     build::{BuiltAssembly, JointError},
     freedom::Freedom,
-    joint::{JointChange, Snap},
-    motion_link::MotionLinkChange,
-    names::instance_name,
+    joint::Snap,
     references::insertable,
     session::{AssemblySession, DraftItem, SessionChange},
-    tool::{ItemTool, Writes},
+    tool::{numbers::moved_instance, ItemId, ItemTool, Writes},
     AssemblyModule,
 };
 pub use diagnostics::Failures;
@@ -184,11 +182,7 @@ pub fn plan_selected(
             .ok_or(Error::Failed)?;
         let tool = ItemTool::of(&data);
         check_draft(tool, &preview)?;
-        for change in tool.accept(Some(&preview)) {
-            if let Write::Persistent(tx) = change {
-                writes.push(tx);
-            }
-        }
+        writes.extend(persistent(tool.accept(Some(&preview))));
         owner.apply_session(SessionChange::CloseDraft, &mut cb);
     }
     for tx in &writes {
@@ -278,6 +272,15 @@ fn joint_error(error: &JointError) -> Error {
             "The joint conflicts with the mechanism. Inspect joint constraints and limits.",
         ),
     })
+}
+
+/// What `writes` change in the assembly itself.
+fn persistent(writes: Writes) -> Vec<Tx> {
+    let changes = writes.into_iter().filter_map(|write| match write {
+        Write::Persistent(change) => Some(change),
+        Write::Session(_) => None,
+    });
+    changes.collect()
 }
 
 fn new<T: PartialEq>(previous: &[T], next: &[T]) -> bool {
@@ -394,19 +397,7 @@ impl Dialog<'_> {
                 "Choose a Part or Assembly whose sources do not include this assembly.",
             ))
         })?;
-        let instance = Instance {
-            id: new_id,
-            source,
-            target: InstanceTarget::Whole,
-            name: String::new(),
-            number: self.assembly.next_number(source),
-            placement,
-            grounded: self.assembly.instances().is_empty(),
-            expressions: assembly_module::number::Expressions::default(),
-            overrides: modeling_module::expression::ParameterOverrides::default(),
-            origin: None,
-            flexible: None,
-        };
+        let instance = self.tool().new_instance(new_id, source, placement);
         self.session(ItemTool::open(DraftItem::Instance(instance), true, false));
         Ok(())
     }
@@ -424,14 +415,13 @@ impl Dialog<'_> {
                 "Move needs a free root placement. Unground it or drive its joint.",
             )));
         }
-        let changes = item
-            .moved_to(Placement {
+        let changes = moved_instance(
+            item,
+            Placement {
                 translation: translation_mm.unwrap_or(item.placement.translation),
                 rotation_deg: rotation_deg.unwrap_or(item.placement.rotation_deg),
-            })
-            .into_iter()
-            .map(|change| Tx::EditInstance { id, change })
-            .collect();
+            },
+        );
         self.session(ItemTool::open(
             DraftItem::Instance(item.clone()),
             false,
@@ -441,7 +431,12 @@ impl Dialog<'_> {
         Ok(id)
     }
 
-    fn prepare_link(&mut self, edit: &Edit, link: &Target) -> Result<(Uuid, Vec<Tx>), Error> {
+    fn prepare_link(
+        &mut self,
+        view: &ProjectView,
+        edit: &Edit,
+        link: &Target,
+    ) -> Result<(Uuid, Vec<Tx>), Error> {
         let id = target(link)?;
         let item = self.tool().link_to_edit(id).ok_or(Error::Stale)?;
         if self
@@ -455,11 +450,12 @@ impl Dialog<'_> {
             return Err(Error::Invalid);
         }
         let writes = match edit {
-            Edit::RenameLink { name, .. } => vec![Tx::EditMotionLink {
-                id,
-                change: MotionLinkChange::Rename(name.trim().to_owned()),
-            }],
-            Edit::RemoveLink { .. } => vec![Tx::RemoveMotionLink(id)],
+            Edit::RenameLink { name, .. } => {
+                persistent(self.tool().rename(view, ItemId::MotionLink(id), name))
+            }
+            Edit::RemoveLink { .. } => {
+                persistent(self.tool().remove(ItemId::MotionLink(id), Some(self.built)))
+            }
             Edit::ReverseLink { .. } => {
                 self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
                 self.edit(self.tool().link_reversed(Some(self.built)));
@@ -484,7 +480,7 @@ impl Dialog<'_> {
             | Edit::EditStep { .. }
             | Edit::RemoveStep { .. }
             | Edit::RenameExplosion { .. }
-            | Edit::SetTrails { .. } => return self.prepare_explosion(edit, new_id),
+            | Edit::SetTrails { .. } => return self.prepare_explosion(view, edit, new_id),
             Edit::Insert {
                 source_document,
                 translation_mm,
@@ -517,23 +513,14 @@ impl Dialog<'_> {
                 parameter,
             } => self.change_override(view, instance, *parameter, None)?,
             Edit::RenameInstance { instance, name } => {
-                let item = self.instance(instance)?;
-                let id = item.id;
-                let name = name.trim();
-                if instance_name(view, self.assembly.instances(), id) != name {
-                    writes.push(Tx::EditInstance {
-                        id,
-                        change: InstanceChange::Rename(name.to_owned()),
-                    });
-                }
+                let id = self.instance(instance)?.id;
+                // The source keeps its name, also where this placement alone shows it.
+                writes = persistent(self.tool().rename(view, ItemId::Instance(id), name));
                 id
             }
             Edit::RenameJoint { joint, name } => {
                 let id = self.joint_id(joint)?;
-                writes.push(Tx::EditJoint {
-                    id,
-                    change: JointChange::Rename(name.trim().to_owned()),
-                });
+                writes = persistent(self.tool().rename(view, ItemId::Joint(id), name));
                 id
             }
             Edit::Ground { instance, grounded } => {
@@ -545,15 +532,14 @@ impl Dialog<'_> {
             }
             Edit::RemoveInstance { instance } => {
                 let id = self.instance(instance)?.id;
-                let removal = self.assembly.removal(&[id], Some(self.built));
-                writes = self.assembly.remove(&removal);
-                writes.extend(self.assembly.kept_without(&writes, self.built));
+                let removed = self.tool().remove(ItemId::Instance(id), Some(self.built));
+                writes = persistent(removed);
                 id
             }
             Edit::RemoveJoint { joint } => {
                 let id = self.joint_id(joint)?;
-                writes.push(Tx::RemoveJoint(id));
-                writes.extend(self.assembly.kept_without(&writes, self.built));
+                let removed = self.tool().remove(ItemId::Joint(id), Some(self.built));
+                writes = persistent(removed);
                 id
             }
             Edit::SolveTogether { joint } => {
@@ -568,7 +554,7 @@ impl Dialog<'_> {
             Edit::RenameLink { link, .. }
             | Edit::ReverseLink { link }
             | Edit::RemoveLink { link } => {
-                return self.prepare_link(edit, link);
+                return self.prepare_link(view, edit, link);
             }
             _ => self.prepare_joint(edit, new_id)?,
         };

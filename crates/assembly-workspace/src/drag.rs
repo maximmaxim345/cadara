@@ -1,17 +1,19 @@
 //! Dragging parts in the view along the motion their joints leave them.
 
-use crate::dialogs::{axis_index, edit_joint_unbinding, edit_placement, Number};
+use crate::dialogs::{axis_index, Number};
 use crate::overlay::OFFSET_FROM_PX;
 use crate::placed::{MovingPart, PlacedAssembly};
 use crate::{AssemblyWorkspace, Cx, Message, ViewCx};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::build::{BallFrame, BuiltAssembly};
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointAxis, JointChange, Limits};
+use assembly_module::joint::{Joint, JointAxis, Limits};
 use assembly_module::linkage::{JointValue, LinkageDrag};
 use assembly_module::number::{Number as Bound, Numbered};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::swing::{BallTurn, Swing};
+use assembly_module::tool::numbers::{moved_instance, slid};
+use assembly_module::tool::Writes;
 use modeling_module::expression::Units;
 use modeling_module::expression::Values;
 use modeling_module::number::Unit;
@@ -113,20 +115,6 @@ pub fn held_at(value: f64, [low, high]: [f64; 2]) -> &'static str {
     } else {
         ""
     }
-}
-
-/// The edit setting `joint`'s offset along its axis to `offset`, none when it keeps it.
-#[allow(
-    clippy::float_cmp,
-    reason = "a drag that ends where it started hands back the stored offset itself"
-)]
-fn offset_dragged(joint: &Joint, offset: f64) -> Vec<AssemblyTransaction> {
-    let mut shifted = joint.offset;
-    shifted[axis_index(joint.axis)] = offset;
-    if shifted == joint.offset {
-        return Vec::new();
-    }
-    edit_joint_unbinding(joint, vec![JointChange::SetOffset(shifted)])
 }
 
 /// The numbers of a joint about `axis` a drag sets, each with its value and the range that holds it.
@@ -559,37 +547,17 @@ impl AssemblyWorkspace {
                 edits.extend(stand);
             }
             self.linkage = None;
-            Self::commit(cx, |data, cb| {
-                for edit in edits {
-                    data.apply_persistent(edit, cb);
-                }
-                if !shown.is_empty() {
-                    data.apply_session(SessionChange::Drag(Vec::new()), cb);
-                }
-            });
+            let mut writes: Writes = edits.into_iter().collect();
+            if !shown.is_empty() {
+                writes.session(SessionChange::Drag(Vec::new()));
+            }
+            Self::commit_writes(cx, writes);
             return;
         }
         let dragged = live.map_or_else(Vec::new, |drag| {
             let read = cx.read();
-            let mut items = Self::dragged_items(&read, &drag);
-            for edit in self.drag_edits(&read, &drag) {
-                let id = match &edit {
-                    AssemblyTransaction::EditInstance { id, .. }
-                    | AssemblyTransaction::EditJoint { id, .. } => *id,
-                    _ => continue,
-                };
-                if items.iter().all(|item| item.id() != id) {
-                    let assembly = Self::assembly(&read);
-                    items.extend(
-                        (assembly.joint(id).cloned().map(DraftItem::Joint))
-                            .or_else(|| assembly.instance(id).cloned().map(DraftItem::Instance)),
-                    );
-                }
-                for item in &mut items {
-                    item.apply_edit(edit.clone());
-                }
-            }
-            items
+            let items = Self::dragged_items(&read, &drag);
+            Self::tool(&read).dragged(items, self.drag_edits(&read, &drag))
         });
         if dragged != shown {
             Self::commit_session(cx, SessionChange::Drag(dragged));
@@ -700,7 +668,7 @@ impl AssemblyWorkspace {
     ) -> Vec<AssemblyTransaction> {
         (values.iter())
             .filter_map(|value| Some((self.joint_at(cx, way, built, value.joint)?, value)))
-            .flat_map(|(joint, value)| joint.dragged(Self::assembly(cx), *value))
+            .flat_map(|(joint, value)| joint.dragged(&Self::tool(cx), *value))
             .collect()
     }
 
@@ -721,7 +689,7 @@ impl AssemblyWorkspace {
             );
             let by = stored.inverse() * at;
             if by.translation.vector.amax() > ROOT_MOVED || by.rotation.angle() > ROOT_MOVED {
-                edits.extend(edit_placement(instance, placement(&at)));
+                edits.extend(moved_instance(instance, placement(&at)));
             }
         }
         edits
@@ -747,11 +715,11 @@ impl AssemblyWorkspace {
                 for (at, by) in placement.translation.iter_mut().zip(shift.iter()) {
                     *at += by;
                 }
-                edit_placement(instance, placement)
+                moved_instance(instance, placement)
             }
             PartMotion::Joint { joint, .. } => {
                 if let Some(drafted) = Self::draft_joint(cx).filter(|j| j.id == joint) {
-                    return offset_dragged(drafted, drag.offset);
+                    return slid(drafted, drag.offset);
                 }
                 (self.moving_part(cx, &drag.path)).map_or_else(Vec::new, |moving| {
                     let from = (&moving.way[..], &*moving.around.built);

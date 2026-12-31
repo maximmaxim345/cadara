@@ -40,6 +40,7 @@ mod positions;
 mod slide;
 mod suggestions;
 mod tool_help;
+mod undo_names;
 mod views;
 
 pub use boundary::{Message, PickerMessage};
@@ -146,7 +147,7 @@ pub struct AssemblyWorkspace {
     /// The field the newest draft undo step groups typing in, extended while it continues.
     batch: module::tool::Batches<dialogs::Batch>,
     /// The joint's angle and offset from before the batch typing a limit began.
-    limit_start: Option<(f64, [f64; 3], assembly_module::swing::Swing)>,
+    limit_start: Option<assembly_module::tool::numbers::JointStart>,
     /// The drafted joint as the last build with it stood, with that build's errors of it, which
     /// hold while a snap field picks and the view builds without the joint.
     checked_joint: Option<(

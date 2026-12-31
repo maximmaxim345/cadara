@@ -75,6 +75,26 @@ pub fn next_explosion_name(assembly: &Assembly) -> String {
     format!("Exploded {}", last.saturating_add(1))
 }
 
+/// The edit giving `explosion` the steps `steps`, as they were before a pull that is taken back.
+#[must_use]
+pub fn with_steps(explosion: &Explosion, steps: Vec<ExplodeStep>) -> Vec<AssemblyTransaction> {
+    vec![AssemblyTransaction::EditExplosion {
+        id: explosion.id,
+        change: ExplosionChange::SetSteps(steps),
+    }]
+}
+
+/// The edit setting the distance of the step `id` of `explosion`.
+#[must_use]
+pub fn with_distance(explosion: &Explosion, id: Uuid, distance: f64) -> Vec<AssemblyTransaction> {
+    let mut steps = explosion.steps.clone();
+    for step in steps.iter_mut().filter(|step| step.id == id) {
+        // Adding 0 turns -0 into 0, which would show a sign.
+        step.distance = distance + 0.0;
+    }
+    with_steps(explosion, steps)
+}
+
 /// The unit direction the edge or face `reference` of `source` gives, in the frame of
 /// `source`: a flat face's points out of it, an edge or round face runs along its axis.
 #[must_use]
@@ -548,6 +568,16 @@ impl<'a> ItemTool<'a> {
                     .collect(),
             )
         })
+    }
+
+    /// The change adding a copy of the exploded view `id` under the next free name.
+    #[must_use]
+    pub fn duplicate_explosion(&self, id: Uuid) -> Writes {
+        let copied = self.assembly.explosion(id).map(|explosion| {
+            let copy = explosion.duplicate(next_explosion_name(self.assembly));
+            AssemblyTransaction::AddExplosion(copy)
+        });
+        copied.into_iter().collect()
     }
 
     /// What blocks Accept of the drafted exploded view, `None` when nothing does or no Explode

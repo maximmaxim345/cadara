@@ -37,8 +37,8 @@ crates/assembly-workspace/src/explode.rs
 crates/assembly-workspace/src/export.rs
 crates/assembly-workspace/src/facts.rs
 crates/assembly-workspace/src/failures.rs
-crates/assembly-workspace/src/inline.rs
 crates/assembly-workspace/src/in_place.rs
+crates/assembly-workspace/src/inline.rs
 crates/assembly-workspace/src/inside.rs
 crates/assembly-workspace/src/joints.rs
 crates/assembly-workspace/src/links.rs
@@ -52,6 +52,7 @@ crates/assembly-workspace/src/positions.rs
 crates/assembly-workspace/src/slide.rs
 crates/assembly-workspace/src/suggestions.rs
 crates/assembly-workspace/src/tool_help.rs
+crates/assembly-workspace/src/undo_names.rs
 crates/cadara/src/arrivals.rs
 crates/cadara/src/branch_switch.rs
 crates/cadara/src/build_notice.rs

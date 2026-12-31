@@ -3,9 +3,10 @@
 use super::super::wire::assembly_edit::{Axis, Bound, Field, Kind, SnapSide};
 use super::{problem, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx, Uuid};
 use assembly_module::{
-    joint::{Joint, JointAxis, JointChange, JointKind, Snap},
-    number::{axis_index, Number},
-    tool::joint::{edit_joint, JointDialog, SnapField},
+    joint::{Joint, JointAxis, JointKind, Snap},
+    number::Number,
+    tool::joint::{JointDialog, SnapField},
+    tool::numbers::{limit_refusal, with_joint_value, with_limit, LimitEnd, LimitRefusal},
 };
 use modeling_module::{operation::pattern::WorldAxis, snap::SnapGeometry};
 
@@ -39,42 +40,32 @@ pub(super) const fn number(field: Field) -> Number {
     }
 }
 
-fn limit(
-    joint: &Joint,
-    field: Field,
-    bound: Bound,
-    value: Option<f64>,
-) -> Result<JointChange, Error> {
-    if !joint.kind.leaves(number(field)) {
+fn limit(joint: &Joint, field: Field, bound: Bound, value: Option<f64>) -> Result<Vec<Tx>, Error> {
+    let n = number(field);
+    if !joint.kind.leaves(n) {
         return Err(problem(texts::untranslated(
             "This joint kind has no such motion to limit.",
         )));
     }
-    let mut limits = joint.limits;
-    let range = match field {
-        Field::AngleDeg => &mut limits.angle,
-        Field::OffsetMm => &mut limits.offset,
-        Field::FirstAcrossMm => &mut limits.across[0],
-        Field::SecondAcrossMm => &mut limits.across[1],
-        Field::TiltDeg if bound == Bound::Max => {
-            limits.tilt = value;
-            return Ok(JointChange::SetLimits(limits));
-        }
-        _ => return Err(Error::Invalid),
+    let end = match bound {
+        Bound::Min => LimitEnd::Min,
+        Bound::Max => LimitEnd::Max,
     };
-    match bound {
-        Bound::Min => range.min = value,
-        Bound::Max => range.max = value,
+    let edits = with_limit(joint, n, end, value);
+    if edits.is_empty() {
+        return Err(Error::Invalid);
     }
-    if range.min.zip(range.max).is_some_and(|(lo, hi)| lo > hi) {
+    let refusal = value.and_then(|value| limit_refusal(joint, n, end, value));
+    // The command itself bounds a tilt.
+    if refusal.is_some_and(|refusal| refusal != LimitRefusal::Tilt) {
         return Err(problem(texts::untranslated(
             "The minimum cannot exceed the maximum. Adjust the opposite bound first.",
         )));
     }
-    Ok(JointChange::SetLimits(limits))
+    Ok(edits)
 }
 
-fn drive(joint: &Joint, field: Field, value: f64) -> Result<JointChange, Error> {
+fn drive(joint: &Joint, field: Field, value: f64) -> Result<Vec<Tx>, Error> {
     let n = number(field);
     if !joint.kind.leaves(n) {
         return Err(problem(texts::untranslated(
@@ -86,28 +77,7 @@ fn drive(joint: &Joint, field: Field, value: f64) -> Result<JointChange, Error> 
             "A formula controls this motion. Edit its parameters first.",
         )));
     }
-    Ok(match n {
-        Number::Angle => JointChange::SetAngle(value),
-        Number::Offset | Number::Across(_) => {
-            let mut offset = joint.offset;
-            let axis = match n {
-                Number::Across(i) => joint.axis.across()[i],
-                _ => joint.axis,
-            };
-            offset[axis_index(axis)] = value;
-            JointChange::SetOffset(offset)
-        }
-        Number::Tilt | Number::Direction => {
-            let mut swing = joint.swing;
-            if n == Number::Tilt {
-                swing.tilt_deg = value;
-            } else {
-                swing.direction_deg = value;
-            }
-            JointChange::SetSwing(swing)
-        }
-        _ => return Err(Error::Invalid),
-    })
+    Ok(with_joint_value(joint, n, value))
 }
 
 impl Dialog<'_> {
@@ -223,16 +193,9 @@ impl Dialog<'_> {
                 bound,
                 value,
                 ..
-            } => vec![edit_joint(
-                current,
-                limit(current, *field, *bound, Some(*value))?,
-            )],
-            Edit::ClearLimit { field, bound, .. } => {
-                vec![edit_joint(current, limit(current, *field, *bound, None)?)]
-            }
-            Edit::DriveJoint { field, value, .. } => {
-                vec![edit_joint(current, drive(current, *field, *value)?)]
-            }
+            } => limit(current, *field, *bound, Some(*value))?,
+            Edit::ClearLimit { field, bound, .. } => limit(current, *field, *bound, None)?,
+            Edit::DriveJoint { field, value, .. } => drive(current, *field, *value)?,
             _ => return Err(Error::Invalid),
         };
         self.edit(changes);

@@ -12,16 +12,15 @@ use workspace_kit::kinds::Kind;
 use workspace_kit::look_up::LookUp;
 use workspace_kit::units::with_unit;
 
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::Instance;
 use assembly_module::build::{BuiltAssembly, JointError, SourceError};
-use assembly_module::explosion::ExplosionChange;
 use assembly_module::freedom::Freedom;
-use assembly_module::joint::{Joint, JointChange, JointKind};
-use assembly_module::motion_link::{MotionLink, MotionLinkChange};
+use assembly_module::joint::{Joint, JointKind};
+use assembly_module::motion_link::MotionLink;
 use assembly_module::number::{Number, Numbered};
-use assembly_module::pattern::InstancePatternChange;
 use assembly_module::session::{DraftItem, DraftOrigin};
 use assembly_module::tool::pattern::PatternField;
+use assembly_module::tool::ItemId;
 use icara::menu_item;
 use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::Values;
@@ -941,7 +940,7 @@ impl AssemblyWorkspace {
             RowMessage::ToggleHiddenInside(path) => Self::toggle_hidden_inside(cx, path),
             RowMessage::Delete(id) if editable => {
                 if self.removal(&cx.read(), id).is_alone() {
-                    self.commit_delete(cx, vec![AssemblyTransaction::RemoveInstance(id)]);
+                    self.delete_item(cx, ItemId::Instance(id));
                 } else {
                     self.confirm_delete = Some(RowTarget::Instance(id));
                     cx.request(workspace::Request::ShowView);
@@ -953,12 +952,8 @@ impl AssemblyWorkspace {
                 }
             }
             RowMessage::ConfirmDelete => match self.confirm_delete.take() {
-                Some(RowTarget::Instance(id) | RowTarget::Pattern(id)) => {
-                    let removal = self.removal(&cx.read(), id);
-                    let edits = Self::assembly(&cx.read()).remove(&removal);
-                    self.commit_delete(cx, edits);
-                }
-
+                Some(RowTarget::Instance(id)) => self.delete_item(cx, ItemId::Instance(id)),
+                Some(RowTarget::Pattern(id)) => self.delete_item(cx, ItemId::Pattern(id)),
                 Some(RowTarget::Part(part)) => self.delete_part(cx, part),
                 Some(
                     RowTarget::Joint(_)
@@ -1000,7 +995,7 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                self.commit_delete(cx, vec![AssemblyTransaction::RemoveJoint(id)]);
+                self.delete_item(cx, ItemId::Joint(id));
             }
             RowMessage::EditLink(id) => self.edit_link(cx, id),
             RowMessage::UpdateLink(id) if editable => self.update_link(cx, id),
@@ -1008,18 +1003,14 @@ impl AssemblyWorkspace {
                 if self.selected_joint == Some(id) {
                     self.selected_joint = None;
                 }
-                self.commit_delete(cx, vec![AssemblyTransaction::RemoveMotionLink(id)]);
+                self.delete_item(cx, ItemId::MotionLink(id));
             }
             RowMessage::SolveTogether if editable => {
                 let Some(built) = self.standing(cx) else {
                     return iced::Task::none();
                 };
                 let changes = built.solve_together(Self::assembly(&cx.read()));
-                Self::commit(cx, |data, cb| {
-                    for change in changes {
-                        data.apply_persistent(change, cb);
-                    }
-                });
+                Self::commit_writes(cx, changes.into_iter().collect());
             }
             RowMessage::HoverJoint(id) => self.hovered_joint = id,
             RowMessage::StartRename(target) if editable => {
@@ -1090,107 +1081,18 @@ impl AssemblyWorkspace {
         let Some((target, text)) = self.renaming.take() else {
             return;
         };
-        let name = text.trim().to_string();
-        if name.is_empty() {
-            return;
-        }
-        let tx = match target {
-            RowTarget::Instance(id) if Self::sole_inline(&cx.read(), id).is_some() => {
-                Self::rename_sole_inline(cx, id, name);
-                return;
-            }
-            RowTarget::Instance(id) if Self::instance_name(&cx.read(), id) != name => {
-                AssemblyTransaction::EditInstance {
-                    id,
-                    change: InstanceChange::Rename(name),
-                }
-            }
-            RowTarget::Joint(id)
-                if Self::assembly(&cx.read())
-                    .joint(id)
-                    .is_some_and(|j| j.name != name) =>
-            {
-                AssemblyTransaction::EditJoint {
-                    id,
-                    change: JointChange::Rename(name),
-                }
-            }
-            RowTarget::Pattern(id) if Self::pattern_name(&cx.read(), id) != name => {
-                AssemblyTransaction::EditPattern {
-                    id,
-                    change: InstancePatternChange::Rename(name),
-                }
-            }
-            RowTarget::MotionLink(id)
-                if (Self::assembly(&cx.read()).motion_link(id)).is_some_and(|l| l.name != name) =>
-            {
-                AssemblyTransaction::EditMotionLink {
-                    id,
-                    change: MotionLinkChange::Rename(name),
-                }
-            }
-            RowTarget::Part(data) if Self::source_name(&cx.read(), data) != name => {
-                AssemblyTransaction::RenameInlinePart { data, name }
-            }
-            RowTarget::Explosion(id)
-                if Self::assembly(&cx.read())
-                    .explosion(id)
-                    .is_some_and(|e| e.name != name) =>
-            {
-                AssemblyTransaction::EditExplosion {
-                    id,
-                    change: ExplosionChange::Rename(name),
-                }
-            }
-            _ => return,
-        };
-        Self::commit_tx(cx, tx);
-    }
-
-    /// The assembly's own part that `id` alone places.
-    fn sole_inline(cx: &ViewCx<'_>, id: Uuid) -> Option<project::DataId> {
-        let instances = Self::assembly(cx).instances();
-        let source = instances.iter().find(|i| i.id == id)?.source;
-        let alone = instances.iter().filter(|i| i.source == source).count() == 1;
-        (alone && Self::is_inline(cx, source)).then_some(source)
-    }
-
-    /// Names the part `id` alone places `name`, so its tab and the Insert dialog say the same.
-    fn rename_sole_inline(cx: &mut Cx<'_>, id: Uuid, name: String) {
         let read = cx.read();
-        let Some(data) = Self::sole_inline(&read, id) else {
-            return;
+        let (tool, view) = (Self::tool(&read), read.view);
+        let writes = match target {
+            RowTarget::Instance(id) => tool.rename_with_part(view, id, &text),
+            RowTarget::Joint(id) => tool.rename(view, ItemId::Joint(id), &text),
+            RowTarget::Pattern(id) => tool.rename(view, ItemId::Pattern(id), &text),
+            RowTarget::MotionLink(id) => tool.rename(view, ItemId::MotionLink(id), &text),
+            RowTarget::Explosion(id) => tool.rename(view, ItemId::Explosion(id), &text),
+            RowTarget::Part(data) => tool.rename_part(data, &text),
+            RowTarget::Copy(_) | RowTarget::Inside(_) | RowTarget::Step(_) => return,
         };
-        let Some(instance) = Self::assembly(&read).instance(id) else {
-            return;
-        };
-        if Self::instance_name(&read, id) == name {
-            return;
-        }
-        // A name of its own would hide the part's, but without one an instance placed second
-        // shows its number behind it.
-        let own = if instance.number > 1 {
-            name.clone()
-        } else {
-            String::new()
-        };
-        let mut txs = Vec::new();
-        if Self::source_name(&read, data) != name {
-            txs.push(AssemblyTransaction::RenameInlinePart { data, name });
-        }
-        if instance.name != own {
-            txs.push(AssemblyTransaction::EditInstance {
-                id,
-                change: InstanceChange::Rename(own),
-            });
-        }
-        if !txs.is_empty() {
-            Self::commit(cx, |data, cb| {
-                for tx in txs {
-                    data.apply_persistent(tx, cb);
-                }
-            });
-        }
+        Self::commit_writes(cx, writes);
     }
 
     /// Grounds or ungrounds `id` as one undo step, grounding it where it stands.
@@ -1199,15 +1101,8 @@ impl AssemblyWorkspace {
         let Some(built) = self.built(&cx.read()) else {
             return;
         };
-        let txs = Self::assembly(&cx.read()).toggle_ground(id, &built);
-        if txs.is_empty() {
-            return;
-        }
-        Self::commit(cx, |data, cb| {
-            for tx in txs {
-                data.apply_persistent(tx, cb);
-            }
-        });
+        let edits = Self::assembly(&cx.read()).toggle_ground(id, &built);
+        Self::commit_writes(cx, edits.into_iter().collect());
     }
 
     /// Why Move can't place `id`, `None` while it is free to move.

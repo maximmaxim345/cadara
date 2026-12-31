@@ -6,10 +6,11 @@ use crate::dialogs::Batch;
 use crate::{AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 
-use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use assembly_module::assembly::Instance;
 use assembly_module::build::SourceError;
 use assembly_module::session::DraftItem;
-use modeling_module::expression::{self, Expression, Parameter, ParameterOverrides, Units};
+use assembly_module::tool::overrides::OverrideTool;
+use modeling_module::expression::{self, Expression, Parameter, Units};
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::ModelingModule;
 use project::DataId;
@@ -120,78 +121,29 @@ impl AssemblyWorkspace {
         Some(format!("{step} fails with these values. {error}"))
     }
 
-    /// The overrides typed text would set, or why the text can't stand for parameter `id`.
-    fn typed_overrides(
-        part: &PersistentData,
-        units: Units,
-        outer: &[Parameter],
-        instance: &Instance,
-        id: Uuid,
-        text: &str,
-    ) -> Result<ParameterOverrides, String> {
-        let mut overrides = instance.overrides.clone();
-        let own = part.parameters().iter().find(|p| p.id == id);
-        let text = text.trim();
-        let Some(own) = own else {
-            overrides.remove(&id);
-            return Ok(overrides);
-        };
-        overrides.remove(&id);
-        let shown = |parameter: &Parameter, overrides: &ParameterOverrides| {
-            let part = part.overridden(overrides);
-            let reads = part.parameter_reads(outer, None).shown_in(units);
-            reads.text(parameter)
-        };
-        if text.is_empty() || shown(own, &overrides) == text {
-            return Ok(overrides);
-        }
-        let with = |expression| Parameter {
-            expression,
-            ..own.clone()
-        };
-        if let Some(stored) = instance.overrides.get(&id) {
-            if shown(&with(stored.clone()), &instance.overrides) == text {
-                return Ok(instance.overrides.clone());
-            }
-        }
-        let typed = with(Expression::new(text, units));
-        let expression = part
-            .overridden(&instance.overrides)
-            .fitting(&typed, outer, None)
-            .expression;
-        part.check_override(id, &expression, &instance.overrides, outer)
-            .map_err(|e| e.to_string())?;
-        if instance.overrides.get(&id) != Some(&expression) {
-            let mut tried = instance.overrides.clone();
-            tried.insert(id, expression.clone());
-            let tried = part.overridden(&tried);
-            let reads = tried.parameter_reads(outer, None);
-            let set = tried.parameters().iter().find(|p| p.id == id);
-            let refusal = set.and_then(|set| {
-                let unit = reads.unit_in_place(Some(&set.name), set, reads.scope());
-                workspace_kit::parameters::size_refusal(set, reads.scope(), unit)
-            });
-            if let Some(refusal) = refusal {
-                return Err(refusal.into());
-            }
-        }
-        overrides.insert(id, expression);
-        Ok(overrides)
+    /// The parameters the drafted instance sets for its part, whose formulas also read `outer`.
+    fn override_tool<'v>(cx: &ViewCx<'v>, outer: &'v [Parameter]) -> Option<OverrideTool<'v>> {
+        let instance = Self::draft_instance(cx)?;
+        let part = Self::placed_part(cx, instance.source)?;
+        Some(OverrideTool::new(part, outer, instance))
+    }
+
+    /// The parameters around the part of the drafted instance, which its formulas read.
+    fn override_scope(cx: &ViewCx<'_>) -> Vec<Parameter> {
+        Self::draft_instance(cx).map_or_else(Vec::new, |instance| {
+            model_cache::outer_parameters(cx.view, instance.source)
+        })
     }
 
     /// Whether a parameter field of the open dialog holds text that can't be set.
     pub(crate) fn has_invalid_override(&self, cx: &ViewCx<'_>) -> bool {
-        let Some(instance) = Self::draft_instance(cx) else {
+        let outer = Self::override_scope(cx);
+        let Some(tool) = Self::override_tool(cx, &outer) else {
             return false;
         };
-        let Some(part) = Self::placed_part(cx, instance.source) else {
-            return false;
-        };
-        let outer = model_cache::outer_parameters(cx.view, instance.source);
         let units = Self::units(cx);
-        self.typed_overrides.iter().any(|(id, text)| {
-            Self::typed_overrides(part, units, &outer, instance, *id, text).is_err()
-        })
+        let mut typed = self.typed_overrides.iter();
+        typed.any(|(id, text)| tool.typed(*id, text, units).is_err())
     }
 
     /// Writes the units `before` out in the texts typed into parameter fields, once the assembly's changed.
@@ -207,11 +159,12 @@ impl AssemblyWorkspace {
         let reads = overridden
             .parameter_reads(&outer, None)
             .shown_in(Self::units(cx));
+        let tool = OverrideTool::new(part, &outer, instance);
         for (id, text) in &mut self.typed_overrides {
             let set = overridden.parameters().iter().find(|p| p.id == *id);
             if let Some(set) = set {
                 // Emptied or refused text stays as it was typed.
-                let typed = Self::typed_overrides(part, before, &outer, instance, *id, text);
+                let typed = tool.typed(*id, text, before);
                 if typed.is_ok_and(|overrides| overrides == instance.overrides) && !text.is_empty()
                 {
                     *text = reads.text(set);
@@ -223,50 +176,28 @@ impl AssemblyWorkspace {
     /// Types `text` into the field of parameter `id`, setting the override when it reads as one.
     pub(crate) fn type_override(&mut self, cx: &mut Cx<'_>, id: Uuid, text: String) {
         let text = workspace_kit::ui::numbers::formula_text(text);
-        let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
+        let read = cx.read();
+        let outer = Self::override_scope(&read);
+        let Some(tool) = Self::override_tool(&read, &outer) else {
             return;
         };
-        let Some(part) = Self::placed_part(&cx.read(), instance.source) else {
-            return;
-        };
-        let outer = model_cache::outer_parameters(cx.view, instance.source);
-        let overrides =
-            Self::typed_overrides(part, Self::units(&cx.read()), &outer, &instance, id, &text);
+        let overrides = tool.typed(id, &text, Self::units(&read));
         self.typed_overrides.insert(id, text);
         self.typed_override = Some(id);
         if let Ok(overrides) = overrides {
-            self.set_overrides(cx, &instance, overrides, Some(Batch::Override(id)));
+            self.edit_draft(cx, Some(Batch::Override(id)), tool.set(overrides));
         }
     }
 
     /// Puts the part's own value back into the field of parameter `id`.
     pub(crate) fn reset_override(&mut self, cx: &mut Cx<'_>, id: Uuid) {
-        let Some(instance) = Self::draft_instance(&cx.read()).cloned() else {
+        let read = cx.read();
+        let outer = Self::override_scope(&read);
+        let Some(tool) = Self::override_tool(&read, &outer) else {
             return;
         };
         self.typed_overrides.remove(&id);
-        let mut overrides = instance.overrides.clone();
-        overrides.remove(&id);
-        self.set_overrides(cx, &instance, overrides, None);
-    }
-
-    fn set_overrides(
-        &mut self,
-        cx: &mut Cx<'_>,
-        instance: &Instance,
-        overrides: ParameterOverrides,
-        batch: Option<Batch>,
-    ) {
-        if overrides != instance.overrides {
-            self.edit_draft(
-                cx,
-                batch,
-                vec![AssemblyTransaction::EditInstance {
-                    id: instance.id,
-                    change: InstanceChange::SetOverrides(overrides),
-                }],
-            );
-        }
+        self.edit_draft(cx, None, tool.set(tool.reset(id)));
     }
 
     /// The Parameters group of `instance`'s dialog, `None` when its part has no parameters.
@@ -282,6 +213,7 @@ impl AssemblyWorkspace {
         }
         let source = Self::source_name(cx, instance.source);
         let outer = model_cache::outer_parameters(cx.view, instance.source);
+        let tool = OverrideTool::new(part, &outer, instance);
         let units = Self::units(cx);
         let own_reads = part.parameter_reads(&outer, None).shown_in(units);
         let overridden = part.overridden(&instance.overrides);
@@ -301,12 +233,11 @@ impl AssemblyWorkspace {
             let error = typed.map_or_else(
                 || {
                     stored.and_then(|expression| {
-                        part.check_override(id, expression, &instance.overrides, &outer)
-                            .err()
-                            .map(|e| e.to_string())
+                        let refused = tool.check(id, expression).err();
+                        refused.map(|e| e.to_string())
                     })
                 },
-                |text| Self::typed_overrides(part, units, &outer, instance, id, text).err(),
+                |text| tool.typed(id, text, units).err().map(|e| e.to_string()),
             );
             let unit = reads.unit(&set);
             let literal = Expression::new(shown.as_str(), units);
@@ -327,8 +258,8 @@ impl AssemblyWorkspace {
             };
             let typed = typed.filter(|text| error.is_none() && !text.trim().is_empty());
             let typed_note = typed.and_then(|text| {
-                let typed = with(Expression::new(text.trim(), units));
-                let note = overridden.fitting(&typed, &outer, None).note?;
+                let typed = Expression::new(text.trim(), units);
+                let note = tool.fitted(parameter, typed).note?;
                 Some(workspace_kit::parameters::typed_note(&note, units))
             });
             let note = match (note, typed_note) {

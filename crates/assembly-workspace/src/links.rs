@@ -252,9 +252,8 @@ impl AssemblyWorkspace {
         let Some(built) = self.standing(cx) else {
             return;
         };
-        if let Some(change) = Self::tool(&cx.read()).new_teeth(id, &built) {
-            Self::commit_tx(cx, change);
-        }
+        let changed = Self::tool(&cx.read()).new_teeth(id, &built);
+        Self::commit_writes(cx, changed.into_iter().collect());
     }
 
     /// The gears both joints of the drafted motion link turn, or a gear and its rack.
