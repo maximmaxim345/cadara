@@ -41,7 +41,8 @@ their system for less motion (`ux-core.md` 6.8).
 
 - A document opens in its saved view (`saved-format.md` section 6). Without
   one it opens with the scene framed from the default direction, also when
-  that is a sketch without a body.
+  that is a sketch without a body, or when a step's dialog comes back with it,
+  which then frames beside the dialog.
 
 ## A dialog opening
 
