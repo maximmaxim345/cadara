@@ -74,7 +74,11 @@ fn a_deep_name_reads_from_the_nested_json_of_a_file() {
         );
         assert_eq!(deep::unfold(folded.into_owned()), json, "{levels}");
     }
-    assert_eq!(deep::fold(&nested(MAX_READ + 1)), Err(deep::TooDeep));
+    // One level more, as another program could write it. It has the levels of the two in it.
+    let half = nested(MAX_READ / 2 + 1);
+    let inner = std::str::from_utf8(&half).unwrap();
+    let deeper = inner.replacen("\"parents\":[]", &format!("\"parents\":[{inner}]"), 1);
+    assert_eq!(deep::fold(deeper.as_bytes()), Err(deep::TooDeep));
 }
 
 #[wasm_bindgen_test(unsupported = test)]

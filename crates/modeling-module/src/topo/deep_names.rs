@@ -22,29 +22,56 @@ struct Head {
     tag: NameTag,
 }
 
-/// Copies without recursing, since every step copies the names it builds on.
-impl Clone for TopoName {
-    fn clone(&self) -> Self {
-        let head = |name: &Self| Self {
-            step: name.step,
-            kind: name.kind,
-            tag: name.tag.clone(),
-            parents: Vec::with_capacity(name.parents.len()),
+impl TopoName {
+    /// This name made anew from the names it comes from on. `stands_for` gives the name that
+    /// counts in place of one, and `make` the new name from that and its new parents.
+    ///
+    /// It does not recurse, since a build does this to every name, and a browser has too little
+    /// stack for the deepest ones.
+    pub(super) fn rebuilt(
+        &self,
+        stands_for: impl Fn(&Self) -> &Self,
+        make: impl Fn(&Self, Vec<Self>) -> Self,
+    ) -> Self {
+        let entered = |name| {
+            let name = stands_for(name);
+            let made = Vec::with_capacity(name.parents.len());
+            (name, name.parents.iter(), made)
         };
-        // Each name being copied with the parents still to copy.
-        let mut open = vec![(head(self), self.parents.iter())];
+        // Each name being made with its parents still to make and those made.
+        let mut open = vec![entered(self)];
         loop {
-            let (_, left) = open.last_mut().expect("the last one returns");
+            let (_, left, _) = open.last_mut().expect("the last one returns");
             if let Some(parent) = left.next() {
-                open.push((head(parent), parent.parents.iter()));
+                open.push(entered(parent));
                 continue;
             }
-            let (done, _) = open.pop().expect("it was there above");
+            let (name, _, parents) = open.pop().expect("it was there above");
+            let done = make(name, parents);
             match open.last_mut() {
-                Some((child, _)) => child.parents.push(done),
+                Some((.., made)) => made.push(done),
                 None => return done,
             }
         }
+    }
+
+    /// This name with another `tag` and other `parents`.
+    pub(super) const fn with(&self, tag: NameTag, parents: Vec<Self>) -> Self {
+        Self {
+            step: self.step,
+            kind: self.kind,
+            tag,
+            parents,
+        }
+    }
+}
+
+impl Clone for TopoName {
+    fn clone(&self) -> Self {
+        self.rebuilt(
+            |name| name,
+            |name, parents| name.with(name.tag.clone(), parents),
+        )
     }
 }
 
