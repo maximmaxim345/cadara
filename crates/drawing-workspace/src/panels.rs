@@ -4,10 +4,9 @@ use crate::explosion::{explosion_of, gone_text};
 use crate::lines::Trouble;
 use crate::place::Misfit;
 use crate::sheet_view::{PlacedView, SheetState};
-use crate::view_dialog::direction_name;
 use crate::words::words;
 use crate::{says, DrawingWorkspace, Message, ViewCx};
-use drawing_module::{DimensionText, Drawing, Paper, Seen, Sheet, Shows, Side, View};
+use drawing_module::{view_name, DimensionText, Drawing, Paper, Sheet, Shows, View};
 use iced::widget::{column, container, pin, row, text};
 use iced::{Element, Length};
 use model_io::dimension::{Trust, Unmeasured};
@@ -55,26 +54,6 @@ pub fn paper_name(paper: Paper) -> String {
         },
         str::to_owned,
     )
-}
-
-/// What `view` of `drawing` is called: the letters of a section, the direction it shows, or the
-/// side when that turns the model in a way no direction does.
-pub fn view_name(drawing: &Drawing, view: &View) -> Cow<'static, str> {
-    let seen = drawing.seen(view.id);
-    let name = match (
-        seen.and_then(|(_, seen)| Seen::direction(seen)),
-        &view.shows,
-    ) {
-        (_, Shows::Section { letter, .. }) => return says::drawing_section_name(letter).into(),
-        (Some(direction), _) | (None, &Shows::Model { direction, .. }) => direction_name(direction),
-        (None, Shows::Side { side, .. }) => match side {
-            Side::Left => "Left side",
-            Side::Right => "Right side",
-            Side::Above => "From above",
-            Side::Below => "From below",
-        },
-    };
-    name.into()
 }
 
 /// What stands before the name of `view`.

@@ -3,11 +3,11 @@
 use crate::dialog::{drop_down, lines, segments};
 use crate::explosion::gone_text;
 use crate::lines::{Subject, Trouble};
-use crate::panels::{misfit_text, name_of, paper_name, view_icon, view_name};
+use crate::panels::{misfit_text, name_of, paper_name, view_icon};
 use crate::title_dialog::missing_letters;
 use crate::view_dialog::misplaced_on;
 use crate::{says, sheet_view, Cx, DrawingWorkspace, Message, SheetLines, ViewCx};
-use drawing_module::{Dimension, DimensionText, Drawing, Finite, Scale, Sheet, View};
+use drawing_module::{view_name, Dimension, DimensionText, Drawing, Finite, Scale, Sheet, View};
 use iced::widget::column;
 use model_io::balloons::Balloon;
 use model_io::dimension::{Mark, Trust};

@@ -40,6 +40,7 @@
 mod dimension;
 mod drawing;
 mod layout;
+mod names;
 mod number;
 mod parts_table;
 mod sheet;
@@ -53,6 +54,7 @@ pub use dimension::{
 };
 pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
 pub use layout::{Area, Rail, Seen, TITLE_BLOCK};
+pub use names::view_name;
 pub use number::{Finite, NotFinite};
 pub use parts_table::{Part, PartNumber, PartsTable};
 pub use sheet::{Paper, Scale, Sheet, TitleBlock, TitleField};

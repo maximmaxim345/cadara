@@ -203,17 +203,9 @@ impl Seen {
     /// The direction this is, `None` for one turned on the sheet and for a section.
     #[must_use]
     pub fn direction(self) -> Option<Direction> {
-        [
-            Direction::Front,
-            Direction::Back,
-            Direction::Top,
-            Direction::Bottom,
-            Direction::Left,
-            Direction::Right,
-            Direction::Iso,
-        ]
-        .into_iter()
-        .find(|&direction| Self::from(direction) == self)
+        Direction::ALL
+            .into_iter()
+            .find(|&direction| Self::from(direction) == self)
     }
 }
 
