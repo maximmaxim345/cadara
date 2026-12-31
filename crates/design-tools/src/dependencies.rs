@@ -242,6 +242,7 @@ fn issues(
     view: &Arc<ProjectView>,
     other: &ProjectView,
     data: DataId,
+    baseline: bool,
     #[cfg(not(target_arch = "wasm32"))] layout: Option<(&mut LayoutWarnings<'_>, DocumentId)>,
 ) -> Result<(Vec<Issue>, Failures), PlanError> {
     let mut failures = Failures::default();
@@ -268,7 +269,7 @@ fn issues(
             evidence: json!(error),
         });
     }
-    profiles::collect(view, other, data, &built, &mut issues)?;
+    profiles::collect(view, other, data, baseline, &built, &mut issues)?;
     for copy in crate::part_edit::missing_copies(view, other, data, &built) {
         let evidence = json!([copy.source, copy.step, copy.index]);
         issues.push(match copy.instance {
@@ -408,6 +409,9 @@ impl Regression<'_> {
             ),
             Self::Issue(issue) if issue["kind"] == "spline" => untranslated(
                 "Two spline fit points now coincide. Check the dimensions that position them.",
+            ),
+            Self::Issue(issue) if issue["kind"] == "profile" => untranslated(
+                "An Extrude or Revolve lost a selected profile or made no change. Check the sketch and affected body.",
             ),
             Self::Issue(issue) if issue["kind"] == "sweep" => untranslated(
                 "A Sweep no longer builds as requested. Check its path, profile and affected body.",
@@ -560,6 +564,7 @@ fn compare(
             before,
             after,
             data,
+            true,
             #[cfg(not(target_arch = "wasm32"))]
             None,
         )?;
@@ -568,6 +573,7 @@ fn compare(
             after,
             before,
             data,
+            false,
             #[cfg(not(target_arch = "wasm32"))]
             Some((&mut layout, owner)),
         )?;

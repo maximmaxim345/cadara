@@ -494,6 +494,9 @@ Use the returned `snapshot` for the next page of the same query, passing
 - List `bodies`, `faces`, `edges`, `vertices` or `datums`. Use `regions` with
   the `sketch` step ID to find closed profiles. Use `dependencies`, `lost`
   and `diagnostics` to investigate broken references and build failures.
+  Each region has an interior point in sketch coordinates
+  (`probe_sketch_mm`) and a count of `holes`. The point can be off center.
+  Match these against the sketch before choosing an area.
   Body rows include the name from the Parts panel, even in compact replies.
   Names can repeat or be shortened. Use the complete selection to measure
   a body and its creating `step` for solid edits.
@@ -620,6 +623,23 @@ list stops after 16 points.
 
 #### Solids and patterns
 
+- For `extrude` and `revolve`, omit `regions` to use the whole sketch.
+  To leave an opening, finish the sketch and call `geometry` with
+  `query` set to `regions` and `sketch` set to its step ID. For two
+  concentric circles, use the row with one hole. Put its complete
+  `selection` object in the `regions` list on the edit. With compact
+  replies, merge `selection_base` into the pick first. Including the
+  inner disk too will fill the bore.
+  Pick 1 to 32 distinct regions in one Part sketch from one snapshot.
+  Use the Part document directly. Apply any earlier edits to that Part
+  in a separate batch, then query its regions again. Even an edit and
+  its inverse in the same batch expire the old picks. For example, to
+  add a raised seat to a flange, extrude the base first, then pick the
+  ring again for the second Extrude. Use the editor for sketches with
+  projected edges, text or formulas on sketch patterns.
+  Neighboring picks can join, and a complete set of pattern copies can
+  follow a new pattern count. Check the finished part with a section
+  view and exact measurements.
 - For `loft`, supply 2 to 16 sketches in section order, each with one
   closed region. Choose `new_body`, `add` or `subtract`. The loft follows
   changes to its sketches.
@@ -817,6 +837,9 @@ edit only the acknowledgement remains. Read again before writing.
   use the full diameter in mm, even though a circle’s `radius_mm` is a
   radius. For `driven` dimensions, read `sketch` for the measured value.
   Step inspection reports saved inputs without rebuilding the model.
+  For an Extrude from a sketch or a Revolve, `profile.sketch` identifies
+  the sketch. `profile.regions` is `all` or `selected`. For `selected`,
+  `profile.pick_count` counts stored picks before any regions join.
   For a Sweep, `sweep` gives the mode, profile, `partial` flag and up to
   16 ordered curve IDs in `path` with their `path_sketch`. Check
   `truncated` before using the path. A `mixed_path` flag replaces the

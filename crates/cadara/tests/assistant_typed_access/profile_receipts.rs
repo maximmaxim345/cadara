@@ -18,7 +18,7 @@ use project::{ChangeBuilder, DataId, LogPayload, ProjectSource};
 use serde_json::json;
 use uuid::Uuid;
 
-fn refuse_marked(f: &Fixture, data: DataId, tx: Tx) {
+pub(super) fn refuse_marked(f: &Fixture, data: DataId, tx: Tx) {
     refuse_writes(f, data, Uuid::new_v4(), [tx]);
 }
 

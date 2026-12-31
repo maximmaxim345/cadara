@@ -137,6 +137,7 @@ fn copied_sketches(part: &PersistentData) -> BTreeMap<Uuid, u64> {
             if !step.suppressed {
                 let id = match &step.operation {
                     ModelingOperation::Extrude(e) if e.faces.is_empty() => e.sketch_id,
+                    ModelingOperation::Revolve(r) => r.sketch_id,
                     ModelingOperation::Sweep(s) if s.round.is_none() => s.profile_sketch,
                     _ => continue,
                 };
@@ -288,6 +289,7 @@ impl Budget {
                     profiles.get(&e.sketch_id).copied().unwrap_or(1)
                 }
                 ModelingOperation::Extrude(e) => e.faces.len() as u64,
+                ModelingOperation::Revolve(r) => profiles.get(&r.sketch_id).copied().unwrap_or(1),
                 ModelingOperation::Sweep(sweep) if sweep.round.is_none() => {
                     profiles.get(&sweep.profile_sketch).copied().unwrap_or(1)
                 }

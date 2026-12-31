@@ -64,6 +64,7 @@ fn main() -> Result<(), PlanError> {
     let plate = PartEdit::Extrude {
         name: "Plate".into(),
         sketch: Target::Id(sketch),
+        regions: None,
         mode: Mode::NewBody,
         depth_mm: THICKNESS_MM,
         symmetric: false,

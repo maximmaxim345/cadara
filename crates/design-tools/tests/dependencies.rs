@@ -1,5 +1,7 @@
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "dependencies/regions.rs"]
+mod regions;
 #[path = "dependencies/sweep.rs"]
 mod sweep;
 

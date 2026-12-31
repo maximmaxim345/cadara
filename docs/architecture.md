@@ -4192,6 +4192,22 @@ selection, previews and dialog state still belong to the workspaces.
 A new toolbar action needs an explicit command before other front ends
 can use it.
 
+For an Extrude or Revolve with selected regions, the desktop binds
+each selection to a grant and snapshot. The batch planner tracks edited
+Parts by data ID so an edit and its inverse cannot revive a pick.
+`part_edit::plan_selected` checks the sketch work limit, matches the
+resolved sketch against the build and validates all handles before
+splitting the curves once for the selection. It uses `Profile::pick` and
+`Sketch::region_picks` just as the viewport does. The project keeps the
+resulting region references.
+Handles stay in the app. At replay, `part_edit::check_region_picks`
+derives the picks again from the sketch at the original edit to check
+their boundaries, probe points and pattern links. A front end checks
+the first build with `part_edit::check_profile_result` before proceeding.
+Before reverting a batch, the desktop follows later formulas and the
+steps that own picked faces and axes, including pending Redo entries.
+A sketch rename alone leaves its regions unchanged.
+
 The sketch planner creates a native polygon, tangent lines and arcs for
 a slot, or a spline over existing fit points. These use the regular
 sketch transactions and remain editable in the workspace.
@@ -4204,11 +4220,17 @@ comparison calls `part_edit::check_sweep_profiles_for` on the completed
 change, including single edits, parameter trials and Revert. It compares
 the walked sections so it sees projections that moved with another step.
 `dependencies/profiles.rs` checks the actual builds, including overridden
-placements, for missed Sweeps and collapsed spline spans. On a subtract
-Sweep, a surviving side or cap identifies a connected cutting region
-that met the stock. For each region without that evidence, `sweep_cuts.rs`
-replays the cut alone at the same step. A later feature may have removed
-its faces.
+placements, for lost region picks, missed cuts and collapsed spline spans.
+For a Sweep or a feature with selected regions, a surviving side or cap
+can show that a cutter met the stock. When a later feature has removed
+those faces, `profile_cuts.rs` can replay each disconnected region alone
+at the original step.
+For picks that follow a sketch pattern, `RegionLookup::followed_regions`
+reports each missing boundary as well as the regions that still build.
+The planner compares those boundaries across the edit. A second missing
+hole can leave the step's warning unchanged. Reducing the pattern count
+deliberately removes copies from the comparison.
+
 Each fit point pair identifies one span. Repairing a span cannot mask a
 new collapse elsewhere on the same curve.
 

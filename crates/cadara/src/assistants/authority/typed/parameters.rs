@@ -93,12 +93,21 @@ impl History {
             let empty = ParameterOverrides::default();
             let tables = tables(before, after, id, pending, &empty, *remaining)?;
             let host = model_cache::outer_parameters(before, id);
-            let mut projected = original.clone();
-            let mut written = after
+            let written = after
                 .open_data_by_id::<ModelingModule>(id)
                 .ok_or(Error::Stale)?
-                .persistent
-                .clone();
+                .persistent;
+            // Undoing a pure append leaves every input to the earlier steps
+            // intact for any combination of later parameter edits. Dependencies
+            // on the appended step itself are checked separately in picks.
+            if only_appended(original, written)
+                && tables.iter().all(|(from, to)| from == to)
+                && host == model_cache::outer_parameters(after, id)
+            {
+                continue;
+            }
+            let mut projected = original.clone();
+            let mut written = written.clone();
             let mut stacks = BTreeSet::new();
             let mut changed = BTreeSet::new();
             let mut formulas = HashSet::new();
@@ -154,6 +163,18 @@ impl History {
         }
         Ok(())
     }
+}
+
+fn only_appended(original: &PersistentData, written: &PersistentData) -> bool {
+    let Some((last, retained)) = written.steps().split_last() else {
+        return false;
+    };
+    retained == original.steps()
+        && written.units() == original.units()
+        && written.parameters() == original.parameters()
+        && retained
+            .iter()
+            .all(|step| step.id != last.id && !step.operation.referenced_steps().contains(&last.id))
 }
 
 // A profile or path can read numbers from earlier steps. Walk backwards
@@ -244,4 +265,133 @@ fn inputs(
         .chain(tables.iter().flat_map(|(_, t)| t.values()))
         .flat_map(|e| names(&e.text))
         .collect()
+}
+
+// Follow all possible definitions. Undo on a different stack can make
+// an earlier definition visible again even after another change masks it.
+pub(super) fn dependents<'a>(
+    readers: &BTreeMap<String, Vec<&'a str>>,
+    mut pending: Vec<&'a str>,
+) -> BTreeSet<&'a str> {
+    let mut result = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if result.insert(name) {
+            if let Some(next) = readers.get(name) {
+                pending.extend(next);
+            }
+        }
+    }
+    result
+}
+
+fn stock_inputs(written: &PersistentData, later: &[&P], needs_stock: bool) -> BTreeSet<Uuid> {
+    // A block created after the batch can supply material for a cut on
+    // Redo. Its depth may read a parameter that was unused at the time.
+    let mut added = BTreeSet::new();
+    if !needs_stock {
+        return added;
+    }
+    for tx in later {
+        match tx {
+            P::Create(c) => {
+                added.insert(c.id);
+                added.extend(c.operation.referenced_steps());
+            }
+            P::Suppress {
+                step_id,
+                suppressed: false,
+            } => {
+                added.insert(*step_id);
+            }
+            _ => {}
+        }
+    }
+    for step in written.steps().iter().rev() {
+        if added.contains(&step.id) {
+            added.extend(step.operation.referenced_steps());
+        }
+    }
+    added
+}
+
+pub(super) fn check_repicks(
+    old: &PersistentData,
+    written: &PersistentData,
+    later: &[&P],
+    inputs: &BTreeSet<Uuid>,
+    needs_stock: bool,
+) -> Result<(), Error> {
+    if old.parameters() == written.parameters() || (inputs.is_empty() && !needs_stock) {
+        return Ok(());
+    }
+    let added = stock_inputs(written, later, needs_stock);
+    let mut formulas = Vec::new();
+    let mut replacements = Vec::new();
+    for tx in later {
+        match tx {
+            P::SetParameter(p) => replacements.push(p),
+            P::SetExpression {
+                step_id,
+                expression: Some(e),
+                ..
+            } if inputs.contains(step_id) || added.contains(step_id) => {
+                formulas.push((&e.text, true));
+            }
+            _ => {}
+        }
+    }
+    if !replacements.is_empty() || !added.is_empty() {
+        for step in written.steps() {
+            let from_later = !inputs.contains(&step.id) && added.contains(&step.id);
+            if from_later || (!replacements.is_empty() && inputs.contains(&step.id)) {
+                formulas.extend(step.live_expressions().map(|(_, e)| (&e.text, from_later)));
+            }
+        }
+    }
+    if formulas.is_empty() {
+        return Ok(());
+    }
+
+    let [previous, now] = [old, written].map(|part| {
+        part.parameters()
+            .iter()
+            .map(|p| (p.name.as_str(), &p.expression))
+            .collect::<BTreeMap<_, _>>()
+    });
+    let mut readers = BTreeMap::<String, Vec<&str>>::new();
+    for p in old
+        .parameters()
+        .iter()
+        .chain(written.parameters().iter())
+        .chain(replacements.iter().copied())
+    {
+        for name in names(&p.expression.text) {
+            readers.entry(name).or_default().push(&p.name);
+        }
+    }
+    let changed = dependents(
+        &readers,
+        previous
+            .keys()
+            .chain(now.keys())
+            .copied()
+            .filter(|name| previous.get(name) != now.get(name))
+            .collect(),
+    );
+    let replaced = dependents(
+        &readers,
+        replacements.iter().map(|p| p.name.as_str()).collect(),
+    );
+
+    // The original values can agree because another operand is zero.
+    // A later definition of that operand can expose the changed number.
+    for (text, later) in formulas {
+        let terms = names(text);
+        if terms.iter().any(|name| changed.contains(name.as_str()))
+            && (later || terms.iter().any(|name| replaced.contains(name.as_str())))
+        {
+            return Err(Error::Stale);
+        }
+    }
+    Ok(())
 }

@@ -1168,3 +1168,125 @@ fn a_new_row_checks_names_in_larger_placements_too() {
         Err(PlanError::TooLarge)
     );
 }
+
+#[test]
+fn a_desktop_pattern_counts_each_revolved_region_without_exposing_a_new_source() {
+    let mut part = PersistentData::default();
+    let sketch = outline(&mut part);
+    for i in 0..9 {
+        draw(
+            &mut part,
+            Uuid::new_v4(),
+            json!({"action":"round_profile","sketch":sketch,"x_mm":3*i,"y_mm":5,"radius_mm":1}),
+        );
+    }
+    let rings = apply(
+        &mut part,
+        json!({"action":"revolve","name":"Rings","sketch":sketch,"mode":"new_body",
+            "axis":"x","angle_deg":360}),
+    );
+    let model = part.build();
+    assert!(model.errors.is_empty());
+    assert_eq!(
+        reject(&part, &model, &mirror(rings, "feature")),
+        PlanError::Invalid
+    );
+    let row = |count| {
+        let mut next = part.clone();
+        desktop_row(&mut next, PatternSource::Features(vec![rings]), count);
+        next
+    };
+    check_budget(&part, &row(29)).unwrap();
+    assert_eq!(check_budget(&part, &row(30)), Err(PlanError::TooLarge));
+}
+
+#[test]
+fn an_override_cannot_push_an_existing_pick_past_the_crossing_limit() {
+    use modeling_module::operation::{
+        extrude::{Extrude, RegionSelection},
+        sketch::{Point2D, Sketch, SketchChange, SketchEntity, SketchPoint},
+    };
+    let mut part = PersistentData::default();
+    let size = Parameter::new("diameter", "0.1 mm");
+    part.apply(Tx::SetParameter(size.clone()));
+    let id = Uuid::from_u128(1);
+    let mut sketch = Sketch::default();
+    // Forty circles intersect pairwise twice after the override.
+    for i in 0..40_u32 {
+        let center = Uuid::from_u128(10 + u128::from(i));
+        let entity = Uuid::from_u128(60 + u128::from(i));
+        let dimension = Uuid::from_u128(110 + u128::from(i));
+        sketch.points.push((
+            center,
+            SketchPoint {
+                pos: Point2D::new(f64::from(i) * 0.2, 0.),
+                fixed: true,
+            },
+        ));
+        sketch.entities.push((
+            entity,
+            SketchEntity::Circle {
+                center,
+                radius: 0.05,
+            },
+        ));
+        sketch.constraints.push((
+            dimension,
+            SketchConstraint::Radius {
+                entity,
+                value: 0.05,
+            },
+        ));
+    }
+    let profile = modeling_module::profile::build_profile(id, &sketch);
+    let area = &profile.regions[0];
+    let picked = RegionSelection::Regions(vec![profile.pick(area, area.probe)]);
+    let create = |id, operation| {
+        Tx::Create(Create {
+            id,
+            operation,
+            before: None,
+            name: "Outline".into(),
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        })
+    };
+    part.apply(create(id, ModelingOperation::Sketch(sketch)));
+    for i in 110..150 {
+        part.apply(Tx::SetExpression {
+            step_id: id,
+            input: Input::Dimension(Uuid::from_u128(i)),
+            expression: Some(Expression::new("diameter", Units::default())),
+            settled: None,
+        });
+    }
+    let before = part.clone();
+    part.apply(create(
+        Uuid::from_u128(2),
+        ModelingOperation::Extrude(Extrude {
+            sketch_id: id,
+            regions: picked,
+            ..Extrude::default()
+        }),
+    ));
+    check_budget(&before, &part).unwrap();
+    let large = part.overridden(&[(size.id, Expression::new("14 mm", Units::default()))].into());
+    assert_eq!(check_budget(&part, &large), Err(PlanError::TooLarge));
+    check_budget(&large, &part).unwrap();
+    let mut unrelated = large.clone();
+    unrelated.apply(Tx::SetParameter(Parameter::new("other", "3 mm")));
+    check_budget(&large, &unrelated).unwrap();
+    // A sketch can have no closed regions midway through a batch.
+    let mut open = part.clone();
+    for circle in 60..100 {
+        open.apply(Tx::Edit {
+            step_id: id,
+            change: ModelingChange::Sketch(SketchChange::SetConstruction {
+                id: Uuid::from_u128(circle),
+                construction: true,
+            }),
+        });
+    }
+    check_budget(&part, &open).unwrap();
+}

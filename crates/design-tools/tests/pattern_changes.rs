@@ -628,3 +628,79 @@ fn a_source_parameter_edit_can_hide_a_boss_only_in_the_placed_part() {
     check_result(&part.model(), row, 3).unwrap();
     part.placement_rejected(&before, doc, instance);
 }
+
+#[test]
+fn each_revolved_groove_of_a_desktop_pattern_must_still_cut_at_every_position() {
+    use modeling_module::operation::{
+        extrude::{ExtrudeMode, RegionSelection},
+        pattern::{Axis, Pattern, PatternSource, WorldAxis},
+        revolve::Revolve,
+        sketch::{Point2D, Sketch, SketchEntity, SketchPoint},
+        ModelingOperation,
+    };
+    let mut part = Part::new();
+    part.block(0., 64., 10., "new_body");
+    let mut section = Sketch::default();
+    for (id, y) in [(10, 2.), (20, 6.)] {
+        let center = Uuid::from_u128(id);
+        section.points.push((
+            center,
+            SketchPoint {
+                pos: Point2D::new(-10., y),
+                fixed: false,
+            },
+        ));
+        section.entities.push((
+            Uuid::from_u128(id + 1),
+            SketchEntity::Circle {
+                center,
+                radius: 0.5,
+            },
+        ));
+    }
+    let sketch = Uuid::from_u128(70);
+    let profile = modeling_module::profile::build_profile(sketch, &section);
+    let regions = RegionSelection::Regions(
+        profile
+            .regions
+            .iter()
+            .map(|r| profile.pick(r, r.probe))
+            .collect(),
+    );
+    part.project
+        .step(part.data, 70, ModelingOperation::Sketch(section));
+    part.project.step(
+        part.data,
+        71,
+        ModelingOperation::Revolve(Revolve {
+            sketch_id: sketch,
+            mode: ExtrudeMode::Subtract,
+            regions,
+            angle: std::f64::consts::PI,
+            axis: Some(Axis::world(WorldAxis::X)),
+            ..Revolve::default()
+        }),
+    );
+    // At 10 mm spacing this pocket swallows just the inner groove.
+    part.block(0., 8., 4., "subtract");
+    part.project.step(
+        part.data,
+        72,
+        ModelingOperation::Pattern(Pattern::Linear {
+            source: PatternSource::Features(vec![Uuid::from_u128(71)]),
+            direction: Axis::world(WorldAxis::X),
+            count: 3,
+            spacing: 16.,
+            second: None,
+        }),
+    );
+    let row = Uuid::from_u128(72);
+    let before = part.view();
+    check_result(&part.model(), row, 3).unwrap();
+    part.check_regions(row).unwrap();
+    part.spacing(row, 10.);
+    let incomplete = part.model();
+    assert!(incomplete.errors.is_empty(), "{:?}", incomplete.errors);
+    assert!(matches!(part.check_regions(row), Err(PlanError::Design(_))));
+    part.rejected(&before, row);
+}

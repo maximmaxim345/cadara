@@ -1163,6 +1163,39 @@ async def refused_profile(call, doc, before, reason, *operations):
     assert fresh["revision"] == before["revision"] and fresh["result"] == before["result"]
 
 
+async def selected_region_workflow(call):
+    """Select the material between two concentric circles, keeping the bore open."""
+    for action, travel in [("extrude", 10), ("revolve", 24 * math.pi)]:
+        doc, start = await new_profile_part(call, "Hollow " + action)
+        outline = {"ref": "contours"}
+        made = await apply_edits(
+            call, start,
+            op("sketch", doc, "create", "contours", plane="xy", name="Collar"),
+            op("sketch", doc, "round_profile", "center", sketch=outline,
+               x_mm=0, y_mm=12, radius_mm=4),
+            op("sketch", doc, "circle", "bore", sketch=outline,
+               center={"ref": "center"}, radius_mm=3),
+            op("sketch", doc, "constrain", sketch=outline,
+               relation=dict(kind="radius", entity={"ref": "bore"}, radius_mm=3)),
+        )
+        sketch = made["aliases"]["contours"]["id"]
+        await constrained_sketch(call, doc, sketch)
+        detail = "compact" if action == "extrude" else "full"
+        regions = await call("geometry", document=doc, query="regions", sketch=sketch, detail=detail)
+        page = regions["result"]
+        ring, = [r for r in page["items"] if r["holes"] == 1]
+        pick = page.get("selection_base", {}) | ring["selection"]
+        fields = dict(depth_mm=10) if action == "extrude" else dict(axis="x", angle_deg=360)
+        feature = op("part", doc, action, "wall", name="Wall", mode="new_body",
+                     sketch=sketch, regions=[pick], **fields)
+        await apply_edits(call, regions, feature)
+        steps = (await call("inspect", document=doc, section="steps"))["result"]["items"]
+        assert steps[-1]["profile"] == dict(sketch=sketch, regions="selected", pick_count=1)
+        body, = (await call("inspect", document=doc, section="geometry"))["result"]["items"]
+        assert math.isclose(body["volume_mm3"], 7 * math.pi * travel, rel_tol=1e-7), body
+    print("selected_region_workflow passed. Checked both hollow volumes and fully constrained sketches.")
+
+
 async def slotted_plate_workflow(call):
     """Keep the slot centered as one parameter resizes the hexagon and both slot dimensions."""
     doc, start = await new_profile_part(call, "Slotted plate")
@@ -1807,6 +1840,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(curve_workflow, box)
         await run_case(rectangle_workflow)
         private_sketch = await run_case(round_profile_workflow)
+        await run_case(selected_region_workflow)
         await run_case(slotted_plate_workflow)
         await run_case(spline_sweep_workflow)
         await run_case(pattern_workflow)

@@ -636,3 +636,15 @@ If another edit touched the same distance, an input no longer matches,
 the model fails the check or the project changed during the rebuild,
 Hinagata reports a conflict and leaves the design alone. Revert does not
 restore an assistant connection.
+
+Revert also protects picks that a later edit or a pending Redo needs.
+For example, it cannot remove an Extrude whose cap sets the end of
+another feature, or shrink a flange if Redo would then cut only one of
+two holes. It can undo a sketch rename while keeping a new region
+selection. Removing a raised seat from a flange can keep independent
+changes to the flange and bore diameters.
+
+When Hinagata cannot tell whether an earlier body supplied the material
+for a later cut, it can refuse to change that body. A later formula can
+also link a pick to a parameter the assistant changed, even when the
+formula currently gives the same value.

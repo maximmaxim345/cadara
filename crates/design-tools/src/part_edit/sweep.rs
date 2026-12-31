@@ -237,7 +237,7 @@ fn check_round(part: &PersistentData, step: &Step, host: &[Parameter]) -> Result
 
 // Resolve each input sketch at most once in its own parameter scope. A
 // number of Sweeps can share a path or the same section.
-struct Inputs<'a> {
+pub(super) struct Inputs<'a> {
     part: &'a PersistentData,
     host: &'a [Parameter],
     steps: BTreeMap<Uuid, &'a Step>,
@@ -247,7 +247,7 @@ struct Inputs<'a> {
 }
 
 impl<'a> Inputs<'a> {
-    fn new(part: &'a PersistentData, host: &'a [Parameter]) -> Result<Self, Error> {
+    pub(super) fn new(part: &'a PersistentData, host: &'a [Parameter]) -> Result<Self, Error> {
         let mut steps = BTreeMap::new();
         for step in active(part) {
             if steps.insert(step.id, step).is_some() {
@@ -281,7 +281,7 @@ impl<'a> Inputs<'a> {
 
     // Compare the values read by the step, without writing back any
     // dimension or expanding a formula-driven sketch pattern.
-    fn changed(&self, before: &Self, id: Uuid) -> bool {
+    pub(super) fn changed(&self, before: &Self, id: Uuid) -> bool {
         if let (Some(next), Some(old)) = (&self.walked, &before.walked) {
             return next.get(&id) != old.get(&id);
         }
@@ -320,7 +320,7 @@ impl<'a> Inputs<'a> {
         inputs.next().is_some()
     }
 
-    fn sketch(&mut self, id: Uuid) -> Result<&Sketch, Error> {
+    pub(super) fn sketch(&mut self, id: Uuid) -> Result<&Sketch, Error> {
         let entry = self.sketches.entry(id);
         Ok(match entry {
             std::collections::btree_map::Entry::Occupied(s) => s.into_mut(),

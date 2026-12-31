@@ -5,11 +5,11 @@ mod parameters;
 mod pattern_changes;
 mod patterns;
 mod placements;
+mod profile_cuts;
 pub(crate) mod profiles;
 mod selected;
 mod solids;
 mod sweep;
-mod sweep_cuts;
 pub(crate) use combine_changes::missing_cutters;
 pub use pattern_changes::check_source_regions;
 pub(crate) use pattern_changes::missing_copies;
@@ -18,9 +18,10 @@ pub use placements::{
     check_budget, check_budget_with_host, check_placed_budget, check_sweep_profiles_for,
     needs_placement_check,
 };
-pub use selected::plan_selected;
+pub use profile_cuts::check_profile_result;
+pub(crate) use profile_cuts::missing_regions;
+pub use selected::{check_region_picks, plan_selected};
 pub use sweep::check_sweep_result;
-pub(crate) use sweep_cuts::missing_sweep_regions;
 
 use super::wire::{
     part_edit::{self as wire, Edit, Field, Mode},
@@ -30,7 +31,7 @@ use modeling_module::{
     expression::{Expression, Units},
     number::{Input, Number, Unit},
     operation::{
-        extrude::{Extrude, ExtrudeExtent, ExtrudeMode},
+        extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
         hole::Hole,
         pattern::{Axis, WorldAxis},
         revolve::{Revolve, RevolveExtent},
@@ -174,6 +175,7 @@ fn feature(
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
+    regions: RegionSelection,
 ) -> Result<Vec<Tx>, Error> {
     let (name, op) = match edit {
         Edit::Extrude {
@@ -183,6 +185,7 @@ fn feature(
             depth_mm,
             symmetric,
             taper_deg,
+            ..
         } => {
             let mode = mode(*choice);
             let depth = *depth_mm;
@@ -193,6 +196,7 @@ fn feature(
             };
             let extrude = Extrude {
                 sketch_id: profile(part, model, sketch)?.0,
+                regions,
                 extent,
                 picked_mode: Some(mode),
                 owns_faces: mode == ExtrudeMode::NewBody,
@@ -208,6 +212,7 @@ fn feature(
             axis,
             angle_deg,
             symmetric,
+            ..
         } => {
             let mode = mode(*choice);
             let axis = Axis::world(match axis {
@@ -217,6 +222,7 @@ fn feature(
             });
             let revolve = Revolve {
                 sketch_id: profile(part, model, sketch)?.0,
+                regions,
                 axis: Some(axis),
                 angle: angle_deg.to_radians(),
                 mode,
@@ -226,7 +232,6 @@ fn feature(
                 } else {
                     RevolveExtent::OneSide
                 },
-                ..Revolve::default()
             };
             (name, ModelingOperation::Revolve(revolve))
         }
@@ -485,12 +490,25 @@ pub fn plan(
     edit: &Edit,
     seed: Uuid,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    if !edit.selections().is_empty() {
+        return Err(Error::Invalid);
+    }
+    plan_with_regions(part, model, edit, seed, RegionSelection::All)
+}
+
+fn plan_with_regions(
+    part: &PersistentData,
+    model: &BuiltModel,
+    edit: &Edit,
+    seed: Uuid,
+    regions: RegionSelection,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
-            (seed, feature(part, model, edit, seed)?)
+            (seed, feature(part, model, edit, seed, regions)?)
         }
         Edit::Sweep { .. } => (seed, sweep::create(part, model, edit, seed)?),
         Edit::LinearPattern { .. } | Edit::CircularPattern { .. } | Edit::Mirror { .. } => {

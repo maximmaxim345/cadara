@@ -1,5 +1,5 @@
-//! A placement can need more pattern copies or Sweep regions than its source Part.
-use super::{patterns, sweep, BuiltModel, Error, ModelingOperation, PersistentData};
+//! A placement can need more pattern copies or sketch regions than its source Part.
+use super::{patterns, profile_cuts, sweep, BuiltModel, Error, ModelingOperation, PersistentData};
 use crate::inspection::build;
 use assembly_module::AssemblyModule;
 use model_cache::ModelCache;
@@ -9,7 +9,7 @@ use project::{DataId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-/// Check resolved pattern counts, extents and Sweep inputs before rebuilding a changed Part.
+/// Check resolved pattern counts, extents and profile inputs before rebuilding a changed Part.
 /// An unrelated edit may leave an existing large desktop pattern in place.
 ///
 /// # Errors
@@ -38,6 +38,7 @@ pub(super) fn check(
     model: Option<&BuiltModel>,
 ) -> Result<(), Error> {
     crate::sketch_edit::image::check_spline_parameters(before, after, host, model)?;
+    profile_cuts::check_budget(before, after, host)?;
     sweep::check_budget(before, after, host, model)?;
     patterns::check_budget(before, after, host, model)
 }
@@ -48,7 +49,7 @@ pub fn needs_placement_check(operation: &ModelingOperation) -> bool {
     match operation {
         ModelingOperation::Pattern(_) | ModelingOperation::Sweep(_) => true,
         ModelingOperation::Sketch(sketch) => crate::sketch_edit::has_spline(sketch),
-        _ => false,
+        _ => profile_cuts::Section::picked(operation).is_some(),
     }
 }
 
@@ -56,7 +57,7 @@ pub fn needs_placement_check(operation: &ModelingOperation) -> bool {
 /// before rebuilding any of its users. Use the view just before the edit.
 ///
 /// # Errors
-/// Returns the first pattern or Sweep budget failure in the source or a placed copy.
+/// Returns the first pattern or profile budget failure in the source or a placed copy.
 pub fn check_placed_budget(
     view: &ProjectView,
     source: DataId,

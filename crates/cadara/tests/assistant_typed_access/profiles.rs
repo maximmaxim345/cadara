@@ -3,6 +3,8 @@
 mod history;
 #[path = "profile_receipts.rs"]
 mod receipts;
+#[path = "regions.rs"]
+pub(super) mod regions;
 
 use super::{
     common::Fixture, revert, Error, ModelingModule, ModelingTransaction as Tx, Rename, Role,

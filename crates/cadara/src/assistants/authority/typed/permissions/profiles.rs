@@ -9,6 +9,7 @@ use modeling_module::{
     free_curve::SAME_POINT,
     number::{Input, Unit},
     operation::{
+        extrude::RegionSelection,
         sketch::{
             axis_ends, DistanceAxis, Sketch, SketchChange as S, SketchConstraint as C,
             SketchEntity as Entity, ORIGIN, X_AXIS, Y_AXIS,
@@ -75,12 +76,22 @@ const fn axis_snap(change: &S) -> Option<(Uuid, Uuid, DistanceAxis)> {
     }
 }
 
+const fn profile_input(feature: &Feature) -> Option<(Uuid, &RegionSelection)> {
+    match feature {
+        Feature::Extrude(e) => Some((e.sketch_id, &e.regions)),
+        Feature::Revolve(r) => Some((r.sketch_id, &r.regions)),
+        _ => None,
+    }
+}
+
 // Two added points precede the polygon record. A slot has no record of
 // its own. Its two centers and four ends come before any constraints,
 // unlike the rectangle that locates its anchor before adding a corner.
 pub(super) fn checks(tx: &Part, group: &[Change]) -> bool {
     match tx {
-        Part::Create(c) => matches!(c.operation, Feature::Sweep(_)),
+        Part::Create(c) => {
+            matches!(c.operation, Feature::Sweep(_)) || profile_input(&c.operation).is_some()
+        }
         Part::Edit {
             change: ModelingChange::Sketch(change),
             ..
@@ -555,8 +566,20 @@ pub(super) fn check(
     group: &[Change],
 ) -> Option<usize> {
     if let Part::Create(c) = tx {
-        // placed_budget checks the actual ordered path, regions and tube
-        // dimensions of this step, including overrides in each placement.
+        if let Some((id, regions)) = profile_input(&c.operation) {
+            // Whole-sketch commands predate selection handles and can use
+            // sketches outside the bounded solver for individual picks.
+            match regions {
+                RegionSelection::All => {
+                    sketch(part, id)?;
+                }
+                RegionSelection::Regions(picks) => {
+                    design_tools::part_edit::check_region_picks(part, id, picks).ok()?;
+                }
+            }
+        }
+        // For a Sweep, placed_budget checks the ordered path, regions and
+        // tube dimensions, including overrides in each placement.
         let last = part
             .steps()
             .iter()
