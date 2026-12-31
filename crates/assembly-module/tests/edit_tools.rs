@@ -10,7 +10,7 @@ use assembly_module::tool::insert::inserted_at;
 use assembly_module::tool::joint::edit_joint;
 use assembly_module::tool::numbers::{limit_refusal, with_limit, LimitEnd, LimitRefusal};
 use assembly_module::tool::overrides::{OverrideRefusal, OverrideTool};
-use assembly_module::tool::parameters::{ParameterTool, RenameRefusal};
+use assembly_module::tool::parameters::{written_into, ParameterTool, RenameRefusal};
 use assembly_module::tool::{ItemId, ItemTool, Writes};
 use assembly_module::{new_inline_part, AssemblyModule};
 use modeling_module::expression::{
@@ -406,6 +406,16 @@ fn a_parameter_keeps_out_of_a_name_its_readers_have() {
         "{refusal}"
     );
     assert_eq!(tool.rename_refusal("gap", "gap"), None);
+
+    let part = view.open_data_by_id::<ModelingModule>(table.part).unwrap();
+    let writes = |from, to| written_into(part.persistent, from, to).map(|writes| writes.len());
+    assert_eq!(writes("gap", "width"), None);
+    assert_eq!(writes("gap", "space"), Some(1));
+    assert_eq!(
+        writes("other", "width"),
+        Some(0),
+        "the part does not read it"
+    );
 }
 
 #[test]
