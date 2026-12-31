@@ -10,6 +10,7 @@ mod picture;
 mod print;
 pub mod printer;
 pub mod remote;
+mod size;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod slicer;
 
@@ -151,6 +152,8 @@ pub enum ExportError {
     TooLarge,
     #[error("{}", words::export_bad_mesh())]
     BadMesh,
+    #[error("{0}")]
+    TooMany(size::TooMany),
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
@@ -786,6 +789,10 @@ const MOST_ROUNDED: f64 = 0.05;
 
 /// The file of `product` in the format `choices` names, unless `progress` is stopped.
 fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec<u8>, ExportError> {
+    progress.go_on()?;
+    if !matches!(choices.format, Format::Step | Format::Dxf) {
+        size::check(product, choices.refinement, progress)?;
+    }
     let several = product.parts().len() > 1;
     checked_bytes(
         product,

@@ -127,6 +127,30 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   come back for that, since it would cover other work.
 - The files hold the model as it was when Export was pressed, whatever is
   edited, undone or deleted meanwhile.
+- A 3MF, STL or OBJ file follows the surface within 0.1 mm at `Low`, 0.01 mm
+  at `Medium` and 0.002 mm at `High`, on strongly curved splines up to a few
+  times that. An export never gets coarser than the chosen quality. Where the
+  round faces of a body would take more than a million triangles, or one of
+  them more than 300,000, the largest get rows of points instead, further
+  apart where the surface curves less, which takes fewer triangles and far
+  less memory (`Shape::triangulate_exact`,
+  `crates/occara/cpp/bounded_mesh.cpp`). So does a cone that would take more
+  than 100,000. A body below that keeps the triangles it had.
+- Before any triangle is made the export counts about how many it takes. The
+  memory goes to large round faces while they are made, and the kernel makes
+  several at the same time. More than 1.5 million triangles inside the 16
+  largest round faces of a body, or 10 million in one file, would take more
+  memory than many computers have. A part of many small round faces may have
+  more than 1.5 million. An export above either makes no file and says so in the
+  dialog, with every choice kept: "Export failed. High quality would take
+  about 3.1 million triangles, too many to export. Choose Medium quality in
+  Export, where it takes about 0.6 million." Where the outline of a flat face
+  alone takes gigabytes, as on a disc wider than 400 m at `High`, it says "High
+  quality is too fine for a part this large." It also says that, and names no
+  number, when most triangles lie on narrow strips of a round surface, like a
+  thin hoop cut from a ball, where the count is a guess. When no lower quality
+  helps it says "Export fewer parts at once or choose STEP.", for a single part
+  "Choose STEP." (`size.rs`).
 - `Stop` ends the export and says "The export of Lamp.stl stopped. No file
   was written." ("Nothing was downloaded." on the web). On the desktop the
   body being meshed or the STEP file being written ends in the background,
