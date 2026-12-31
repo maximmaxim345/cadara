@@ -125,6 +125,11 @@ impl App {
 
     /// Rescans the projects root for the Projects tab.
     pub(crate) fn rescan(&mut self) {
+        self.list_projects(ui::library::Reads::Now);
+    }
+
+    /// Lists the projects root, reading every log without a current card as `reads` says.
+    pub(crate) fn list_projects(&mut self, reads: ui::library::Reads) {
         let open: Vec<_> = self
             .project_path()
             .map(|path| (path, &self.project, &*self.project_view))
@@ -141,6 +146,7 @@ impl App {
             self.user.id(),
             &self.home_listing,
             &open,
+            reads,
         );
         self.home_listing_user = self.user.id();
         self.drop_stale_tag_filter();
@@ -356,8 +362,9 @@ impl App {
         if self.home_listing_user != self.user.id() {
             // The cards were read as another user, who may have other branches open.
             self.home_listing.projects.clear();
+            self.card_reads = crate::card_reads::CardReads::default();
             self.thumbnails.forget(|_| true);
-            self.rescan();
+            self.list_projects(ui::library::Reads::Later);
         }
     }
 

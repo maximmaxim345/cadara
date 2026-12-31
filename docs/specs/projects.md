@@ -377,8 +377,20 @@ touch it says "Tap outside the field to create it."
   It names the user whose open branch it shows (`branches.md` section 2).
 - A project whose log changed since, by another window, another build or
   an outside tool, is read again on the next listing, which writes the
-  file anew. A user sees that only as a slower listing, also when every
-  `card.cache` is deleted. Two windows on one projects root each keep the
+  file anew. A user sees that only as a slower listing.
+- As the app starts, after an update or when every `card.cache` is
+  deleted, the page shows at once and each project has to be read. A card
+  shows its name and what the file of the older build says, else
+  "Reading…" in place of the number of documents, and opens like any
+  other. The cards of the page on screen are read first and show together
+  once all of them are read, so they keep their order and the page moves
+  at most once. The browser reads one project per frame. A lesson is
+  offered only once all are read.
+- What is decided by a project is decided by its log: Delete reads it
+  before it asks, so the question always counts the documents, `Continue`
+  of a lesson reads the project of the lesson, and adding a tag reads all
+  that still wait, for their spelling.
+- Two windows on one projects root each keep the
   cards of the logs they write, and a card one kept for a log the other
   replaced since is read again.
 - A card that can't be written, on a full disk or a browser storage that

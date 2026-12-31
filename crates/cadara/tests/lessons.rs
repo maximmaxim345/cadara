@@ -1050,6 +1050,34 @@ fn continue_opens_the_part_the_lesson_was_left_in() {
 }
 
 #[test]
+fn continue_opens_the_part_also_while_its_project_is_still_to_be_read() {
+    let _serial = serial();
+    let mut player = Player::started(DESKTOP);
+    player.plays(1);
+    let shell = &mut player.shell;
+    shell.driver_msg("finish");
+    shell.quit();
+    shell.restart();
+    let project = lesson_projects(shell).remove(0);
+    let at = shell.project_index(&project);
+    let documents = shell.listed_cards()[at].1;
+    let card = storage::layout::card_cache_path(&shell.projects_dir().join(&project));
+    std::fs::remove_file(card).unwrap();
+    shell.restart_unread_by_frame();
+    shell.resize(1280.0, 1400.0);
+    let at = shell.project_index(&project);
+    let (_, shown, waits) = shell.listed_cards()[at].clone();
+    assert_eq!((shown, waits), (0, true));
+
+    click(shell, "Continue at 2/7");
+
+    assert_eq!(shell.lesson(), at_step(1));
+    let (_, now, waits) = shell.listed_cards()[shell.project_index(&project)].clone();
+    assert_eq!((now, waits), (documents, false), "no second part was made");
+    assert_eq!(lesson_projects(shell).len(), 1);
+}
+
+#[test]
 fn a_finished_lesson_starts_again_in_a_new_part() {
     let _serial = serial();
     let mut player = Player::started(DESKTOP);

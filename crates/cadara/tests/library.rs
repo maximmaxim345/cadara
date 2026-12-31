@@ -4,7 +4,8 @@ use storage::files::write_project;
 use storage::layout::{library_dir, log_path};
 use workspace_kit::ui::library::{
     create_collection, describe_collection, load_state, move_project, record_document_opened,
-    record_opened, rename_collection, scan, Listing, RenameCollectionError, RECENT_DOCUMENTS,
+    record_opened, rename_collection, scan, Listing, Reads, RenameCollectionError,
+    RECENT_DOCUMENTS,
 };
 
 fn registry() -> project::ModuleRegistry {
@@ -45,6 +46,7 @@ fn scan_lists_project_folders_and_collections_but_not_app_state() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     let collections: Vec<&str> = listing
@@ -55,9 +57,9 @@ fn scan_lists_project_folders_and_collections_but_not_app_state() {
     assert_eq!(collections, ["Personal", "Work"]);
     let engine = listing.project(&root.join("Engine")).unwrap();
     assert_eq!(engine.collection, "Personal");
-    assert_eq!(engine.documents[0].name, "Crankshaft");
+    assert_eq!(engine.documents.shown()[0].name, "Crankshaft");
     assert_eq!(
-        engine.documents[0].folder,
+        engine.documents.shown()[0].folder,
         project::FolderPath::Path("/Parts".try_into().unwrap())
     );
     assert_eq!(
@@ -90,12 +92,14 @@ fn scan_lists_a_loaded_project_from_memory() {
         project::UserId::local(),
         &Listing::default(),
         &[(&path, &project, &view)],
+        Reads::Now,
     );
 
     let names: Vec<&str> = listing
         .project(&path)
         .unwrap()
         .documents
+        .shown()
         .iter()
         .map(|d| d.name.as_str())
         .collect();
@@ -118,6 +122,7 @@ fn a_loaded_project_lists_its_new_documents_while_its_log_is_unchanged() {
         project::UserId::local(),
         &Listing::default(),
         &[(&path, &project, &view)],
+        Reads::Now,
     );
     let mut cb = project::ChangeBuilder::from(&view);
     let _ = view.create_document::<ModelingModule>(&mut cb, "/Bracket".try_into().unwrap());
@@ -130,9 +135,10 @@ fn a_loaded_project_lists_its_new_documents_while_its_log_is_unchanged() {
         project::UserId::local(),
         &before,
         &[(&path, &project, &view)],
+        Reads::Now,
     );
 
-    assert_eq!(listing.project(&path).unwrap().documents.len(), 1);
+    assert_eq!(listing.project(&path).unwrap().documents.shown().len(), 1);
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -152,6 +158,7 @@ fn recently_opened_projects_come_first() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
@@ -176,6 +183,7 @@ fn projects_opened_in_the_same_second_keep_the_order_they_were_opened() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     let names: Vec<&str> = listing.projects.iter().map(|p| p.name.as_str()).collect();
@@ -203,6 +211,7 @@ fn recent_documents_keep_the_latest_opening_of_each() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     let recent: Vec<project::DocumentId> = listing
@@ -229,11 +238,12 @@ fn unreadable_projects_stay_listed_with_their_error() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     let broken = listing.project(&root.join("Broken")).unwrap();
     assert!(broken.error.is_some());
-    assert!(broken.documents.is_empty());
+    assert!(broken.documents.shown().is_empty());
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -264,6 +274,7 @@ fn a_project_with_an_entry_naming_a_later_one_lists_as_damaged() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     let error = listing.project(&path).unwrap().error.as_deref();
@@ -291,6 +302,7 @@ fn moved_projects_list_in_their_new_collection_and_stay_recent() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
     let recent = &listing.projects[0];
     assert_eq!(
@@ -356,10 +368,12 @@ fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_ne
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     )
     .project(&root.join("Work/Drone"))
     .unwrap()
-    .documents[0]
+    .documents
+    .shown()[0]
         .id;
     record_opened(&root, &root.join("Work/Drone"), 100).unwrap();
     record_opened(&root, &root.join("Workshop").join("Bench"), 200).unwrap();
@@ -374,6 +388,7 @@ fn a_renamed_collection_keeps_its_projects_recents_and_details_and_leaves_its_ne
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
     let drone = listing.project(&root.join("Clients/Drone")).unwrap();
     assert_eq!(
@@ -447,6 +462,7 @@ fn a_renamed_collection_keeps_the_description_written_for_it() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
 
     assert_eq!(listing.collections[1].name, "Clients");

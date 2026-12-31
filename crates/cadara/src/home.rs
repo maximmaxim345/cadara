@@ -13,7 +13,7 @@ use icara::theme::TEXT_LARGE;
 use iced::advanced::widget::operation::{Operation, Outcome};
 use iced::keyboard::{key::Named, Key as ShellKey};
 use std::path::{Path, PathBuf};
-use workspace_kit::ui::library::{self, project_name, Collection, ProjectCard};
+use workspace_kit::ui::library::{self, project_name, Collection, Known, ProjectCard};
 
 texts::area!(pub(crate) words, "projects");
 
@@ -811,6 +811,8 @@ impl App {
             }
             HomeMessage::AskDeleteProject(path) => {
                 self.home.menu = None;
+                // The question says how many documents go.
+                self.read_listed(&path);
                 self.home.confirm_delete_project = Some(path);
             }
             HomeMessage::CancelDeleteProject => self.home.confirm_delete_project = None,
@@ -1162,7 +1164,7 @@ impl App {
             Described::Project(path) => self
                 .home_listing
                 .project(path)
-                .map_or_default(|p| p.description.clone()),
+                .map_or_default(|p| p.description.shown().clone()),
             Described::Collection(name) => self
                 .home_listing
                 .collections
@@ -1203,8 +1205,10 @@ impl App {
     /// Adds the tags typed for a project, spelled like the same tag of another project, `false`
     /// when that failed.
     fn add_tags(&mut self, path: &Path, typed: &str) -> bool {
+        // One still to be read may have the tag.
+        self.finish_card_reads();
         let known: Vec<String> = (self.home_listing.projects.iter())
-            .flat_map(|p| p.tags.iter().cloned())
+            .flat_map(|p| p.tags.shown().iter().cloned())
             .collect();
         let tags = project_info::split_tags(typed).into_iter().map(|tag| {
             let same = known
@@ -1308,6 +1312,8 @@ impl App {
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
     fn delete_project(&mut self, path: &Path) {
         self.wait_for_saves();
+        // Its documents leave the recents and the lessons too.
+        self.read_listed(path);
         if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(words::projects_delete_failed(e));
             return;
@@ -1335,7 +1341,7 @@ impl App {
         let documents: Vec<project::DocumentId> = self
             .home_listing
             .project(path)
-            .map_or_default(|p| p.documents.iter().map(|d| d.id).collect());
+            .map_or_default(|p| p.documents.shown().iter().map(|d| d.id).collect());
         let forgotten = library::forget_opened(&root, path)
             .and_then(|()| library::forget_documents(&root, path, &documents))
             .and_then(|()| library::forget_lessons_project(&root, path));
@@ -1372,14 +1378,15 @@ impl App {
         }
     }
 
-    /// The Delete confirm of a project, naming how many documents go with it.
+    /// The Delete confirm of a project, naming how many documents go with it, `None` while that is
+    /// not known.
     fn delete_project_dialog(&self) -> Option<iced::Element<'_, Message>> {
         let path = self.home.confirm_delete_project.as_ref()?;
         let name = project_name(path);
-        let documents = self
-            .home_listing
-            .project(path)
-            .map_or(0, |p| p.documents.len());
+        let documents = match self.home_listing.project(path) {
+            Some(project) => project.documents.read()?.len(),
+            None => 0,
+        };
         let question = if cfg!(target_arch = "wasm32") {
             words::projects_delete_project_for_good(name, documents)
         } else {
@@ -2006,13 +2013,14 @@ impl App {
                 projects
                     .filter(|p| p.collection == *name)
                     .filter(|p| {
-                        [&p.name, &p.description]
+                        [&p.name, p.description.shown()]
                             .into_iter()
-                            .chain(&p.tags)
+                            .chain(p.tags.shown())
                             .any(|text| text.to_lowercase().contains(&filter))
                     })
                     .filter(|p| {
-                        let has: Vec<String> = p.tags.iter().map(|t| t.to_lowercase()).collect();
+                        let has: Vec<String> =
+                            p.tags.shown().iter().map(|t| t.to_lowercase()).collect();
                         self.home.tag_filter.iter().all(|tag| has.contains(tag))
                     })
                     .collect()
@@ -2195,9 +2203,12 @@ impl App {
         let HomeView::Collection(name) = &self.home_view else {
             return;
         };
+        if self.reads_cards() {
+            return;
+        }
         let has: std::collections::BTreeSet<String> = (self.home_listing.projects.iter())
             .filter(|p| p.collection == *name)
-            .flat_map(|p| p.tags.iter().map(|tag| tag.to_lowercase()))
+            .flat_map(|p| p.tags.shown().iter().map(|tag| tag.to_lowercase()))
             .collect();
         self.home.tag_filter.retain(|tag| has.contains(tag));
     }
@@ -2208,7 +2219,12 @@ impl App {
         projects: impl Iterator<Item = &'a ProjectCard>,
     ) -> Option<iced::Element<'a, Message>> {
         let tags: std::collections::BTreeMap<String, &str> = projects
-            .flat_map(|p| p.tags.iter().map(|tag| (tag.to_lowercase(), tag.as_str())))
+            .flat_map(|p| {
+                p.tags
+                    .shown()
+                    .iter()
+                    .map(|tag| (tag.to_lowercase(), tag.as_str()))
+            })
             .collect();
         if tags.is_empty() {
             return None;
@@ -2365,16 +2381,19 @@ impl App {
             Some(Draft::RenameProject { path, name }) if *path == p.path => Some(name.as_str()),
             _ => None,
         };
-        let body = match (&p.error, p.documents.len()) {
+        let body = match (&p.error, &p.documents) {
             (Some(error), _) => words::projects_card_error(error),
-            (None, n) => words::projects_documents(n),
+            (None, Known::Waiting(said)) if said.is_empty() => {
+                words::projects_card_reading().to_string()
+            }
+            (None, documents) => words::projects_documents(documents.shown().len()),
         };
         let aside = self.card_document(p).map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
             |d| self.document_preview(&p.path, d.id, 72.0, 48.0),
         );
         // The ones the page is filtered by come first, so the card shows why it is there.
-        let mut tags: Vec<&String> = p.tags.iter().collect();
+        let mut tags: Vec<&String> = p.tags.shown().iter().collect();
         tags.sort_by_key(|tag| !self.home.tag_filter.contains(&tag.to_lowercase()));
         let sync = self.sync_status(&p.path).map(|status| {
             let text = iced::widget::text(status.text()).size(icara::theme::TEXT_SMALL);
@@ -2403,7 +2422,7 @@ impl App {
             icara::card(
                 described_title(
                     card_name_field(name, icara::theme::TEXT_TITLE),
-                    p.description.clone(),
+                    p.description.shown().clone(),
                 ),
                 body,
                 footer,
@@ -2421,7 +2440,7 @@ impl App {
                         .push(icara::card_title(p.name.clone()))
                         .spacing(8)
                         .align_y(iced::Alignment::Center),
-                    p.description.clone(),
+                    p.description.shown().clone(),
                 ),
                 body,
                 footer,

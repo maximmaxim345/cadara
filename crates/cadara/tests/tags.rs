@@ -77,6 +77,27 @@ fn a_tag_takes_the_spelling_another_project_uses() {
 }
 
 #[test]
+fn a_tag_takes_the_spelling_of_a_project_still_to_be_read() {
+    let mut shell = on_the_page_of("Vase");
+    tag(&mut shell, &["3D printing"]);
+    add_project(&mut shell, "Pot");
+    shell.quit();
+    shell.restart();
+    for name in ["Vase", "Pot"] {
+        let card = storage::layout::card_cache_path(&shell.projects_dir().join(name));
+        std::fs::remove_file(card).unwrap();
+    }
+    shell.restart_unread_by_frame();
+    shell.resize(1440.0, 900.0);
+    shell.msg(&format!("openproject:{}", shell.project_index("Pot")));
+    let vase = shell.project_index("Vase");
+    assert!(shell.listed_cards()[vase].2, "Vase still waits");
+    tag(&mut shell, &["3d Printing"]);
+    assert!(shell.shows_text("3D printing"));
+    assert!(!shell.shows_text("3d Printing"));
+}
+
+#[test]
 fn the_collection_page_shows_the_projects_with_all_the_tags_pressed() {
     let mut shell = on_the_page_of("Vase");
     tag(&mut shell, &["PLA", "Gift"]);

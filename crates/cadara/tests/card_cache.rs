@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use storage::files::write_project;
 use storage::fs::Revision;
 use storage::layout::{card_cache_path, card_key_path, log_path};
-use workspace_kit::ui::library::{keep_card, replays, scan, Listing};
+use workspace_kit::ui::library::{keep_card, read_waiting, replays, scan, Listing, Reads};
 
 fn registry(newer: bool) -> ModuleRegistry {
     let mut reg = ModuleRegistry::new();
@@ -53,13 +53,14 @@ fn list(root: &Path, reg: &ModuleRegistry) -> (Listing, usize) {
 
 fn list_as(user: project::UserId, root: &Path, reg: &ModuleRegistry) -> (Listing, usize) {
     let before = replays();
-    let listing = scan(root, reg, user, &Listing::default(), &[]);
+    let listing = scan(root, reg, user, &Listing::default(), &[], Reads::Now);
     (listing, replays() - before)
 }
 
 fn document_names(listing: &Listing, path: &Path) -> Vec<String> {
     let card = listing.project(path).unwrap();
-    card.documents.iter().map(|d| d.name.clone()).collect()
+    let documents = card.documents.read().unwrap().iter();
+    documents.map(|d| d.name.clone()).collect()
 }
 
 #[test]
@@ -184,7 +185,7 @@ fn a_card_kept_by_a_newer_cadara_still_says_this_one_cant_open_it() {
         card.error.is_some(),
         "a newer module version can't be opened"
     );
-    assert!(card.documents.is_empty());
+    assert!(card.documents.shown().is_empty());
     assert_eq!(
         std::fs::read(card_cache_path(&path)).unwrap(),
         kept_by_newer,
@@ -225,6 +226,30 @@ fn a_damaged_or_other_layout_card_is_read_again() {
     std::fs::write(card_cache_path(&path), other_layout).unwrap();
     let (other, replayed) = list(&root, &reg);
     assert_eq!((replayed, other), (1, kept));
+}
+
+#[test]
+fn a_damaged_card_waits_for_its_log_when_an_app_starts() {
+    let reg = registry(false);
+    let root = fresh_root();
+    let path = root.join("Engine");
+    write_folder(&reg, &path, &["/Block"]);
+    let (kept, _) = list(&root, &reg);
+    let user = project::UserId::local();
+    for damaged in ["[]", "3", "\"card\"", "null", "{}", "{\"user\":", ""] {
+        std::fs::write(card_cache_path(&path), damaged).unwrap();
+        let before = replays();
+        let none = Listing::default();
+        let mut listing = scan(&root, &reg, user, &none, &[], Reads::Later);
+        assert_eq!(replays() - before, 0);
+        let card = listing.project(&path).unwrap();
+        assert!(card.waits(), "{damaged:?} is taken for a card");
+        assert_eq!(card.documents.read(), None);
+
+        let read = read_waiting(&root, &reg, user, card);
+        listing.take_cards([(path.clone(), read)].into());
+        assert_eq!(listing, kept, "the log fills the card after {damaged:?}");
+    }
 }
 
 #[test]
@@ -277,7 +302,7 @@ fn a_card_made_by_hand_for_a_damaged_log_does_not_hide_its_error() {
     assert_eq!(replayed, 1);
     let card = listing.project(&path).unwrap();
     assert!(card.error.is_some());
-    assert!(card.documents.is_empty());
+    assert!(card.documents.shown().is_empty());
 }
 
 #[test]

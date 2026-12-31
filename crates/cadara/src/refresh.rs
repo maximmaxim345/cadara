@@ -11,6 +11,7 @@ impl App {
     pub(crate) fn refresh(&mut self) -> iced::Task<Message> {
         self.poll_autosave();
         self.poll_library();
+        self.poll_card_reads();
         self.pump_sessions();
         let arrived = self.take_arrivals();
         // After the changes that accept them.
@@ -178,6 +179,7 @@ impl App {
                 .any(|open| open.autosave.pending())
             || !self.user.stored()
             || !self.loading_attachments.is_empty()
+            || (self.reads_cards() && !self.reads_cards_by_frame())
             || self.arrivals_wait()
             || self.others_drafts.waits()
             || self.passes_point()

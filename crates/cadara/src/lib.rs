@@ -14,6 +14,7 @@ mod branch_switch;
 mod build_notice;
 mod builds;
 mod card_facts;
+mod card_reads;
 mod copy_to_project;
 #[cfg(debug_driver)]
 mod debug_commands;
@@ -144,6 +145,7 @@ struct App {
     home_listing: workspace_kit::ui::library::Listing,
     /// The user whose open branches the listing shows.
     home_listing_user: project::UserId,
+    card_reads: card_reads::CardReads,
     /// Writes the project the App fields edit back to its file, `None`
     /// while no document tab shows.
     autosave: Option<storage::files::Autosave>,
@@ -269,6 +271,8 @@ enum Message {
     DebugTick,
     /// Time passed or a frame was drawn for work waiting on it.
     Poll,
+    /// A frame was drawn while each reads a project card, as in the browser.
+    ReadCard,
     /// An event changed the viewport's plugin state.
     ViewportChanged,
     /// A model built in the background landed, so what stood in for it can go.
@@ -430,6 +434,7 @@ impl Message {
         matches!(
             self,
             Self::Poll
+                | Self::ReadCard
                 | Self::WindowResized(_)
                 | Self::WindowMeasured(_)
                 | Self::HeaderResized(_)
@@ -524,6 +529,7 @@ impl App {
             card_facts: card_facts::CardFacts::default(),
             home_listing: workspace_kit::ui::library::Listing::default(),
             home_listing_user: project::UserId::local(),
+            card_reads: card_reads::CardReads::default(),
             autosave: None,
             open_projects: Vec::new(),
             arrivals: std::collections::HashMap::new(),
@@ -583,7 +589,7 @@ impl App {
             app.report_error_on(reset.to_string(), project_io::ErrorOn::Reset);
         }
         app.poll_user();
-        app.rescan();
+        app.list_projects(workspace_kit::ui::library::Reads::Later);
         if let Some(path) = example {
             if offer {
                 app.offer_lessons();
@@ -668,6 +674,7 @@ impl App {
         match message {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
+            Message::ReadCard => self.read_card_of_frame(),
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
             Message::StopStepRead(id) => self.stop_step_read(id),
@@ -945,6 +952,9 @@ impl App {
         }
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));
+        if self.reads_cards_by_frame() {
+            subscriptions.push(iced::window::frames().map(|_| Message::ReadCard));
+        }
         let every = if self.waits_on_time() {
             Some(time::Duration::from_millis(20))
         } else {

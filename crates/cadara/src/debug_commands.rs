@@ -238,6 +238,9 @@ impl App {
         if on_projects && self.page_thumbnails_rendering() {
             running.push("thumbnails of the Projects page".into());
         }
+        if self.reads_cards() {
+            running.push("the cards of the Projects page".into());
+        }
         if self.reads_history() && !self.history_manner.held {
             running.push("the history being read".into());
         }

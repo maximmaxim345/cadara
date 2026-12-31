@@ -676,9 +676,10 @@ fn project_row(project: &ProjectCard, selected: bool, blocked: bool) -> iced::El
         ..container::Style::default()
     })
     .width(Fill);
-    // How many a project that can't be read holds is not known.
-    let documents = (project.error.is_none())
-        .then(|| crate::home::words::projects_documents(project.documents.len()));
+    // How many a project holds is not known when it can't be read or was not read yet.
+    let documents = (project.documents.read())
+        .filter(|_| project.error.is_none())
+        .map(|documents| crate::home::words::projects_documents(documents.len()));
     let content = row![icara::icon(icara::Icon::Folder, 20.0, color), name,]
         .push(documents.map(|documents| text(documents).size(TEXT_SMALL).color(DIMMED_INK)));
     let body = row_body(content, selected);
