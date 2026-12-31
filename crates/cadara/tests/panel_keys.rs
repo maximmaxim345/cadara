@@ -473,6 +473,7 @@ fn delete_on_the_rows_of_the_copies_leaves_them_out_and_the_last_takes_the_patte
     shell.ui_key("ArrowDown");
     let copy = shell.ui_ring().expect("the ring is on a copy");
     shell.ui_key("Delete");
+    shell.settle();
     assert!(!shell.shows_text(&copy), "{copy}");
     assert!(shell.shows_text("Pattern 1"));
 
