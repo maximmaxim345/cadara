@@ -1336,7 +1336,20 @@ Shape Shape::solid_of_faces(const ShapeList &faces) {
   builder.MakeSolid(solid);
   builder.Add(solid, shell);
   BRepLib::OrientClosedSolid(solid);
-  return Shape{solid};
+  // Where the faces look inward, the kernel turns the whole shell around. A fillet of a solid with a turned shell comes
+  // out open, so its faces go into a shell that looks outward itself.
+  TopoDS_Shell outward;
+  builder.MakeShell(outward);
+  for (TopoDS_Iterator shells(solid); shells.More(); shells.Next()) {
+    for (TopoDS_Iterator oriented(shells.Value()); oriented.More(); oriented.Next()) {
+      builder.Add(outward, oriented.Value());
+    }
+  }
+  outward.Closed(true);
+  TopoDS_Solid result;
+  builder.MakeSolid(result);
+  builder.Add(result, outward);
+  return Shape{result};
 }
 
 Shape Shape::from_face(const Face &face) { return Shape{face.face}; }
