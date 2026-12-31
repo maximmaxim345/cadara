@@ -1533,7 +1533,7 @@ macOS, on Windows and in the browser it finds nothing yet.
 - Curves and marks in the 3D view lie on a model of any color and are not
   measured.
 
-### 6.8 Time
+### 6.8 Time and motion
 
 - A notice that goes by itself (Undo, a deleted document, a finished export, a
   sketch's hint, a step that doesn't work yet) stays while the pointer, a finger
@@ -1542,6 +1542,14 @@ macOS, on Windows and in the browser it finds nothing yet.
   (`icara::rested_on`, `App::hold_notices`). It still goes at once when what it
   offers is no longer possible, and nothing keeps it once its tab or page is no
   longer on screen.
+- A user who asked their system for less motion gets a camera that jumps where
+  it would fly: views of the cube, Fit, a sketch opening, a dialog that frames
+  the model, a recalled view. The app asks `prefers-reduced-motion` in a browser
+  and Reduce motion on macOS, again every second at most, so a change counts
+  without a restart (`crates/cadara/src/motion.rs`). There is no setting in the
+  app, and on Linux and Windows nothing is asked.
+- What the user starts to watch it move still moves: the play of a joint and of
+  an exploded view.
 
 ## 7. Debug driver
 

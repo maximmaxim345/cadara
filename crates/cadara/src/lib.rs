@@ -38,6 +38,7 @@ mod in_place;
 mod keys;
 mod layout;
 mod lessons;
+mod motion;
 #[cfg(target_os = "macos")]
 mod native_pinch;
 #[cfg(target_os = "macos")]
@@ -116,6 +117,7 @@ struct App {
     shell_notice: Option<(String, iced::time::Instant, Option<tabs::Shown>)>,
     /// The pointer or the ring is on a notice, which stays as long.
     notice_rested_on: bool,
+    motion: motion::Motion,
     /// The export that goes on without its dialog.
     export: export_notice::ExportState,
     /// Measured height of the title box, to open its menu below it.
@@ -498,6 +500,7 @@ impl App {
             drag_rest: history_mode::REST,
             shell_notice: None,
             notice_rested_on: false,
+            motion: motion::Motion::default(),
             export: export_notice::ExportState::default(),
             title_height: 40.0,
             toolbar_height: 0.0,

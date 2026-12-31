@@ -139,6 +139,7 @@ web-sys = { workspace = true, features = [
   "KeyboardEvent",
   "KeyboardEventInit",
   "Location",
+  "MediaQueryList",
   "MessageEvent",
   "Navigator",
   "Node",

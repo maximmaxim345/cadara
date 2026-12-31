@@ -1,4 +1,5 @@
-//! Notices that wait for whoever reads them.
+//! Notices that wait for whoever reads them, and a camera that jumps for a user who asked their
+//! system for less motion.
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
@@ -125,4 +126,19 @@ fn a_notice_of_the_workspace_stays_under_the_pointer_too() {
     assert!(shell.shows_text(text), "it stays a moment longer");
     shell.pass_notice_time();
     assert!(!shell.shows_text(text));
+}
+
+#[test]
+fn the_camera_jumps_for_a_user_who_wants_less_motion() {
+    let mut shell = part();
+    shell.settle_view();
+    let start = shell.camera().expect("the Part shows a view");
+    shell.reduce_motion(true);
+    shell.driver_msg("view:top");
+    assert!(!shell.camera_moves());
+    let top = shell.camera().expect("the Part shows a view");
+    assert_ne!(top, start);
+    shell.reduce_motion(false);
+    shell.driver_msg("view:front");
+    assert!(shell.camera_moves());
 }
