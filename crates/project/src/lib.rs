@@ -1106,13 +1106,23 @@ impl Project {
             })
             .map(|entry| entry.session)
             .collect();
-        let brought = (!elsewhere.is_empty()).then(|| {
+        let kept = (!elsewhere.is_empty())
+            .then(|| self.replayed(reg, self.branch, u64::MAX).ok())
+            .flatten();
+        let by_rules = kept.as_ref().is_some_and(replay::Replay::is_by_rules);
+        let brought = (!elsewhere.is_empty() && !by_rules).then(|| {
             let rules = rules::Rules::new(&self.log, reg);
             rules.effective(self.branch, &rules.up_to(replay::Upto::Tip))
         });
+        let is_brought = |key: &LogKey| {
+            brought.as_ref().map_or_else(
+                || kept.as_ref().is_some_and(|kept| kept.applies(key)),
+                |brought| brought.contains(key),
+            )
+        };
         for entry in &self.log {
             let here = !elsewhere.contains(&entry.session);
-            if !here && !brought.as_ref().is_some_and(|b| b.contains(&entry.key())) {
+            if !here && !is_brought(&entry.key()) {
                 continue;
             }
             let LogPayload::Changes(changes) = &entry.payload else {
@@ -1137,6 +1147,9 @@ impl Project {
                     *latest = (*latest).max(time);
                 }
             }
+        }
+        if let Some(kept) = kept {
+            self.keep_replay(kept);
         }
         times
     }

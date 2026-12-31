@@ -567,6 +567,19 @@ impl Replay {
         self.len
     }
 
+    /// Whether this replay followed the rules of version 2.
+    pub const fn is_by_rules(&self) -> bool {
+        self.by_rules
+    }
+
+    /// Whether the branch applies the entry at `key`, but for what it writes to project wide data,
+    /// by the rules of version 2.
+    pub fn applies(&self, key: &LogKey) -> bool {
+        let at = self.plan.keys.binary_search(&(key.lamport, key.session));
+        let mark = at.ok().and_then(|at| self.plan.marks[at]);
+        mark.is_some_and(|mark| mark.0 & APPLIES_OTHER != 0)
+    }
+
     /// The state of a replay by the rules of version 2.
     pub fn state_by_rules(&self) -> Option<&State> {
         self.by_rules.then_some(&self.state)
