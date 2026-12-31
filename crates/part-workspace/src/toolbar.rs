@@ -1,6 +1,7 @@
 //! The part's toolbar groups: step creation and inspection, and its history group.
 
 use crate::{Message, PartWorkspace, ViewCx};
+use modeling_module::tool::datum::DatumType;
 use workspace_kit::analysis::AnalysisMessage;
 
 use crate::design_panel::StepMessage;
@@ -8,7 +9,7 @@ use crate::drawing_import::DrawingMessage;
 use crate::export;
 use crate::history::SKETCH_UNDO_TIP;
 use crate::material_dialog::MaterialMessage;
-use crate::params::{DatumType, DraftMessage};
+use crate::params::DraftMessage;
 use crate::step_kind::{self, step_icon, StepKind};
 use crate::suggestions::{Preset, Suggest};
 use crate::tool_fit::ToolFit;

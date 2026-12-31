@@ -1638,61 +1638,21 @@ impl PickField {
                     put_plane(self, operation, picked, context.model);
                 }
             }
-            (
-                Self::Points,
-                ModelingOperation::Datum(DatumPlane {
-                    kind:
-                        kind @ (DatumKind::Points { .. } | DatumKind::Axis(DatumAxis::Points { .. })),
-                    ..
-                }),
-            ) => {
-                let full = kind.points_needed();
-                let (DatumKind::Points { points, .. }
-                | DatumKind::Axis(DatumAxis::Points { points, .. })) = kind
-                else {
-                    return;
-                };
-                let picked = picked_points(state);
-                points.retain(|held| picked.iter().any(|p| p.is_same(held)));
-                for point in &picked {
-                    if points.iter().all(|held| !held.is_same(point)) {
-                        let lost = |held: &PointRef| context.model.point_at(held).is_none();
-                        datum::take_point(points, full, context.model.with_neighbors(point), lost);
-                    }
-                }
-                state.view.picked_points = points.iter().map(PointPick::of).collect();
+            (Self::Points | Self::Point, ModelingOperation::Datum(d)) => {
+                datum::take_points(d, &picked_points(state), context.model);
+                state.view.picked_points = d.kind.points().iter().map(PointPick::of).collect();
             }
-            (
-                Self::Point,
-                ModelingOperation::Datum(DatumPlane {
-                    kind:
-                        DatumKind::LineAndPoint { point: held, .. }
-                        | DatumKind::Point(DatumPoint::At { point: held }),
-                    ..
-                }),
-            ) => {
-                let new = picked_points(state)
-                    .into_iter()
-                    .rfind(|p| held.as_ref().is_none_or(|held| !held.is_same(p)));
-                if let Some(new) = new {
-                    *held = Some(context.model.with_neighbors(&new));
-                }
-                state.view.picked_points = held.iter().map(PointPick::of).collect();
-            }
-            (
-                Self::Cylinder,
-                ModelingOperation::Datum(DatumPlane {
-                    kind: DatumKind::Tangent { face, .. },
-                    ..
-                }),
-            ) => {
+            (Self::Cylinder, ModelingOperation::Datum(d)) => {
                 state
                     .view
                     .selected
                     .retain(|p| datum::is_cylinder(context.model, &p.reference()));
-                let current = face.as_ref().map(|face| face.name.clone());
+                let current = match &d.kind {
+                    DatumKind::Tangent { face, .. } => face.as_ref().map(|face| face.name.clone()),
+                    _ => None,
+                };
                 if let Some(pick) = read_newest_pick(state, current.as_ref()) {
-                    *face = Some(Box::new(pick.reference()));
+                    datum::take_cylinder(d, pick.reference());
                 }
             }
             (Self::EndFace, ModelingOperation::Extrude(e)) => {
@@ -1936,22 +1896,22 @@ impl Preselection {
             .filter(|p| datum::is_cylinder(context.model, &p.reference()))
             .count();
         match (lines, centers, cylinders) {
-            (0, POINTS, _) => return Some(crate::params::DatumType::Points.start()),
-            (0, AXIS_POINTS, _) => return Some(crate::params::DatumType::AxisPoints.start()),
-            (1, 1, _) => return Some(crate::params::DatumType::EdgeAndPoint.start()),
-            (0, 0, 1) => return Some(crate::params::DatumType::Tangent.start()),
+            (0, POINTS, _) => return Some(datum::DatumType::Points.start()),
+            (0, AXIS_POINTS, _) => return Some(datum::DatumType::AxisPoints.start()),
+            (1, 1, _) => return Some(datum::DatumType::EdgeAndPoint.start()),
+            (0, 0, 1) => return Some(datum::DatumType::Tangent.start()),
             _ => {}
         }
         let mut picks = self.picks.clone();
         picks.view.selected.retain(|p| p.kind == SubshapeKind::Edge);
         picks.view.selected_datums.clear();
         let mut angle = ModelingOperation::Datum(DatumPlane {
-            kind: crate::params::DatumType::Angle.start(),
+            kind: datum::DatumType::Angle.start(),
             ..DatumPlane::default()
         });
         read_axis(PickField::Axis, &mut angle, &mut picks, context);
         if axis_of(&angle).is_some() {
-            Some(crate::params::DatumType::Angle.start())
+            Some(datum::DatumType::Angle.start())
         } else if self
             .picks
             .view
@@ -1962,7 +1922,7 @@ impl Preselection {
             + self.picks.view.selected_datums.len()
             >= 2
         {
-            Some(crate::params::DatumType::Midway.start())
+            Some(datum::DatumType::Midway.start())
         } else {
             None
         }

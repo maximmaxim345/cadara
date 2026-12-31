@@ -19,9 +19,7 @@ use modeling_module::operation::{
     coil::CoilSection,
     contour_flange::{ContourFlange, WidthSide},
     convert_to_sheet::ConvertToSheet,
-    datum::{DatumKind, NEW_ANGLE},
     datum_axis::DatumAxis,
-    datum_point::DatumPoint,
     extrude::{Extrude, ExtrudeMode},
     fillet::Fillet,
     flange::{Flange, FlangePosition, Relief},
@@ -73,152 +71,6 @@ pub struct ValueDragStart {
     side_picked: bool,
 }
 
-/// What the datum dialog can make.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatumGroup {
-    Plane,
-    Axis,
-    Point,
-}
-
-impl DatumGroup {
-    /// The type of the group that takes the most of what `kind` holds, else its first one.
-    fn type_for(self, kind: &DatumKind) -> DatumType {
-        let points = !kind.points().is_empty();
-        let planes = kind.second_plane().is_some();
-        let line =
-            kind.line().is_some() || matches!(kind, DatumKind::Tangent { face: Some(_), .. });
-        match self {
-            Self::Plane if line => DatumType::EdgeAndPoint,
-            Self::Plane if points => DatumType::Points,
-            Self::Plane if planes => DatumType::Midway,
-            Self::Plane => DatumType::Offset,
-            Self::Axis if line => DatumType::AxisAlong,
-            Self::Axis if points => DatumType::AxisPoints,
-            Self::Axis if planes => DatumType::AxisPlanes,
-            Self::Axis => DatumType::AxisAlong,
-            Self::Point if points => DatumType::PointAt,
-            Self::Point if line => DatumType::PointLines,
-            Self::Point => DatumType::PointAt,
-        }
-    }
-}
-
-/// Datum types the datum dialog can switch to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DatumType {
-    Offset,
-    Angle,
-    Midway,
-    /// Through three points.
-    Points,
-    EdgeAndPoint,
-    Tangent,
-    /// Along an edge, a sketch line or the axis of a face.
-    AxisAlong,
-    AxisPoints,
-    AxisPlanes,
-    PointAt,
-    PointLines,
-    PointLineAndPlane,
-}
-
-impl DatumType {
-    pub const fn of(kind: &DatumKind) -> Self {
-        match kind {
-            DatumKind::Offset => Self::Offset,
-            DatumKind::Angle { .. } => Self::Angle,
-            DatumKind::Midway { .. } => Self::Midway,
-            DatumKind::Points { .. } => Self::Points,
-            DatumKind::LineAndPoint { .. } => Self::EdgeAndPoint,
-            DatumKind::Tangent { .. } => Self::Tangent,
-            DatumKind::Axis(DatumAxis::Line { .. }) => Self::AxisAlong,
-            DatumKind::Axis(DatumAxis::Points { .. }) => Self::AxisPoints,
-            DatumKind::Axis(DatumAxis::Planes { .. }) => Self::AxisPlanes,
-            DatumKind::Point(DatumPoint::At { .. }) => Self::PointAt,
-            DatumKind::Point(DatumPoint::Lines { .. }) => Self::PointLines,
-            DatumKind::Point(DatumPoint::LineAndPlane { .. }) => Self::PointLineAndPlane,
-        }
-    }
-
-    pub const fn group(self) -> DatumGroup {
-        match self {
-            Self::Offset
-            | Self::Angle
-            | Self::Midway
-            | Self::Points
-            | Self::EdgeAndPoint
-            | Self::Tangent => DatumGroup::Plane,
-            Self::AxisAlong | Self::AxisPoints | Self::AxisPlanes => DatumGroup::Axis,
-            Self::PointAt | Self::PointLines | Self::PointLineAndPlane => DatumGroup::Point,
-        }
-    }
-
-    /// The kind a datum switched to this type starts with.
-    pub const fn start(self) -> DatumKind {
-        match self {
-            Self::Offset => DatumKind::Offset,
-            Self::Angle => DatumKind::Angle {
-                axis: None,
-                angle: NEW_ANGLE,
-            },
-            Self::Midway => DatumKind::Midway { second: None },
-            Self::Points => DatumKind::Points {
-                points: Vec::new(),
-                flip: false,
-            },
-            Self::EdgeAndPoint => DatumKind::LineAndPoint {
-                line: None,
-                point: None,
-                along: None,
-            },
-            Self::Tangent => DatumKind::Tangent {
-                face: None,
-                angle: 0.0,
-                flip: false,
-                along: None,
-            },
-            Self::AxisAlong => DatumKind::Axis(DatumAxis::Line {
-                line: None,
-                along: None,
-            }),
-            Self::AxisPoints => DatumKind::Axis(DatumAxis::Points {
-                points: Vec::new(),
-                flip: false,
-            }),
-            Self::AxisPlanes => DatumKind::Axis(DatumAxis::Planes {
-                second: None,
-                along: None,
-                flip: false,
-            }),
-            Self::PointAt => DatumKind::Point(DatumPoint::At { point: None }),
-            Self::PointLines => DatumKind::Point(DatumPoint::Lines {
-                first: None,
-                second: None,
-            }),
-            Self::PointLineAndPlane => DatumKind::Point(DatumPoint::LineAndPlane { line: None }),
-        }
-    }
-}
-
-/// Whether a datum of `kind` has a Flip of its own, beside the one of its Axis field.
-#[cfg(debug_driver)]
-pub fn has_flip(kind: &DatumKind) -> bool {
-    flip_mut(&mut kind.clone()).is_some()
-}
-
-/// Where a datum of `kind` keeps its own Flip, `None` for one without.
-const fn flip_mut(kind: &mut DatumKind) -> Option<&mut bool> {
-    match kind {
-        DatumKind::Points { flip, .. }
-        | DatumKind::Tangent { flip, .. }
-        | DatumKind::Axis(DatumAxis::Points { flip, .. } | DatumAxis::Planes { flip, .. }) => {
-            Some(flip)
-        }
-        _ => None,
-    }
-}
-
 /// Draft messages, see `PartWorkspace::update_params`.
 #[derive(Debug, Clone)]
 pub enum DraftMessage {
@@ -251,13 +103,13 @@ pub enum DraftMessage {
     /// Runs the drafted Distance or To next extrude the other way.
     FlipExtrude,
     SetPatternKind(PatternKind),
-    SetDatumType(DatumType),
+    SetDatumType(datum::DatumType),
     SetMoveType(MoveType),
     /// Puts the plane into the To field of an Align.
     SetAlignPlane(SketchPlane),
     FlipAlign,
     /// Makes a plane, an axis or a point of the drafted datum.
-    SetDatumGroup(DatumGroup),
+    SetDatumGroup(datum::DatumGroup),
     /// Moves the drafted faces along the axis or turns them around it.
     SetMoveFaceKind(MoveFaceKind),
     SetPatternObjects(PatternObjects),
@@ -452,9 +304,7 @@ impl PartWorkspace {
             }
             DraftMessage::FlipDatum => self.edit_draft(cx, |op| {
                 if let ModelingOperation::Datum(datum) = op {
-                    if let Some(flip) = flip_mut(&mut datum.kind) {
-                        *flip = !*flip;
-                    }
+                    datum::flip(datum);
                 }
             }),
             DraftMessage::FlipExtrude => self.flip_extrude(cx),
@@ -479,7 +329,9 @@ impl PartWorkspace {
                     ModelingOperation::Datum(datum) => Some(datum.kind.clone()),
                     _ => None,
                 });
-                if let Some(kind) = current.filter(|kind| DatumType::of(kind).group() != *group) {
+                if let Some(kind) =
+                    current.filter(|kind| datum::DatumType::of(kind).group() != *group)
+                {
                     self.set_datum_type(cx, group.type_for(&kind));
                 }
             }
@@ -1382,7 +1234,7 @@ impl PartWorkspace {
     }
 
     /// Switches the drafted datum's type, keeping the picks the new one takes, and picks into its first empty field.
-    fn set_datum_type(&mut self, cx: &mut Cx<'_>, kind: DatumType) {
+    fn set_datum_type(&mut self, cx: &mut Cx<'_>, kind: datum::DatumType) {
         let mut switched = None;
         let model = Self::model_in_view(&cx.read());
         let saved = match Self::saved_step(&cx.read()).map(|step| step.operation) {
@@ -1391,10 +1243,7 @@ impl PartWorkspace {
         };
         self.edit_draft(cx, |op| {
             if let ModelingOperation::Datum(datum) = op {
-                if DatumType::of(&datum.kind) != kind {
-                    let before = datum.clone();
-                    datum.kind = datum::switched(&before.kind, kind.start(), &model);
-                    datum::settle(datum, &before, saved.as_ref(), &model);
+                if datum::set_type(datum, kind, saved.as_ref(), &model) {
                     switched = Some(op.clone());
                 }
             }

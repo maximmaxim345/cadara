@@ -1,13 +1,12 @@
 //! The suggestion bar: the first actions of a fixed list per kind of selection that the selection fills.
 
-use modeling_module::tool::pattern;
 use crate::constraint_tool::constraint_icon;
 use crate::design_panel::{has_eye, StepMessage};
 use crate::export::ExportMessage;
 use crate::flat_pattern::FlatMessage;
 use crate::glyphs::element_name;
 use crate::material_dialog::MaterialMessage;
-use crate::params::{DatumType, DraftMessage};
+use crate::params::DraftMessage;
 use crate::parts_panel::PanelMessage;
 use crate::row_selection::RowSelection;
 use crate::selection::{describe, pick_snapshot, PickField, PickSnapshot, Preselection};
@@ -42,6 +41,8 @@ use modeling_module::persistent_data::BuiltModel;
 use modeling_module::profile::RegionRef;
 use modeling_module::session_data::SketchTool;
 use modeling_module::session_data::{ConstraintKind, Rollback, SessionChange};
+use modeling_module::tool::datum::DatumType;
+use modeling_module::tool::pattern;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::constrain::{self, Fit};
 use modeling_workspace::viewport::plane_pick::PlaneCandidate;

@@ -4,7 +4,7 @@
 use super::inputs::{repicked_axis, words};
 use crate::built_model::BuiltModel;
 use crate::operation::datum::{
-    line_point_frame, line_running, points_frame, running, DatumKind, DatumPlane, POINTS,
+    line_point_frame, line_running, points_frame, running, DatumKind, DatumPlane, NEW_ANGLE, POINTS,
 };
 use crate::operation::datum_axis::{DatumAxis, WorldLine};
 use crate::operation::datum_point::DatumPoint;
@@ -16,6 +16,181 @@ use crate::topo::name::TopoRef;
 use nalgebra::{Point3, Vector3};
 use occara::shape::Shape;
 use std::mem::discriminant;
+
+/// What a datum can be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatumGroup {
+    Plane,
+    Axis,
+    Point,
+}
+
+impl DatumGroup {
+    /// The type of the group that takes the most of what `kind` holds, else its first one.
+    #[must_use]
+    pub fn type_for(self, kind: &DatumKind) -> DatumType {
+        let points = !kind.points().is_empty();
+        let planes = kind.second_plane().is_some();
+        let line =
+            kind.line().is_some() || matches!(kind, DatumKind::Tangent { face: Some(_), .. });
+        match self {
+            Self::Plane if line => DatumType::EdgeAndPoint,
+            Self::Plane if points => DatumType::Points,
+            Self::Plane if planes => DatumType::Midway,
+            Self::Plane => DatumType::Offset,
+            Self::Axis if line => DatumType::AxisAlong,
+            Self::Axis if points => DatumType::AxisPoints,
+            Self::Axis if planes => DatumType::AxisPlanes,
+            Self::Axis => DatumType::AxisAlong,
+            Self::Point if points => DatumType::PointAt,
+            Self::Point if line => DatumType::PointLines,
+            Self::Point => DatumType::PointAt,
+        }
+    }
+}
+
+/// The types of a datum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DatumType {
+    Offset,
+    Angle,
+    Midway,
+    /// Through three points.
+    Points,
+    EdgeAndPoint,
+    Tangent,
+    /// Along an edge, a sketch line or the axis of a face.
+    AxisAlong,
+    AxisPoints,
+    AxisPlanes,
+    PointAt,
+    PointLines,
+    PointLineAndPlane,
+}
+
+impl DatumType {
+    #[must_use]
+    pub const fn of(kind: &DatumKind) -> Self {
+        match kind {
+            DatumKind::Offset => Self::Offset,
+            DatumKind::Angle { .. } => Self::Angle,
+            DatumKind::Midway { .. } => Self::Midway,
+            DatumKind::Points { .. } => Self::Points,
+            DatumKind::LineAndPoint { .. } => Self::EdgeAndPoint,
+            DatumKind::Tangent { .. } => Self::Tangent,
+            DatumKind::Axis(DatumAxis::Line { .. }) => Self::AxisAlong,
+            DatumKind::Axis(DatumAxis::Points { .. }) => Self::AxisPoints,
+            DatumKind::Axis(DatumAxis::Planes { .. }) => Self::AxisPlanes,
+            DatumKind::Point(DatumPoint::At { .. }) => Self::PointAt,
+            DatumKind::Point(DatumPoint::Lines { .. }) => Self::PointLines,
+            DatumKind::Point(DatumPoint::LineAndPlane { .. }) => Self::PointLineAndPlane,
+        }
+    }
+
+    /// What a datum of this type is.
+    #[must_use]
+    pub const fn group(self) -> DatumGroup {
+        match self {
+            Self::Offset
+            | Self::Angle
+            | Self::Midway
+            | Self::Points
+            | Self::EdgeAndPoint
+            | Self::Tangent => DatumGroup::Plane,
+            Self::AxisAlong | Self::AxisPoints | Self::AxisPlanes => DatumGroup::Axis,
+            Self::PointAt | Self::PointLines | Self::PointLineAndPlane => DatumGroup::Point,
+        }
+    }
+
+    /// The kind a datum switched to this type starts with.
+    #[must_use]
+    pub const fn start(self) -> DatumKind {
+        match self {
+            Self::Offset => DatumKind::Offset,
+            Self::Angle => DatumKind::Angle {
+                axis: None,
+                angle: NEW_ANGLE,
+            },
+            Self::Midway => DatumKind::Midway { second: None },
+            Self::Points => DatumKind::Points {
+                points: Vec::new(),
+                flip: false,
+            },
+            Self::EdgeAndPoint => DatumKind::LineAndPoint {
+                line: None,
+                point: None,
+                along: None,
+            },
+            Self::Tangent => DatumKind::Tangent {
+                face: None,
+                angle: 0.0,
+                flip: false,
+                along: None,
+            },
+            Self::AxisAlong => DatumKind::Axis(DatumAxis::Line {
+                line: None,
+                along: None,
+            }),
+            Self::AxisPoints => DatumKind::Axis(DatumAxis::Points {
+                points: Vec::new(),
+                flip: false,
+            }),
+            Self::AxisPlanes => DatumKind::Axis(DatumAxis::Planes {
+                second: None,
+                along: None,
+                flip: false,
+            }),
+            Self::PointAt => DatumKind::Point(DatumPoint::At { point: None }),
+            Self::PointLines => DatumKind::Point(DatumPoint::Lines {
+                first: None,
+                second: None,
+            }),
+            Self::PointLineAndPlane => DatumKind::Point(DatumPoint::LineAndPlane { line: None }),
+        }
+    }
+}
+
+/// Whether a datum of `kind` has a Flip of its own, beside the one of its Axis field.
+#[must_use]
+pub fn has_flip(kind: &DatumKind) -> bool {
+    flip_mut(&mut kind.clone()).is_some()
+}
+
+/// Where a datum of `kind` keeps its own Flip, `None` for one without.
+const fn flip_mut(kind: &mut DatumKind) -> Option<&mut bool> {
+    match kind {
+        DatumKind::Points { flip, .. }
+        | DatumKind::Tangent { flip, .. }
+        | DatumKind::Axis(DatumAxis::Points { flip, .. } | DatumAxis::Planes { flip, .. }) => {
+            Some(flip)
+        }
+        _ => None,
+    }
+}
+
+/// Faces or runs `datum` the other way, for a kind with a Flip of its own.
+pub const fn flip(datum: &mut DatumPlane) {
+    if let Some(flip) = flip_mut(&mut datum.kind) {
+        *flip = !*flip;
+    }
+}
+
+/// Switches the type of `datum`, keeping the picks of `model` the new one takes too. `saved` is the
+/// step an open one edits. Returns whether it was another type.
+pub fn set_type(
+    datum: &mut DatumPlane,
+    kind: DatumType,
+    saved: Option<&DatumPlane>,
+    model: &BuiltModel,
+) -> bool {
+    if DatumType::of(&datum.kind) == kind {
+        return false;
+    }
+    let before = datum.clone();
+    datum.kind = switched(&before.kind, kind.start(), model);
+    settle(datum, &before, saved, model);
+    true
+}
 
 /// An input of a datum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -156,6 +331,40 @@ pub fn take_axis(
     };
     if let Some(held) = held {
         *held = Some(repicked_axis(held.as_ref(), reference, model));
+    }
+}
+
+/// Takes the points `picked` in `model`.
+///
+/// A held one not among them goes, and a new one takes the place of a lost one, else of the newest, once a datum of several points has all it needs. One of a
+/// single point takes the newest it does not hold.
+pub fn take_points(datum: &mut DatumPlane, picked: &[PointRef], model: &BuiltModel) {
+    let full = datum.kind.points_needed();
+    match &mut datum.kind {
+        DatumKind::Points { points, .. } | DatumKind::Axis(DatumAxis::Points { points, .. }) => {
+            points.retain(|held| picked.iter().any(|p| p.is_same(held)));
+            for point in picked {
+                if points.iter().all(|held| !held.is_same(point)) {
+                    let lost = |held: &PointRef| model.point_at(held).is_none();
+                    take_point(points, full, model.with_neighbors(point), lost);
+                }
+            }
+        }
+        DatumKind::LineAndPoint { point: held, .. }
+        | DatumKind::Point(DatumPoint::At { point: held }) => {
+            let is_new = |p: &&PointRef| held.as_ref().is_none_or(|held| !held.is_same(p));
+            if let Some(new) = picked.iter().rfind(is_new) {
+                *held = Some(model.with_neighbors(new));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Lays a Tangent datum on the cylinder `face`.
+pub fn take_cylinder(datum: &mut DatumPlane, face: TopoRef) {
+    if let DatumKind::Tangent { face: held, .. } = &mut datum.kind {
+        *held = Some(Box::new(face));
     }
 }
 

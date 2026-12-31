@@ -35,6 +35,7 @@ use modeling_module::operation::{
 use modeling_module::session_data::{Rollback, SketchTool};
 use modeling_module::step_error::{SketchError, WalkError};
 use modeling_module::tool::coil;
+use modeling_module::tool::datum;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
 use modeling_module::tool::sweep;
@@ -1125,24 +1126,24 @@ impl PartWorkspace {
                 _ => return None,
             })),
             "dtype" => Message::Draft(DraftMessage::SetDatumType(match arg {
-                "offset" => crate::params::DatumType::Offset,
-                "angle" => crate::params::DatumType::Angle,
-                "midway" => crate::params::DatumType::Midway,
-                "points" => crate::params::DatumType::Points,
-                "edgepoint" => crate::params::DatumType::EdgeAndPoint,
-                "tangent" => crate::params::DatumType::Tangent,
-                "axis" => crate::params::DatumType::AxisAlong,
-                "axispoints" => crate::params::DatumType::AxisPoints,
-                "axisplanes" => crate::params::DatumType::AxisPlanes,
-                "point" => crate::params::DatumType::PointAt,
-                "pointlines" => crate::params::DatumType::PointLines,
-                "pointplane" => crate::params::DatumType::PointLineAndPlane,
+                "offset" => datum::DatumType::Offset,
+                "angle" => datum::DatumType::Angle,
+                "midway" => datum::DatumType::Midway,
+                "points" => datum::DatumType::Points,
+                "edgepoint" => datum::DatumType::EdgeAndPoint,
+                "tangent" => datum::DatumType::Tangent,
+                "axis" => datum::DatumType::AxisAlong,
+                "axispoints" => datum::DatumType::AxisPoints,
+                "axisplanes" => datum::DatumType::AxisPlanes,
+                "point" => datum::DatumType::PointAt,
+                "pointlines" => datum::DatumType::PointLines,
+                "pointplane" => datum::DatumType::PointLineAndPlane,
                 _ => return None,
             })),
             "dgroup" => Message::Draft(DraftMessage::SetDatumGroup(match arg {
-                "plane" => crate::params::DatumGroup::Plane,
-                "axis" => crate::params::DatumGroup::Axis,
-                "point" => crate::params::DatumGroup::Point,
+                "plane" => datum::DatumGroup::Plane,
+                "axis" => datum::DatumGroup::Axis,
+                "point" => datum::DatumGroup::Point,
                 _ => return None,
             })),
             "mtype" => Message::Draft(match arg {
@@ -1218,7 +1219,7 @@ impl PartWorkspace {
             "flip"
                 if Self::draft(cx).is_some_and(|d| {
                     matches!(&d.item.operation, ModelingOperation::Datum(datum)
-                        if crate::params::has_flip(&datum.kind))
+                        if datum::has_flip(&datum.kind))
                 }) =>
             {
                 Message::Draft(DraftMessage::FlipDatum)
