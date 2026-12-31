@@ -188,6 +188,9 @@ fn check(case: Case) -> Outcome {
     // A helical sweep's volume is its section's area times the path of the section's center around the axis.
     let tool = area * PI * coil.diameter * coil.revolutions;
     let samples = coil.samples(origin, Vector3::z(), Vector3::x(), 12_000);
+    if samples.is_empty() {
+        return Outcome::Wrong("no samples".into());
+    }
     let points: Vec<[f64; 3]> = samples.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
     let states = before.classify_points(&points, 1e-7).unwrap();
     let (mut inside, mut total) = (0.0, 0.0);
@@ -196,6 +199,12 @@ fn check(case: Case) -> Outcome {
             inside += weight;
         }
         total += weight;
+    }
+    if states.len() != samples.len() || !total.is_finite() || total <= 0.0 {
+        return Outcome::Wrong(format!(
+            "{} points classified, weight {total}",
+            states.len()
+        ));
     }
     let share = inside / total;
     add(&mut pd, 300, ModelingOperation::Coil(coil));
@@ -227,7 +236,10 @@ fn check(case: Case) -> Outcome {
         ExtrudeMode::Subtract => -tool * share,
         _ => tool * (1.0 - share),
     };
-    if (changed - expected).abs() > tool * TOLERANCE {
+    if !changed.is_finite()
+        || !expected.is_finite()
+        || (changed - expected).abs() > tool * TOLERANCE
+    {
         return Outcome::Wrong(format!(
             "changed {changed}, estimated {expected} of {tool}, warnings {:?}",
             built.warnings
@@ -296,7 +308,7 @@ fn coils_on_a_few_bodies_are_right_or_fail_cleanly() {
 }
 
 #[test]
-#[ignore = "too slow for a debug build, run in release with --run-ignored only --ignore-default-filter"]
+#[ignore = "too slow for a debug build, run with `cargo make geometry-sweeps`"]
 fn coils_on_every_body_are_right_or_fail_cleanly() {
     let mut cases = Vec::new();
     let bodies = [
