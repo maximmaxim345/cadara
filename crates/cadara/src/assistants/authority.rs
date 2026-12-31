@@ -132,6 +132,96 @@ pub struct Grant {
 }
 
 impl Grant {
+    fn new(
+        id: Uuid,
+        target: Target,
+        role: Role,
+        author: UserId,
+        host: &Project,
+        cache: &ModelCache,
+        reg: &ModuleRegistry,
+    ) -> Result<Self, Error> {
+        let (applied, files) = scope::branch_files(host, reg, target.branch)?;
+        let mut unread = unread::Unread::default();
+        let view = host
+            .create_view_at(reg, target.branch, u64::MAX)
+            .map_err(|_| Error::Failed)?;
+        unread.refresh(&view, author);
+        Ok(Self {
+            start: None,
+            unread,
+            available: scope::available(host, &files),
+            files,
+            scope: scope::Scope::default(),
+            job: None,
+            export: None,
+            reserved: BTreeSet::new(),
+            batches: BTreeSet::new(),
+            id,
+            applied,
+            halts: cache.halt_snapshot(),
+            target,
+            role,
+            author,
+            checked: host.log_len(),
+            observed: host.log_len(),
+            version: host.log_len(),
+            read: None,
+            expired: None,
+            last: None,
+        })
+    }
+
+    /// Whether the branch is still there. Reads expire with what they showed.
+    fn refresh(
+        &mut self,
+        host: &Project,
+        cache: &ModelCache,
+        reg: &ModuleRegistry,
+    ) -> Result<bool, Error> {
+        // Stop and Build Again change what the project can build without
+        // appending to the log, even between a preview and its edit.
+        let halts = cache.halt_snapshot();
+        if self.halts != halts {
+            self.halts = halts;
+            self.expire(expiry::Cause::Build);
+        }
+        let available = scope::available(host, &self.files);
+        if self.available != available {
+            self.available = available;
+            self.expire(expiry::Cause::File);
+        }
+        if !host.changes_since(self.checked) {
+            self.checked = host.log_len();
+            return Ok(true);
+        }
+        let Ok(name) = self.target.branch_name(host, reg) else {
+            return Ok(false);
+        };
+        let applied = host.applied_changes(reg, self.target.branch);
+        if applied != self.applied
+            || name != self.target.branch_name
+            || scope::history_changed(host, self.checked, self.target.branch)
+        {
+            self.expire(expiry::Cause::Edit {
+                since: self.checked,
+            });
+            let view = host
+                .create_view_at(reg, self.target.branch, u64::MAX)
+                .map_err(|_| Error::Failed)?;
+            self.files = scope::files(host, &view, &applied);
+            self.unread.refresh(&view, self.author);
+            self.available = scope::available(host, &self.files);
+            self.applied = applied;
+            self.target.branch_name = name;
+        }
+        if let Some(start) = &mut self.start {
+            start.refresh(host, reg, self.checked);
+        }
+        self.checked = host.log_len();
+        Ok(true)
+    }
+
     /// This runs on every window update. No disk or socket I/O, and only
     /// check for branch deletion if new entries reached this project.
     pub fn still_open(
@@ -361,35 +451,10 @@ impl Authority {
             changes::receive(host, &replica.log()[host.log_len()..], reg, live)?;
             target.branch_name = name;
         }
-        let (applied, files) = scope::branch_files(host, reg, target.branch)?;
-        let mut unread = unread::Unread::default();
-        let view = host
-            .create_view_at(reg, target.branch, u64::MAX)
-            .map_err(|_| Error::Failed)?;
-        unread.refresh(&view, author);
-        connection.grant = Some(Grant {
-            start: from.map(|branch| start::Start::new(branch, target.branch)),
-            unread,
-            available: scope::available(host, &files),
-            files,
-            scope: scope::Scope::default(),
-            job: None,
-            export: None,
-            reserved: BTreeSet::new(),
-            batches: BTreeSet::new(),
-            id: Uuid::new_v4(),
-            applied,
-            halts: cache.halt_snapshot(),
-            target,
-            role,
-            author,
-            checked: host.log_len(),
-            observed: host.log_len(),
-            version: host.log_len(),
-            read: None,
-            expired: None,
-            last: None,
-        });
+        let id = Uuid::new_v4();
+        let mut grant = Grant::new(id, target, role, author, host, cache, reg)?;
+        grant.start = from.map(|branch| start::Start::new(branch, grant.target.branch));
+        connection.grant = Some(grant);
         Ok(())
     }
 
@@ -404,47 +469,11 @@ impl Authority {
     ) -> Result<(), Error> {
         let connection = self.connection_mut(channel).ok_or(Error::Denied)?;
         let grant = connection.grant.as_mut().ok_or(Error::Denied)?;
-        if host.log_len() >= grant.checked && grant.target.matches(host, cache) {
-            // Stop and Build Again change what the project can build without
-            // appending to the log, even between a preview and its edit.
-            let halts = cache.halt_snapshot();
-            if grant.halts != halts {
-                grant.halts = halts;
-                grant.expire(expiry::Cause::Build);
-            }
-            let available = scope::available(host, &grant.files);
-            if grant.available != available {
-                grant.available = available;
-                grant.expire(expiry::Cause::File);
-            }
-            if !host.changes_since(grant.checked) {
-                grant.checked = host.log_len();
-                return Ok(());
-            }
-            if let Ok(name) = grant.target.branch_name(host, reg) {
-                let applied = host.applied_changes(reg, grant.target.branch);
-                if applied != grant.applied
-                    || name != grant.target.branch_name
-                    || scope::history_changed(host, grant.checked, grant.target.branch)
-                {
-                    grant.expire(expiry::Cause::Edit {
-                        since: grant.checked,
-                    });
-                    let view = host
-                        .create_view_at(reg, grant.target.branch, u64::MAX)
-                        .map_err(|_| Error::Failed)?;
-                    grant.files = scope::files(host, &view, &applied);
-                    grant.unread.refresh(&view, grant.author);
-                    grant.available = scope::available(host, &grant.files);
-                    grant.applied = applied;
-                    grant.target.branch_name = name;
-                }
-                if let Some(start) = &mut grant.start {
-                    start.refresh(host, reg, grant.checked);
-                }
-                grant.checked = host.log_len();
-                return Ok(());
-            }
+        if host.log_len() >= grant.checked
+            && grant.target.matches(host, cache)
+            && grant.refresh(host, cache, reg)?
+        {
+            return Ok(());
         }
         connection.grant = None;
         Err(Error::Denied)
@@ -497,16 +526,7 @@ impl Authority {
             return Err(Error::Busy);
         }
         let branch = grant.target.branch;
-        let (token, geometry) = match call.tool() {
-            Tool::Snapshot { snapshot, .. } | Tool::DrawingItems { snapshot, .. } => {
-                (Some(grant.scope.token(*snapshot)?), None)
-            }
-            Tool::Geometry { snapshot, .. } => {
-                let (token, query) = grant.scope.geometry(*snapshot, call.tool())?;
-                (Some(token), Some(query))
-            }
-            _ => (None, None),
-        };
+        let (token, geometry) = grant.scope.page(call.tool())?;
         let batch_id = call
             .edit()
             .filter(|_| matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }))
