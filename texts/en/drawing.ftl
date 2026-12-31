@@ -367,3 +367,15 @@ drawing-list-left-over = { $count ->
 # and in the Export dialog.
 # $view: the name of that view, for example Front.
 drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a larger sheet.
+
+# State in the middle of a view on the sheet, in place of its lines, since a joint, a pattern or
+# another thing in the assembly it shows failed. Short.
+drawing-failed-short = Something failed
+
+# Notice in the Export dialog of a drawing, below up to three others about the parts and assemblies
+# its views show, like "Hole 1 of Bracket failed, …".
+# $count (number): how many are not shown, for example 2.
+drawing-more-gaps = { $count ->
+    [one] And 1 more in what the views show.
+   *[other] And { $count } more in what the views show.
+}

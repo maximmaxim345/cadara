@@ -631,3 +631,58 @@ kit-collection-not-deleted = The collection folder could not be deleted: { $why 
 
 # Sentence below the heading of the collection Personal, until the user writes another description.
 kit-personal-description = Your private project space.
+
+# Name that stands in for a step, joint or part whose own name is not known any more, at the start
+# of notices like "Something of Table failed, …".
+kit-nameless = Something
+
+# Notice in the Export dialog and the View dialog of a drawing, also the tip of a view in the list
+# of sheets. The view shows a part one step of which failed.
+# $step: the name of the step, for example "Hole 1".
+# $part: the name of the part, for example "Bracket".
+kit-wrong-step = { $step } of { $part } failed, so the view may miss something. Open { $part } to see why.
+
+# Notice in the same places. The view shows an assembly that could not place one of its parts.
+# $part: the name of the part in the assembly, for example "Leg 2".
+# $assembly: the name of the assembly, for example "Table".
+kit-wrong-unplaced = { $part } of { $assembly } could not be placed, so the view may miss something. Open { $assembly } to see why.
+
+# Notice in the same places, in the Export and 3D print dialogs of an assembly that holds this one,
+# and in the tip of its row in the panel Parts. A joint holds two parts together.
+# $joint: the name of the joint or of a link between two joints, for example "Revolute 1".
+# $assembly: the name of the assembly the joint is in, for example "Table".
+kit-wrong-joint = { $joint } of { $assembly } failed, so parts may stand in the wrong place. Open { $assembly } to see why.
+
+# Notice in the same places. An assembly can place another one and set its joints to positions of
+# their own, here to ones the joints can't hold.
+# $part: the name of the placed assembly, for example "Hinge 2".
+# $assembly: the name of the assembly that places it, for example "Door".
+kit-wrong-positions = The joints of { $part } in { $assembly } don't hold at their positions, so parts may stand in the wrong place. Open { $assembly } to see why.
+
+# Notice in the same places. A pattern repeats a part in a row or a circle.
+# $pattern: the name of the pattern, for example "Pattern 1".
+# $assembly: the name of the assembly it is in, for example "Table".
+kit-wrong-pattern = { $pattern } of { $assembly } places no copies, so parts are missing. Open { $assembly } to see why.
+
+# Notice in the same places. A number there is typed as a formula, such as "width / 2", that can't
+# be worked out, so an old value stands in for it.
+# $name: the name of the part, joint or pattern with the formula, for example "Leg 2".
+# $assembly: the name of the assembly it is in, for example "Table".
+kit-wrong-input = A formula of { $name } in { $assembly } gives no usable value, so parts may stand in the wrong place. Open { $assembly } to see why.
+
+# Notice in the Export dialogs of a drawing or an assembly, in the 3D print dialog and in the tip of
+# a row in the panel Parts. The steps worked, but the shape may be another one than wanted, for
+# example since an edge they used is gone.
+# $steps: the names of one or more steps, for example "Hole 1" or "Hole 1 and Fillet 2".
+# $part: the name of the part they are in, for example "Bracket".
+kit-doubt-steps = { $steps } of { $part } may not be as meant. Open { $part } to check.
+
+# Notice in the same places. The place a joint held on to is gone, and it took the nearest one.
+# $joint: the name of the joint, for example "Revolute 1".
+# $assembly: the name of the assembly it is in, for example "Table".
+kit-doubt-snap = { $joint } of { $assembly } may hold in the wrong place. Open { $assembly } to check.
+
+# Notice in the same places. The axis a pattern runs along is gone, and it took the nearest one.
+# $pattern: the name of the pattern, for example "Pattern 1".
+# $assembly: the name of the assembly it is in, for example "Table".
+kit-doubt-axis = { $pattern } of { $assembly } may follow the wrong axis. Open { $assembly } to check.

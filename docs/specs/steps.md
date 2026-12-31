@@ -239,6 +239,16 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
 - A step never builds from a pick that may have changed, or from a failed
   input, without saying so: a wrong shape with no warning is the worst
   outcome, a warning with Pick again or an error is fine.
+- A warning leaves its Part, to the exports, Drawings and Assemblies of the
+  part, when the shape may differ from what was asked for: a lost or repaired
+  pick, a hole or cut that removes nothing, bodies that were not joined, a result
+  that isn't a sound solid. It stays in the Part (`StepWarning::only_here`) when
+  the shape is what the step asks for all the same: it adds only material that is
+  there already, moves faces by 0 mm, picks edges that are smooth already, or
+  copies a hole past the edge of the body. The same goes for surfaces an imported
+  file has beside its solids, and for the damaged parts of such a file, which get a
+  line of their own (`export.md`). A warning of a sketch, datum or image counts only
+  when a later step takes its shape from it.
 - A picked region found again by its point or its curves
   (`Profile::covered_by`) warns with Pick again and Looks right, which
   keeps the pick and its names and stores the regions it covers now, so

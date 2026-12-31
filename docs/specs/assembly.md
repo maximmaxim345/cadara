@@ -462,6 +462,14 @@ naming why and each failed joint on it ("Revolute 1 failed: ..."):
   makes ("Fillet 1 of Base fails. ... Open Base to fix it.").
 - A placed assembly says the same of the parts inside it, at any depth
   ("Base in Main doesn't build, ...").
+- It also names the joints, motion links, patterns and formulas that fail in a
+  placed assembly, at any depth ("Revolute 1 of Table failed, so parts may
+  stand in the wrong place. Open Table to see why.").
+- What may only be wrong gives the row the amber warning mark instead, unless it
+  shows an error: "Hole 1 of Bracket may not be as meant. Open Bracket to
+  check.", one line for each part, for the warnings that leave the part
+  (`steps.md`). A joint or pattern inside a placed assembly that found its snap
+  or axis by position counts too.
 - A part without a body has not failed and shows no badge while no joint uses it.
 - The Insert and Move dialogs show the same line in their status block.
 

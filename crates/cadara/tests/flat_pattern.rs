@@ -616,7 +616,9 @@ fn a_base_face_found_by_its_place_asks_for_a_check() {
     part.ui_click(again);
     assert!(dump(&part).contains("picking=true"), "{}", dump(&part));
     part.click_world([2.0, -40.0, 15.0]);
-    assert!(dump(&part).contains("lines=[]"), "{}", dump(&part));
+    // The steps that lost the line as well still warn.
+    let picked = r#"lines=["warning: Extrude 1 and Fillet 1 may not be as meant in the file. See the marked steps in Design."]"#;
+    assert!(dump(&part).contains(picked), "{}", dump(&part));
 }
 
 /// A repair may take the closest face of any part, so the plate beside the bracket has one that

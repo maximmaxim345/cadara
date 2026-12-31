@@ -27,7 +27,9 @@ use modeling_module::{
 use occara::shape::Shape;
 use project::DocumentId;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use uuid::Uuid;
+use workspace_kit::wrongs::{wrong_inside, wrong_with, Failure, Wrong};
 
 const fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -287,9 +289,33 @@ fn linked_pair() -> (Fixture, DocumentId) {
     (f, doc)
 }
 
+/// What exports and drawings say is wrong with `assembly`.
+fn wrongs(f: &Fixture, assembly: project::DataId) -> Vec<Wrong> {
+    let cache = ModelCache::new(modules::kinds());
+    let shown = cache.shown(&f.view(), assembly).unwrap();
+    wrong_with(&f.view(), assembly, shown.model(), |_| true)
+}
+
+/// What the rows of `assembly` in Parts say is wrong inside what each places.
+fn rows(f: &Fixture, assembly: project::DataId) -> HashMap<Uuid, Vec<Wrong>> {
+    let cache = ModelCache::new(modules::kinds());
+    wrong_inside(&f.view(), cache.shown(&f.view(), assembly).unwrap().model())
+}
+
+fn at_its_positions(assembly: project::DataId, instance: u128) -> Wrong {
+    Wrong::Failure(Failure::Positions {
+        assembly,
+        instance: id(instance),
+    })
+}
+
 #[test]
 fn a_failed_position_marks_only_the_flexible_placement() {
     let (mut f, doc) = linked_pair();
+    let outer = f.view().open_document(doc).unwrap().primary();
+    // The link inside fails only there, so it is not named as well.
+    assert_eq!(wrongs(&f, outer), [at_its_positions(outer, 31)]);
+    assert_eq!(rows(&f, outer), HashMap::new());
     let issue = json!({"severity":"error","kind":"position","id":id(31)});
     assert_eq!(
         inspect(&f, doc, Section::Issues).unwrap()["items"],
@@ -354,6 +380,12 @@ fn a_rigid_parent_reports_the_failed_position_only_on_its_own_placement() {
     );
 
     let data = f.view().open_document(doc).unwrap().primary();
+    let view = f.view();
+    let placed = view.open_data_by_id::<AssemblyModule>(data);
+    let placed = placed.unwrap().persistent.instance(id(31)).unwrap().source;
+    let inside = HashMap::from([(id(31), vec![at_its_positions(placed, 31)])]);
+    assert_eq!(rows(&f, data), inside);
+
     let (top, root) = f.document::<AssemblyModule>();
     let cache = ModelCache::new(modules::kinds());
     let insert = desktop_mcp::policy::assembly_edit::Edit::Insert {
@@ -422,6 +454,8 @@ fn a_flexible_parent_uses_the_nested_position_it_actually_places() {
         .output::<BuiltAssembly>()
         .unwrap();
     assert_eq!(built.position_failures, [(vec![id(51), id(31)], id(23))]);
+    assert_eq!(wrongs(&f, data), [at_its_positions(data, 51)]);
+    assert_eq!(rows(&f, data), HashMap::new());
     assert_eq!(
         inspect(&f, parent, Section::Issues).unwrap()["items"],
         json!([issue])

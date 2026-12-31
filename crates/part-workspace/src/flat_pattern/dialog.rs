@@ -7,7 +7,7 @@ use model_io::flat::unfold::{Bend, DoubtKind, Unfolded};
 use model_io::path2;
 use modeling_module::body::PartId;
 use std::borrow::Cow;
-use workspace_kit::export::{counted, failed_steps, first_gaps, ExportError};
+use workspace_kit::export::{counted, first_gaps, gaps_of_part, ExportError, OwnPart};
 use workspace_kit::ui::numbers::{format_significant, format_value, size_text};
 
 /// Why a K factor is no number the sheet can be laid flat with.
@@ -247,8 +247,15 @@ impl PartWorkspace {
                 return lines;
             }
             Some(shown) => {
-                let failed = failed_steps(Self::persistent(cx), shown.model(), Self::units(cx));
-                lines.extend(first_gaps(failed).into_iter().map(StatusLine::warning));
+                let gaps = gaps_of_part(&OwnPart {
+                    view: cx.view,
+                    data: cx.data,
+                    steps: Self::persistent(cx),
+                    built: shown.model(),
+                    units: Self::units(cx),
+                    whole: false,
+                });
+                lines.extend(first_gaps(gaps).into_iter().map(StatusLine::warning));
             }
         }
         let Some(laid) = &tool.shown else {

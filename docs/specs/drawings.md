@@ -132,6 +132,13 @@ yet" lists the rest.
   View dialog says the same. In an Assembly that counts for every part in it,
   also in assemblies it places, and for a part that could not be placed. A
   part with nothing modeled yet has not failed.
+- A joint, motion link, pattern or formula that fails in an Assembly a view
+  shows, also in one it places, marks the view the same way: "Revolute 1 of
+  Table failed, so parts may stand in the wrong place. Open Table to see why.",
+  "Pattern 1 of Table places no copies, so parts are missing. ..." The view
+  stays unmarked when it leaves out every part the failure is about.
+- A warning of a step gives no red frame, as the lines are those of the shape
+  the step made. The Export dialog names it.
 - While a changed model is being built its old lines stay as they are, without
   a new mark.
 
@@ -633,8 +640,10 @@ they are made of, with a number for each that stands at the part in the view too
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
   size when they differ) and
-  above that, as warnings, what to know first: a failed step in what a view shows,
-  damaged parts of an imported file in it (`export.md`),
+  above that, as warnings, what to know first: everything that failed in what the
+  views show, steps whose shape may not be as meant and damaged parts of an imported
+  file (`export.md`), each once and at most three, then "And 2 more in what the views
+  show.",
   dimensions that lost what they measured ("1 dimension lost what it measured, so
   the file has no number there.") or may measure something else, own texts with a
   digit in place of the number ("1 dimension has a typed number, which does not follow

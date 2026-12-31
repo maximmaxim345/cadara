@@ -94,3 +94,43 @@ assembly-parameter-stays = “{ $name }” stays, too many values use it to writ
 # $name: the name of the parameter, for example width.
 # $part: the name of the part, for example Bracket.
 assembly-parameter-unsolved = “{ $name }” stays, a sketch in { $part } reads it and its sizes contradict each other.
+
+# Notice in the Export and 3D print dialogs, above their fields. A joint holds two parts together.
+# $joint: the name of the joint or of a link between two joints, for example "Revolute 1".
+# $why: why it fails, one or more sentences, for example "Both snaps of this joint are on the same part."
+assembly-gap-joint = { $joint } fails, so parts may stand in the wrong place in the file. { $why }
+
+# Notice in the same dialogs. A pattern repeats a part in a row or a circle.
+# $pattern: the name of the pattern, for example "Pattern 1".
+# $why: why it fails, one or more sentences, for example "The parts this pattern copies are gone or could not be placed."
+assembly-gap-pattern = { $pattern } fails, so its copies will be missing from the file. { $why }
+
+# Notice in the same dialogs. An assembly can place another one and set its joints to positions of
+# their own, here to ones the joints can't hold.
+# $part: the name of the placed assembly, for example "Hinge 2".
+# $why: which joint fails and what helps, more than one sentence, for example "Hinge can't hold at 90°. Change its position."
+assembly-gap-positions = Parts of { $part } may stand in the wrong place in the file. { $why }
+
+# Notice in the same dialogs. A number is typed as a formula, such as "width / 2", that can't be
+# worked out, so the value from before stands in for it.
+# $name: the name of the part, joint or pattern with the formula, for example "Leg 2".
+# $why: what is wrong with the formula, one or more sentences, for example "There is no parameter width."
+assembly-gap-input = { $name } keeps an old value, so parts may stand in the wrong place in the file. { $why }
+
+# Notice in the same dialogs. The place a joint held on to is gone, and it took the nearest one.
+# "Joints" is the panel that lists the joints and marks this one.
+# $joint: the name of the joint, for example "Revolute 1".
+assembly-gap-snap = { $joint } may hold in the wrong place. Check it in Joints before you make the file.
+
+# Notice in the same dialogs. The axis a pattern runs along is gone, and it took the nearest one.
+# "Parts" is the panel that lists the parts and patterns and marks this one.
+# $pattern: the name of the pattern, for example "Pattern 1".
+assembly-gap-axis = { $pattern } may follow the wrong axis. Check it in Parts before you make the file.
+
+# Notice in the same dialogs, below up to three others like "Revolute 1 fails, …". "Parts" and
+# "Joints" are panels that list the parts and joints and mark what is wrong.
+# $count (number): how many are not shown, for example 2.
+assembly-more-gaps = { $count ->
+    [one] And 1 more, see the marked rows in Parts and Joints.
+   *[other] And { $count } more, see the marked rows in Parts and Joints.
+}

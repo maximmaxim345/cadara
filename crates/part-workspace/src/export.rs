@@ -4,8 +4,8 @@
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 use workspace_kit::export::{
-    failed_steps, first_gaps, left_out_of_imports, DialogMessage, Dxf, ExportError, Exportable,
-    Format, Listed, Outline, OutlineError, Output, Picked, Solids,
+    first_gaps, gaps_of_part, DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline,
+    OutlineError, Output, OwnPart, Picked, Solids,
 };
 
 use crate::design_panel::StepMessage;
@@ -485,8 +485,8 @@ impl PartWorkspace {
         (!draft.history.is_empty()).then(|| format!("Accept {name} first to export its changes."))
     }
 
-    /// What the file of the open dialog will lack since a step fails or an imported file was
-    /// damaged, a line each.
+    /// What the file of the open dialog will lack or may have wrong, since a step fails or
+    /// warns or an imported file was damaged, a line each.
     pub(crate) fn export_gaps(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let (Some(dialog), Some(built)) = (&self.export, self.exported_ready(cx)) else {
             return Vec::new();
@@ -497,11 +497,14 @@ impl PartWorkspace {
         if outlines && !matches!(dialog.picked(), Ok(Picked::Face(_))) {
             return Vec::new();
         }
-        let mut lines = failed_steps(Self::persistent(cx), &built, Self::units(cx));
-        if !outlines {
-            lines.extend(left_out_of_imports(&built, |_| true));
-        }
-        first_gaps(lines)
+        first_gaps(gaps_of_part(&OwnPart {
+            view: cx.view,
+            data: cx.data,
+            steps: Self::persistent(cx),
+            built: &built,
+            units: Self::units(cx),
+            whole: !outlines,
+        }))
     }
 
     pub(crate) fn export_dialog<'a>(

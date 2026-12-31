@@ -40,7 +40,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `design-commands` | Typed edits, references, input checks and optional JSON schemas for four editing guides |
 | `design-tools` | Plan changes to sketches, Parts, Assemblies and Drawings, query geometry and measure models for a sheet without a window (section 7.6) |
 | `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `cadara-mcp` stdio executable (section 3.15) |
-| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
+| `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices, and what is wrong with a built model (`wrongs.rs`), which drawings, exports, the rows of placed assemblies and assistants all ask |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the parts list and the Parts, Joints and Parameters panels |
 | `drawing-workspace` | The Drawing workspace: views of parts and assemblies on a sheet of paper, the Sheets panel, its own view of the sheet |
@@ -1598,6 +1598,13 @@ reads the sources of the workspace and fails on a transaction built there
 workspace and from a command and compares what they write. The bounds of a
 command (its units, sizes and counts, no formula it would drop) are checks
 of `design-commands` and `design-tools`, not of the tools.
+
+What fails or is found by position in the assembly itself also lies on its model
+(`BuiltModel::faults`, `crates/modeling-module/src/assembly_fault.rs`), as an outer
+assembly and a drawing get only the model. `workspace_kit::wrongs` goes through a
+model and all it places and returns the failed steps, warnings, damaged files and
+faults. The exports, drawings and Parts rows match every kind it returns, so a new
+kind does not compile until each of them says something or leaves it out on purpose.
 
 `Assembly::build_shown` (`src/build.rs`)
 splices the draft, the drag and the animated joints in, places every

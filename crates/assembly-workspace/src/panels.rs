@@ -5,6 +5,7 @@
 use crate::animation::{self, AnimationMessage};
 use crate::boundary::{Message, RowMessage};
 use crate::joints::SnapField;
+use crate::wrongs::Inside;
 use crate::{words, AssemblyWorkspace, Cx, ViewCx};
 use workspace::Read;
 use workspace_kit::documents::{and_list, delete_part_question, emptied_sentence};
@@ -207,8 +208,14 @@ impl AssemblyWorkspace {
     }
 
     /// Why the instance, its overrides or a joint on it failed to build, one line each.
-    /// A part without a body has not failed until a joint needs it.
-    pub(crate) fn instance_error(&self, cx: &ViewCx<'_>, instance: &Instance) -> Option<String> {
+    /// A part without a body has not failed until a joint needs it. `inside` is the one of this row
+    /// in [`Self::wrongs_inside`].
+    pub(crate) fn instance_error(
+        &self,
+        cx: &ViewCx<'_>,
+        instance: &Instance,
+        inside: Option<&Inside>,
+    ) -> Option<String> {
         let id = instance.id;
         let built = self.built(cx)?;
         let overridden = self.override_failure(cx, instance);
@@ -235,17 +242,26 @@ impl AssemblyWorkspace {
             .iter()
             .filter(|(i, _)| *i == id)
             .map(|(_, e)| e.to_string());
+        let inside = inside.map_or_default(|inside| inside.failed.clone());
         let lines: Vec<String> = overridden
             .into_iter()
             .chain(no_body)
             .chain(self.failure_lines(cx, id))
             .chain(typed)
             .chain(of_joints)
+            .chain(inside)
             .collect();
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
+    /// Which steps, joints and patterns of what a row places may have another shape than meant, one
+    /// line each.
+    pub(crate) fn instance_warning(inside: Option<&Inside>) -> Option<String> {
+        let doubted = &inside?.doubted;
+        (!doubted.is_empty()).then(|| doubted.join("\n"))
+    }
+
+    pub(crate) fn joint_error(&self, cx: &ViewCx<'_>, id: Uuid) -> Option<String> {
         let built = self.built(cx)?;
         built
             .joint_errors
@@ -489,6 +505,7 @@ impl AssemblyWorkspace {
             rows = rows.push(beside_gutter(container(none).padding([6, 6]).into()));
         }
         let comments = annotations::open_counts(cx.view);
+        let wrongs = self.wrongs_inside(cx);
         for instance in &instances {
             let id = instance.id;
             let target = RowTarget::Instance(id);
@@ -503,7 +520,9 @@ impl AssemblyWorkspace {
             let name = self.name_cell(&target, Self::instance_name(cx, id), Some(note));
             let commented = comments.get(&instance.source).copied().unwrap_or_default();
             let trailing = self.row_marks(cx, instance, hidden.contains(&id), commented);
-            let error = self.instance_error(cx, instance);
+            let inside = wrongs.get(&id);
+            let error = self.instance_error(cx, instance, inside);
+            let warning = Self::instance_warning(inside);
             let row = icara::tree_row(
                 if inline {
                     icara::RowIcon::Icon(glyph)
@@ -514,6 +533,7 @@ impl AssemblyWorkspace {
             )
             .trailing(trailing)
             .error(error.is_some())
+            .warning(warning.is_some())
             .selected(
                 selected.contains(&id) || (!exporting && self.params.shown_uses.contains(&id)),
             )
@@ -523,7 +543,11 @@ impl AssemblyWorkspace {
             .on_double_click(Message::Row(RowMessage::Open(id)))
             .on_key(move |key| row_key(&keyed, key))
             .on_right_press(move |at| Message::OpenMenu(target.clone(), at));
-            let tip = error.or_else(|| self.placed_material_tip(cx, &[id], instance.source));
+            let wrong = error
+                .into_iter()
+                .chain(warning)
+                .reduce(|a, b| format!("{a}\n{b}"));
+            let tip = wrong.or_else(|| self.placed_material_tip(cx, &[id], instance.source));
             rows = rows.extend(self.row_with_inside(cx, id, 0.0, with_tip(row, tip)));
             rows = rows.extend(pattern_rows(Some(id)));
         }

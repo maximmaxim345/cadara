@@ -15,6 +15,12 @@ export-more-gaps = { $count ->
    *[other] And { $count } more, see the marked steps in Design.
 }
 
+# Notice in the same dialogs. The steps worked, but the shape may be another one than wanted, for
+# example since an edge they used is gone. "Design" is the panel that lists the steps of the part
+# and marks these.
+# $steps: the names of one or more steps, for example "Hole 1" or "Hole 1 and Fillet 2".
+export-steps-doubted = { $steps } may not be as meant in the file. See the marked steps in Design.
+
 # Notice in the Export and 3D print dialogs, above their fields.
 # $import: the name of the STEP file the user imported before, for example gearbox.step.
 # $parts: names of parts in it, for example "Wheel, Housing (1 of 3 bodies)". One with a count lacks
