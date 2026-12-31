@@ -6,7 +6,7 @@ use super::{
     DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
     ProjectView,
 };
-use design_tools::{commands::part_edit::Edit, PlanError};
+use design_tools::{commands::part_edit::Edit, BranchLibrary, PlanError};
 use modeling_module::persistent_data::ModelingTransaction;
 use project::DataId;
 use serde_json::{json, Value};
@@ -378,7 +378,8 @@ pub fn plan_checked(
     }
     let no_effect = trial.without_effect(&after)?;
     let (affected, diagnostics) = dependents_by(cache, &original, &after, &trial.authors)?;
-    if affected.is_empty() {
+    let library = BranchLibrary::of(project);
+    if affected.is_empty() && library.read(&original) == library.read(&after) {
         return Err(problem(untranslated("The batch made no change.")));
     }
     let aliases = trial

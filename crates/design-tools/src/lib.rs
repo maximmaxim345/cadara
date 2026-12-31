@@ -14,6 +14,7 @@
 use commands as wire;
 pub use commands::PlanError;
 pub use design_commands as commands;
+pub use library::{BranchLibrary, LibraryWrite};
 pub mod assembly_edit;
 pub mod dependencies;
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,6 +24,7 @@ mod formula;
 pub mod health;
 pub mod inspection;
 pub mod layout;
+mod library;
 pub mod part_edit;
 pub mod sketch_edit;
 pub mod validation;

@@ -22,6 +22,7 @@ pub(in super::super) use receipts::allowed_steps;
 pub(super) use receipts::check_replacements;
 #[path = "views.rs"]
 mod views;
+use design_tools::{BranchLibrary, LibraryWrite};
 use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
 use effects::Declared;
 use std::collections::BTreeMap;
@@ -132,8 +133,13 @@ fn permitted(change: &Change) -> bool {
         .is_some_and(|(_, tx)| views::permitted(tx))
 }
 
-pub(in super::super) fn allowed(changes: &[Change]) -> bool {
-    (1..=MAX_WRITES).contains(&changes.len()) && changes.iter().all(permitted)
+pub(in super::super) fn allowed(library: BranchLibrary, changes: &[Change]) -> bool {
+    let fits = |change: &Change| match library.write(change) {
+        Some(LibraryWrite::Create) => true,
+        Some(LibraryWrite::Change(change)) => change.check().is_ok(),
+        None => permitted(change),
+    };
+    (1..=MAX_WRITES).contains(&changes.len()) && changes.iter().all(fits)
 }
 
 // Beyond the declared parameter: its expression as older steps read it and
@@ -345,10 +351,11 @@ pub(super) fn check_group(
     };
     let document = DocumentId::from_uuid(*document);
     let primary = view.open_document(document).ok_or(Error::Stale)?.primary();
-    if !allowed(group) {
+    let library = BranchLibrary::of(before.project);
+    if !allowed(library, group) {
         return Err(Error::Denied);
     }
-    let declared = effects::declared(view, op, seed, group).ok_or(Error::Denied)?;
+    let declared = effects::declared(view, library, op, seed, group).ok_or(Error::Denied)?;
     if !proven(before, (document, primary), op, seed, &declared) {
         return Err(Error::Denied);
     }

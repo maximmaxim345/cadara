@@ -37,13 +37,17 @@ use project::{DataId, DocumentId, ModuleId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// Everything one command may write: in the data listed here, all of this document.
+/// Everything one command may write: in the data listed here, all of this document, and in the
+/// material library of the branch, which belongs to none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Effects {
     pub document: Uuid,
     /// The primary data of the document first, then the parts modeled in an Assembly that the
     /// command reaches, those that live in this same document. Any other data stays as it is.
     pub data: Vec<DataEffects>,
+    /// In the material library, which the first material a command adds also makes. Without any,
+    /// the library stays as it is.
+    pub library: Vec<Allowed>,
 }
 
 /// What one command may write in one data.
@@ -122,6 +126,8 @@ pub enum Item {
     Joint,
     MotionLink,
     ExplodedView,
+    /// Of the material library.
+    Material,
     // A Drawing. The first is the settings all its sheets share.
     Drawing,
     Sheet,
@@ -202,6 +208,11 @@ pub enum Field {
     PatternNumbers,
     /// Whether a pattern leaves one of its places out.
     LeftOut,
+    // A material of the library.
+    Density,
+    Color,
+    Metalness,
+    Roughness,
     // A Drawing, its sheets and what is on them.
     ProjectionAngle,
     LengthUnit,
@@ -458,5 +469,9 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         Operation::DrawingEdit { .. } => return None,
         Operation::ChangeExtrude { .. } => return None,
     };
-    Some(Effects { document, data })
+    Some(Effects {
+        document,
+        data,
+        library: Vec::new(),
+    })
 }

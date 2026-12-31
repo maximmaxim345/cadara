@@ -26,6 +26,7 @@ use design::{
     batch,
     inspection::{GeometryKey, Inspection, Kind, Source},
 };
+use design_tools::BranchLibrary;
 use desktop_mcp::policy::{
     assembly_edit, drawing_edit, part_edit, sketch_edit, Operation, Selection, SelectionKind,
 };
@@ -92,7 +93,8 @@ impl Bench {
         // What it added is there now, so its IDs are no longer free.
         if smuggle::creates_new(&plan) {
             let view = self.view();
-            let again = host::declared(&view, &op, seed, &plan);
+            let library = BranchLibrary::of(&self.project);
+            let again = host::declared(&view, library, &op, seed, &plan);
             assert!(again.is_none(), "{op:?} creates what is already there");
         }
         seed
@@ -113,6 +115,7 @@ impl Bench {
                 .unwrap_or_else(|e| panic!("{edit}: {e}"));
         let seed = batch::seed(&self.project, 0).unwrap();
         let refused = &mut self.refused;
+        let library = BranchLibrary::of(&self.project);
         let planned = batch::plan_checked(
             &self.project,
             &modules::registry(),
@@ -121,7 +124,7 @@ impl Bench {
             false,
             &self.keys,
             |view, op, _, group| {
-                refused.extend(smuggle::judge(view, op, seed, group));
+                refused.extend(smuggle::judge(view, library, op, seed, group));
                 Ok(())
             },
         );
@@ -197,7 +200,7 @@ impl Bench {
             .filter(|name| !self.ran.contains(&format!("{op}.{name}")))
             .collect();
         assert!(missing.is_empty(), "no plan was checked for {missing:?}");
-        for write in writes {
+        for write in writes.iter().chain(smuggle::LIBRARY) {
             assert!(
                 self.refused.contains(write),
                 "{write} was never smuggled in"

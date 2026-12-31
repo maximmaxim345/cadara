@@ -21,6 +21,8 @@ mod drawing_layout;
 mod effect_ids;
 #[path = "../formula_refusals.rs"]
 mod formula_refusals;
+#[path = "../library.rs"]
+mod library;
 #[path = "../names_in_messages.rs"]
 mod names_in_messages;
 #[path = "../part_patterns.rs"]

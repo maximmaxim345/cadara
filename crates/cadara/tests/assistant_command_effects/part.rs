@@ -956,7 +956,10 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
     let library = materials::library_id(&b.project);
     let view = b.view();
     let mut cb = project::ChangeBuilder::from(&*view);
-    materials::plan_use(&view, library, pla, &mut cb).unwrap();
+    let steel = materials::built_in_named("Steel").unwrap().id;
+    for material in [pla, steel] {
+        materials::plan_use(&view, library, material, &mut cb).unwrap();
+    }
     b.project.apply_changes(cb, &modules::registry()).unwrap();
     let folder = b.run(
         "part_edit",

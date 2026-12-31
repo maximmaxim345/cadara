@@ -1,6 +1,7 @@
 //! One compensating session. History identity survives a save, unlike a grant or an undo stack.
 use super::super::design::{batch, extrusion};
 use super::{changes, Error, Target};
+use design_tools::BranchLibrary;
 use desktop_mcp::policy::{Operation, StepTarget};
 use model_cache::{Halt, ModelCache, PartStep};
 use modeling_module::{
@@ -75,7 +76,7 @@ fn batch_entry<'a>(project: &'a Project, start: &LogEntry) -> Option<&'a LogEntr
         return None;
     };
     if user.uuid().as_bytes().starts_with(&TYPED) {
-        return (super::typed::allowed(changes)
+        return (super::typed::allowed(BranchLibrary::of(project), changes)
             && super::typed::allowed_steps(project, *branch, edit, changes))
         .then_some(edit);
     }

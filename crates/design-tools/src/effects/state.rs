@@ -16,6 +16,7 @@ use drawing_module::{
     DimensionChange, Drawing, DrawingModule, DrawingTransaction, NoteChange, PartsTableChange,
     SheetChange, Shows, ViewChange,
 };
+use materials::{Library, LibraryChange, MaterialChange, MaterialsModule};
 use modeling_module::{
     expression::Parameter,
     flat_pattern::BendAllowance,
@@ -34,7 +35,7 @@ use project::{Change, DataId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// The data of one document while the writes of a plan are read.
+/// The data of one document, or the material library, while the writes of a plan are read.
 #[derive(Debug, Clone)]
 pub enum State {
     Part {
@@ -44,6 +45,7 @@ pub enum State {
     },
     Assembly(Assembly),
     Drawing(Drawing),
+    Library(Library),
 }
 
 impl State {
@@ -82,6 +84,7 @@ impl State {
             }
             Self::Assembly(a) => assembly_write(a, change.transaction::<AssemblyModule>()?.1),
             Self::Drawing(d) => drawing_write(d, change.transaction::<DrawingModule>()?.1),
+            Self::Library(_) => Some(library_write(change.transaction::<MaterialsModule>()?.1)),
         }
     }
 
@@ -116,6 +119,11 @@ impl State {
             Self::Drawing(drawing) => {
                 if let Some((_, tx)) = change.transaction::<DrawingModule>() {
                     drawing.apply(tx.clone());
+                }
+            }
+            Self::Library(library) => {
+                if let Some((_, tx)) = change.transaction::<MaterialsModule>() {
+                    library.apply(tx.clone());
                 }
             }
         }
@@ -170,6 +178,7 @@ impl State {
                 };
                 page.is_some() && page == write.within
             }
+            Self::Library(library) => library.get(id).is_some_and(|material| !material.deleted),
         }
     }
 
@@ -225,6 +234,8 @@ impl State {
                     || drawing.note(id).is_some()
                     || drawing.dimension(id).is_some()
             }
+            // Adding a deleted material lists it again.
+            Self::Library(library) => library.get(id).is_some_and(|material| !material.deleted),
         }
     }
 }
@@ -302,6 +313,26 @@ impl Write {
 
 const fn flag(set: bool) -> Value {
     Value::Flag(set)
+}
+
+fn library_write(tx: &LibraryChange) -> Write {
+    match tx {
+        LibraryChange::Add(material) => write(Action::Create, Item::Material, material.id)
+            .value(Value::Text(material.name.clone())),
+        LibraryChange::Edit { id, change } => {
+            let field = match change {
+                MaterialChange::SetName(name) => {
+                    return edit(Item::Material, Field::Name, *id).value(Value::Text(name.clone()))
+                }
+                MaterialChange::SetDensity(_) => Field::Density,
+                MaterialChange::SetBaseColor(_) => Field::Color,
+                MaterialChange::SetBaseMetalness(_) => Field::Metalness,
+                MaterialChange::SetSpecularRoughness(_) => Field::Roughness,
+            };
+            edit(Item::Material, field, *id)
+        }
+        LibraryChange::Delete(id) => write(Action::Remove, Item::Material, *id),
+    }
 }
 
 fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> {

@@ -10,7 +10,9 @@ use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::joint::{JointChange, Snap};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::view_state::AssemblyViewState;
+use design_tools::{BranchLibrary, LibraryWrite};
 use drawing_module::{Dimension, DimensionChange, NoteChange, PartsTableChange, Shows, ViewChange};
+use materials::LibraryChange;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{Parameter, ParameterOverrides, Values};
 use modeling_module::operation::{
@@ -49,6 +51,8 @@ pub(in super::super) struct Later {
     changed_motion: BTreeSet<(DataId, Uuid)>,
     added_explosions: BTreeSet<(DataId, Uuid)>,
     render_sources: BTreeMap<DataId, DataId>,
+    /// What the batch changed in the material library, as the changes that take it back.
+    library: Option<(BranchLibrary, Vec<LibraryChange>)>,
 }
 
 impl Later {
@@ -96,10 +100,41 @@ impl Later {
         later
     }
 
+    pub(in super::super) fn keep_library(
+        &mut self,
+        library: BranchLibrary,
+        undo: Vec<LibraryChange>,
+    ) {
+        self.library = (!undo.is_empty()).then_some((library, undo));
+    }
+
+    // Someone who set the same field of a material since, or deleted it or
+    // brought it back, keeps what they chose.
+    fn protect_library(&self, change: &Change) -> Result<(), Error> {
+        let Some((library, undo)) = &self.library else {
+            return Ok(());
+        };
+        let competes = match (library.write(change), change) {
+            (Some(LibraryWrite::Change(later)), _) => undo.iter().any(|u| u.competes_with(later)),
+            (
+                None,
+                Change::Resolve { id: Some(id), .. }
+                | Change::MoveData { id, .. }
+                | Change::DeleteData(id),
+            ) => *id == library.id(),
+            _ => false,
+        };
+        if competes {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     // Both Drawings and named Assembly views can link to an explosion. A later
     // clear or Undo can hide that link from the current rebuild, but the
     // designer must still be able to undo the clear or redo the association.
     pub(in super::super) fn protect_links(&self, change: &Change) -> Result<(), Error> {
+        self.protect_library(change)?;
         if self.added_explosions.is_empty() && self.added_placements.is_empty() {
             return Ok(());
         }

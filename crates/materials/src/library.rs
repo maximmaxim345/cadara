@@ -55,6 +55,17 @@ impl Material {
         }
     }
 
+    /// What sets each field as this material has it.
+    pub(crate) fn fields(&self) -> [MaterialChange; 5] {
+        [
+            MaterialChange::SetName(self.name.clone()),
+            MaterialChange::SetDensity(self.density),
+            MaterialChange::SetBaseColor(self.look.base_color),
+            MaterialChange::SetBaseMetalness(self.look.base_metalness),
+            MaterialChange::SetSpecularRoughness(self.look.specular_roughness),
+        ]
+    }
+
     /// The density to weigh with, `None` when unknown or when the stored value is not finite and
     /// above 0, as a damaged or hand edited file may hold.
     #[must_use]
@@ -139,6 +150,23 @@ impl MaterialChange {
     }
 }
 
+impl LibraryChange {
+    /// Whether the two write the same thing, so that taking back one also takes back the other: a
+    /// field of a material, or whether the material is deleted.
+    #[must_use]
+    pub fn competes_with(&self, other: &Self) -> bool {
+        self.target() == other.target()
+    }
+
+    const fn target(&self) -> (Uuid, Option<&'static str>) {
+        match self {
+            Self::Add(material) => (material.id, None),
+            Self::Edit { id, change } => (*id, Some(change.field())),
+            Self::Delete(id) => (*id, None),
+        }
+    }
+}
+
 impl DataSection for Library {
     type Args = LibraryChange;
 
@@ -192,6 +220,29 @@ impl Library {
     #[must_use]
     pub fn get(&self, id: Uuid) -> Option<&Material> {
         self.materials.iter().find(|m| m.id == id)
+    }
+
+    /// What gives every material of `old`, an earlier state of this library, the values it had and
+    /// lists it again when it was deleted since. A material added or listed again since stays.
+    #[must_use]
+    pub fn changes_back_to(&self, old: &Self) -> Vec<LibraryChange> {
+        let mut changes = Vec::new();
+        for (was, now) in old
+            .materials
+            .iter()
+            .filter_map(|m| Some((m, self.get(m.id)?)))
+        {
+            if now.deleted && !was.deleted {
+                changes.push(LibraryChange::Add(was.clone()));
+            }
+            let fields = was.fields().into_iter().zip(now.fields());
+            changes.extend(
+                fields
+                    .filter(|(was, now)| was != now)
+                    .map(|(change, _)| LibraryChange::Edit { id: was.id, change }),
+            );
+        }
+        changes
     }
 
     fn get_mut(&mut self, id: Uuid) -> Option<&mut Material> {

@@ -15,9 +15,10 @@ use permissions::{check_group, Before};
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
-use design_tools::commands::Exposure;
+use design_tools::{commands::Exposure, BranchLibrary};
 use desktop_mcp::policy::Operation;
 use drawing_module::DrawingModule;
+use materials::MaterialsModule;
 use model_cache::ModelCache;
 use modeling_module::{
     expression::ParameterOverrides, persistent_data::ModelingTransaction as Part, ModelingModule,
@@ -67,6 +68,23 @@ pub(super) fn operations(tool: &Tool) -> Option<(&[Operation], bool)> {
 }
 
 fn same(a: &Change, b: &Change) -> bool {
+    if let (
+        Change::EnsureData {
+            id,
+            module,
+            owner,
+            purpose,
+        },
+        Change::EnsureData {
+            id: other,
+            module: of,
+            owner: with,
+            purpose: serving,
+        },
+    ) = (a, b)
+    {
+        return (id, module, owner, purpose) == (other, of, with, serving);
+    }
     matches!(
         (a, b),
         (Change::Transaction { .. }, Change::Transaction { .. })
@@ -76,7 +94,9 @@ fn same(a: &Change, b: &Change) -> bool {
         || a.transaction::<AssemblyModule>()
             .is_some_and(|t| Some(t) == b.transaction::<AssemblyModule>())
         || a.transaction::<DrawingModule>()
-            .is_some_and(|t| Some(t) == b.transaction::<DrawingModule>()))
+            .is_some_and(|t| Some(t) == b.transaction::<DrawingModule>())
+        || a.transaction::<MaterialsModule>()
+            .is_some_and(|t| Some(t) == b.transaction::<MaterialsModule>()))
 }
 
 fn apply_exact(
@@ -172,7 +192,7 @@ pub(super) fn apply(
         }
         start = end;
     }
-    permissions::check_replacements(&before, &writes)?;
+    permissions::check_replacements(&before, BranchLibrary::of(project), &writes)?;
     apply_exact(project, &reg, &before, &writes)?;
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;
     permissions::check_final(&after, cache, &writes, &BTreeSet::new())?;
@@ -189,9 +209,11 @@ pub(super) fn apply(
     Ok(result)
 }
 
-fn targets(changes: &[Change]) -> Result<BTreeSet<DataId>, Error> {
+/// The data of documents `changes` write.
+fn targets(library: BranchLibrary, changes: &[Change]) -> Result<BTreeSet<DataId>, Error> {
     changes
         .iter()
+        .filter(|change| library.write(change).is_none())
         .map(|c| match c {
             Change::Transaction { id, .. } => Ok(*id),
             _ => Err(Error::Denied),
@@ -208,8 +230,12 @@ fn reverse(
     later: &restore::Later,
 ) -> Result<Vec<Change>, Error> {
     let current = project.create_view(reg).map_err(|_| Error::Failed)?;
-    let ids = targets(edits)?;
-    let mut undo = Vec::new();
+    let library = BranchLibrary::of(project);
+    let ids = targets(library, edits)?;
+    // The caller checked that nothing wrote the same since.
+    let undo = library.undo(before, after).ok_or(Error::Stale)?;
+    let write = |change| Change::new_transaction::<MaterialsModule>(library.id(), change);
+    let mut undo: Vec<Change> = undo.into_iter().map(write).collect();
     for id in &ids {
         let doc = before.owner_of(*id).ok_or(Error::Denied)?;
         for v in [before, after, &current] {
@@ -253,7 +279,8 @@ pub(super) fn compensate(
     let LogPayload::Changes(edits) = entry.payload() else {
         return Err(Error::Denied);
     };
-    let ids = targets(edits)?;
+    let library = BranchLibrary::of(project);
+    let ids = targets(library, edits)?;
     let branch = project.current_branch();
     let key = entry.key();
     let heads = entry.seen().ok_or(Error::Stale)?;
@@ -270,6 +297,7 @@ pub(super) fn compensate(
     let before = view(heads)?;
     let after = view(&[key])?;
     let mut preserve = restore::Later::for_batch(project, &before, edits);
+    preserve.keep_library(library, library.undo(&before, &after).ok_or(Error::Stale)?);
     // Check later and concurrent writes by causality, including a change
     // brought in by a merge and a field written back to the same value.
     for e in project

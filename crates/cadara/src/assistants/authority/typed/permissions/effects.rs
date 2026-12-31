@@ -3,9 +3,11 @@
 //! nothing declares is refused, also when it is new to this file.
 use design_tools::{
     commands::Operation,
-    effects::{self, Action, Allowed, DataEffects, State, Target, Write},
+    effects::{self, Action, Allowed, State, Target, Write},
+    BranchLibrary, LibraryWrite,
 };
-use project::{Change, DocumentId, ProjectView};
+use materials::LibraryChange;
+use project::{Change, DocumentId, ModuleId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -73,10 +75,11 @@ impl Ids {
 }
 
 /// Hands `group` on when it writes only what `op` declares, in the data of its
-/// document the declaration lists. Order and content beyond the declared
-/// values are for the checks that plan again.
+/// document the declaration lists and in `library`. Order and content beyond
+/// the declared values are for the checks that plan again.
 pub fn declared<'a>(
     view: &ProjectView,
+    library: BranchLibrary,
     op: &Operation,
     seed: Uuid,
     group: &'a [Change],
@@ -90,17 +93,30 @@ pub fn declared<'a>(
         {
             return None;
         }
-        let checked = Checked {
-            effects: data,
-            ids: Ids::new(State::open(view, data.data)?, seed, group.len()),
-            used: vec![0; data.allowed.len()],
-        };
+        let ids = Ids::new(State::open(view, data.data)?, seed, group.len());
+        let checked = Checked::new(data.module, &data.allowed, ids);
         if open.insert(data.data, checked).is_some() {
             return None;
         }
     }
+    let ids = Ids::new(State::Library(library.read(view)?), seed, group.len());
+    let module = project::fixed::MATERIALS_MODULE;
+    let mut shelf = Checked::new(module, &effects.library, ids);
+    let mut exists = library.exists(view);
+    // It is only made to put a material in.
+    let adds = |change: &Change| {
+        let write = library.write(change);
+        matches!(write, Some(LibraryWrite::Change(LibraryChange::Add(_))))
+    };
     let covered = !group.is_empty()
         && group.iter().all(|change| {
+            match library.write(change) {
+                Some(LibraryWrite::Create) => {
+                    return !std::mem::replace(&mut exists, true) && group.iter().any(adds)
+                }
+                Some(LibraryWrite::Change(_)) => return exists && shelf.takes(change),
+                None => {}
+            }
             let Change::Transaction { id, .. } = change else {
                 return false;
             };
@@ -111,14 +127,24 @@ pub fn declared<'a>(
 
 /// One data the command may write, with what the group wrote in it so far.
 struct Checked<'a> {
-    effects: &'a DataEffects,
+    module: ModuleId,
+    allowed: &'a [Allowed],
     ids: Ids,
     used: Vec<usize>,
 }
 
-impl Checked<'_> {
+impl<'a> Checked<'a> {
+    fn new(module: ModuleId, allowed: &'a [Allowed], ids: Ids) -> Self {
+        Self {
+            module,
+            allowed,
+            ids,
+            used: vec![0; allowed.len()],
+        }
+    }
+
     fn takes(&mut self, change: &Change) -> bool {
-        if change.module() != Some(self.effects.module) {
+        if change.module() != Some(self.module) {
             return false;
         }
         let ids = &mut self.ids;
@@ -129,7 +155,7 @@ impl Checked<'_> {
             Action::Create => ids.fresh(&write),
             Action::Edit(_) | Action::Remove | Action::Reorder => ids.there(&write),
         };
-        let allowed = self.effects.allowed.iter();
+        let allowed = self.allowed.iter();
         let covering = allowed.zip(&mut self.used).find(|(allowed, used)| {
             allowed.most.is_none_or(|most| **used < most) && ids.covers(allowed, &write)
         });

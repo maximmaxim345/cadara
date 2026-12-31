@@ -9,7 +9,7 @@ use crate::{
     assembly_edit::{self, Failures},
     inspection::build,
     layout::lines::{frame_of, Subject},
-    PlanError,
+    BranchLibrary, PlanError,
 };
 use assembly_module::{build::BuiltAssembly, AssemblyModule};
 use drawing_module::{Drawing, DrawingModule};
@@ -641,6 +641,12 @@ fn compare(
     let mut outdated: Vec<_> = after.outdated_since(before).into_iter().collect();
     outdated.sort_by_key(|&data| !edits_part(after, before, data));
     for data in outdated {
+        if let Some(library) = BranchLibrary::at(after, data) {
+            // A material changes no shape, so who has it builds as before.
+            let users = library.users(before, after).into_iter();
+            affected.extend(users.filter_map(|user| after.owner_of(user)));
+            continue;
+        }
         let owner = after.owner_of(data).ok_or(DependencyError::MissingOwner)?;
         affected.insert(owner);
         // An intermediate operation can leave a profile open. Check the

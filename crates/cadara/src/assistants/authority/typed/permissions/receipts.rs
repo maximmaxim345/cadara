@@ -6,7 +6,10 @@ use super::{
 };
 use assembly_module::assembly::{Assembly, Instance, InstanceChange};
 use assembly_module::pattern::InstancePatternChange;
-use design_tools::assembly_edit::{check_inline_budget, inline_part};
+use design_tools::{
+    assembly_edit::{check_inline_budget, inline_part},
+    BranchLibrary,
+};
 use modeling_module::{
     expression::{replace_name, Expression, Parameter, ParameterOverrides, Units},
     number::{Input, Number},
@@ -394,7 +397,12 @@ fn take_check(left: &mut Option<usize>) -> Option<()> {
     left.map(|_| ())
 }
 
-fn replacements(view: &ProjectView, changes: &[Change], left: &mut Option<usize>) -> Option<()> {
+fn replacements(
+    view: &ProjectView,
+    library: BranchLibrary,
+    changes: &[Change],
+    left: &mut Option<usize>,
+) -> Option<()> {
     let primary = |data| {
         view.owner_of(data)
             .and_then(|owner| view.open_document(owner))
@@ -405,6 +413,10 @@ fn replacements(view: &ProjectView, changes: &[Change], left: &mut Option<usize>
     let mut followed = BTreeMap::<DataId, Following>::new();
     let mut iter = changes.iter().enumerate().peekable();
     while let Some((index, change)) = iter.next() {
+        // A material replaces no larger object.
+        if library.write(change).is_some() {
+            continue;
+        }
         let Change::Transaction { id, .. } = change else {
             return None;
         };
@@ -513,10 +525,11 @@ fn needs_replay(changes: &[Change]) -> bool {
 // request and its operation boundaries are gone.
 pub(in super::super) fn check_replacements(
     view: &ProjectView,
+    library: BranchLibrary,
     changes: &[Change],
 ) -> Result<(), super::Error> {
     let mut left = Some(MOST_CHECKS);
-    if !needs_replay(changes) || replacements(view, changes, &mut left).is_some() {
+    if !needs_replay(changes) || replacements(view, library, changes, &mut left).is_some() {
         return Ok(());
     }
     // An operation can write several patterns or polygons.
@@ -546,5 +559,8 @@ pub(in super::super::super) fn allowed_steps(
     };
     project
         .view_at_history(&modules::registry(), branch, heads, project.user())
-        .is_ok_and(|view| replacements(&view, changes, &mut Some(MOST_CHECKS)).is_some())
+        .is_ok_and(|view| {
+            let library = BranchLibrary::of(project);
+            replacements(&view, library, changes, &mut Some(MOST_CHECKS)).is_some()
+        })
 }

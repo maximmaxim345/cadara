@@ -1,7 +1,10 @@
 //! Puts writes a command does not declare into its own group.
 use super::{assembly, drawing, host, part, Change, DataId, Operation, ProjectView, Uuid};
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
-use design_tools::effects::{self, Action, Allowed, State};
+use design_tools::{
+    effects::{self, Action, Allowed, State},
+    BranchLibrary,
+};
 use drawing_module::DrawingModule;
 use modeling_module::{
     expression::{LengthUnit, Units},
@@ -9,6 +12,7 @@ use modeling_module::{
     persistent_data::ModelingTransaction,
     ModelingModule,
 };
+use project::fixed;
 use std::collections::BTreeMap;
 
 pub type Extra = (&'static str, Change);
@@ -26,12 +30,13 @@ impl Named {
 /// of it and after it. Returns the kinds of writes tried.
 pub fn judge(
     view: &ProjectView,
+    library: BranchLibrary,
     op: &Operation,
     seed: Uuid,
     group: &[Change],
 ) -> Vec<&'static str> {
-    let declared = |group: &[Change]| host::declared(view, op, seed, group).is_some();
-    let plan = host::declared(view, op, seed, group);
+    let declared = |group: &[Change]| host::declared(view, library, op, seed, group).is_some();
+    let plan = host::declared(view, library, op, seed, group);
     let plan = plan.unwrap_or_else(|| panic!("the plan of {op:?} is refused: {group:?}"));
     assert!(std::ptr::eq(plan.changes(), group));
     assert!(!declared(&[]), "{op:?} may do nothing");
@@ -39,6 +44,7 @@ pub fn judge(
     let named = Named(format!("{op:?}"));
     let mut extras = elsewhere(view, data, group);
     extras.extend(repeated(view, op, seed, group));
+    extras.extend(in_the_library(view, library));
     let tampered = match op {
         Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
             extras.extend(part::extras(view, data, op, &named, seed));
@@ -144,6 +150,59 @@ fn elsewhere(view: &ProjectView, data: DataId, group: &[Change]) -> Vec<Extra> {
     // Adding the same thing twice would replace or double it.
     let created = group.iter().filter(|change| creates(change));
     extras.extend(created.map(|change| ("a repeated create", change.clone())));
+    extras
+}
+
+/// Writes to the material library, which only the commands on materials declare, and to other data
+/// without a document, which nothing does.
+pub const LIBRARY: &[&str] = &[
+    "a new material library",
+    "another material",
+    "another edited material",
+    "another deleted material",
+    "a material in another library",
+    "a new branch list",
+];
+
+fn in_the_library(view: &ProjectView, library: BranchLibrary) -> Vec<Extra> {
+    use materials::{built_in_named, LibraryChange, Material, MaterialChange, MaterialsModule};
+    let ensure = |id, module, purpose: &str| Change::EnsureData {
+        id,
+        module,
+        owner: None,
+        purpose: purpose.into(),
+    };
+    let write = |id, change| Change::new_transaction::<MaterialsModule>(id, change);
+    let id = library.id();
+    let steel = built_in_named("Steel").unwrap();
+    let new = || LibraryChange::Add(Material::new(Uuid::new_v4(), "Smuggled"));
+    let missing = DataId::from_uuid(Uuid::new_v4());
+    let mut extras = vec![
+        ("another material", write(id, new())),
+        ("a material in another library", write(missing, new())),
+        (
+            "a new branch list",
+            ensure(missing, fixed::BRANCHES_MODULE, fixed::BRANCH_LIST),
+        ),
+        (
+            "another edited material",
+            write(
+                id,
+                LibraryChange::Edit {
+                    id: steel.id,
+                    change: MaterialChange::SetName("Smuggled".into()),
+                },
+            ),
+        ),
+        (
+            "another deleted material",
+            write(id, LibraryChange::Delete(steel.id)),
+        ),
+    ];
+    if !library.exists(view) {
+        let create = ensure(id, fixed::MATERIALS_MODULE, fixed::MATERIAL_LIBRARY);
+        extras.push(("a new material library", create));
+    }
     extras
 }
 
