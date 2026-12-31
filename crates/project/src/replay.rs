@@ -567,6 +567,11 @@ impl Replay {
         self.len
     }
 
+    /// The state of a replay by the rules of version 2.
+    pub fn state_by_rules(&self) -> Option<&State> {
+        self.by_rules.then_some(&self.state)
+    }
+
     /// This replay for `branch`, which shows the same.
     pub fn on(&self, branch: BranchId) -> Self {
         Self {
