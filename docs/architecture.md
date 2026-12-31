@@ -1588,8 +1588,8 @@ the joint positions its instance sets. Nothing else set on an instance
 reaches through the assembly it places. `Hosting` leaves the edited
 instance out like one hidden inside a placed assembly, so an assembly
 placed twice builds once. No `Built` or `Overridden` build ever places an
-open draft (`Build::drafted`), so those are safe to share. The draft is spliced in under each
-placement's overrides. `InPlace { host, instance, before_draft }` builds
+open draft (`Build::drafted`), so those are safe to share. The draft is
+spliced in under each placement's overrides. `InPlace { host, instance, before_draft }` builds
 the edited placement itself with the overrides of `instance`, read from
 `host` (`ModelCache::placed_tracked`, `before_draft_placed_tracked`), up to
 the open draft as `Shown` does or before it as `BeforeDraft` does. A

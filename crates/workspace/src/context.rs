@@ -40,7 +40,8 @@ pub enum Request {
     /// Asks for a file and imports it into `data`: as a step of a Part, or as documents placed in
     /// an Assembly.
     ImportFile { data: DataId },
-    /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
+    /// Edits the part the instances of `way` lead to from the tab's assembly in place, inside the
+    /// tab.
     EditInPlace { way: Vec<uuid::Uuid> },
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
     ShowPanels,
