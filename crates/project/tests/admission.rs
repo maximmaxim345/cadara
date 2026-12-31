@@ -459,6 +459,36 @@ fn a_guest_with_their_own_branch_puts_nothing_in_place_of_shared_data() {
     assert_eq!(host.judge(&mut guest, &ordinary), Verdict::Take);
 }
 
+/// What the working copy of an assistant is allowed is nothing a host takes from a guest.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_guest_with_their_own_branch_still_writes_no_material_library() {
+    use project::fixed::{MATERIALS_MODULE, MATERIAL_LIBRARY};
+    let mut host = Host::new();
+    let mut guest = host.admit(Access::OwnBranch(host.tall));
+    guest.project.open_branch(host.tall);
+    host.edit(&mut guest.project, 7).unwrap();
+    assert_eq!(host.submit(&mut guest), BTreeMap::new());
+    let session = guest.project.current_session().unwrap();
+    // Their own app may have been changed to allow it.
+    guest.project.allow_material_library();
+    let library = Change::EnsureData {
+        id: host.project.fixed_id(None, MATERIAL_LIBRARY),
+        module: MATERIALS_MODULE,
+        owner: None,
+        purpose: MATERIAL_LIBRARY.into(),
+    };
+    let entry = entry(
+        &host.project,
+        session,
+        None,
+        LogPayload::Changes(vec![library]),
+    );
+    assert_eq!(
+        host.judge(&mut guest, &entry),
+        refused(Denial::SharedByBranches)
+    );
+}
+
 /// Replay lets an undo in the scope of the branch list reach every branch, whatever branch its
 /// session is on.
 #[wasm_bindgen_test(unsupported = test)]

@@ -90,6 +90,7 @@ impl Project {
         let private = match user_state {
             UserStateAt::Present => Private {
                 copied: self.private.changes.len(),
+                material_library: false,
                 ..self.private.clone()
             },
             UserStateAt::Point => Private {

@@ -698,7 +698,11 @@ the file format.
   `write_refusal`) and keeps the user state of a viewer beside the log,
   applied to the latest view and written as one entry once the
   viewer may write. A guest's project also keeps the key its host gave it,
-  which `ensure_session` makes session ids from. `renumber.rs` makes the copy of `Save a copy`, with
+  which `ensure_session` makes session ids from. The working copy of an
+  assistant has `Access::OwnBranch` and, beside it, may write the material
+  library of that branch (`allow_material_library`) if its grant may write
+  and the person has `Access::Edit`. No other data all branches share goes
+  with it, and no fork, file or guest has it. `renumber.rs` makes the copy of `Save a copy`, with
   the clocks numbered anew where the log has no next one. The shell shows
   a refusal in the file banner (`edit_project`, `Context::commit`).
 - `admission.rs` is the host's side of a live session: `Admission` holds whom

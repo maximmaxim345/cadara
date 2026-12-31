@@ -985,6 +985,7 @@ impl Project {
             private: private::Private {
                 access: Access::Edit,
                 key: None,
+                material_library: false,
                 ..self.private.clone()
             },
             ..self.fork_replica(self.user)
@@ -1295,7 +1296,7 @@ impl Project {
         }
         self.index_log();
         let shared = |change: &PendingChange| match change {
-            PendingChange::Change(change) => self.writes_shared([change], reg),
+            PendingChange::Change(change) => self.refuses_shared(change, reg),
             _ => false,
         };
         if matches!(self.private.access, Access::OwnBranch(_)) && cb.changes.iter().any(shared) {

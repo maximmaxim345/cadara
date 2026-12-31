@@ -528,6 +528,10 @@ impl Authority {
         // Even a Main grant is limited to one branch. Previews may make
         // changes on this disposable copy. Only a write can return entries.
         project.set_access(Access::OwnBranch(branch));
+        // The materials of that branch go with it, never beyond what the person may write.
+        if grant.role != Role::View && host.access() == Access::Edit {
+            project.allow_material_library();
+        }
         Ok(Dispatch::Run(Box::new(Work {
             _slot: Arc::clone(&self.slots),
             export: grant.start_export(&tool)?,
