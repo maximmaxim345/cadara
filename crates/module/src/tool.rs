@@ -4,6 +4,31 @@
 //! data and its open [`Draft`](crate::draft::Draft) and returns the [`Writes`] each action
 //! makes. The caller records them in one change batch, in order.
 
+use std::collections::BTreeSet;
+
+/// Names a new item `<label> N`, one past the highest such number in use.
+/// A rename can take the largest number, so fall back to the first free positive one.
+#[must_use]
+pub fn numbered_name<S: AsRef<str>>(label: &str, names: impl Iterator<Item = S>) -> String {
+    let numbers: BTreeSet<u32> = names
+        .filter_map(|name| {
+            name.as_ref()
+                .strip_prefix(label)?
+                .strip_prefix(' ')?
+                .parse()
+                .ok()
+        })
+        .collect();
+    let next = match numbers.last() {
+        None => 1,
+        Some(&u32::MAX) => (1..u32::MAX)
+            .find(|number| !numbers.contains(number))
+            .unwrap_or(u32::MAX),
+        Some(last) => last + 1,
+    };
+    format!("{label} {next}")
+}
+
 /// One change a tool writes: to the shared data, which the log keeps, or to the session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Write<P, S> {

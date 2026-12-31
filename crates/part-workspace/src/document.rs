@@ -79,18 +79,8 @@ impl PartWorkspace {
     /// `<label> N`, numbered past every step already named `<label> N` so a
     /// new step never repeats a live name.
     pub(crate) fn next_step_name(cx: &ViewCx<'_>, label: &str) -> String {
-        let last = Self::steps(cx)
-            .iter()
-            .filter_map(|s| {
-                s.name
-                    .strip_prefix(label)?
-                    .strip_prefix(' ')?
-                    .parse::<u32>()
-                    .ok()
-            })
-            .max()
-            .unwrap_or(0);
-        format!("{label} {}", last + 1)
+        let steps = Self::persistent(cx).steps();
+        module::tool::numbered_name(label, steps.iter().map(|step| &step.name))
     }
 
     /// The sketch currently being edited, cloned from the project view, with

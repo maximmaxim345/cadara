@@ -110,15 +110,10 @@ impl SectionChange {
 }
 
 /// What the saved name of a section starts with.
-const SECTION: &str = texts::untranslated("Section ");
+const SECTION: &str = texts::untranslated("Section");
 
 /// The name of a new section after `sections`: "Section N", one past the highest number in use.
 #[must_use]
 pub fn next_section_name(sections: &[SectionView]) -> String {
-    let highest = sections
-        .iter()
-        .filter_map(|s| s.name.strip_prefix(SECTION)?.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0);
-    format!("{SECTION}{}", highest + 1)
+    module::tool::numbered_name(SECTION, sections.iter().map(|section| &section.name))
 }

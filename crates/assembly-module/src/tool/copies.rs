@@ -9,7 +9,7 @@ use crate::pattern::{
     copy_id, holes_of, CopyKey, InstancePattern, InstancePatternChange, InstancePatternKind,
     PlacedCopy,
 };
-use crate::tool::joint::{joint_number, kind_label, next_joint_name};
+use crate::tool::joint::kind_label;
 use crate::tool::pattern::edit_pattern;
 use crate::tool::{ItemTool, Writes};
 use modeling_module::expression::Values;
@@ -405,10 +405,9 @@ impl ItemTool<'_> {
                 let Some(mut joint) = place.joint_at(joint, end.as_ref()) else {
                     continue;
                 };
-                let first = joint_number(&next_joint_name(self.assembly, joint.kind), joint.kind);
-                let before = joints.iter().filter(|j| j.kind == joint.kind).count();
-                let number = first.unwrap_or(1) as usize + before;
-                joint.name = format!("{} {number}", kind_label(joint.kind));
+                let taken = self.assembly.joints().iter().chain(&joints);
+                joint.name =
+                    module::tool::numbered_name(kind_label(joint.kind), taken.map(|j| &j.name));
                 for change in self.standing(&joint, built).0 {
                     joint.apply_change(change);
                 }

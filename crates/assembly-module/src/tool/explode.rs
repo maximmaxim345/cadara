@@ -66,13 +66,10 @@ pub fn parallel(a: &Vector3<f64>, b: &Vector3<f64>) -> bool {
 /// `Exploded N`, numbered past every exploded view of `assembly` already named so.
 #[must_use]
 pub fn next_explosion_name(assembly: &Assembly) -> String {
-    let last = assembly
-        .explosions()
-        .iter()
-        .filter_map(|e| e.name.strip_prefix("Exploded ")?.parse().ok())
-        .max()
-        .unwrap_or(0u32);
-    format!("Exploded {}", last.saturating_add(1))
+    module::tool::numbered_name(
+        "Exploded",
+        assembly.explosions().iter().map(|item| &item.name),
+    )
 }
 
 /// The edit giving `explosion` the steps `steps`, as they were before a pull that is taken back.

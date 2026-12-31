@@ -198,6 +198,42 @@ fn a_name_loses_the_spaces_around_it() {
 }
 
 #[test]
+fn new_items_have_free_names_even_when_the_largest_number_is_taken() {
+    use assembly_module::motion_link::MotionLink;
+    use assembly_module::pattern::{InstancePattern, InstancePatternKind};
+    use assembly_module::tool::{explode, joint, motion_link, pattern};
+
+    let mut assembly = Assembly::default();
+    assembly.apply(AssemblyTransaction::AddJoint(Joint {
+        name: "Rigid 4294967295".into(),
+        ..Joint::default()
+    }));
+    assembly.apply(AssemblyTransaction::AddMotionLink(MotionLink {
+        name: "Motion link 4294967295".into(),
+        ..MotionLink::default()
+    }));
+    assembly.apply(AssemblyTransaction::AddPattern(InstancePattern {
+        id: Uuid::new_v4(),
+        name: "Pattern 4294967295".into(),
+        kind: InstancePatternKind::Holes { joint: None },
+        parts: Vec::new(),
+        skipped: Vec::new(),
+        expressions: assembly_module::number::Expressions::default(),
+    }));
+    let mut view = common::exploded::explosion(Vec::new());
+    view.name = "Exploded 4294967295".into();
+    assembly.apply(AssemblyTransaction::AddExplosion(view));
+
+    assert_eq!(
+        joint::next_joint_name(&assembly, JointKind::Rigid),
+        "Rigid 1"
+    );
+    assert_eq!(motion_link::next_link_name(&assembly), "Motion link 1");
+    assert_eq!(pattern::next_pattern_name(&assembly), "Pattern 1");
+    assert_eq!(explode::next_explosion_name(&assembly), "Exploded 1");
+}
+
+#[test]
 fn an_empty_or_kept_name_and_a_missing_item_write_nothing() {
     let table = Table::new().joined();
     for (item, name) in [

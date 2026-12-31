@@ -34,6 +34,18 @@ fn section(n: u128, offset: f64, shown: bool) -> SectionView {
     }
 }
 
+#[test]
+fn sections_skip_taken_numbers_when_the_largest_number_is_taken() {
+    let sections = [
+        section(1, 0.0, true),
+        section(u128::from(u32::MAX), 1.0, false),
+    ];
+    assert_eq!(
+        modeling_module::section_view::next_section_name(&sections),
+        "Section 2"
+    );
+}
+
 fn saved(user: &PersistentUserData) -> NamedView {
     NamedView {
         id: Uuid::from_u128(7),

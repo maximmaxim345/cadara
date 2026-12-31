@@ -280,6 +280,25 @@ fn a_bolt_taken_out_brings_its_washer_and_both_joints() {
     }
 }
 
+#[test]
+fn copied_joints_skip_taken_numbers_when_the_largest_number_is_taken() {
+    let spots = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0)];
+    let mut bolted = Assy::bolted(drilled(&spots), [-20.0, 0.0, 5.0]);
+    bolted.assembly.apply(AssemblyTransaction::EditJoint {
+        id: JOINT,
+        change: assembly_module::joint::JointChange::Rename("Rigid 4294967295".into()),
+    });
+    let bolt = bolted.build().copies[2].id;
+    bolted.apply(|tool, built| tool.take_out(&[bolt], built));
+    let names: Vec<_> = bolted
+        .assembly
+        .joints()
+        .iter()
+        .map(|j| j.name.as_str())
+        .collect();
+    assert_eq!(names, ["Rigid 4294967295", "Rigid 2", "Rigid 1", "Rigid 3"]);
+}
+
 /// The joint of a bolt taken out of a hole through two flanges is on the flange it was on.
 #[test]
 fn a_bolt_taken_out_stays_on_its_flange() {

@@ -244,7 +244,9 @@ Inline rename:
   Rename or Group into folder there keeps the name being typed before
   editing the other row or the new folder. Opening Material and color from
   the Parts panel also saves the name, even if the dialog is cancelled.
-- Duplicate names are allowed (Fusion allows them).
+- Duplicate names are allowed (Fusion allows them). A new step counts past
+  the highest number in use for its label. If a rename took 4294967295, it
+  uses the first free number starting at 1.
 
 Reorder drag:
 - The dragged row follows the cursor, held at the height it was picked up at

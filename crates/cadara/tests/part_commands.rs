@@ -162,6 +162,20 @@ fn renaming_a_step() {
 }
 
 #[test]
+fn new_sketches_skip_taken_numbers_after_a_rename_to_the_largest_number() {
+    let mut part = part();
+    part.msg("rename:3");
+    part.msg("renametext:Sketch_4294967295");
+    part.msg("renamecommit");
+    add_sketch(&mut part, 250.0);
+    add_sketch(&mut part, 300.0);
+    let data = data(&part);
+    let names: Vec<_> = data.steps().iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names[3], "Sketch 4294967295");
+    assert_eq!(&names[6..], ["Sketch 3", "Sketch 6"]);
+}
+
+#[test]
 fn naming_a_body() {
     let mut part = part();
     let rename = |name: &'static str| {

@@ -60,22 +60,17 @@ pub fn new_inline_part(
         .documents()
         .filter(|d| d.path().map(project::Path::parent) == folder)
         .map(|d| d.name().into_owned());
-    let last = host
+    let names = host
         .persistent
         .parts()
         .iter()
         .map(|p| p.name.clone())
         .chain(placed)
-        .chain(beside)
-        .filter_map(|name| name.strip_prefix("Part ")?.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0);
+        .chain(beside);
+    let name = module::tool::numbered_name("Part", names);
     let part = document.create_data::<ModelingModule>(cb).id;
     for tx in [
-        AssemblyTransaction::AddInlinePart(InlinePart {
-            data: part,
-            name: format!("Part {}", last + 1),
-        }),
+        AssemblyTransaction::AddInlinePart(InlinePart { data: part, name }),
         AssemblyTransaction::AddInstance(Instance {
             id: Uuid::new_v4(),
             source: part,

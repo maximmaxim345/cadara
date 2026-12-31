@@ -129,9 +129,10 @@ const fn default_per(number: Number, rounding: Rounding) -> f64 {
 /// `Motion link N`, numbered past every link of `assembly` already named so.
 #[must_use]
 pub fn next_link_name(assembly: &Assembly) -> String {
-    let number = |link: &MotionLink| link.name.strip_prefix("Motion link ")?.parse::<u32>().ok();
-    let last = assembly.motion_links().iter().filter_map(number).max();
-    format!("Motion link {}", last.unwrap_or(0) + 1)
+    module::tool::numbered_name(
+        "Motion link",
+        assembly.motion_links().iter().map(|item| &item.name),
+    )
 }
 
 impl<'a> ItemTool<'a> {
