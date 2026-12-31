@@ -243,7 +243,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                     .padding([10, 12])
                     .width(Length::Fill),
             )
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .spacing(0.0),
         )
         .padding(iced::Padding::new(POPOVER_INSET).bottom(0))
         .into();
@@ -314,6 +315,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                             .width(Length::Fill),
                     )
                     .id(DIALOG_INPUTS)
+                    .spacing(0.0)
                     .into(),
                     container(hint).padding(inset.bottom(CONTENT_BOTTOM)).into(),
                 ])
@@ -516,7 +518,11 @@ pub const SHEET_INPUTS: &str = "icara-sheet-inputs";
 fn sheet_scroll<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
 ) -> crate::Scrollable<'a, Message> {
-    crate::scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
+    // The scrollbar lies beside the inputs, which keep their margin to it.
+    crate::scrollable(body)
+        .id(SHEET_INPUTS)
+        .width(Length::Fill)
+        .spacing(0.0)
 }
 
 /// The inputs a sheet keeps in view, over those it scrolls.
