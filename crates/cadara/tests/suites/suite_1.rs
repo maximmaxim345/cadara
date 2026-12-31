@@ -39,6 +39,8 @@ mod bounded_work;
 mod branch_switch;
 #[path = "../branches_in_history.rs"]
 mod branches_in_history;
+#[path = "../build_id.rs"]
+mod build_id;
 #[path = "../calibration.rs"]
 mod calibration;
 #[path = "../card_cache.rs"]

@@ -28,21 +28,38 @@ fn git(args: &[&str]) -> Option<String> {
     output.status.success().then(|| stdout.trim().to_owned())
 }
 
-/// The short hash of `HEAD`, `-dirty` when tracked sources differ from it, and its commit date.
-fn commit() -> Option<(String, String)> {
+// Use the same paths for Cargo's watches and Git's dirty mark. Integration
+// tests and their fixtures are inputs to the test programs alone.
+const SOURCES: &[&str] = &[
+    ":/crates",
+    ":(top,exclude,glob)crates/*/tests/**",
+    ":/Cargo.toml",
+    ":/Cargo.lock",
+];
+
+pub fn workspace_root() -> Option<String> {
     let top = git(&["rev-parse", "--show-toplevel"])?;
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     if Path::new(&top).canonicalize().ok()? != workspace.canonicalize().ok()? {
         return None;
     }
+    Some(top)
+}
+
+pub fn tracked_sources() -> Option<String> {
+    git(&[&["ls-files", "--full-name", "--"][..], SOURCES].concat())
+}
+
+/// The short hash of `HEAD`, `-dirty` when tracked sources differ from it, and its commit date.
+fn commit() -> Option<(String, String)> {
+    let top = workspace_root()?;
     let mut watched: Vec<String> = ["HEAD", "logs/HEAD"]
         .into_iter()
         .map(str::to_owned)
         .chain(git(&["symbolic-ref", "-q", "HEAD"]))
         .filter_map(|name| git(&["rev-parse", "--git-path", &name]))
         .collect();
-    let sources = [":/crates", ":/Cargo.toml", ":/Cargo.lock"];
-    let tracked = git(&[&["ls-files", "--full-name", "--"][..], &sources].concat())?;
+    let tracked = tracked_sources()?;
     watched.extend(tracked.lines().map(|file| format!("{top}/{file}")));
     for path in watched.iter().filter(|path| Path::new(path).exists()) {
         println!("cargo::rerun-if-changed={path}");
@@ -51,7 +68,7 @@ fn commit() -> Option<(String, String)> {
     let date = git(&["show", "-s", "--format=%cs", "HEAD"])?;
     let changes = git(&[
         &["status", "--porcelain", "--untracked-files=no", "--"][..],
-        &sources,
+        SOURCES,
     ]
     .concat())?;
     let mark = if changes.is_empty() { "" } else { "-dirty" };
