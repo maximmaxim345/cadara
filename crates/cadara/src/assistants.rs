@@ -231,6 +231,7 @@ impl App {
         } else {
             body = body
                 .push(hint(words::assistants_setup()))
+                .push(launch_lines())
                 .push(hint(words::assistants_privacy()))
                 .push(button(words::assistants_enable(), Action::Enable));
         }
@@ -394,6 +395,24 @@ fn export_card(
             .wrap(),
     );
     Some(body.into())
+}
+
+/// What to enter in the assistant to start the helper of this app.
+fn launch_lines() -> Option<Element<'static, Message>> {
+    let launch = desktop_mcp::setup::Launch::here()?;
+    let line = |words: String| {
+        text(words)
+            .size(TEXT_ROW)
+            .wrapping(text::Wrapping::WordOrGlyph)
+    };
+    let arguments = (!launch.arguments.is_empty())
+        .then(|| line(words::assistants_arguments(launch.arguments.join(" "))));
+    Some(
+        column![line(words::assistants_command(launch.command))]
+            .push(arguments)
+            .spacing(4)
+            .into(),
+    )
 }
 
 fn hint(words: impl Into<String>) -> iced::widget::Text<'static> {

@@ -7,11 +7,12 @@ connection gets its own choice of project and access.
 ## Set up a connection
 
 1. Use the desktop app and the `hinagata-mcp` helper from the same build.
-   In a desktop download the helper is beside the app executable. Point
-   your client to the installed location. For example, on macOS use
-   `/Applications/Hinagata.app/Contents/MacOS/hinagata-mcp`. On Windows use
-   `hinagata-mcp.exe` in the extracted folder and on Linux use `hinagata-mcp`
-   in the extracted folder.
+   The box **Assistants (MCP)** of step 2 shows the command for the way the
+   app is installed. The helper is beside the app, for example
+   `/Applications/Hinagata.app/Contents/MacOS/hinagata-mcp` on macOS and
+   `hinagata-mcp.exe` on Windows. For the Flatpak the command is `flatpak`
+   with the arguments `run --command=hinagata-mcp app.hinagata.Hinagata`,
+   since an assistant can't start a program inside the sandbox by its path.
    From source, follow the [build instructions](../../README.md) and run
    `cargo build --release -p cadara -p desktop-mcp`. Both executables are in
    `target/release` (with `.exe` on Windows).
@@ -20,8 +21,9 @@ connection gets its own choice of project and access.
    one window can accept connections at a time.
 3. Add a local stdio server to the assistant's MCP settings. For clients
    using `mcpServers`, copy the [example](../../crates/desktop-mcp/examples/client.json)
-   below and replace the command with the absolute path to the helper.
+   below and replace the command and arguments with the ones the box shows.
    Use the client's command and arguments fields if it has a settings form.
+   In JSON every `\` of a Windows path is written twice, as `\\`.
    Restart its connection after enabling Hinagata.
 
    ```json

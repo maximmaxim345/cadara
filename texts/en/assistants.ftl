@@ -4,7 +4,13 @@ assistants-title = Assistants (MCP)
 # $count (number): the number of live connections, for example 2.
 assistants-count = MCP · { $count }
 # Hint in the desktop connection box before the user turns it on.
-assistants-setup = Open a project here. Set your assistant’s local MCP command to the hinagata-mcp executable, turn on connections and restart the assistant’s connection.
+assistants-setup = Open a project here. Add this command to your assistant’s local MCP settings, turn on connections and restart the assistant’s connection.
+# Label under the hint about the setup. The person enters it in their assistant.
+# $command: a program or its path, for example /opt/hinagata/hinagata-mcp.
+assistants-command = Command: { $command }
+# Label under the command. The person enters it in their assistant, each word as one argument.
+# $arguments: what goes after the command, for example run --command=hinagata-mcp app.hinagata.Hinagata.
+assistants-arguments = Arguments: { $arguments }
 # Hint in the connection box about matching the short label shown by the assistant.
 assistants-match = Ask your assistant to call status. Match its label here before sharing a project.
 # Notice about sharing an assistant connection.

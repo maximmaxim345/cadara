@@ -22,6 +22,8 @@ pub(super) fn directory() -> PathBuf {
         return PathBuf::from(path);
     }
     // A fixed sticky parent keeps discovery independent of client environment variables.
+    // Flatpak gives all instances of an app one `/tmp` of their own, so a helper that
+    // `flatpak run` starts finds the window there and no other app does.
     PathBuf::from(format!("/tmp/cadara-mcp-{}", uid()))
 }
 
