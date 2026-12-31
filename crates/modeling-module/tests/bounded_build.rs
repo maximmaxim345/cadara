@@ -1,6 +1,7 @@
 //! What a build does not work out, its step failing with a reason instead.
 
 use modeling_module::operation::coil::{Coil, MAX_TURNS};
+use modeling_module::operation::gear::{Gear, GearType};
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::pattern::{
     Axis, Pattern, PatternSource, SecondDirection, WorldAxis, MAX_COUNT,
@@ -12,7 +13,7 @@ use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::PersistentData;
 use modeling_module::profile::{build_profile, MAX_CROSSINGS};
 use modeling_module::step_error::{
-    CoilError, HoleError, PatternError, SketchError, StepError, WalkError,
+    CoilError, GearError, HoleError, PatternError, SketchError, StepError, WalkError,
 };
 use sketch_solver::math;
 use std::f64::consts::TAU;
@@ -116,6 +117,45 @@ fn a_coil_of_too_many_turns_fails() {
     };
     assert_eq!(turns(MAX_TURNS + 1.0), CoilError::TooManyTurns.into());
     assert_eq!(turns(1e9), CoilError::TooManyTurns.into());
+}
+
+/// The outline of a gear lists each of its teeth, so this many would take tens of gigabytes.
+#[test]
+fn a_gear_of_too_many_teeth_fails() {
+    for kind in [GearType::Outside, GearType::Ring, GearType::Rack] {
+        for teeth in [Gear::MOST_BUILT_TEETH + 1, 1 << 31, u32::MAX] {
+            let gear = Gear {
+                kind,
+                teeth,
+                ..Gear::default()
+            };
+            assert!(gear.size() > f64::from(teeth));
+            assert_eq!(
+                failure(ModelingOperation::Gear(gear)),
+                GearError::TooManyTeeth.into()
+            );
+        }
+    }
+    assert_eq!(
+        GearError::TooManyTeeth.to_string(),
+        "Enter 200 teeth or fewer."
+    );
+}
+
+/// A tool other than the app may have saved more teeth than the field takes.
+#[test]
+fn a_gear_of_more_teeth_than_its_field_takes_builds() {
+    let mut pd = PersistentData::default();
+    let teeth = Gear::MOST_TEETH + 1;
+    let gear = Gear {
+        teeth,
+        ..Gear::default()
+    };
+    add(&mut pd, STEP.as_u128(), ModelingOperation::Gear(gear));
+    let built = pd.build();
+    assert_eq!(built.errors, []);
+    // Four faces a tooth, the top and the bottom.
+    assert_eq!(built.shape.faces().count(), 4 * teeth as usize + 2);
 }
 
 /// The cells coincident curves are found by end far below what a number holds.
