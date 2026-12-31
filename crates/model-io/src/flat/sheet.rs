@@ -1348,7 +1348,24 @@ pub(super) fn edge_curve(edge: &Edge, frame: &ResolvedFrame) -> Option<Curve2> {
             sweep,
         });
     }
-    sampled(sample, start, end)
+    // Leave room for meeting the vertices of the edge and joining its neighbors.
+    let chords = edge
+        .spline_chords((-2.0_f64).mul_add(JOIN, CURVE_TOLERANCE))
+        .ok()?;
+    if chords.is_empty() {
+        return sampled(sample, start, end);
+    }
+    let mut points: Vec<_> = chords.into_iter().map(flat).collect();
+    let last = points.len() - 1;
+    if apart(points[0], start) > apart(points[last], start) {
+        points.reverse();
+    }
+    if apart(points[0], start) > JOIN || apart(points[last], end) > JOIN {
+        return None;
+    }
+    points[0] = start;
+    points[last] = end;
+    Some(Curve2::Polyline(points))
 }
 
 /// The curve `sample` gives any number of points of, as lines from `start` to `end`.
@@ -1372,7 +1389,10 @@ pub(super) fn sampled(
                     .map(|p| to_segment(*p, piece[0], piece[BETWEEN]))
             })
             .fold(0.0, f64::max);
-        if off > 0.9 * CURVE_TOLERANCE && lines < MOST {
+        if off > 0.9 * CURVE_TOLERANCE {
+            if lines >= MOST {
+                return None;
+            }
             lines *= 2;
             continue;
         }

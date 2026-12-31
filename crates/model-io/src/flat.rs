@@ -1,5 +1,7 @@
 //! A flat face or a sketch as closed outlines in its own plane, for a file that cuts or draws it.
 
+texts::area!(words, "export");
+
 mod sheet;
 pub mod unfold;
 
@@ -101,7 +103,7 @@ pub struct Flat {
 pub enum FlatError {
     #[error("The face is not flat.")]
     Curved,
-    #[error("The kernel can't read an edge of the face.")]
+    #[error("{}", words::export_bad_edge())]
     Edge,
     #[error("The outline of the face has a gap.")]
     Open,

@@ -1332,6 +1332,14 @@ inline bool Edge_ends(const Edge& e, rust::Slice<double> out) {
     return out.size() == 6 && e.ends(out.data());
 }
 
+inline rust::Vec<double> Edge_spline_chords(const Edge& e, double gap) {
+    rust::Vec<double> out;
+    for (const double value : e.spline_chords(gap)) {
+        out.push_back(value);
+    }
+    return out;
+}
+
 inline rust::Vec<double> Edge_cubics(const Edge& e, double gap) {
     if (!(gap > 0.0)) {
         throw std::invalid_argument("Edge_cubics takes a gap above zero");

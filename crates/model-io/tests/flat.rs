@@ -1336,3 +1336,64 @@ mod sketches {
         assert!(ends == [points[0], points[3]] || ends == [points[3], points[0]]);
     }
 }
+
+#[test]
+fn a_step_face_keeps_each_wave_between_the_knots_of_one_edge() {
+    use occara::step::{read, write, Content, Product};
+
+    // Each quadratic spans 10 mm with a middle pole at +/-2 mm. Raise its
+    // degree to three for Edge::spline without changing the curve.
+    let point = |x, y| Point::new(x, y, 0.);
+    let height = |i| if i % 2 == 0 { 1. } else { -1. };
+    let waves: Vec<_> = (0..16)
+        .map(|i| {
+            let x = 10. * f64::from(i);
+            let y = height(i) * 4. / 3.;
+            (
+                [
+                    point(x, 0.),
+                    point(x + 10. / 3., y),
+                    point(x + 20. / 3., y),
+                    point(x + 10., 0.),
+                ],
+                1.,
+            )
+        })
+        .collect();
+    let wave = Edge::spline(&waves).unwrap();
+    let right = Edge::line(&point(160., 0.), &point(160., 15.)).unwrap();
+    let back = Edge::line(&point(160., 15.), &point(0., 15.)).unwrap();
+    let left = Edge::line(&point(0., 15.), &point(0., 0.)).unwrap();
+    let face = Wire::new(&[&wave, &right, &back, &left])
+        .unwrap()
+        .face()
+        .unwrap();
+    let plate = face.extrude(&Vector::new(0., 0., 2.)).unwrap();
+    let file = write(&Product {
+        name: "Wave".into(),
+        content: Content::Part(plate, None),
+    })
+    .unwrap();
+    let imported = read(&file).unwrap();
+    let plate = &imported.solids[0].shape;
+    assert_eq!(facing(plate, UP).edges().count(), 4);
+    let top = flat(plate, UP);
+    assert_eq!(top.sampled(), 1);
+    let points = top.cut[0]
+        .curves
+        .iter()
+        .find_map(|curve| match curve {
+            Curve2::Polyline(points) => Some(points),
+            _ => None,
+        })
+        .unwrap();
+    for i in 0..16 {
+        let x = 10. * f64::from(i) + 5.;
+        assert!(
+            points
+                .iter()
+                .any(|p| (p[0] - x).hypot(p[1] - height(i)) < CURVE_TOLERANCE),
+            "wave {i}"
+        );
+    }
+}

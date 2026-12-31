@@ -373,7 +373,8 @@ What the file of a face or sketch holds:
   outline. Any other curve, like an ellipse or a spline, becomes short lines
   at most 0.01 mm off, and a note counts them ("1 curve is written as short
   lines, at most 0.01 mm off.", in inches "0.0004 in"). There is no choice
-  for it.
+  for it. A spline of a face is split at its knots. If the short lines
+  cannot follow it closely enough, Export refuses the face.
 - DXF R2000, the oldest version that says its unit, which is always
   millimeters.
 - A face as seen from outside the part, with up where the part has it. The

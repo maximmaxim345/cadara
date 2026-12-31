@@ -14,6 +14,7 @@
 #include <Geom_BezierCurve.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <Precision.hxx>
+#include <Standard_ConstructionError.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
@@ -746,6 +747,45 @@ public:
 };
 
 } // namespace
+
+// A regular sample can land on every knot of a wavy spline and miss every wave.
+// The poles of each rational Bezier piece bound all of it, also between samples.
+std::vector<double> Edge::spline_chords(double gap) const {
+  if (edge.IsNull() || BRep_Tool::Degenerated(edge) || !(gap > 0.0)) {
+    throw Standard_ConstructionError("No curve or invalid chord tolerance");
+  }
+  const BRepAdaptor_Curve curve(edge);
+  if (curve.GetType() != GeomAbs_BezierCurve && curve.GetType() != GeomAbs_BSplineCurve) {
+    return {};
+  }
+  const auto spans = arcs(curve, curve.FirstParameter(), curve.LastParameter());
+  if (spans.empty()) {
+    throw Standard_ConstructionError("Cannot split the spline at its knots");
+  }
+  std::vector<double> out;
+  gp_XYZ end = curve.Value(curve.FirstParameter()).XYZ();
+  out.insert(out.end(), {end.X(), end.Y(), end.Z()});
+  const auto add = [&](auto &self, const Arc &arc, int depth) -> void {
+    const auto piece = piece_of(arc);
+    if ((piece.from - end).Modulus() > EQUAL || out.size() > 3 * 8192) {
+      throw Standard_ConstructionError("Cannot follow the spline within the chord tolerance");
+    }
+    if (piece.radius + (piece.from - end).Modulus() <= gap) {
+      end = piece.to;
+      out.insert(out.end(), {end.X(), end.Y(), end.Z()});
+    } else if (depth > 0) {
+      const auto [left, right] = parted(arc);
+      self(self, left, depth - 1);
+      self(self, right, depth - 1);
+    } else {
+      throw Standard_ConstructionError("Too many subdivisions of one spline span");
+    }
+  };
+  for (const auto &span : spans) {
+    add(add, span, 32);
+  }
+  return out;
+}
 
 bool Shape::distance_within(const Shape &other, double reach, double *out) const {
   if (shape.IsNull() || other.shape.IsNull()) {

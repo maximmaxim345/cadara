@@ -971,6 +971,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn Edge_sample(edge: &Edge, out: &mut [f64]) -> Result<bool>;
         #[namespace = "occara::shape"]
+        fn Edge_spline_chords(edge: &Edge, gap: f64) -> Result<Vec<f64>>;
+        #[namespace = "occara::shape"]
         fn Edge_cubics(edge: &Edge, gap: f64) -> Result<Vec<f64>>;
         #[namespace = "occara::shape"]
         fn Edge_ends(edge: &Edge, out: &mut [f64]) -> Result<bool>;
