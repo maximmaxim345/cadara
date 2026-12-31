@@ -34,7 +34,7 @@ face, but 0.15748 in here."):
 | A tube or a frame with no gap | "The sheet closes on itself. Cut it open first." |
 | A bend that goes round nearly the whole way | "This bend goes further around than can be laid flat." |
 | Two tabs side by side on one edge, bent by different angles with no gap between them | "Two tabs bend by different angles from one edge. Cut a gap between them." |
-| Flat parts that would lie on one another | "These parts of the sheet overlap once unfolded." |
+| Flat parts that would lie on one another, also where narrow flanges cross | "These parts of the sheet overlap once unfolded. Trim one of them before exporting." |
 | A flat part or a bend of another thickness, on whichever side the step between them lies, as where a flange of 2 mm is joined to a plate of 3 mm | "The sheet is 2 mm at the base face, but 3 mm here." |
 | A bend that follows a curve, a cone | Named as such |
 | A rib or boss that reaches the edge of the sheet, a tab that touches one with another radius or bent the other way | "This stands on the sheet at its rim, so where the sheet ends is unclear." |

@@ -1827,3 +1827,45 @@ fn an_unfolded_sheet_can_cross_threads() {
     crosses::<Unfolded>();
     crosses::<UnfoldError>();
 }
+
+#[test]
+fn crossing_tongues_are_refused_even_where_their_edge_samples_meet() {
+    // At 90 degrees the bends take L in the flat. The tongues then occupy
+    // x=50..55, y=-40..0 and x=40..80, y=-15..-10. No corner lies inside.
+    let length = FRAC_PI_2 * 2.88;
+    let base = block([0.; 3], [40., 40., 2.]);
+    let section = [[0., 0.], [0., 40.], [2., 40.], [2., 0.]];
+    let bend = |face: Face, at: Point, along: Direction| {
+        face.revolve_op(&Axis::new(&at, &along), FRAC_PI_2)
+            .shape()
+            .unwrap()
+    };
+    let up = bend(
+        face(&section, |[z, y]| [40., y, z]),
+        Point::new(40., 0., 4.),
+        Direction::new(0., -1., 0.).unwrap(),
+    );
+    let down = bend(
+        face(&section, |[z, x]| [x, 0., z]),
+        Point::new(0., 0., -2.),
+        Direction::x(),
+    );
+    let shape = base
+        .fuse(&up)
+        .unwrap()
+        .fuse(&down)
+        .unwrap()
+        .fuse(&block([42., 0., 4.], [44., 40., 20.]))
+        .unwrap()
+        .fuse(&block([0., -4., -20.], [40., -2., -2.]))
+        .unwrap()
+        .fuse(&block([42., -40., 14. - length], [44., 0., 19. - length]))
+        .unwrap();
+    let top = |shape: &Shape| Unfolded::of(shape, Some(&facing(shape, [0., 0., 1.])), K);
+    assert!(top(&shape).is_ok());
+    let crossed = shape
+        .fuse(&block([40., -4., length - 17.], [80., -2., length - 12.]))
+        .unwrap();
+    let error = top(&crossed).unwrap_err();
+    assert_eq!(error.why, Refused::Overlap);
+}
