@@ -271,6 +271,11 @@ Delete:
 - A step that acts on the body without naming it (a Subtract, a Hole, a
   Shell, a Fillet of the whole body) depends on the deletion when every step
   before it that makes a body goes or depends on it.
+- A Lid depends on the step that opened its rim, though it only picks the
+  face around the opening: a Shell, else a Subtract drawn inside the rim, else
+  a Hole. A Subtract or a Hole counts only on an Extrude of one outline, as
+  a body drawn with its opening or imported stays open without them. When
+  several did, it depends on them together. The same holds for dragging.
 
 Drafts and the panel:
 - While any draft is open, the panel is in the disabled state above: no select,
