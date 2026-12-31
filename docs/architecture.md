@@ -2180,7 +2180,8 @@ ladder, how its view reads the pointer (`pointer`, for the scroll settings
 and native pinches), enter and leave, a word when the side panels went off screen
 (`side_panels_hidden`), `close` for what an open dialog writes when its tab
 or the window closes or editing in place ends (the Material dialog, whose
-changes the recovery file does not hold), what ended with it when its tab
+changes the recovery file does not hold), what the user typed and did not
+save yet (`typed`, below), what ended with it when its tab
 stays (`end`), the draft for the recovery file (`kept_draft`, `restore_draft`), and debug driver hooks. Each call gets a
 `Context` or `ViewContext` (`context.rs`): the project, the view, the
 registry, the tab's `Viewport`, the workspace's `Shared` state, the layout
@@ -2485,6 +2486,18 @@ instances.
   replay that fails as a whole is tried again only when something new
   arrived. The entries come from the sessions (section 3.1) and from what was
   saved beside a log, in tests and the `session` bench from the test itself.
+- **Texts typed for something deleted.** What others write comes into an open
+  project at two places, `show_arrivals` (`arrivals.rs`) and `show_joined`
+  (`project_io.rs`). Right before, `App::typed_before` (`src/typed_text.rs`)
+  asks the workspace of each tab of the project what was typed and not saved
+  (`Workspace::typed`), each with a function that tells whether a project still
+  holds its thing (`workspace::Typed`), and adds the shell's own name fields.
+  Right after, `App::tell_lost_texts` puts the texts whose thing is gone into the
+  notice. Nothing is remembered between messages, so what this window deletes
+  itself never counts. The notice names a person only when the new entries that
+  can have deleted the thing are all theirs. So a new name field, comment field
+  or dialog only has to be in `typed` to lose nothing. Spec:
+  `docs/specs/sessions.md` section 4.
 - **Tabs not shown.** Only the tab on screen gets `update` and `refresh`
   (`App::with_workspace`, `crates/cadara/src/workspaces.rs`) and draws its
   viewport (`document_page.rs`). Every other tab keeps its workspace state and
@@ -4386,6 +4399,9 @@ needs no UI goes into its module crate and is tested there.
   and reach the recovery file through `kept_draft` and `restore_draft` in
   its serialized form (section 3.2).
 - Requests to the shell go through `Context::request`.
+- `Workspace::typed` lists every field and dialog whose text goes with the thing
+  it is for, also one added later, so the text stays when another person deletes
+  that thing (section 3.9, "Texts typed for something deleted").
 - `docs/specs/document-kinds.md` section 4 describes the boundary.
 
 **Exercise.** `two_post_tabs_share_their_state_and_keep_their_drafts` in

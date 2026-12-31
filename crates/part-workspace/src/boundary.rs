@@ -25,6 +25,7 @@ use project::{ChangeBuilder, DataId, DataView, ProjectView};
 use std::sync::Arc;
 use storage::recovery::KEPT_CHECKPOINTS;
 use workspace::{Embedding, History, Panels, Read, RestoreError, Workspace};
+use workspace_kit::parameters::ParamEdit;
 use workspace_kit::ui::recovery::preview_held;
 
 /// A draft kept in the recovery file, or by the tab after Cancel.
@@ -680,6 +681,14 @@ impl Workspace for PartWorkspace {
 
     fn facts(&self, cx: &ViewCx<'_>) -> workspace::Facts {
         self.lesson_facts(cx)
+    }
+
+    fn typed(&self, cx: &ViewCx<'_>) -> Vec<workspace::Typed> {
+        let mut typed = workspace_kit::comments::Comments::typed(cx);
+        typed.extend(self.typed_name(cx));
+        typed.extend(self.views.typed(cx.view, cx.document));
+        typed.extend(self.params.edit.as_ref().and_then(ParamEdit::typed));
+        typed
     }
 
     fn undo(&mut self, cx: &mut Cx<'_>, redo: bool) -> Option<String> {

@@ -5422,6 +5422,21 @@ impl ShellHarness {
         &self.app.project
     }
 
+    /// The name being typed on the Projects page, `None` while none is.
+    #[must_use]
+    pub fn page_draft(&self) -> Option<String> {
+        self.app.home.draft.as_ref().map(crate::home::Draft::text)
+    }
+
+    /// The log of the project of the tab on screen, else of the page.
+    #[must_use]
+    pub fn project_log(&self) -> &[project::LogEntry] {
+        let shown = self.app.tab().map(|tab| tab.path.as_path());
+        let path = shown.or_else(|| self.app.home_view.project_path());
+        let project = path.and_then(|path| self.app.project_of(path));
+        project.map_or(&[], |(project, _)| project.log())
+    }
+
     /// Hands the project on screen the `entries` another person wrote, as a session does. They
     /// show once a replay on another thread landed.
     pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {

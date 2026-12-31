@@ -327,6 +327,15 @@ impl ViewDialog {
         self.on_new_sheet.then_some(self.sheet)
     }
 
+    /// The view it edits, or the one a new side view belongs to. A new view of a model needs none.
+    pub const fn stands_on(&self) -> Option<Uuid> {
+        match self.choices.now.showing {
+            _ if !self.new => Some(self.id),
+            Showing::Side { of, .. } => Some(of),
+            Showing::Model { .. } | Showing::Section { .. } => None,
+        }
+    }
+
     pub fn applies_to(&self, drawing: &Drawing) -> bool {
         match self.choices.now.showing {
             _ if !self.new => drawing.view(self.id).is_some(),

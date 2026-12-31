@@ -52,7 +52,7 @@ The changes:
 | Comment | Starts a thread. |
 | Answer | Adds a comment to a thread. A resolved thread is open again. |
 | Edit | Replaces a comment's text and marks it as edited. |
-| Delete | Takes a comment's text away. Its place stays while other comments of the thread are left, a thread with none left no longer shows. |
+| Delete | Takes a comment's text away. Its place stays while other comments of the thread are left, a thread with none left no longer shows. An answer somebody else was typing to it stays in a notice (`sessions.md` section 4). |
 | Pin again | Pins the thread to something else. |
 | Resolve | Settles the comments its writer saw. |
 | Reopen | Opens a resolved thread. |

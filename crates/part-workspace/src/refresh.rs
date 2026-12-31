@@ -142,6 +142,7 @@ impl PartWorkspace {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.follow_units(cx);
+        self.drop_stale_rename(&cx.read());
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.keep_more_open(&cx.read());
         let renamed = self.follow_parameters(cx);

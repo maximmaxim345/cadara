@@ -39,6 +39,8 @@ mod typed_field_shows;
 mod typed_inches;
 #[path = "../typed_sizes.rs"]
 mod typed_sizes;
+#[path = "../typed_text.rs"]
+mod typed_text;
 #[path = "../typing_after_enter.rs"]
 mod typing_after_enter;
 #[path = "../typing_habits.rs"]

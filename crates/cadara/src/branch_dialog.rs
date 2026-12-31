@@ -167,6 +167,38 @@ impl App {
         }
     }
 
+    /// The new name typed for a branch in the tab at `index`.
+    pub(crate) fn typed_branch_name(&self, index: usize) -> Option<workspace::Typed> {
+        let dialog = self.branch_dialog.as_ref()?;
+        let tab = &self.tabs[index];
+        let Asks::Rename(branch) = dialog.asks else {
+            return None;
+        };
+        if dialog.tab != (tab.path.clone(), tab.data) {
+            return None;
+        }
+        let name = name_of(tab.history.as_ref()?.branches(), branch);
+        workspace::Typed::name(name, &dialog.name, move |project, view| {
+            !is_deleted(project, view, branch)
+        })
+    }
+
+    /// Closes the name field of a branch that is deleted.
+    pub(crate) fn drop_deleted_branch_name(&mut self) {
+        let Some(BranchDialog {
+            asks: Asks::Rename(branch),
+            tab: (path, _),
+            ..
+        }) = &self.branch_dialog
+        else {
+            return;
+        };
+        let project = self.project_of(path);
+        if project.is_some_and(|(project, view)| is_deleted(project, view, *branch)) {
+            self.branch_dialog = None;
+        }
+    }
+
     /// What a question adds about the drafts of the open branch `open`, nothing while it has none.
     fn drafts_stay_on(&self, open: &str) -> String {
         let drafts = self.project_path().map(|path| self.card_drafts(path));
@@ -286,6 +318,12 @@ impl App {
             container(panel).center(Fill).padding(FLOAT_MARGIN),
         ))
     }
+}
+
+/// Whether the branch list of `project` as `view` holds it has `branch` deleted.
+fn is_deleted(project: &project::Project, view: &project::ProjectView, branch: BranchId) -> bool {
+    let list = project.branch_list_in(view);
+    list.is_some_and(|list| list.deleted.contains(&branch))
 }
 
 fn name_of(branches: &[project::Branch], id: BranchId) -> String {

@@ -125,6 +125,11 @@ impl DimensionDialog {
         self.new && self.choices.now.items.is_empty()
     }
 
+    /// The view it measures, `None` before the first pick.
+    pub const fn view(&self) -> Option<Uuid> {
+        self.choices.now.view
+    }
+
     /// What a click on the sheet gives it.
     pub const fn tool(&self) -> Option<Tool> {
         let choice = &self.choices.now;
