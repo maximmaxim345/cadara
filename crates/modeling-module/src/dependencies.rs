@@ -96,7 +96,30 @@ impl ModelingOperation {
             // A cleared curve keeps its sketch in view to pick another one.
             Self::Rib(rib) if !rib.curve.sketch.is_nil() => vec![rib.curve.sketch],
             Self::ContourFlange(flange) => flange_sketch(flange).into_iter().collect(),
-            _ => vec![],
+            Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Shell(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_)
+            | Self::Thread(_) => vec![],
         }
     }
 
@@ -114,7 +137,32 @@ impl ModelingOperation {
                 }
                 | Pattern::Circular { axis, .. },
             ) => Some(axis),
-            _ => None,
+            Self::Pattern(Pattern::Mirror { .. })
+            | Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_)
+            | Self::Thread(_) => None,
         };
         let mut sketches = self.consumed_sketches();
         if let Some(AxisRef::SketchLine { sketch, .. }) = axis.map(|axis| &axis.reference) {
@@ -521,7 +569,14 @@ impl ModelingOperation {
             Self::MoveFace(m) if m.faces.contains(reference) => MoveFaceError::MissingFace.into(),
             Self::MoveFace(_) => MoveFaceError::Axis(AxisError::MissingEdge).into(),
             Self::Thicken(_) => ThickenError::MissingFace.into(),
-            _ => return None,
+            // Nothing there can be picked again.
+            Self::Sketch(_)
+            | Self::Hole(_)
+            | Self::Loft(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Rib(_)
+            | Self::ContourFlange(_) => return None,
         })
     }
 
@@ -582,7 +637,24 @@ impl ModelingOperation {
                 edges.contains(reference)
             }
             Self::Draft(draft) => draft.faces.contains(reference),
-            _ => false,
+            Self::Sketch(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Scale(_) => false,
         }
     }
 
@@ -603,7 +675,7 @@ impl ModelingOperation {
             }) => {
                 let first = match target {
                     FilletTarget::Edges(edges) => Some(edges),
-                    _ => None,
+                    FilletTarget::WholeBody | FilletTarget::Face(_) => None,
                 };
                 let further = more_sets.iter_mut().map(|set| &mut set.edges);
                 first.into_iter().chain(further).collect()
@@ -619,7 +691,27 @@ impl ModelingOperation {
             Self::MoveFace(moved) => vec![&mut moved.faces],
             Self::Thread(thread) => vec![&mut thread.faces],
             Self::Thicken(thicken) => vec![&mut thicken.faces],
-            _ => Vec::new(),
+            // Flange and Convert to sheet put new edges in with their numbers.
+            Self::Sketch(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_) => Vec::new(),
         }
     }
 
@@ -948,11 +1040,35 @@ impl ModelingOperation {
             | Self::OffsetFace(_)
             | Self::MoveFace(_) => true,
             Self::Loft(loft) if loft.is_tangent() => true,
-            _ => self.material_mode() == Some(ExtrudeMode::Subtract),
+            Self::Sketch(_)
+            | Self::Extrude(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Revolve(_)
+            | Self::Sweep(_)
+            | Self::Loft(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Draft(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_)
+            | Self::Thread(_) => self.material_mode() == Some(ExtrudeMode::Subtract),
         }
     }
 
-    const fn material_mode(&self) -> Option<ExtrudeMode> {
+    /// How the operation combines with the part, `None` for kinds that neither add nor cut a solid of
+    /// their own by a mode.
+    pub(crate) const fn material_mode(&self) -> Option<ExtrudeMode> {
         match self {
             Self::Extrude(extrude) => Some(extrude.mode()),
             Self::Revolve(revolve) => Some(revolve.mode),
@@ -963,7 +1079,27 @@ impl ModelingOperation {
             Self::Thicken(thicken) => Some(thicken.mode),
             Self::Lid(_) => Some(ExtrudeMode::NewBody),
             Self::ContourFlange(flange) => Some(flange.mode),
-            _ => None,
+            Self::Sketch(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Split(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_)
+            | Self::Thread(_) => None,
         }
     }
 }
@@ -1002,7 +1138,7 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,
         Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds),
-        _ => false,
+        Some(ExtrudeMode::Subtract) | None => false,
     }
 }
 

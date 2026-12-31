@@ -38,16 +38,9 @@ impl StepError {
     /// millimeters.
     #[must_use]
     pub fn text(&self, units: Units) -> String {
-        match (&self.suppressed, &self.error) {
-            (None, WalkError::Fillet(error)) => error.text(units.length),
-            (None, WalkError::FilletSet { set, error }) => in_set(*set, &error.text(units.length)),
-            (None, WalkError::Chamfer(error)) => error.text(units.length),
-            (None, WalkError::Combine(error)) => error.text(units.length),
-            (None, WalkError::Thicken(error)) => error.text(units.length),
-            (None, WalkError::ConvertToSheet(error)) => error.text(units.length),
-            (None, WalkError::ContourFlange(error)) => error.text(units.length),
-            (None, WalkError::Flange(error)) => error.text(units.length),
-            _ => self.to_string(),
+        match &self.suppressed {
+            Some(_) => self.to_string(),
+            None => self.error.text(units.length),
         }
     }
 }
@@ -273,12 +266,104 @@ impl ProfileError {
             Self::Extent(extent) => extent.lost_reference(),
             Self::Axis(axis) => axis.lost_reference(),
             Self::Point(point) => point.lost_reference(),
-            _ => false,
+            Self::NothingPicked(_)
+            | Self::NoRegions(_)
+            | Self::ZeroAngle
+            | Self::AxisAcrossPlane
+            | Self::CrossesAxis
+            | Self::NoVolume(_)
+            | Self::Path(_)
+            | Self::PathWire
+            | Self::GuideWire
+            | Self::GuideFailed
+            | Self::TaperVanishes
+            | Self::ClosedPath
+            | Self::TurningPath
+            | Self::ZeroPart
+            | Self::ZeroShare
+            | Self::PartMissesProfile
+            | Self::ZeroDiameter
+            | Self::ZeroWall
+            | Self::WallFillsTube
+            | Self::CornerTooTight
+            | Self::CornerNearPath
+            | Self::ParallelInPlane
+            | Self::CornerOptions
+            | Self::SweepFlat
+            | Self::SweepPathCorner
+            | Self::SweepSelfIntersects
+            | Self::LoftSection
+            | Self::LoftSections
+            | Self::LoftPointBetween
+            | Self::LoftPointsOnly
+            | Self::LoftClosedPoint
+            | Self::LoftClosedCenterlineOpen
+            | Self::LoftClosedBroken
+            | Self::LoftClosedUnchecked
+            | Self::LoftNoFace(_)
+            | Self::LoftFlatFace(_)
+            | Self::LoftTangentPoint(_)
+            | Self::LoftFolds(_)
+            | Self::LoftFoldsAlways
+            | Self::LoftTangentBroken
+            | Self::LoftTangentUnchecked
+            | Self::CenterlineWire
+            | Self::LoftPointRegions
+            | Self::LoftPastPoint
+            | Self::LoftCenterline
+            | Self::LoftClosedCenterline
+            | Self::Kernel(_)
+            | Self::Boolean(_)
+            | Self::LineContact
+            | Self::NoBody(_)
+            | Self::RemovesBody
+            | Self::TaperTooFar { .. }
+            | Self::Taper
+            | Self::TaperCurved => false,
         }
     }
 }
 
 impl WalkError {
+    /// The message with its sizes in `unit`.
+    fn text(&self, unit: LengthUnit) -> String {
+        match self {
+            Self::Fillet(error) => error.text(unit),
+            Self::FilletSet { set, error } => in_set(*set, &error.text(unit)),
+            Self::Chamfer(error) => error.text(unit),
+            Self::Combine(error) => error.text(unit),
+            Self::Thicken(error) => error.text(unit),
+            Self::ContourFlange(error) => error.text(unit),
+            Self::Flange(error) => error.text(unit),
+            Self::ConvertToSheet(error) => error.text(unit),
+            // None of these holds a [`Length`].
+            Self::Input(_)
+            | Self::Sketch(_)
+            | Self::Plane(_)
+            | Self::Profile(_)
+            | Self::Shell(_)
+            | Self::Lid(_)
+            | Self::Hole(_)
+            | Self::Pattern(_)
+            | Self::Datum(_)
+            | Self::Move(_)
+            | Self::Import(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Scale(_)
+            | Self::Gear(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thread(_)
+            | Self::Halted(_)
+            | Self::Rib(_)
+            | Self::InputFailed { .. }
+            | Self::FeatureFailed { .. }
+            | Self::Draft(_) => self.to_string(),
+        }
+    }
+
     /// Whether the step fails because something it was picked on is gone from the model.
     #[must_use]
     pub const fn lost_reference(&self) -> bool {
@@ -393,28 +478,48 @@ impl WalkError {
     pub const fn named_edge(&self) -> Option<usize> {
         match self {
             Self::Fillet(error) | Self::FilletSet { error, .. } => error.named_edge(),
-            Self::Chamfer(
-                ChamferError::TooLarge { edge, .. }
-                | ChamferError::Meets { edge, .. }
-                | ChamferError::NarrowFace { edge, .. }
-                | ChamferError::LooseCorner { edge }
-                | ChamferError::MissingSide { edge }
-                | ChamferError::AngleTooWide { edge, .. }
-                | ChamferError::Corner(Corner { edge, .. })
-                | ChamferError::Touched(Corner { edge, .. }),
-            )
-            | Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. })
+            Self::Chamfer(error) => error.named_edge(),
+            Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. })
             | Self::ConvertToSheet(ConvertError::Edge { edge, .. }) => edge.0,
-            _ => None,
+            Self::Input(_)
+            | Self::Sketch(_)
+            | Self::Plane(_)
+            | Self::Profile(_)
+            | Self::Shell(_)
+            | Self::Lid(_)
+            | Self::Hole(_)
+            | Self::Pattern(_)
+            | Self::Datum(_)
+            | Self::Move(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Scale(_)
+            | Self::Gear(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Thread(_)
+            | Self::Halted(_)
+            | Self::Rib(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::InputFailed { .. }
+            | Self::FeatureFailed { .. }
+            | Self::Draft(_) => None,
         }
     }
 
     /// The place among a fillet's sets of the one the error names.
     #[must_use]
     pub const fn fillet_set(&self) -> Option<usize> {
-        match self {
-            Self::FilletSet { set, .. } => Some(*set),
-            _ => None,
+        if let Self::FilletSet { set, .. } = self {
+            Some(*set)
+        } else {
+            None
         }
     }
 }
@@ -1158,7 +1263,15 @@ impl FilletError {
             | Self::LooseCorner { edge }
             | Self::Corner(Corner { edge, .. })
             | Self::Touched(Corner { edge, .. }) => edge.0,
-            _ => None,
+            Self::MissingTarget
+            | Self::OnThread
+            | Self::SmoothEdge
+            | Self::Smaller { .. }
+            | Self::SeveralChains
+            | Self::ClosedChain
+            | Self::UnclearStart
+            | Self::Kernel
+            | Self::KernelOnEdge => None,
         }
     }
 }
@@ -1283,6 +1396,26 @@ impl ChamferError {
             Self::Corner(corner) => corner.describe("chamfer", unit),
             Self::Smaller { lower, builds } => lower.smaller(builds, unit),
             error => error.to_string(),
+        }
+    }
+
+    /// The place among the picked edges of the edge the error names.
+    const fn named_edge(&self) -> Option<usize> {
+        match self {
+            Self::TooLarge { edge, .. }
+            | Self::Meets { edge, .. }
+            | Self::NarrowFace { edge, .. }
+            | Self::LooseCorner { edge }
+            | Self::MissingSide { edge }
+            | Self::AngleTooWide { edge, .. }
+            | Self::Corner(Corner { edge, .. })
+            | Self::Touched(Corner { edge, .. }) => edge.0,
+            Self::MissingTarget
+            | Self::OnThread
+            | Self::SmoothEdge
+            | Self::Smaller { .. }
+            | Self::Kernel
+            | Self::KernelOnEdge => None,
         }
     }
 }
@@ -1670,7 +1803,13 @@ impl CombineError {
             | Self::GapKernel { tool }
             | Self::GapUntried { tool }
             | Self::GapClock { tool } => Some(tool),
-            _ => None,
+            Self::MissingTarget
+            | Self::MissingTool
+            | Self::RemovesTarget
+            | Self::NothingLeft
+            | Self::Boolean
+            | Self::LineContact
+            | Self::NoCommonPart => None,
         }
     }
 }

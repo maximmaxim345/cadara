@@ -583,7 +583,15 @@ impl Number {
                 &[Self::BendRadius, Self::CornerGap, Self::Relief]
             }
             ModelingOperation::Thread(t) => Self::of_thread(t),
-            _ => &[],
+            // Those of a Fillet depend on its sets, see `of`.
+            ModelingOperation::Fillet(_)
+            | ModelingOperation::Sketch(_)
+            | ModelingOperation::Loft(_)
+            | ModelingOperation::Import(_)
+            | ModelingOperation::Pattern(Pattern::Mirror { .. })
+            | ModelingOperation::Combine(_)
+            | ModelingOperation::Split(_)
+            | ModelingOperation::DeleteFace(_) => &[],
         }
     }
 

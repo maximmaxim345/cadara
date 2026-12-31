@@ -68,7 +68,33 @@ pub fn needs_placement_check(operation: &ModelingOperation) -> bool {
     match operation {
         ModelingOperation::Pattern(_) | ModelingOperation::Sweep(_) => true,
         ModelingOperation::Sketch(sketch) => crate::sketch_edit::has_spline(sketch),
-        _ => {
+        ModelingOperation::Extrude(_)
+        | ModelingOperation::Fillet(_)
+        | ModelingOperation::Chamfer(_)
+        | ModelingOperation::Datum(_)
+        | ModelingOperation::Hole(_)
+        | ModelingOperation::Shell(_)
+        | ModelingOperation::Revolve(_)
+        | ModelingOperation::Loft(_)
+        | ModelingOperation::Move(_)
+        | ModelingOperation::ReferenceImage(_)
+        | ModelingOperation::Import(_)
+        | ModelingOperation::Combine(_)
+        | ModelingOperation::Coil(_)
+        | ModelingOperation::Split(_)
+        | ModelingOperation::Gear(_)
+        | ModelingOperation::Rib(_)
+        | ModelingOperation::Draft(_)
+        | ModelingOperation::DeleteFace(_)
+        | ModelingOperation::OffsetFace(_)
+        | ModelingOperation::MoveFace(_)
+        | ModelingOperation::Thicken(_)
+        | ModelingOperation::Lid(_)
+        | ModelingOperation::ContourFlange(_)
+        | ModelingOperation::Flange(_)
+        | ModelingOperation::ConvertToSheet(_)
+        | ModelingOperation::Scale(_)
+        | ModelingOperation::Thread(_) => {
             profile_cuts::Section::picked(operation).is_some()
                 || coils::profile(operation).is_some()
         }

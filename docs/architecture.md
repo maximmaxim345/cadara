@@ -4183,26 +4183,24 @@ and `an_add_apart_from_the_body_shows_no_warning_in_its_dialog` in
 **Extension point.** A variant of `ModelingOperation` and of
 `ModelingChange` (`crates/modeling-module/src/operation.rs`), backed by a
 module `src/operation/<kind>.rs` that implements `Operation`
-(`apply_change`, `changes_to`). The compiler finds the exhaustive matches
-on the kinds, such as `ModelingChange::undo_name`, `WalkState::apply`,
-`step_kind`, `step_icon` and `takes`. Many others end in a catch-all arm
-and compile without the new kind, doing nothing for it:
-`Operation::apply_change`, `changes_to`, `ModelingChange::sets_same_field`
-and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
-`read_sketches`, `pick_again`, `material_mode` and `creates_body` in
-`dependencies.rs`, and `judge_with` and `missing` in
-`crates/part-workspace/src/tool_fit.rs`. So do `body_fields` and
-`replace_bodies` in `dependencies.rs` for a step that holds bodies, which
-keep it on its piece of a cut body, `picks_mut` there and
-`PickField::bodies` in `crates/part-workspace/src/selection.rs`, and
-`WalkError::lost_reference` in `step_error.rs` for a pick that is gone. The Coil step
-(`operation/coil.rs`, `walk/coil.rs`) is the latest complete example.
+(`apply_change`, `changes_to`). The compiler finds the matches on the
+kinds, which name every kind instead of ending in a catch-all arm, so a new
+kind is decided on in each of them: among others `ModelingChange::undo_name`,
+`WalkState::apply`, `Operation::apply_change` and `changes_to` of
+`ModelingOperation`, the questions in `dependencies.rs`, `WalkError::text`
+and `lost_reference` in `step_error.rs`, `step_kind`, `step_icon` and
+`takes`. The matches on a field or number together with a kind still end in a
+catch-all arm: `Number::get` and `set`, `lost_picks.rs`, and
+`PickField::label` and others in `selection.rs` and `selection/failed.rs` of
+`crates/part-workspace/src`. The lists below mark what else the compiler does
+not ask for. The Coil step (`operation/coil.rs`, `walk/coil.rs`) is the latest
+complete example.
 
 **Files in `crates/modeling-module/src`:**
 
 - `operation.rs`: the variants, `ModelingChange::undo_name`,
   `ModelingChange::sets_same_field` (which folds repeated edits of one
-  field into one change), the `Operation` impl and `mode`.
+  field into one change) and the `Operation` impl.
 - `operation/<kind>.rs`: the stored step, its change type and the undo
   names of its changes.
 - `walk.rs` (`WalkState::apply` dispatches by kind) and `walk/<kind>.rs`:
@@ -4215,7 +4213,9 @@ keep it on its piece of a cut body, `picks_mut` there and
 - `dependencies.rs`: the steps and picks it references, and the error of
   a missing input.
 - `step_error.rs`: its errors.
-- `number.rs` (`Input`): its numbers that take expressions.
+- `number.rs` (`Input`): its numbers that take expressions (`fixed`). Not
+  asked for: `get` and `set` of a new number. Without them its field shows no
+  value and drops what is typed.
 - `topo/name.rs` (`NameTag`): the names of the faces and edges it makes
   (`docs/specs/naming.md`).
 - `fields.rs` (`each_number`: the numbers each change sets) and
@@ -4224,8 +4224,8 @@ keep it on its piece of a cut body, `picks_mut` there and
   two branches set apart.
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
-- `tool.rs` (`StepTool::part_number`: which kinds get a part number,
-  `StepTool::seed_only_region`).
+- `tool.rs`, not asked for: `StepTool::part_number`, without which a new body
+  gets no number, and `StepTool::seed_only_region`.
 - `tool/<kind>.rs`: its `impl Kind` (section 3.3), with an enum of its
   inputs, or `Only` for one, and an enum of its switches, or `NoSwitch`.
   The compiler asks for `inputs`, `missing`, `hint`, `takes`, `clear` and
@@ -4248,8 +4248,9 @@ keep it on its piece of a cut body, `picks_mut` there and
   `draft.rs` (`add_draft_step`), `dialogs.rs` (`param_dialog`).
 - `selection.rs`: the pick field of each input (`PickField::of`, which the
   compiler asks for) and how the view's picks become its references
-  (`selection/read.rs`), and `lost_picks.rs` for a field that holds a list of picks
-  (section 3.8).
+  (`selection/read.rs`). Not asked for: `lost_picks.rs`, for a field that holds
+  a list of picks (section 3.8). Without it a lost pick can't be picked again
+  or removed on its own.
 - `debug.rs` (`debug_part_message`), with its messages in
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
