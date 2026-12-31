@@ -7,11 +7,13 @@ use super::sizes::Rounding;
 use super::StepTool;
 use crate::built_model::BuiltModel;
 use crate::operation::extrude::ExtrudeExtent;
-use crate::operation::hole::{EdgeDistance, EdgeLine, Hole, HoleKind, HoleTip, SketchPoints};
+use crate::operation::hole::{
+    EdgeDistance, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
+};
 use crate::operation::hole_size::{HoleFit, HoleShape};
 use crate::operation::on_cylinder::OnCylinder;
 use crate::operation::sketch::{PlaneFrame, ResolvedFrame, SketchPlane};
-use crate::operation::ModelingOperation;
+use crate::operation::{ModelingChange, ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, Step};
 use crate::topo::name::TopoRef;
 use uuid::Uuid;
@@ -43,11 +45,17 @@ impl HoleType {
         }
     }
 
-    /// Whether `hole` can become this type. A hexagon or a D fits no round face.
+    /// Whether `hole` can become this type.
     #[must_use]
     pub fn fits(self, hole: &Hole) -> bool {
-        self.shape() == HoleShape::Round || hole.on_cylinder().is_none()
+        fits(self.shape(), hole)
     }
+}
+
+/// Whether `hole` can become a `shape`. A hexagon or a D fits no round face.
+#[must_use]
+pub fn fits(shape: HoleShape, hole: &Hole) -> bool {
+    shape == HoleShape::Round || hole.on_cylinder().is_none()
 }
 
 /// What choosing an extent does.
@@ -194,6 +202,30 @@ pub fn take_face_spot(
     hole.concentric = edge.map(Box::new);
 }
 
+/// Lines the pocket `hole` became or was moved to since `before` up with the face it lands on in
+/// `model`, built from `steps`.
+///
+/// A pocket that stays on its plane keeps its direction, and a round hole has none.
+pub fn line_up<M: std::ops::Deref<Target = BuiltModel>>(
+    hole: &mut Hole,
+    before: &Hole,
+    model: impl FnOnce() -> M,
+    steps: &[Step],
+) {
+    let sketch = |hole: &Hole| hole.points.as_ref().map(|points| points.sketch);
+    let stays = before.is_pocket()
+        && before.is_placed()
+        && before.plane == hole.plane
+        && sketch(before) == sketch(hole);
+    if !hole.is_pocket() {
+        hole.along = None;
+    } else if stays {
+        hole.along.clone_from(&before.along);
+    } else {
+        hole.line_up(&model(), steps);
+    }
+}
+
 /// Whether `hole` sits on a flat face, where straight edges can place it.
 #[must_use]
 pub const fn takes_references(hole: &Hole) -> bool {
@@ -328,6 +360,33 @@ impl StepTool<'_> {
             ModelingOperation::Hole(hole) => Some(hole),
             _ => None,
         }
+    }
+
+    /// The edit that lines the pocket `edits` leave up with the face it lands on, for an open hole
+    /// they move or make a pocket, see [`line_up`]. It forgets the direction of a round hole.
+    pub fn pocket_edit<M: std::ops::Deref<Target = BuiltModel>>(
+        &self,
+        edits: &[ModelingTransaction],
+        model: impl FnOnce() -> M,
+    ) -> Option<ModelingTransaction> {
+        let step_id = self.draft()?.item.id;
+        let before = self.drafted_hole()?;
+        let mut after = before.clone();
+        for edit in edits {
+            if let ModelingTransaction::Edit {
+                change: ModelingChange::Hole(change),
+                ..
+            } = edit
+            {
+                after.apply_change(change.clone());
+            }
+        }
+        let mut placed = after.clone();
+        line_up(&mut placed, before, model, self.steps());
+        (placed.along != after.along).then(|| ModelingTransaction::Edit {
+            step_id,
+            change: ModelingChange::Hole(HoleChange::SetAlong(placed.along)),
+        })
     }
 
     /// The edits making the open hole one of type `kind`, with what was typed for that type since

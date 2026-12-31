@@ -8,10 +8,9 @@ use crate::numbers::Number;
 use crate::selection::{Filled, PickField, Preselection};
 use crate::suggestions::Preset;
 use modeling_module::operation::{
-    hole::HoleChange,
     sketch::SketchPlane,
     sweep::{RoundProfile, Sweep},
-    ModelingChange, ModelingOperation, Operation,
+    ModelingOperation,
 };
 use modeling_module::persistent_data::{ModelingTransaction, NextSide, Step, StepWarning};
 use modeling_module::session_data::{DeletedStep, Draft, DraftOrigin, SessionChange, StepDraft};
@@ -117,7 +116,10 @@ impl PartWorkspace {
         if edits.is_empty() {
             return;
         }
-        edits.extend(self.line_up_pocket(&cx.read(), &edits));
+        let read = cx.read();
+        let placed_on = || self.model_picked_on(&read, PickField::Centers);
+        let lined_up = Self::tool(&read).pocket_edit(&edits, placed_on);
+        edits.extend(lined_up);
         let picks_model = Self::draft(&cx.read()).is_some_and(|draft| {
             self.active_field
                 .is_some_and(|f| f.hides_preview(&draft.item.operation))
@@ -127,49 +129,6 @@ impl PartWorkspace {
         self.dialog.thread_by_hand.forget_undone(depth);
         let writes = StepTool::edit(&mut self.dialog.batch, batch, edits, resume_preview);
         Self::commit_writes(cx, writes);
-    }
-
-    /// The edit lining the pocket `edits` leave up with the face it lands on, for a hole they
-    /// move or make a pocket, and forgetting it for a round hole.
-    fn line_up_pocket(
-        &self,
-        cx: &ViewCx<'_>,
-        edits: &[ModelingTransaction],
-    ) -> Option<ModelingTransaction> {
-        let draft = &Self::draft(cx)?.item;
-        let ModelingOperation::Hole(before) = &draft.operation else {
-            return None;
-        };
-        let mut after = before.clone();
-        for edit in edits {
-            if let ModelingTransaction::Edit {
-                change: ModelingChange::Hole(change),
-                ..
-            } = edit
-            {
-                after.apply_change(change.clone());
-            }
-        }
-        let stays = before.is_pocket()
-            && before.is_placed()
-            && before.plane == after.plane
-            && before.points.as_ref().map(|p| p.sketch) == after.points.as_ref().map(|p| p.sketch);
-        let along = if !after.is_pocket() {
-            None
-        } else if stays {
-            before.along.clone()
-        } else {
-            let mut placed = after.clone();
-            placed.line_up(
-                &self.model_picked_on(cx, PickField::Centers),
-                &Self::steps(cx),
-            );
-            placed.along
-        };
-        (along != after.along).then_some(ModelingTransaction::Edit {
-            step_id: draft.id,
-            change: ModelingChange::Hole(HoleChange::SetAlong(along)),
-        })
     }
 
     /// Drops typed number text so the fields show the draft's values.

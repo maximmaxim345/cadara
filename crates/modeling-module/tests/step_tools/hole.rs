@@ -3,9 +3,10 @@ use super::common::fillets::{cube, edge_at, BACK, FRONT, LEFT};
 use super::face_at;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::hole::{Hole, HoleKind, HoleTip};
+use modeling_module::operation::hole_size::{HoleFit, HoleSize, HoleStandard};
 use modeling_module::operation::on_cylinder::{AxisEnd, OnCylinder};
 use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::PersistentData;
+use modeling_module::persistent_data::{ModelingTransaction, PersistentData};
 use modeling_module::tool::hole::{self, ExtentChoice, ExtentKind, HoleType};
 use modeling_module::tool::sizes::Rounding;
 
@@ -17,6 +18,19 @@ fn on_top(part: &PersistentData, at: [f64; 3]) -> Hole {
     let (face, model) = (face_at(part, TOP), part.build());
     hole::take_face_spot(&mut hole, face, at, None, &model, Rounding::Millimeters);
     hole
+}
+
+/// A place next to the start of an axis, half a turn around it.
+fn on_cylinder(part: &PersistentData) -> OnCylinder {
+    OnCylinder {
+        face: face_at(part, [5.0, 0.0, 5.0]),
+        rim: None,
+        end: AxisEnd::Start,
+        distance: 0.001,
+        angle: -std::f64::consts::PI,
+        axis: [0.0, 0.0, 1.0],
+        zero: [1.0, 0.0, 0.0],
+    }
 }
 
 fn drafted(dialog: &Dialog) -> Hole {
@@ -112,16 +126,7 @@ fn a_hole_on_a_cylinder_gets_round_numbers_and_takes_no_hexagon() {
     let part = cube();
     let mut hole = on_top(&part, TOP);
     assert!(HoleType::Hexagon.fits(&hole));
-    let placed = OnCylinder {
-        face: face_at(&part, [5.0, 0.0, 5.0]),
-        rim: None,
-        end: AxisEnd::Start,
-        distance: 0.001,
-        angle: -std::f64::consts::PI,
-        axis: [0.0, 0.0, 1.0],
-        zero: [1.0, 0.0, 0.0],
-    };
-    hole::take_cylinder(&mut hole, placed, Rounding::Millimeters);
+    hole::take_cylinder(&mut hole, on_cylinder(&part), Rounding::Millimeters);
     let placed = hole.on_cylinder().expect("it sits on the cylinder");
     assert_eq!(
         (placed.distance, placed.angle),
@@ -129,4 +134,49 @@ fn a_hole_on_a_cylinder_gets_round_numbers_and_takes_no_hexagon() {
     );
     assert!(hole.centers.is_empty() && hole.references.is_empty());
     assert!(!HoleType::Hexagon.fits(&hole) && HoleType::Countersink.fits(&hole));
+}
+
+#[test]
+fn a_nut_fits_no_hole_on_a_cylinder() {
+    let part = cube();
+    let mut hole = on_top(&part, TOP);
+    let nut = || Some(HoleSize::new(HoleStandard::HexNut, "M5", HoleFit::Normal));
+    let on_face = Dialog::open(&part, ModelingOperation::Hole(hole.clone()));
+    assert_ne!(on_face.tool().size_edits(nut()), []);
+
+    hole::take_cylinder(&mut hole, on_cylinder(&part), Rounding::Millimeters);
+    let round = Dialog::open(&part, ModelingOperation::Hole(hole));
+    assert_eq!(round.tool().size_edits(nut()), []);
+    let screw = HoleSize::new(HoleStandard::IsoMetric, "M5", HoleFit::Normal);
+    assert_ne!(round.tool().size_edits(Some(screw)), []);
+}
+
+#[test]
+fn a_pocket_lines_up_with_the_face_it_lands_on() {
+    let part = cube();
+    let model = part.build();
+    let mut dialog = Dialog::open(&part, ModelingOperation::Hole(on_top(&part, TOP)));
+    let edit = |dialog: &mut Dialog, mut edits: Vec<ModelingTransaction>| {
+        let lined_up = dialog.tool().pocket_edit(&edits, || &model);
+        let settled = lined_up.is_some();
+        edits.extend(lined_up);
+        dialog.write_edits(edits);
+        settled
+    };
+    let shape = |dialog: &Dialog, kind| dialog.tool().hole_type_edits(kind).expect("it fits");
+
+    let hexagon = shape(&dialog, HoleType::Hexagon);
+    assert!(edit(&mut dialog, hexagon));
+    let along = drafted(&dialog).along;
+    assert!(along.is_some());
+
+    let mut deeper = drafted(&dialog);
+    deeper.extent = ExtrudeExtent::Blind { depth: 2.5 };
+    let deeper = dialog.tool().edits(&ModelingOperation::Hole(deeper));
+    assert!(!edit(&mut dialog, deeper), "it stays on its face");
+    assert_eq!(drafted(&dialog).along, along);
+
+    let round = shape(&dialog, HoleType::Simple);
+    assert!(edit(&mut dialog, round));
+    assert_eq!(drafted(&dialog).along, None);
 }

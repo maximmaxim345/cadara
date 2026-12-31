@@ -617,15 +617,20 @@ impl<'a> StepTool<'a> {
             .unwrap_or(mode == ExtrudeMode::NewBody)
     }
 
-    /// The edits that size the drafted hole for `size`, or make it a custom one,
-    /// replacing the expressions of the numbers the size fills.
+    /// The edits that size the drafted hole for `size`, or make it a custom one, replacing the
+    /// expressions of the numbers the size fills. None for a nut or a shaft on a cylinder, where a
+    /// pocket fits no round face.
     #[must_use]
     pub fn size_edits(&self, size: Option<HoleSize>) -> Vec<ModelingTransaction> {
         let Some(ModelingOperation::Hole(before)) = self.draft().map(|d| &d.item.operation) else {
             return vec![];
         };
         let mut hole = before.clone();
+        let sizes = size.is_some();
         hole.pick_size(size);
+        if sizes && !hole::fits(HoleShape::of(&hole.kind), before) {
+            return vec![];
+        }
         if hole.size.is_none() {
             return self.sizing_edits(hole, 0, |_| None);
         }
