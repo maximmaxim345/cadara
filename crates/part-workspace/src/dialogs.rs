@@ -36,10 +36,10 @@ use modeling_module::operation::{
     ModelingOperation,
 };
 use modeling_module::persistent_data::Step;
-use modeling_module::session_data::SessionChange;
 use modeling_module::step_error::{SketchError, StepError, WalkError};
 use modeling_module::tool::coil;
 use modeling_module::tool::datum::{DatumGroup, DatumType};
+use modeling_module::tool::expressions;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
 use modeling_module::tool::sweep;
@@ -103,12 +103,8 @@ impl PartWorkspace {
         };
         let drafting = Self::drafting(&cx.read(), step_id);
         if drafting || Self::draft(&cx.read()).is_none() {
-            Self::commit(cx, |data, cb| {
-                if drafting {
-                    data.apply_session(SessionChange::CheckpointDraft, cb);
-                }
-                crate::draft::record_edits(data, cb, drafting, txs);
-            });
+            let writes = expressions::undo_step(Self::persistent(&cx.read()), drafting, txs);
+            Self::commit_writes(cx, writes);
             // The view still holds the old pick, which the next click would write back.
             if let Some(field) = self.active_field.filter(|_| drafting) {
                 self.activate_field(cx, field);

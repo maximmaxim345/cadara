@@ -13,6 +13,7 @@ use modeling_module::operation::sketch_pattern::{
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::profile::build_profile;
 use modeling_module::session_data::{PatternDraft, SessionChange};
+use modeling_module::tool::expressions;
 use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::outbox::ViewRequest;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
@@ -491,20 +492,20 @@ impl PartWorkspace {
         };
         let expressions = Self::pattern_expressions(&cx.read(), step, &edit);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
-        let written = match change {
-            Some(change) => {
-                Self::edit_sketch(cx, step, vec![change]);
-                true
-            }
-            None if !expressions.is_empty() => {
-                Self::commit_session(cx, SessionChange::CheckpointDraft);
-                true
-            }
-            None => false,
-        };
+        let changed = change.is_some();
+        let written = changed || !expressions.is_empty();
+        if let Some(change) = change {
+            Self::edit_sketch(cx, step, vec![change]);
+        }
         // The expressions join the pattern's undo step, so its preview reads them and a revert drops them.
-        for edit in expressions {
-            Self::commit_session(cx, SessionChange::EditDraft(edit));
+        let write = if changed {
+            expressions::edits
+        } else {
+            expressions::undo_step
+        };
+        if !expressions.is_empty() {
+            let writes = write(Self::persistent(&cx.read()), true, expressions);
+            Self::commit_writes(cx, writes);
         }
         edit.preview_from = written.then_some(history);
         Self::commit_session(cx, SessionChange::SetSketchPattern(Some(edit)));
@@ -516,9 +517,6 @@ impl PartWorkspace {
         step: Uuid,
         edit: &PatternDraft,
     ) -> Vec<modeling_module::persistent_data::ModelingTransaction> {
-        let Some(draft) = Self::draft(cx).filter(|d| d.item.id == step) else {
-            return Vec::new();
-        };
         PatternValue::of(&edit.pattern.kind)
             .iter()
             .filter_map(|value| {
@@ -527,20 +525,7 @@ impl PartWorkspace {
                     value: *value,
                 };
                 let expression = Self::typed_expression(cx, edit.texts.get(value)?);
-                let held = draft
-                    .item
-                    .expressions
-                    .iter()
-                    .find(|(i, _)| *i == input)
-                    .map(|(_, e)| e);
-                (held != expression.as_ref()).then_some(
-                    modeling_module::persistent_data::ModelingTransaction::SetExpression {
-                        step_id: step,
-                        input,
-                        expression,
-                        settled: None,
-                    },
-                )
+                Self::tool(cx).expression_edit(step, input, expression)
             })
             .collect()
     }

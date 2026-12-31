@@ -19,6 +19,7 @@ use modeling_module::operation::sketch_polygon::{
 };
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::tool::parameters::ParameterTool;
 use module::DataSection;
 use std::collections::HashSet;
 use uuid::{uuid, Uuid};
@@ -536,6 +537,26 @@ fn copies_of_copies_follow_a_deleted_parameter() {
             assert!(behind(sketch) < 1e-9, "{case}: {}", behind(sketch));
         }
     }
+}
+
+/// A number field creates a parameter through the same tool.
+#[test]
+fn a_parameter_created_again_lets_the_copies_of_an_old_sketch_follow() {
+    let mut data = bound_length(made_before(line_on_a_copy()));
+    data.apply(ModelingTransaction::DeleteParameter {
+        name: "long".into(),
+        value: None,
+        settled: None,
+    });
+    let created = ParameterTool::new(&data, &[], None)
+        .save(Some(Parameter::new("long", "17 mm")), None)
+        .expect("the name is free")
+        .into_persistent();
+    assert_eq!(created.len(), 2);
+    for tx in created {
+        data.apply(tx);
+    }
+    assert!(sketch_of(&data).settles);
 }
 
 /// The sketch stays as it is stored and the walk solves it, so the change comes with it.

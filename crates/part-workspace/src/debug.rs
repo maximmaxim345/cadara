@@ -1462,11 +1462,13 @@ impl PartWorkspace {
             "togglefolder" => Message::Step(StepMessage::ToggleFolder(nth_folder(arg)?)),
             "moverow" => {
                 let mut parts = arg.split(':');
-                Message::Step(StepMessage::MoveRow(crate::tree_rows::RowMove {
-                    row: nth_row(parts.next()?)?,
-                    to: parts.next()?.parse().ok()?,
-                    folder: parts.next().and_then(nth_folder),
-                }))
+                Message::Step(StepMessage::MoveRow(
+                    modeling_module::tool::folders::RowMove {
+                        row: nth_row(parts.next()?)?,
+                        to: parts.next()?.parse().ok()?,
+                        folder: parts.next().and_then(nth_folder),
+                    },
+                ))
             }
             "rename" => Message::Step(StepMessage::StartRename(nth_folder(arg).map_or_else(
                 || nth_step(arg).map(crate::design_panel::RenameTarget::Step),

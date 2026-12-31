@@ -13,8 +13,7 @@ use workspace_kit::views::open_dialog_tip;
 use modeling_module::operation::sketch::{axis_line, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_collapse::Collapse;
 use modeling_module::operation::sketch_commit::{self, EditError};
-use modeling_module::operation::{ModelingChange, ModelingOperation};
-use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
 use modeling_module::topo::name::{SubshapeKind, TopoName};
 use modeling_workspace::viewport::dimension_layout;
@@ -374,27 +373,8 @@ impl PartWorkspace {
             Err(EditError::Collapses(collapse)) => return Some(collapse),
             Err(EditError::MissingPoint) => return None,
         };
-        let halved = step.halved_by(&changes);
-        let to_draft = Self::drafting(&cx.read(), step_id);
-        Self::commit(cx, |data, cb| {
-            if to_draft {
-                data.apply_session(SessionChange::CheckpointDraft, cb);
-            }
-            let edits = changes.into_iter().map(|change| ModelingTransaction::Edit {
-                step_id,
-                change: ModelingChange::Sketch(change),
-            });
-            let halved =
-                halved
-                    .into_iter()
-                    .map(|(input, expression)| ModelingTransaction::SetExpression {
-                        step_id,
-                        input,
-                        expression: Some(expression),
-                        settled: None,
-                    });
-            crate::draft::record_edits(data, cb, to_draft, edits.chain(halved).collect());
-        });
+        let writes = Self::tool(&cx.read()).edit_sketch(step_id, changes);
+        Self::commit_writes(cx, writes);
         None
     }
 

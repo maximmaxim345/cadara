@@ -37,7 +37,7 @@ use modeling_module::{
         revolve::Revolve,
         sketch::{Point2D, Sketch},
     },
-    persistent_data::{BuiltModel, Delete, Rename, Reorder},
+    persistent_data::BuiltModel,
 };
 use serde_json::{json, Value};
 
@@ -46,7 +46,13 @@ use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{ModelingTransaction as Tx, PersistentData, Step},
     session_data::SessionData,
-    tool::{extrude, hole, kind::Kind, revolve, StepDialog, StepTool},
+    tool::{
+        expressions, extrude,
+        folders::{self, RowMove},
+        hole,
+        kind::Kind,
+        revolve, steps, StepDialog, StepTool,
+    },
 };
 use module::{tool::Write, DataSection};
 use uuid::Uuid;
@@ -90,19 +96,16 @@ pub(super) fn create(
     if tool.refusal(&StepDialog::default()).is_some() {
         return Err(Error::Invalid);
     }
-    let writes: Vec<_> = tool
-        .accept()
-        .into_iter()
-        .filter_map(|w| match w {
-            Write::Persistent(tx) => Some(tx),
-            Write::Session(_) => None,
-        })
-        .collect();
+    let writes = tool.accept().into_persistent();
     if !matches!(&writes[..],[Tx::Create(created)] if created.id==id) {
         return Err(Error::Failed);
     }
     Ok(writes)
 }
+
+/// Why a command that types a formula an input holds already is refused.
+pub(super) const STORED: &str =
+    texts::untranslated("This expression is stored already. Nothing was changed.");
 
 fn problem(message: &'static str) -> Error {
     Error::Design(message.into())
@@ -309,6 +312,11 @@ fn numeric(
         }
         _ => return Err(Error::Invalid),
     };
+    if expression.is_some()
+        && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), &[])
+    {
+        return Err(problem(STORED));
+    }
     let value = tool.evaluate(n, &text, &[]).map_err(|_| {
         problem(texts::untranslated(
             "Check the field range, expression and units.",
@@ -317,12 +325,7 @@ fn numeric(
     let operation = tool.with_number(n, value).ok_or(Error::Invalid)?;
     let mut edits = tool.edits(&operation);
     if expression.is_some() || s.formula(&Input::Number(n)).is_some() {
-        edits.push(Tx::SetExpression {
-            step_id: s.id,
-            input: Input::Number(n),
-            expression,
-            settled: None,
-        });
+        edits.push(expressions::set(s.id, Input::Number(n), expression));
     }
     let mut dialog = StepDialog::default();
     for write in StepTool::edit(&mut dialog.batch, None, edits, false) {
@@ -335,14 +338,7 @@ fn numeric(
     if tool.refusal(&dialog).is_some() {
         return Err(Error::Invalid);
     }
-    let writes: Vec<_> = tool
-        .accept()
-        .into_iter()
-        .filter_map(|w| match w {
-            Write::Persistent(tx) => Some(tx),
-            Write::Session(_) => None,
-        })
-        .collect();
+    let writes = tool.accept().into_persistent();
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
@@ -357,79 +353,54 @@ fn numeric(
     Ok((s.id, writes))
 }
 
-#[allow(clippy::too_many_lines, reason = "one arm per tree edit")]
-fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Tx), Error> {
+/// One edit of the Design tree through the tools the Part workspace calls. What a command asks for
+/// besides is narrower: it names each step it groups, none of them in a folder, and never puts a
+/// step before itself. Names are written as given, since the receipt of a command repeats them.
+fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>), Error> {
     let position = |id| {
         part.steps()
             .iter()
             .position(|s| s.id == id)
             .ok_or(Error::Stale)
     };
-    let get = |target| step(part, id(target)?);
-    match edit {
-        Edit::Rename { step: target, name } => {
-            let id = get(target)?.id;
-            Ok((
-                id,
-                Tx::Rename(Rename {
-                    id,
-                    new_name: name.clone(),
-                }),
-            ))
+    let get = |target| Ok::<_, Error>(step(part, id(target)?)?.id);
+    let (id, writes) = match edit {
+        Edit::Rename { step, name } => {
+            let id = get(step)?;
+            (id, steps::rename(part, id, name).map_err(|_| Error::Stale)?)
         }
-        Edit::Suppress {
-            step: target,
-            suppressed,
-        } => {
-            let step_id = get(target)?.id;
-            Ok((
-                step_id,
-                Tx::Suppress {
-                    step_id,
-                    suppressed: *suppressed,
-                },
-            ))
+        Edit::Suppress { step, suppressed } => {
+            let id = get(step)?;
+            (id, steps::suppress(part, &[id], *suppressed))
         }
-        Edit::Remove { step: target } => {
-            let s = get(target)?;
-            Ok((
-                s.id,
-                Tx::Delete(Delete {
-                    id: s.id,
-                    name: s.name.clone(),
-                }),
-            ))
+        Edit::Remove { step } => {
+            let id = get(step)?;
+            (id, steps::delete(part, &SessionData::default(), &[id]))
         }
-        Edit::Reorder {
-            step: target,
-            before,
-        } => {
-            let step_id = get(target)?.id;
-            let from = position(step_id)?;
-            let before = before.as_ref().map(get).transpose()?.map(|s| s.id);
-            let to = before
-                .map(position)
-                .transpose()?
-                .unwrap_or_else(|| part.steps().len());
-            if from == to || part.order_blocker(from..from + 1, to).is_some() {
-                return Err(problem(texts::untranslated(
+        Edit::Reorder { step, before } => {
+            let id = get(step)?;
+            let to = match before {
+                Some(before) => position(get(before)?)?,
+                None => part.steps().len(),
+            };
+            let refused = || {
+                problem(texts::untranslated(
                     "A feature must follow the steps it uses.",
-                )));
+                ))
+            };
+            if position(id)? == to {
+                return Err(refused());
             }
-            Ok((
-                step_id,
-                Tx::Reorder(Reorder {
-                    id: step_id,
-                    before,
-                    folder: part.folder_around(to, to).map(|f| f.id),
-                }),
-            ))
+            let moved = RowMove {
+                row: id,
+                to,
+                folder: part.folder_around(to, to).map(|f| f.id),
+            };
+            let writes = folders::move_row(part, &SessionData::default(), moved);
+            (id, writes.map_err(|_| refused())?)
         }
         Edit::Group { steps, name } => {
-            let steps = steps
-                .iter()
-                .map(|t| Ok(get(t)?.id))
-                .collect::<Result<Vec<_>, Error>>()?;
+            let steps = steps.iter().map(get).collect::<Result<Vec<_>, _>>()?;
             let first = position(*steps.first().ok_or(Error::Invalid)?)?;
             if part.folder(seed).is_some()
                 || steps
@@ -439,38 +410,21 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Tx), Er
             {
                 return Err(Error::Invalid);
             }
-            Ok((
-                seed,
-                Tx::Group {
-                    id: seed,
-                    name: name.clone(),
-                    steps,
-                },
-            ))
+            let grouped = folders::group(part, &steps, seed, Some(name.clone()));
+            (seed, grouped.ok_or(Error::Invalid)?.writes)
         }
         Edit::Ungroup { folder } => {
             let id = id(folder)?;
-            Ok((
-                id,
-                Tx::Ungroup {
-                    id,
-                    name: part.folder(id).ok_or(Error::Stale)?.name.clone(),
-                },
-            ))
+            (id, folders::ungroup(part, id).map_err(|_| Error::Stale)?)
         }
         Edit::RenameFolder { folder, name } => {
             let id = id(folder)?;
-            part.folder(id).ok_or(Error::Stale)?;
-            Ok((
-                id,
-                Tx::RenameFolder {
-                    id,
-                    new_name: name.clone(),
-                },
-            ))
+            let writes = folders::rename(part, id, name);
+            (id, writes.map_err(|_| Error::Stale)?)
         }
-        _ => Err(Error::Invalid),
-    }
+        _ => return Err(Error::Invalid),
+    };
+    Ok((id, writes.into_persistent()))
 }
 
 /// The batch executor validates the final rebuilt Part and all its dependents.
@@ -499,6 +453,7 @@ fn plan_with_regions(
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
+    let mut report = None;
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(part, model, edit, seed, regions)?)
@@ -519,11 +474,12 @@ fn plan_with_regions(
         Edit::AddParameter { .. }
         | Edit::EditParameter { .. }
         | Edit::RenameParameter { .. }
-        | Edit::RemoveParameter { .. } => parameters::edit(part, edit, seed)?,
-        _ => {
-            let (id, tx) = tree(part, edit, seed)?;
-            (id, vec![tx])
+        | Edit::RemoveParameter { .. } => {
+            let (id, writes, result) = parameters::edit(part, edit, seed)?;
+            report = Some(result);
+            (id, writes)
         }
+        _ => tree(part, edit, seed)?,
     };
     let mut next = part.clone();
     for tx in &writes {
@@ -533,5 +489,6 @@ fn plan_with_regions(
     if next == *part {
         return Err(Error::Invalid);
     }
-    Ok((writes, id, json!({"object":id})))
+    let result = report.unwrap_or_else(|| json!({"object":id}));
+    Ok((writes, id, result))
 }

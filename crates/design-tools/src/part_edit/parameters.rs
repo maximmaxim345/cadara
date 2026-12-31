@@ -1,5 +1,10 @@
-use super::{id, problem, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units, Uuid};
-use modeling_module::expression::{parameter_literal, valid_name, Parameter, Values};
+use super::{
+    id, json, problem, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units, Uuid,
+    Value,
+};
+use modeling_module::expression::{parameter_literal, Parameter, Values};
+use modeling_module::persistent_data::{Fitted, TypedNote};
+use modeling_module::tool::parameters::ParameterTool;
 use module::DataSection;
 
 fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), Error> {
@@ -16,11 +21,43 @@ fn quantity(values: &Values<'_>, p: &Parameter) -> Result<(Unit, f64), Error> {
         })
 }
 
+/// What the reply says about an expression that older steps do not read as given.
+fn reported(given: &Parameter, fitted: Fitted, result: &mut Value) {
+    if fitted.expression.text != given.expression.text {
+        result["stored_expression"] = json!(fitted.expression.text);
+    }
+    let note = match fitted.note {
+        None => return,
+        Some(TypedNote::Stored { .. }) => {
+            texts::untranslated("Steps that use this parameter take a size, so its unit was added.")
+        }
+        Some(TypedNote::Converted { .. }) => texts::untranslated(
+            "Steps that use this parameter read it in another unit, so the number was converted.",
+        ),
+        Some(TypedNote::ReadAs { units, instead, .. }) => {
+            result["read_in"] = json!(units);
+            result["alternative"] = json!(instead);
+            texts::untranslated(
+                "Steps that use this parameter read the plain number in other units.",
+            )
+        }
+        Some(TypedNote::Size { value, unit }) => {
+            result["read_in"] = json!([unit]);
+            result["alternative"] = json!(value.to_string());
+            texts::untranslated("Steps that use this parameter expect a plain number in this unit.")
+        }
+        Some(TypedNote::PlainOnly) => {
+            texts::untranslated("Some formulas take only a number without a unit here.")
+        }
+    };
+    result["note"] = json!(note);
+}
+
 pub(super) fn edit(
     part: &PersistentData,
     edit: &Edit,
     seed: Uuid,
-) -> Result<(Uuid, Vec<Tx>), Error> {
+) -> Result<(Uuid, Vec<Tx>, Value), Error> {
     let params = part.parameters();
     let get = |target: &Target| {
         let wanted = id(target)?;
@@ -31,66 +68,68 @@ pub(super) fn edit(
         }
         Ok(parameter)
     };
-    let available = |name: &str| valid_name(name) && !params.iter().any(|p| p.name == name);
-    let (id, tx) = match edit {
+    // A command writes in millimeters and degrees whatever the document shows.
+    let set = |id, name: &str, expression: &str| Parameter {
+        id,
+        name: name.to_owned(),
+        expression: Expression::new(expression, Units::default()),
+    };
+    let tool = ParameterTool::new(part, &[], None);
+    let mut given = None;
+    let mut save = |parameter: Parameter| {
+        given = Some(parameter.clone());
+        tool.save(Some(parameter), None)
+    };
+    let (id, writes) = match edit {
         Edit::AddParameter { name, expression } => {
-            if !available(name) || params.iter().any(|p| p.id == seed) {
+            if params.iter().any(|p| p.id == seed) {
                 return Err(Error::Invalid);
             }
-            (
-                seed,
-                Tx::SetParameter(Parameter {
-                    id: seed,
-                    name: name.clone(),
-                    expression: Expression::new(expression.clone(), Units::default()),
-                }),
-            )
+            (seed, save(set(seed, name, expression)))
         }
         Edit::EditParameter {
             parameter,
             expression,
         } => {
-            let mut p = get(parameter)?.clone();
-            p.expression = Expression::new(expression.clone(), Units::default());
-            (p.id, Tx::SetParameter(p))
+            let p = get(parameter)?;
+            let typed = set(p.id, &p.name, expression);
+            if tool.holds(&typed) {
+                return Err(problem(super::STORED));
+            }
+            (p.id, save(typed))
         }
         Edit::RenameParameter { parameter, name } => {
             let p = get(parameter)?;
-            if !available(name) || !part.may_replace_parameter(&p.name, name) {
-                return Err(Error::Invalid);
-            }
-            (
-                p.id,
-                Tx::RenameParameter {
-                    from: p.name.clone(),
-                    to: name.clone(),
-                },
-            )
+            let renamed = (p.name.clone(), name.clone());
+            (p.id, tool.save(None, Some(renamed)))
         }
         Edit::RemoveParameter { parameter } => {
             let p = get(parameter)?;
-            let literal = parameter_literal(&p.name, params).ok_or(Error::Invalid)?;
-            if !part.may_replace_parameter(&p.name, &literal) {
-                return Err(Error::TooLarge);
-            }
-            (
-                p.id,
-                Tx::DeleteParameter {
-                    name: p.name.clone(),
-                    value: Some(literal),
-                    settled: None,
-                },
-            )
+            // The dialog leaves the uses of a parameter without a value unresolved, a command
+            // breaks no formula.
+            parameter_literal(&p.name, params).ok_or(Error::Invalid)?;
+            let writes = tool.delete(&p.name).map_err(|_| Error::TooLarge)?;
+            (p.id, Ok(writes))
         }
         _ => return Err(Error::Invalid),
     };
-    let writes = part.settled(vec![tx]);
+    let writes = writes.map_err(|_| Error::Invalid)?.into_persistent();
+    // What a command may do is narrower than in the panel: no parameter changes what it measures
+    // and none that has a value loses it.
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
     }
+    // A plain number stored with the unit older steps read it in still is one.
+    let mut typed = next.parameters().clone();
+    let mut result = json!({"object": id});
+    if let Some(given) = given {
+        reported(&given, tool.fitted(&given), &mut result);
+        typed.set(given);
+    }
     let old_values = Values::new(params);
     let new_values = Values::new(next.parameters());
+    let typed_values = Values::new(&typed);
     for p in next.parameters().iter() {
         let old = params.iter().find(|old| old.id == p.id);
         let before = old.and_then(|old| quantity(&old_values, old).ok());
@@ -98,11 +137,13 @@ pub(super) fn edit(
             continue;
         }
         let (unit, value) = quantity(&new_values, p)?;
-        if before.is_some_and(|(old, _)| old != unit)
+        let as_typed = typed.iter().find(|typed| typed.id == p.id);
+        let as_typed = as_typed.and_then(|p| Some(quantity(&typed_values, p).ok()?.0));
+        if before.is_some_and(|(old, _)| old != unit && Some(old) != as_typed)
             || (before != Some((unit, value)) && unit.size_refusal(value).is_some())
         {
             return Err(Error::Invalid);
         }
     }
-    Ok((id, writes))
+    Ok((id, writes, result))
 }

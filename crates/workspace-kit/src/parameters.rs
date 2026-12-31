@@ -6,9 +6,11 @@ use iced::keyboard::{key::Named, Key};
 use modeling_module::expression::{self, AngleUnit, Expression, Parameter, Units};
 use modeling_module::number::Unit;
 use modeling_module::persistent_data::{ParameterReads, TypedNote};
+use modeling_module::tool::parameters::{self, NameRefusal, TypedRow, ValueRefusal};
 use uuid::Uuid;
 
 pub use modeling_module::number_text::value_in;
+pub use modeling_module::tool::parameters::size_refusal;
 
 pub const NAME_FIELD: &str = "parameter-name";
 pub const EXPRESSION_FIELD: &str = "parameter-expression";
@@ -371,28 +373,6 @@ pub fn value_parameter_text(units: Units, unit: Unit, value: f64) -> String {
     text.trim_end().to_string()
 }
 
-/// The parameters of `own` as they are after saving `edit`.
-fn edited(own: &[Parameter], edit: &ParamEdit, units: Units) -> Vec<Parameter> {
-    let name = edit.name.trim();
-    let mut parameters: Vec<Parameter> = own
-        .iter()
-        .filter(|p| Some(&p.name) != edit.original.as_ref())
-        .cloned()
-        .map(|mut p| {
-            if let Some(original) = &edit.original {
-                p.expression.text = expression::replace_name(&p.expression.text, original, name);
-            }
-            p
-        })
-        .collect();
-    parameters.push(Parameter {
-        id: Uuid::nil(),
-        name: name.to_string(),
-        expression: Expression::new(edit.expression.trim(), units),
-    });
-    parameters
-}
-
 /// Why `edit` can't be saved into `own`, which also reads `outer`, `None` when it can. The formulas
 /// read the parameters as `reads` says.
 #[must_use]
@@ -403,65 +383,25 @@ pub fn edit_error(
     reads: &ParameterReads,
     units: Units,
 ) -> Option<EditError> {
-    let error = |field, unfinished, message: String| {
-        Some(EditError {
-            field,
-            message,
-            unfinished,
-        })
+    let row = TypedRow {
+        original: edit.original.as_deref(),
+        name: edit.name.trim(),
+        expression: edit.expression.trim(),
+        units,
     };
-    let name = edit.name.trim();
-    if name.is_empty() {
-        return error(EditField::Name, false, "Enter a name.".into());
+    if let Some(refusal) = parameters::name_refusal(own, row.original, row.name) {
+        return Some(EditError {
+            field: EditField::Name,
+            unfinished: matches!(refusal, NameRefusal::IsUnit(_) | NameRefusal::Taken(_)),
+            message: refusal.to_string(),
+        });
     }
-    if expression::is_unit(name) {
-        let message = format!("\u{201c}{name}\u{201d} is a unit.");
-        return error(EditField::Name, true, message);
-    }
-    if !expression::valid_name(name) {
-        let message = "Use letters, digits and _, not starting with a digit.";
-        return error(EditField::Name, false, message.into());
-    }
-    if edit.original.as_deref() != Some(name) && own.iter().any(|p| p.name == name) {
-        let message = format!("There already is a parameter \u{201c}{name}\u{201d}.");
-        return error(EditField::Name, true, message);
-    }
-    if edit.expression.trim().is_empty() {
-        return error(EditField::Value, true, "Enter a value, like 10 mm.".into());
-    }
-    let mut candidate = edited(own, edit, units);
-    let shown: Vec<Parameter> = outer
-        .iter()
-        .filter(|p| candidate.iter().all(|c| c.name != p.name))
-        .cloned()
-        .collect();
-    candidate.extend(shown);
-    if let Err(e) = expression::parameter_value(name, &candidate) {
-        return error(EditField::Value, false, e.to_string());
-    }
-    let kept = own.iter().any(|p| {
-        Some(&p.name) == edit.original.as_ref() && p.expression.text == edit.expression.trim()
-    });
-    let saved = candidate.iter().find(|p| p.name == name)?;
-    (!kept)
-        .then(|| {
-            let unit = reads.unit_in_place(edit.original.as_deref(), saved, &candidate);
-            size_refusal(saved, &candidate, unit)
-        })
-        .flatten()
-        .and_then(|refusal| error(EditField::Value, false, refusal.into()))
-}
-
-/// Why `parameter`, which reads as a `unit`, takes no value as long as it has in `scope`, `None`
-/// when it does.
-#[must_use]
-pub fn size_refusal(
-    parameter: &Parameter,
-    scope: &[Parameter],
-    unit: Option<Unit>,
-) -> Option<&'static str> {
-    let unit = unit?;
-    unit.size_refusal(parameter.expression.evaluate(unit, scope).ok()?)
+    let refusal = parameters::value_refusal(own, outer, row, reads)?;
+    Some(EditError {
+        field: EditField::Value,
+        unfinished: refusal == ValueRefusal::Missing,
+        message: refusal.to_string(),
+    })
 }
 
 /// Why renaming the row of `edit` does nothing, asking `may_replace` whether the expressions reading it may take the new name.
@@ -474,9 +414,7 @@ pub fn rename_too_long(
     let to = edit.name.trim();
     (from != to && !may_replace(from, to)).then(|| EditError {
         field: EditField::Name,
-        message: format!(
-            "Too many values use \u{201c}{from}\u{201d} for a name this long. Enter a shorter one."
-        ),
+        message: NameRefusal::TooLong(from.to_owned()).to_string(),
         unfinished: false,
     })
 }
@@ -484,7 +422,7 @@ pub fn rename_too_long(
 /// The notice when parameter `name` stays, since putting its value where it is used makes the expressions too long.
 #[must_use]
 pub fn kept_notice(name: &str) -> String {
-    format!("\u{201c}{name}\u{201d} stays, too many values use it to write its value into each.")
+    parameters::Stays(name.to_owned()).to_string()
 }
 
 /// What saving a valid edit of a row of `own` changes.

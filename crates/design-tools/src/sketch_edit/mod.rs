@@ -17,9 +17,10 @@ use modeling_module::{
         sketch_edit::{extend_changes, trim_changes},
         sketch_rectangle::{dimensioned, Anchor, Dimensioned},
         sketch_solve::{defining_driven, solve_sketch, SolvedSketch},
-        ModelingChange, ModelingOperation,
+        ModelingOperation,
     },
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData, Step},
+    tool,
 };
 use module::DataSection;
 use serde_json::{json, Value};
@@ -432,6 +433,7 @@ impl Editor<'_> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm per command")]
     fn writes(&self, part: &PersistentData, edit: &Edit) -> Result<(Uuid, Vec<Tx>, Value), Error> {
         let mut expressions = Vec::new();
         let mut result = json!({});
@@ -516,6 +518,9 @@ impl Editor<'_> {
             } => {
                 let input = Input::Dimension(id(constraint)?);
                 let (value, formula) = formula(part, expression, input.unit(&self.step.operation))?;
+                if self.holds(part, input, &formula) && !self.shown.is_driven(id(constraint)?) {
+                    return Err(problem(super::part_edit::STORED));
+                }
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?
             }
@@ -535,11 +540,20 @@ impl Editor<'_> {
         Ok((target, writes, result))
     }
 
+    /// Whether `input` reads `formula` already.
+    fn holds(&self, part: &PersistentData, input: Input, formula: &Expression) -> bool {
+        let unit = input.unit(&self.step.operation);
+        let stored = self.step.formula(&input);
+        stored.is_some_and(|stored| {
+            tool::expressions::is_shown(stored, formula, unit, part.parameters())
+        })
+    }
+
     fn transactions(
         &self,
         part: &PersistentData,
         changes: Vec<Change>,
-        mut expressions: Vec<(Input, Option<Expression>)>,
+        expressions: Vec<(Input, Option<Expression>)>,
     ) -> Result<Vec<Tx>, Error> {
         // A signed distance or diameter may need a longer expression than the
         // one supplied. It must still be readable and editable in full.
@@ -556,26 +570,7 @@ impl Editor<'_> {
                     "A curve would collapse or lose an endpoint.",
                 ))
             })?;
-        expressions.extend(
-            self.step
-                .halved_by(&changes)
-                .into_iter()
-                .map(|(i, e)| (i, Some(e))),
-        );
-        let step_id = self.step.id;
-        let tx = changes.into_iter().map(|c| Tx::Edit {
-            step_id,
-            change: ModelingChange::Sketch(c),
-        });
-        let formulas = expressions
-            .into_iter()
-            .map(|(input, expression)| Tx::SetExpression {
-                step_id,
-                input,
-                expression,
-                settled: None,
-            });
-        Ok(part.settled(tx.chain(formulas).collect()))
+        Ok(part.settled(tool::sketch::edits(self.step, changes, expressions)))
     }
 }
 

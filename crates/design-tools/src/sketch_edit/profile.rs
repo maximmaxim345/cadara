@@ -270,18 +270,24 @@ impl Editor<'_> {
                 "This coordinate has a formula. Set replace_expression or edit its expression.",
             )));
         }
-        if linked || expression.is_some() {
-            expressions.push((input, expression));
-        }
         // The solver takes the side of every distance from the current point
         // order. Moving this point first can reverse its other dimensions.
         let current = match axis {
             Axis::X => &mut pos.x,
             Axis::Y => &mut pos.y,
         };
-        let mut changes = if mm != 0.
-            && (*current == 0. || current.is_sign_negative() != mm.is_sign_negative())
-        {
+        let crosses =
+            mm != 0. && (*current == 0. || current.is_sign_negative() != mm.is_sign_negative());
+        // A formula holds the distance alone, so the side has to be the same too.
+        if let Some(formula) = expression.as_ref().filter(|_| !crosses) {
+            if self.holds(part, input, formula) {
+                return Err(problem(super::super::part_edit::STORED));
+            }
+        }
+        if linked || expression.is_some() {
+            expressions.push((input, expression));
+        }
+        let mut changes = if crosses {
             *current = mm;
             self.change_side(id, axis, point, pos)?
         } else {

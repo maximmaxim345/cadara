@@ -8,7 +8,8 @@ use crate::draft::DraftBatch;
 use modeling_module::expression::{Expression, ExpressionError, Units};
 pub use modeling_module::number::{Input, Number, Unit};
 use modeling_module::operation::sketch_transform::TransformValue;
-use modeling_module::persistent_data::{ModelingTransaction, Step};
+use modeling_module::persistent_data::Step;
+use modeling_module::tool::expressions::is_shown;
 use modeling_module::tool::sizes::Rounding;
 use modeling_workspace::viewport::ruler::Measure;
 use std::borrow::Cow;
@@ -256,25 +257,10 @@ impl PartWorkspace {
         expression.text_in(Self::units(cx), Some(unit), &Self::scope_parameters(cx))
     }
 
-    /// Whether `typed` is the `stored` formula of a field of `unit` as a field in the units it was typed in shows it.
-    fn is_shown(cx: &ViewCx<'_>, stored: &Expression, typed: &Expression, unit: Unit) -> bool {
-        let text = || stored.text_in(typed.units, Some(unit), &Self::scope_parameters(cx));
-        stored == typed || typed.text == text()
-    }
-
     /// The expression to store for typed text, `None` for a plain number.
     pub(crate) fn typed_expression(cx: &ViewCx<'_>, text: &str) -> Option<Expression> {
         let expression = Expression::new(text.trim(), Self::units(cx));
         (!expression.is_plain()).then_some(expression)
-    }
-
-    fn step_expression(cx: &ViewCx<'_>, step_id: uuid::Uuid, input: Input) -> Option<Expression> {
-        Self::step(cx, step_id).and_then(|step| {
-            step.expressions
-                .into_iter()
-                .find(|(i, _)| *i == input)
-                .map(|(_, e)| e)
-        })
     }
 
     /// Whether `input` of step `step_id` reads `expression`, also as typed in another unit.
@@ -284,13 +270,7 @@ impl PartWorkspace {
         input: Input,
         expression: Option<&Expression>,
     ) -> bool {
-        match (Self::step_expression(cx, step_id, input), expression) {
-            (None, None) => true,
-            (Some(stored), Some(typed)) => Self::step(cx, step_id).is_some_and(|step| {
-                Self::is_shown(cx, &stored, typed, input.unit(&step.operation))
-            }),
-            _ => false,
-        }
+        Self::tool(cx).holds_expression(step_id, input, expression, &Self::outer_parameters(cx))
     }
 
     /// Types `expression` into the draft as its own undo step, or as part of `batch` while it runs.
@@ -323,23 +303,10 @@ impl PartWorkspace {
         input: Input,
         expression: Option<Expression>,
     ) {
-        if Self::holds_formula(&cx.read(), step_id, input, expression.as_ref()) {
-            return;
-        }
-        let to_draft = Self::drafting(&cx.read(), step_id);
-        Self::commit(cx, |data, cb| {
-            crate::draft::record_edit(
-                data,
-                cb,
-                to_draft,
-                ModelingTransaction::SetExpression {
-                    step_id,
-                    input,
-                    expression,
-                    settled: None,
-                },
-            );
-        });
+        let read = cx.read();
+        let outer = Self::outer_parameters(&read);
+        let writes = Self::tool(&read).set_expression(step_id, input, expression, &outer);
+        Self::commit_writes(cx, writes);
     }
 
     pub(crate) fn units_menu_items(cx: &ViewCx<'_>) -> Vec<icara::MenuItem<Message>> {
@@ -354,7 +321,7 @@ impl PartWorkspace {
         let host = assembly_module::host_of(&view, cx.data)
             .and_then(|(host, _)| view.open_data_by_id::<assembly_module::AssemblyModule>(host));
         let Some(host) = host else {
-            Self::commit_tx(cx, ModelingTransaction::SetUnits(units));
+            Self::commit_writes(cx, modeling_module::tool::units::switch(units));
             return;
         };
         Self::commit(cx, |_, cb| {
@@ -376,7 +343,6 @@ impl PartWorkspace {
         };
         // A field still showing what is stored keeps following it.
         if let Some(draft) = Self::draft(&cx.read()).map(|d| d.item.clone()) {
-            let read = cx.read();
             self.numbers.retain(|number, text| {
                 let input = Input::Number(*number);
                 let stored = draft.expressions.iter().find(|(i, _)| *i == input);
@@ -385,7 +351,7 @@ impl PartWorkspace {
                 let shown = |value| workspace_kit::ui::numbers::value_text(before, unit, value);
                 !stored.map_or_else(
                     || (number.get(&draft.operation)).is_some_and(|v| shown(v) == typed.text),
-                    |(_, e)| Self::is_shown(&read, e, &typed, unit),
+                    |(_, e)| is_shown(e, &typed, unit, &scope),
                 )
             });
         }
@@ -702,7 +668,9 @@ impl PartWorkspace {
             .find(|(input, _)| *input == Input::Number(number))
             .map(|(_, e)| e);
         let same = match (&expression, stored) {
-            (Some(typed), Some(stored)) => Self::is_shown(cx, stored, typed, number.unit()),
+            (Some(typed), Some(stored)) => {
+                is_shown(stored, typed, number.unit(), &Self::scope_parameters(cx))
+            }
             (None, None) => true,
             _ => false,
         };

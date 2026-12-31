@@ -646,6 +646,29 @@ fn accept_of_a_to_next_saved_without_its_side_stores_it_in_one_undo_step() {
 }
 
 #[test]
+fn turning_an_extrude_around_turns_the_formula_of_its_depth_in_the_same_undo_step() {
+    let mut part = Part::new();
+    part.open_extrude();
+    let input = Input::Number(Number::Depth);
+    let mut writes = Writes::new();
+    writes.persistent(ModelingTransaction::SetParameter(Parameter {
+        id: Uuid::from_u128(10),
+        ..Parameter::new("gap", "10 mm")
+    }));
+    part.apply(writes);
+    let typed = Expression::new("gap", Units::default());
+    part.act(|tool, _| tool.set_expression(EXTRUDE, input, Some(typed.clone()), &[]));
+    let undo_steps = part.draft().unwrap().history.len();
+    let before = depth(&part.extrude());
+
+    part.act(|tool, _| tool.turned());
+    assert_eq!(depth(&part.extrude()), -before);
+    let draft = part.draft().unwrap();
+    assert_eq!(draft.item.expressions, [(input, typed.negated())]);
+    assert_eq!(draft.history.len(), undo_steps);
+}
+
+#[test]
 fn flip_shows_the_way_a_depth_read_from_a_parameter_runs() {
     let mut part = Part::new();
     let set_gap = |part: &mut Part, value: &str| {

@@ -2,6 +2,7 @@
 
 use icara::Gap;
 use modeling_module::persistent_data::{Folder, Step};
+use modeling_module::tool::folders::RowMove;
 use std::ops::Range;
 use uuid::Uuid;
 
@@ -25,17 +26,6 @@ pub struct ShownFolder {
     pub open: bool,
     /// Shows its steps whatever the user chose.
     pub held: bool,
-}
-
-/// A row dragged to another place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RowMove {
-    /// The step or folder of the row.
-    pub row: Uuid,
-    /// The gap it drops into, counted in steps.
-    pub to: usize,
-    /// The folder that gap lies in.
-    pub folder: Option<Uuid>,
 }
 
 /// The rows the tree shows, from the top.

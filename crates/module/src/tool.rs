@@ -45,6 +45,16 @@ impl<P, S> Writes<P, S> {
         self.0.is_empty()
     }
 
+    /// The changes to the shared data, leaving out those to the session.
+    #[must_use]
+    pub fn into_persistent(self) -> Vec<P> {
+        let persistent = |write| match write {
+            Write::Persistent(change) => Some(change),
+            Write::Session(_) => None,
+        };
+        self.0.into_iter().filter_map(persistent).collect()
+    }
+
     pub fn iter(&self) -> std::slice::Iter<'_, Write<P, S>> {
         self.0.iter()
     }

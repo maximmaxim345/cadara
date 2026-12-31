@@ -13,6 +13,7 @@ use modeling_module::operation::text_path::TextPath;
 use modeling_module::operation::{ModelingOperation, Operation};
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::{SessionChange, SketchTool, TextDraft};
+use modeling_module::tool::expressions;
 use modeling_workspace::viewport::sketch_mode::SketchPick;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use uuid::Uuid;
@@ -435,16 +436,16 @@ impl PartWorkspace {
         let formula = Self::height_formula(&cx.read(), step, &edit);
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         let written = !changes.is_empty() || formula.is_some();
-        if changes.is_empty() {
-            if formula.is_some() {
-                Self::commit_session(cx, SessionChange::CheckpointDraft);
-            }
+        // The formula joins the text's undo step, so its preview reads it and a revert drops it.
+        let write = if changes.is_empty() {
+            expressions::undo_step
         } else {
             Self::edit_sketch(cx, step, changes);
-        }
-        // The formula joins the text's undo step, so its preview reads it and a revert drops it.
+            expressions::edits
+        };
         if let Some(formula) = formula {
-            Self::commit_session(cx, SessionChange::EditDraft(formula));
+            let writes = write(Self::persistent(&cx.read()), true, vec![formula]);
+            Self::commit_writes(cx, writes);
         }
         edit.preview_from = written.then_some(history);
         Self::commit_session(cx, SessionChange::SetSketchText(Some(edit)));
@@ -456,21 +457,8 @@ impl PartWorkspace {
         step: Uuid,
         edit: &TextDraft,
     ) -> Option<ModelingTransaction> {
-        let draft = Self::draft(cx).filter(|d| d.item.id == step)?;
-        let input = Input::TextHeight(edit.id);
         let expression = Self::typed_expression(cx, edit.height_text.as_ref()?);
-        let held = draft
-            .item
-            .expressions
-            .iter()
-            .find(|(i, _)| *i == input)
-            .map(|(_, e)| e);
-        (held != expression.as_ref()).then_some(ModelingTransaction::SetExpression {
-            step_id: step,
-            input,
-            expression,
-            settled: None,
-        })
+        Self::tool(cx).expression_edit(step, Input::TextHeight(edit.id), expression)
     }
 
     pub(crate) fn cancel_text(&mut self, cx: &mut Cx<'_>) {

@@ -11,7 +11,8 @@ use iced::time::{Duration, Instant};
 use model_io::flat::unfold::Unfolded;
 use modeling_module::body::{BodyId, PartId};
 use modeling_module::flat_pattern::{BendAllowance, FlatPattern, KFactor};
-use modeling_module::persistent_data::{BuiltModel, ModelingTransaction};
+use modeling_module::persistent_data::BuiltModel;
+use modeling_module::tool::bodies;
 use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_workspace::viewport::shared::Shared;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
@@ -392,19 +393,8 @@ impl PartWorkspace {
             return false;
         };
         let model = Self::model_in_view(&cx.read());
-        let saved = Self::persistent(&cx.read())
-            .flat_pattern_in(&model, &body)
-            .map(|(id, pattern)| (id.clone(), pattern.clone()));
-        let unchanged = saved.as_ref().map_or_else(
-            || pattern == FlatPattern::default(),
-            |(_, saved)| *saved == pattern,
-        );
-        if !unchanged {
-            // Under the id the body had when it was saved first, so it never has two.
-            let body = saved.map_or(body, |(id, _)| id);
-            let pattern = (pattern != FlatPattern::default()).then(|| Box::new(pattern));
-            Self::commit_tx(cx, ModelingTransaction::SetFlatPattern { body, pattern });
-        }
+        let writes = bodies::lay_flat(Self::persistent(&cx.read()), &model, &body, &pattern);
+        Self::commit_writes(cx, writes);
         true
     }
 

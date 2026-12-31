@@ -7,26 +7,18 @@ use crate::design_panel::{
 use crate::row_selection::RowSelection;
 #[cfg(debug_driver)]
 use crate::tree_rows::TreeRow;
-use crate::tree_rows::{RowMove, ShownFolder, TreeRows};
+use crate::tree_rows::{ShownFolder, TreeRows};
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use icara::{menu_item, DropLine, RailMark, RowState};
-use modeling_module::persistent_data::{ModelingTransaction, PersistentData, Reorder, Step};
+use modeling_module::persistent_data::{PersistentData, Step};
 use modeling_module::persistent_user_data::UserChange;
-use modeling_module::session_data::{Rollback, SessionChange, StepDraft};
+use modeling_module::session_data::StepDraft;
+use modeling_module::tool::folders::{self, row_places, RowMove};
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use std::borrow::Cow;
-use std::ops::Range;
 use uuid::Uuid;
 use workspace::Read;
-
-/// What grouping the selected steps does.
-enum Grouping {
-    /// Puts the steps at these places into a new folder.
-    New(Range<usize>),
-    /// Adds the steps around a folder, up to these places, to it.
-    Join(Uuid, Range<usize>),
-}
 
 /// The first error among `steps`, else the first warning, each naming its step, `None` for an
 /// open folder, whose steps show their own.
@@ -107,12 +99,6 @@ impl PartWorkspace {
         data.folder(id).map_or_default(|f| f.steps.clone())
     }
 
-    /// The places of the steps the row of the step or folder `id` stands for.
-    fn row_places(data: &PersistentData, id: Uuid) -> Option<Range<usize>> {
-        let step = data.steps().iter().position(|s| s.id == id);
-        step.map(|at| at..at + 1).or_else(|| data.folder_places(id))
-    }
-
     /// The folder whose row is selected alone.
     pub(crate) fn selected_folder(&self, cx: &ViewCx<'_>) -> Option<Uuid> {
         let data = Self::persistent(cx);
@@ -125,7 +111,7 @@ impl PartWorkspace {
     pub(crate) fn select_rows_to(&mut self, cx: &ViewCx<'_>, id: Uuid) {
         let data = Self::persistent(cx);
         self.rows
-            .extend(data.steps(), |row| Self::row_places(data, row), id);
+            .extend(data.steps(), |row| row_places(data, row), id);
     }
 
     /// Takes the steps of collapsed folders out of the selection unless all of a folder are
@@ -152,7 +138,7 @@ impl PartWorkspace {
         let lead = self
             .rows
             .lead()
-            .and_then(|id| Some((id, Self::row_places(data, id)?)));
+            .and_then(|id| Some((id, row_places(data, id)?)));
         let at = lead.as_ref().and_then(|(id, places)| {
             let row = rows.iter().position(|row| tree.id(*row) == *id);
             row.or_else(|| tree.showing(places.start))
@@ -180,29 +166,9 @@ impl PartWorkspace {
         }
     }
 
-    fn grouping(&self, cx: &ViewCx<'_>) -> Option<Grouping> {
-        let data = Self::persistent(cx);
-        let selected = self.rows.ids(data.steps());
-        let place = |id: &Uuid| data.steps().iter().position(|s| s.id == *id);
-        let places = place(selected.first()?)?..place(selected.last()?)? + 1;
-        if data.folder_around(places.start, places.end).is_some() {
-            return None;
-        }
-        let whole: Vec<(Uuid, Range<usize>)> = data
-            .folders()
-            .iter()
-            .filter_map(|f| Some((f.id, data.folder_places(f.id)?)))
-            .filter(|(_, held)| places.start <= held.start && held.end <= places.end)
-            .collect();
-        match &whole[..] {
-            [(_, held)] if *held == places => None,
-            [(folder, _)] => Some(Grouping::Join(*folder, places)),
-            _ => Some(Grouping::New(places)),
-        }
-    }
-
     pub(crate) fn can_group(&self, cx: &ViewCx<'_>) -> bool {
-        self.grouping(cx).is_some()
+        let data = Self::persistent(cx);
+        folders::can_group(data, &self.rows.ids(data.steps()))
     }
 
     /// Puts the selected steps and those between them into a new folder and opens its name for
@@ -210,70 +176,26 @@ impl PartWorkspace {
     pub(crate) fn group_selected(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.menu = None;
         let read = cx.read();
-        let Some(grouping) = self.grouping(&read) else {
+        let data = Self::persistent(&read);
+        let selected = self.rows.ids(data.steps());
+        let Some(grouped) = folders::group(data, &selected, Uuid::new_v4(), None) else {
             return iced::Task::none();
         };
-        let data = Self::persistent(&read);
-        let steps: Vec<Uuid> = data.steps().iter().map(|s| s.id).collect();
-        let (folder, changes) = match grouping {
-            Grouping::New(places) => {
-                let id = Uuid::new_v4();
-                let group = ModelingTransaction::Group {
-                    id,
-                    name: Self::next_folder_name(data),
-                    steps: steps[places].to_vec(),
-                };
-                (id, vec![group])
-            }
-            Grouping::Join(folder, places) => {
-                let held = data
-                    .folder_places(folder)
-                    .expect("the selection holds steps of the folder");
-                // The nearest first, so each lands beside a step of the folder.
-                let joining = (places.start..held.start).rev().chain(held.end..places.end);
-                let join = |at: usize| {
-                    ModelingTransaction::Reorder(Reorder {
-                        id: steps[at],
-                        before: steps.get(at + 1).copied(),
-                        folder: Some(folder),
-                    })
-                };
-                (folder, joining.map(join).collect())
-            }
-        };
-        let new = matches!(changes[..], [ModelingTransaction::Group { .. }]);
-        Self::commit(cx, |data, cb| {
-            for change in changes {
-                data.apply_persistent(change, cb);
-            }
-        });
+        let folder = grouped.folder;
+        Self::commit_writes(cx, grouped.writes);
         self.rows = RowSelection::row(folder, &Self::row_steps(&cx.read(), folder));
         self.select_row_sketch(&cx.read());
-        if new {
+        if grouped.new {
             return self.start_rename(&cx.read(), RenameTarget::Folder(folder));
         }
         iced::Task::none()
     }
 
-    /// "Folder N" with the lowest number no folder shown has.
-    fn next_folder_name(data: &PersistentData) -> String {
-        (1..=data.folders().len() + 1)
-            .map(|n| format!("Folder {n}"))
-            .find(|name| {
-                let mut shown = data.folders().iter().filter(|f| !f.steps.is_empty());
-                !shown.any(|f| f.name == *name)
-            })
-            .expect("one more number than there are folders")
-    }
-
     /// Removes the folder `id`, whose steps stay where they are and selected.
     pub(crate) fn ungroup(&mut self, cx: &mut Cx<'_>, id: Uuid) {
         self.menu = None;
-        let name = Self::persistent(&cx.read())
-            .folder(id)
-            .map(|f| f.name.clone());
-        if let Some(name) = name {
-            Self::commit_tx(cx, ModelingTransaction::Ungroup { id, name });
+        if let Ok(writes) = folders::ungroup(Self::persistent(&cx.read()), id) {
+            Self::commit_writes(cx, writes);
         }
     }
 
@@ -290,26 +212,11 @@ impl PartWorkspace {
         cx.commit_user_state(cb);
     }
 
-    /// Why `moved` can't go where it drops.
-    pub(crate) fn move_refusal(data: &PersistentData, moved: RowMove) -> Option<String> {
-        let places = Self::row_places(data, moved.row)?;
-        let whole_folder = data.folder(moved.row).is_some();
-        if whole_folder && moved.folder.is_some_and(|f| f != moved.row) {
-            return Some("A folder can't go inside another folder.".into());
-        }
-        let (later, earlier) = data.order_blocker(places, moved.to)?;
-        let steps = data.steps();
-        Some(format!(
-            "{} uses {}, so it must stay after it.",
-            steps[later].name, steps[earlier].name
-        ))
-    }
-
     /// The insertion line of a row dragged to `moved`.
     pub(crate) fn drop_line(data: &PersistentData, moved: Option<RowMove>) -> DropLine {
         let inside = moved.is_some_and(|m| m.folder.is_some_and(|f| f != m.row));
         DropLine {
-            allowed: moved.is_none_or(|m| Self::move_refusal(data, m).is_none()),
+            allowed: moved.is_none_or(|m| folders::move_refusal(data, m).is_none()),
             indent: if inside {
                 icara::tree_row::FOLDER_INDENT
             } else {
@@ -321,45 +228,11 @@ impl PartWorkspace {
     /// Moves a step, or all steps of a folder, to where its row dropped.
     pub(crate) fn move_row(cx: &mut Cx<'_>, moved: RowMove) {
         let read = cx.read();
-        let data = Self::persistent(&read);
-        let Some(places) = Self::row_places(data, moved.row) else {
-            return;
-        };
-        let steps = data.steps();
-        let stays = (places.start..=places.end).contains(&moved.to);
-        let folder = data.folder(moved.row);
-        let same_folder =
-            folder.is_some() || data.folder_of(moved.row).map(|f| f.id) == moved.folder;
-        if stays && same_folder {
-            return;
+        // A refused move says why before it gets here.
+        if let Ok(writes) = folders::move_row(Self::persistent(&read), Self::session(&read), moved)
+        {
+            Self::commit_writes(cx, writes);
         }
-        // A step that only changes its folder goes before the one after it.
-        let to = if stays { places.end } else { moved.to };
-        let before = steps.get(to).map(|s| s.id);
-        let step = ModelingTransaction::Reorder(Reorder {
-            id: moved.row,
-            before,
-            folder: moved.folder,
-        });
-        let change = folder.map_or(step, |folder| ModelingTransaction::MoveFolder {
-            id: folder.id,
-            before,
-            steps: folder.steps.clone(),
-        });
-        // The cursor stays in its gap when the step it follows moves away.
-        let followed = Rollback::After(steps[places.end - 1].id);
-        let rollback = (!stays && Self::session(&read).rollback == followed).then(|| {
-            places
-                .start
-                .checked_sub(1)
-                .map_or(Rollback::Start, |i| Rollback::After(steps[i].id))
-        });
-        Self::commit(cx, |data, cb| {
-            data.apply_persistent(change, cb);
-            if let Some(rollback) = rollback {
-                data.apply_session(SessionChange::SetRollback(rollback), cb);
-            }
-        });
     }
 
     /// The items the menu of a folder starts with.

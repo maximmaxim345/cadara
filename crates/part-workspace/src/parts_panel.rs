@@ -46,23 +46,7 @@ impl PartWorkspace {
     pub(crate) fn part_title(cx: &ViewCx<'_>, part: &PartId) -> String {
         let PartId::Body(id) = part;
         let model = Self::shown_model(cx);
-        let persistent = Self::persistent(cx);
-        let name = model.as_ref().map_or_else(
-            || persistent.body_name(id),
-            |model| persistent.body_name_in(model, id),
-        );
-        if let Some(name) = name {
-            return name.to_string();
-        }
-        model
-            .and_then(|model| {
-                model
-                    .bodies
-                    .iter()
-                    .find(|b| b.id == *id)
-                    .map(modeling_module::body::Body::default_name)
-            })
-            .unwrap_or_default()
+        modeling_module::tool::bodies::title(Self::persistent(cx), model.as_deref(), id)
     }
 
     /// The entries of this session's hidden parts that hide `part`, also under ids a reorder changed.
