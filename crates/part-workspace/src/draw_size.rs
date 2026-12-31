@@ -230,19 +230,20 @@ impl PartWorkspace {
         if count == 0 {
             return None;
         }
+        // Tab took the focus from the field, which a size that stays typed into gets back.
+        let stays = |typing: bool| typing.then(focus_field).unwrap_or_else(iced::Task::none);
         if direction == Direction::Forward && self.complete_draw_size(cx) {
-            return Some(iced::Task::none());
+            return Some(stays(true));
         }
         self.draw_size.target = match direction {
             Direction::Forward => (self.draw_size.target + 1) % count,
-            Direction::Back if self.draw_size.target == 0 => return Some(iced::Task::none()),
+            Direction::Back if self.draw_size.target == 0 => {
+                return Some(stays(self.draw_size.text.is_some()));
+            }
             Direction::Back => self.draw_size.target - 1,
         };
-        Some(if self.draw_size.text.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+        self.draw_size.text = None;
+        Some(iced::Task::none())
     }
 
     /// Completes the parameter name begun at the end of a size that reads as no value yet.
@@ -474,6 +475,7 @@ impl PartWorkspace {
         )
         .on_outside(Message::DrawSize(DrawSizeMessage::Keep))
         .keyboard_on_box()
+        .tab_leaves()
     }
 
     /// The text of the pill showing `size`.

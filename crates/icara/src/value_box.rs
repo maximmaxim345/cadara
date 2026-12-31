@@ -47,6 +47,7 @@ struct Typing<'a, Message> {
     on_outside: Message,
     on_escape: Message,
     keyboard_on_box: bool,
+    tab_leaves: bool,
     around: Option<Around<'a, Message>>,
 }
 
@@ -109,6 +110,7 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
                 on_outside: on_submit,
                 on_escape,
                 keyboard_on_box: false,
+                tab_leaves: false,
                 around: None,
             })),
         }
@@ -138,6 +140,16 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
     pub fn on_outside(mut self, message: Message) -> Self {
         if let State::Typing(typing) = &mut self.state {
             typing.on_outside = message;
+        }
+        self
+    }
+
+    /// Has Tab leave the field at once, so what is typed right after it goes to the app and not to
+    /// this number. No effect on a reading box.
+    #[must_use]
+    pub const fn tab_leaves(mut self) -> Self {
+        if let State::Typing(typing) = &mut self.state {
+            typing.tab_leaves = true;
         }
         self
     }
@@ -216,6 +228,7 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                     on_outside,
                     on_escape,
                     keyboard_on_box,
+                    tab_leaves,
                     around,
                 } = *typing;
                 let field = crate::select_on_focus(field, None, None, None);
@@ -244,6 +257,11 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                 let editor = editor(before, field, after, width, height);
                 let editor = if keyboard_on_box {
                     crate::system_keyboard(editor, &typed)
+                } else {
+                    editor
+                };
+                let editor = if tab_leaves {
+                    crate::inline_text::leave_on_tab(editor)
                 } else {
                     editor
                 };

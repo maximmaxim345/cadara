@@ -1308,7 +1308,8 @@ show no size yet, and the line shows no angle yet.
 - Typing (`crates/part-workspace/src/draw_size.rs`): a digit, `.` or `-` that no field takes
   types into the first value (length, width, diameter), which is outlined in
   `ACCENT` while it takes typing. Tab keeps what was typed and moves typing to the next value
-  (height, then back to width), Shift+Tab to the one before, staying on the
+  (height, then back to width), also for a digit typed right with it,
+  Shift+Tab to the one before, staying on the
   first. A click or tap on a pill types into it,
   with the on-screen keyboard on touch (`icara::system_keyboard`). The
   field keeps its text, its caret and that keyboard when the joined pill
