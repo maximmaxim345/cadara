@@ -302,6 +302,53 @@ fn a_press_held_on_an_arrow_of_a_placed_part_drags_it_and_opens_no_pick_list() {
     assert!(x > 5.0 && (y - 50.0).abs() < 1e-6, "{x} {y}");
 }
 
+#[test]
+fn a_second_finger_takes_back_only_the_current_move_drag() {
+    use iced::touch::{Event, Finger};
+
+    for open in [false, true] {
+        let mut table = table();
+        table.msg("part:2");
+        if open {
+            table.msg("move");
+            table.msg("value:x=10");
+        }
+        let handle = |table: &WorkspaceHarness| table.view_state().inbox.manipulator.unwrap();
+        let start = handle(&table);
+        let middle = table.on_screen([start.placement.translation[0], 50.0, 2.5]);
+        let arrow = middle + iced::Vector::new(30.0, 0.0);
+        table.touch(Event::FingerPressed {
+            id: Finger(1),
+            position: arrow,
+        });
+        let dragged = arrow + iced::Vector::new(80.0, 0.0);
+        table.touch(Event::FingerMoved {
+            id: Finger(1),
+            position: dragged,
+        });
+        assert!(table.has_dialog());
+        assert_ne!(handle(&table).placement, start.placement);
+        let beside = dragged + iced::Vector::new(0.0, 100.0);
+        table.touch(Event::FingerPressed {
+            id: Finger(2),
+            position: beside,
+        });
+        assert_eq!(table.has_dialog(), open);
+        assert_eq!(handle(&table), start);
+
+        let height = table.view_state().view.camera.view_height();
+        table.touch(Event::FingerMoved {
+            id: Finger(1),
+            position: dragged - iced::Vector::new(0.0, 30.0),
+        });
+        table.touch(Event::FingerMoved {
+            id: Finger(2),
+            position: beside + iced::Vector::new(0.0, 30.0),
+        });
+        assert!(table.view_state().view.camera.view_height() < height);
+    }
+}
+
 /// How many solids Export writes, `None` where it refuses.
 fn exported(harness: &mut WorkspaceHarness) -> Option<usize> {
     let file = std::env::temp_dir().join(format!("cadara-inside-{}.step", Uuid::new_v4()));

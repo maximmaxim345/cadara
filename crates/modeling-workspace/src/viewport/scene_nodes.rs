@@ -1073,10 +1073,10 @@ pub fn run(
                 if let Some(camera) = state.view.gesture_start.take() {
                     state.view.camera = camera;
                 }
-                drop_drag(&mut state);
+                drop_drag(&mut state, part.is_none());
                 state.tools.tool_state = ToolState::default();
             }
-            GestureKind::DragCancel => drop_drag(&mut state),
+            GestureKind::DragCancel => drop_drag(&mut state, part.is_none()),
             GestureKind::TwoFingerTap => state.outbox.replace(ViewRequest::Undo),
         }
         if touch
@@ -1368,7 +1368,7 @@ fn empty_at(
 
 /// Drops the drag in progress without committing it: the first click of a drawn shape, the
 /// moves of a point or curve drag, a grabbed handle or dimension.
-fn drop_drag(state: &mut ModelingViewportState) {
+fn drop_drag(state: &mut ModelingViewportState, assembly: bool) {
     if std::mem::take(&mut state.tools.tool_drag) {
         state.tools.tool_state = ToolState::default();
     }
@@ -1378,7 +1378,9 @@ fn drop_drag(state: &mut ModelingViewportState) {
     }
     state.view.dragging = false;
     state.view.press_position = None;
-    state.tools.manipulator_drag = None;
+    if let Some(drag) = state.tools.manipulator_drag.take().filter(|_| assembly) {
+        drag.drop_instance_move(state);
+    }
     if state.tools.value_drag.take().is_some() {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }

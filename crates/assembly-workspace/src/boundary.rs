@@ -1004,13 +1004,14 @@ impl AssemblyWorkspace {
     /// Moves the drafted instance where the manipulator was dragged, one draft undo step per drag.
     /// Without a draft, the first travel of the selected part's manipulator opens its Move draft.
     fn apply_manipulator_moves(&mut self, cx: &mut Cx<'_>) {
-        let Some(moved) = cx
+        let Some(request) = cx
             .viewport
             .state
             .with_plugin_state_mut(|s: &mut ModelingViewportState| {
                 s.outbox
                     .take(|request| match request {
-                        ViewRequest::ManipulatorMoved(moved) => Some(*moved),
+                        ViewRequest::ManipulatorMoved(moved) => Some(Ok(*moved)),
+                        ViewRequest::ManipulatorDropped(id, start) => Some(Err((*id, *start))),
                         _ => None,
                     })
                     .pop()
@@ -1018,6 +1019,15 @@ impl AssemblyWorkspace {
             .flatten()
         else {
             return;
+        };
+        let moved = match request {
+            Ok(moved) => moved,
+            Err((id, start)) => {
+                if Self::draft_instance(&cx.read()).is_some_and(|instance| instance.id == id) {
+                    self.restore_manipulator_drag(cx, start);
+                }
+                return;
+            }
         };
         if Self::draft(&cx.read()).is_none() {
             self.open_move_from_handle(cx, moved);
@@ -1066,6 +1076,11 @@ impl AssemblyWorkspace {
         else {
             return false;
         };
+        self.restore_manipulator_drag(cx, start);
+        true
+    }
+
+    fn restore_manipulator_drag(&mut self, cx: &mut Cx<'_>, start: Placement) {
         if let Some(id) = self.handle_draft.take() {
             self.cancel_draft(cx);
             Self::select_instance(&cx.read(), Some(id));
@@ -1073,7 +1088,6 @@ impl AssemblyWorkspace {
             let restored = Self::tool(&cx.read()).drag_taken_back(start);
             self.edit_draft(cx, Some(Batch::Drag), restored);
         }
-        true
     }
 
     /// Ends the drag that opened a Move draft: back at the stored placement it drops the draft and keeps the selection.
