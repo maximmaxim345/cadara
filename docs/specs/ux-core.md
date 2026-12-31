@@ -1528,7 +1528,8 @@ macOS, on Windows and in the browser it finds nothing yet.
   control that takes no press, never for something to read, like why it takes
   none.
 - White text lies on `ACCENT_FILL`, blue text is `ACCENT_INK`. `ACCENT` itself
-  is for outlines and marks.
+  is for outlines and marks. A button without an outline that stands among
+  text (`icara::link_button`) is lettered in `ACCENT_INK`, so it reads as one.
 - The glyph of an automatic constraint is paler, `AUTOMATIC_INK` at 1.9:1 on the
   canvas and 2.6:1 on a panel. No grey has 3:1 there and stands apart from the
   ink of a kept one as well as it does, and the tip of the glyph says the same.
