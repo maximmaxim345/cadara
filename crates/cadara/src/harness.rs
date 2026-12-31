@@ -2547,14 +2547,25 @@ impl ShellHarness {
     /// # Panics
     /// Panics when no tab is on screen.
     pub fn view_event(&mut self, event: &iced::Event, cursor: iced::Point) {
+        self.view_event_at(event, cursor, iced::time::Instant::now());
+    }
+
+    /// Hands the view `event` like [`Self::view_event`], as happened at `now`, so a gesture keeps
+    /// its pace however long a debug build works on each event.
+    ///
+    /// # Panics
+    /// Panics when no tab is on screen.
+    pub fn view_event_at(
+        &mut self,
+        event: &iced::Event,
+        cursor: iced::Point,
+        now: iced::time::Instant,
+    ) {
         let bounds = iced::Rectangle::with_size(self.app.window);
         let tab = self.app.tab().expect("a tab is on screen");
-        let changed = tab.viewport.update_at(
-            event,
-            bounds,
-            iced::mouse::Cursor::Available(cursor),
-            iced::time::Instant::now(),
-        );
+        let changed =
+            tab.viewport
+                .update_at(event, bounds, iced::mouse::Cursor::Available(cursor), now);
         if changed {
             self.run(crate::Message::ViewportChanged);
         }
