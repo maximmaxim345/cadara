@@ -397,6 +397,16 @@ impl Host {
             .collect()
     }
 
+    /// Whether the service at `via` confirmed every room this host waits in, so guests find it.
+    #[must_use]
+    pub fn is_found_at(&self, via: Via) -> bool {
+        let waiting = self.services.get(&via);
+        waiting.is_some_and(|waiting| {
+            let rooms = self.rooms(via);
+            rooms.iter().all(|room| waiting.opened.contains(room))
+        })
+    }
+
     /// Opens the rooms every connected service does not have, and closes those no longer needed.
     fn sync_rooms(&mut self) -> Vec<HostStep> {
         let mut rooms: HashMap<_, _> = self.services.keys().map(|v| (*v, self.rooms(*v))).collect();

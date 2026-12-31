@@ -157,7 +157,7 @@ fn a_service_that_is_not_there_is_told_and_tried_again() {
         )
         .then_some(())
     });
-    let (_, event) = table.arrives(|table| table.visit(&service, way.clone(), "Alex"));
+    let (_, event) = table.arrives(|table| table.visit(&service, way, "Alex"));
     assert!(matches!(event, GuestEvent::Waiting { .. }), "{event:?}");
 }
 
@@ -616,7 +616,7 @@ fn neither_device_gathers_relay_candidates_until_the_host_approves() {
             table.network.clone(),
             Some(service.address()),
             None,
-            Some(guest_relay.clone()),
+            Some(guest_relay),
             Way::Code(table.code()),
             person("Alex"),
         )

@@ -6,7 +6,7 @@ use connection::{
 };
 use joining::{Caller, Code, Host, HostState, Refusal, Via, Way};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 use sync::{Channel, Transport};
 use uuid::Uuid;
 
@@ -98,24 +98,26 @@ impl Table {
         })
     }
 
-    /// The guest `visit` makes and the first it says. The service greets the host before it hears of
-    /// its rooms, so a guest who asks in between is told that there is none and asks again.
-    pub fn arrives(&mut self, visit: impl Fn(&Self) -> Visiting) -> (Visiting, GuestEvent) {
-        for _ in 0..20 {
-            let mut guest = visit(self);
-            let event = self.guest_says(&mut guest);
-            if event != GuestEvent::Ended(NotJoined::Refused(Refusal::Absent)) {
-                return (guest, event);
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        panic!("the service never heard of the room");
+    /// Pumps the host until the service confirmed its rooms, which comes after its greeting.
+    pub fn until_found(&mut self) {
+        self.bell.wait("the rooms of the host", || {
+            self.said.extend(self.host.pump(now()));
+            self.host.host().is_found_at(NET).then_some(())
+        });
+    }
+
+    /// The guest `visit` makes once the host can be found, and the first it says.
+    pub fn arrives(&mut self, visit: impl FnOnce(&Self) -> Visiting) -> (Visiting, GuestEvent) {
+        self.until_found();
+        let mut guest = visit(self);
+        let event = self.guest_says(&mut guest);
+        (guest, event)
     }
 
     /// Brings a guest up to its request.
     pub fn ask(&mut self, service: &Here, who: &str) -> (Visiting, Caller) {
         let way = Way::Code(self.code());
-        let (guest, event) = self.arrives(|table| table.visit(service, way.clone(), who));
+        let (guest, event) = self.arrives(|table| table.visit(service, way, who));
         let GuestEvent::Waiting { code, host } = event else {
             panic!("no request, but {event:?}");
         };
