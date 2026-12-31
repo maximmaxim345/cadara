@@ -21,12 +21,9 @@ pub const SMUGGLED: &[&str] = &[
 /// The Part a command on the library names, when `op` is one.
 pub fn named_by(view: &ProjectView, op: &Operation) -> Option<DataId> {
     match op {
-        Operation::PartEdit {
-            document,
-            inline_part,
-            edit,
-            ..
-        } if edit.writes_library() => design_tools::edited(view, *document, *inline_part),
+        Operation::PartEdit { document, edit, .. } if edit.writes_library() => {
+            design_tools::edited(view, *document, op.place().1)
+        }
         _ => None,
     }
 }

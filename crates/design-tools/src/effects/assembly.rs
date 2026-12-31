@@ -322,7 +322,7 @@ pub(super) fn effects(
             Some(vec![placed.once()])
         }
         Edit::PlaceInline { inline_part, .. } => {
-            let source = inline(view, assembly, data, *inline_part)?;
+            let source = inline(view, assembly, data, id(inline_part)?)?;
             let placed = Allowed::create(Item::Instance, new).value(Value::Source(source));
             Some(vec![placed.once()])
         }
@@ -330,7 +330,7 @@ pub(super) fn effects(
             inline_part,
             name: new,
         } => {
-            let part = Target::Id(inline(view, assembly, data, *inline_part)?.uuid());
+            let part = Target::Id(inline(view, assembly, data, id(inline_part)?)?.uuid());
             Some(vec![Allowed::edit(Item::InlinePart, Field::Name, part)
                 .value(name(new))
                 .once()])

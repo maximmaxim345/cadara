@@ -105,7 +105,15 @@ fn only_commands_on_a_part_name_one_modeled_in_an_assembly() {
         check_operation(&command, true);
         command["inline_part"] = json!(Uuid::new_v4());
         check_operation(&command, takes);
-        for wrong in [json!(null), json!(Uuid::nil()), json!("Leg"), json!([id])] {
+        command["inline_part"] = json!({"ref":"leg"});
+        check_operation(&command, takes);
+        for wrong in [
+            json!(null),
+            json!(Uuid::nil()),
+            json!("Leg"),
+            json!([id]),
+            json!({"ref":"no name"}),
+        ] {
             command["inline_part"] = wrong;
             check_operation(&command, false);
         }

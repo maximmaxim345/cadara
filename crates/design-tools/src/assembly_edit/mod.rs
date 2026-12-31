@@ -736,7 +736,7 @@ impl Dialog<'_> {
                 translation_mm,
                 rotation_deg,
             } => {
-                let source = self.inline_part(view, data, *inline_part)?;
+                let source = self.inline_part(view, data, target(inline_part)?)?;
                 let placement = Placement {
                     translation: *translation_mm,
                     rotation_deg: *rotation_deg,
@@ -745,9 +745,9 @@ impl Dialog<'_> {
                 new_id
             }
             Edit::RenameInline { inline_part, name } => {
-                let part = self.inline_part(view, data, *inline_part)?;
+                let part = self.inline_part(view, data, target(inline_part)?)?;
                 writes = persistent(self.tool().rename_part(part, name));
-                *inline_part
+                part.uuid()
             }
             Edit::Move {
                 instance,

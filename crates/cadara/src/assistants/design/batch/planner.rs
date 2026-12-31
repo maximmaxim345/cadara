@@ -63,6 +63,17 @@ pub fn resolve(
     aliases: &BTreeMap<String, (Place, Uuid)>,
     op: &mut Operation,
 ) -> Result<(Place, Option<String>), Error> {
+    let find = |alias: &str, place: Place| {
+        aliases
+            .get(alias)
+            .filter(|(at, _)| *at == place || *at == ANYWHERE)
+            .map(|(_, id)| *id)
+    };
+    // A part modeled in an Assembly goes by a name of that Assembly, its steps by names of the part.
+    let around = (op.place().0, None);
+    if !op.resolve_part(|alias| find(alias, around)) {
+        return Err(Error::input(design_tools::commands::PART_UNKNOWN));
+    }
     let place = op.place();
     let name = match &*op {
         Operation::PartEdit { output, .. }
@@ -77,12 +88,7 @@ pub fn resolve(
     {
         return Err(Error::input(design_tools::commands::NAME_TAKEN));
     }
-    let resolve = |alias: &str| {
-        aliases
-            .get(alias)
-            .filter(|(at, _)| *at == place || *at == ANYWHERE)
-            .map(|(_, id)| *id)
-    };
+    let resolve = |alias: &str| find(alias, place);
     let resolved = match op {
         Operation::SketchEdit { edit, .. } => edit.resolve(resolve),
         Operation::PartEdit { edit, .. } => edit.resolve(resolve),

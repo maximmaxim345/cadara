@@ -423,17 +423,13 @@ const fn id(target: &Named) -> Option<Uuid> {
 #[must_use]
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
     let (document, data) = match operation {
-        Operation::PartEdit {
-            document,
-            inline_part,
-            edit,
-            ..
-        } => {
+        Operation::PartEdit { document, edit, .. } => {
+            let (_, inline_part) = operation.place();
             // A part modeled in an Assembly shows the units of the Assembly.
             if inline_part.is_some() && matches!(edit, PartEdit::SetUnits { .. }) {
                 return None;
             }
-            let data = edited(view, *document, *inline_part)?;
+            let data = edited(view, *document, inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             if edit.writes_library() {
                 return library::effects(view, *document, edit, seed);
@@ -444,13 +440,9 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
                 vec![DataEffects::new::<ModelingModule>(data, allowed)],
             )
         }
-        Operation::SketchEdit {
-            document,
-            inline_part,
-            edit,
-            ..
-        } => {
-            let data = edited(view, *document, *inline_part)?;
+        Operation::SketchEdit { document, edit, .. } => {
+            let (_, inline_part) = operation.place();
+            let data = edited(view, *document, inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let allowed = sketch::effects(part, edit, seed)?;
             (

@@ -1,5 +1,5 @@
 //! The wire carries references to checked evidence, never geometry or transactions.
-use super::valid_distance_mm;
+use super::{sketch_edit::Target, valid_distance_mm};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -91,18 +91,20 @@ pub enum Operation {
     },
     PartEdit {
         document: Uuid,
-        /// A part modeled in the assembly of `document`, edited in place of the assembly.
+        /// A part modeled in the assembly of `document`, edited in place of the assembly. A name
+        /// is one an earlier operation on that document gave the part.
         #[serde(default, deserialize_with = "present")]
-        inline_part: Option<Uuid>,
+        inline_part: Option<Target>,
         edit: super::part_edit::Edit,
         #[serde(rename = "as", default, deserialize_with = "alias")]
         output: Option<String>,
     },
     SketchEdit {
         document: Uuid,
-        /// A part modeled in the assembly of `document`, edited in place of the assembly.
+        /// A part modeled in the assembly of `document`, edited in place of the assembly. A name
+        /// is one an earlier operation on that document gave the part.
         #[serde(default, deserialize_with = "present")]
-        inline_part: Option<Uuid>,
+        inline_part: Option<Target>,
         edit: super::sketch_edit::Edit,
         #[serde(rename = "as", default, deserialize_with = "alias")]
         output: Option<String>,
@@ -122,8 +124,18 @@ fn alias<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Er
 }
 
 /// A present value, so null does not read like a field that was left out.
-fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
-    Uuid::deserialize(d).map(Some)
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Target>, D::Error> {
+    Target::deserialize(d).map(Some)
+}
+
+/// The ID of a part modeled in an assembly. A name nobody resolved stands for the nil ID, which no
+/// part has, and never for the assembly around it.
+const fn part_id(part: Option<&Target>) -> Option<Uuid> {
+    match part {
+        None => None,
+        Some(Target::Id(id)) => Some(*id),
+        Some(Target::Named { .. }) => Some(Uuid::nil()),
+    }
 }
 
 pub fn name(value: &str) -> bool {
@@ -149,10 +161,38 @@ impl Operation {
                 document,
                 inline_part,
                 ..
-            } => (*document, *inline_part),
+            } => (*document, part_id(inline_part.as_ref())),
             Self::AssemblyEdit { document, .. }
             | Self::DrawingEdit { document, .. }
             | Self::ChangeExtrude { document, .. } => (*document, None),
+        }
+    }
+
+    /// Puts the ID in the place of a name given as `inline_part`. The name is one of the assembly
+    /// around the part. Says whether an ID stands there now, or nothing.
+    #[must_use]
+    pub fn resolve_part(&mut self, mut resolve: impl FnMut(&str) -> Option<Uuid>) -> bool {
+        let part = self.part_mut();
+        part.is_none_or(|part| part.resolve(&mut resolve))
+    }
+
+    const fn part_mut(&mut self) -> Option<&mut Target> {
+        match self {
+            Self::PartEdit { inline_part, .. } | Self::SketchEdit { inline_part, .. } => {
+                inline_part.as_mut()
+            }
+            _ => None,
+        }
+    }
+
+    /// The part modeled in an assembly the command edits, as the caller names it.
+    #[must_use]
+    pub const fn inline_part(&self) -> Option<&Target> {
+        match self {
+            Self::PartEdit { inline_part, .. } | Self::SketchEdit { inline_part, .. } => {
+                inline_part.as_ref()
+            }
+            _ => None,
         }
     }
 
@@ -166,7 +206,7 @@ impl Operation {
                 output,
             } => {
                 !document.is_nil()
-                    && inline_part.is_none_or(|part| !part.is_nil())
+                    && inline_part.as_ref().is_none_or(Target::valid)
                     && edit.valid()
                     && output.as_deref().is_none_or(name)
             }
@@ -177,7 +217,7 @@ impl Operation {
                 output,
             } => {
                 !document.is_nil()
-                    && inline_part.is_none_or(|part| !part.is_nil())
+                    && inline_part.as_ref().is_none_or(Target::valid)
                     && edit.valid()
                     && output.as_deref().is_none_or(name)
             }
