@@ -33,16 +33,7 @@ fn note(line: Element<'_, Message>) -> Element<'_, Message> {
 }
 
 /// The line for `first` and the numbered steps.
-fn body<'a>(
-    goal: &'static Goal,
-    first: Option<First>,
-    missing: Option<&str>,
-    small: bool,
-) -> Element<'a, Message> {
-    let missing = missing.map(|control| {
-        let line = texts().missing.replace("{name}", control);
-        note(icara::guide_text(&line))
-    });
+fn body<'a>(goal: &'static Goal, first: Option<First>, small: bool) -> Element<'a, Message> {
     let steps = goal.steps.iter().zip(1..).map(|(step, number): (_, u32)| {
         let number = container(
             iced::widget::text(number.to_string())
@@ -54,7 +45,6 @@ fn body<'a>(
         row![number, line(step, small)].spacing(4).into()
     });
     column![]
-        .push(missing)
         .push(first.map(|first| note(line(first.text(), small))))
         .push(column(steps).spacing(8))
         .spacing(8)
@@ -93,16 +83,27 @@ impl App {
             let head = row![title, close()]
                 .spacing(2)
                 .align_y(iced::Alignment::Center);
-            let body = body(
-                goal,
-                self.goals.first,
-                self.goals.said_missing(),
-                !page.tabs(),
-            );
-            container(framed(column![
-                container(head).padding(iced::Padding::ZERO.left(8)),
-                icara::scrollable(container(body).padding([4, 8])).spacing(0.0),
-            ]))
+            let body = body(goal, self.goals.first, !page.tabs());
+            let mut parts: Vec<Element<'_, Message>> = vec![
+                container(head).padding(iced::Padding::ZERO.left(8)).into(),
+                icara::scrollable(container(body).padding([4, 8]))
+                    .spacing(0.0)
+                    .into(),
+            ];
+            // Under the steps, so the name just pressed stays under the pointer.
+            parts.extend(self.goals.said_missing().map(|control| {
+                let line = texts().missing.replace("{name}", control);
+                container(note(icara::guide_text(&line)))
+                    .padding([4, 8])
+                    .into()
+            }));
+            container(framed(icara::share_column(
+                parts,
+                1,
+                0.0,
+                f32::INFINITY,
+                0.0,
+            )))
             .width(place.width)
             .max_height(place.height)
         };

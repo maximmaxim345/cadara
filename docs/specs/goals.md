@@ -112,7 +112,8 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
 - Closing the gallery, the panels or the dialog the control lies in ends the
   ring.
 - When no such control exists now, such as a sketch tool without an open
-  sketch, a line in the card says that it shows up along the steps. The line
+  sketch, a line under the steps says that it shows up along them, always in
+  sight and without moving the names above it. The line
   goes once the control is on the page or another name is pressed, and it
   doesn't show in the other kind of document, where the line of 3.2 says what
   to do.

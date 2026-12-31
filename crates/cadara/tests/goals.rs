@@ -901,3 +901,27 @@ fn empty_search_puts_the_current_document_first_and_leaves_history_alone() {
     assert!(assembly.search_rows().is_empty());
     assert!(!assembly.shows_text("How do I"));
 }
+
+#[test]
+fn a_name_in_the_card_stays_where_it_was_pressed() {
+    const MISSING: &str = "isn't on the screen now";
+    let _serial = serial();
+    for size in [DESKTOP, PHONE] {
+        let mut part = open(size, "newdoc");
+        ask(&mut part, &["goal:open:Put text on a part"]);
+        let names = ["Text", "Finish and extrude"];
+        let places = |part: &ShellHarness| names.map(|name| part.text_bounds(name));
+        let before = places(&part);
+        assert!(before.iter().all(Option::is_some), "{before:?}");
+
+        for at in before {
+            part.page_click(at.expect("checked above").center());
+            assert!(
+                part.texts().iter().any(|text| text.contains(MISSING)),
+                "{:#?}",
+                part.texts()
+            );
+            assert_eq!(places(&part), before, "in {size:?}");
+        }
+    }
+}
