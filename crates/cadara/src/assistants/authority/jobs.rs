@@ -144,6 +144,7 @@ impl Grant {
                     job,
                     chunks,
                     preview,
+                    ..
                 } => {
                     let j = self
                         .job
@@ -176,11 +177,15 @@ impl Grant {
         &mut self,
         call: &Call,
     ) -> Result<(Tool, BTreeMap<Uuid, GeometryKey>), Error> {
-        let mut tool = if let Tool::FinalizeBatch { preview, .. } = call.tool() {
+        let mut tool = if let Tool::FinalizeBatch {
+            preview, replies, ..
+        } = call.tool()
+        {
             let j = self.job.as_ref().ok_or(Error::Stale)?;
             Tool::Batch {
                 preview: *preview,
                 operations: j.chunks.iter().flatten().cloned().collect(),
+                replies: replies.clone(),
             }
         } else {
             call.tool().clone()

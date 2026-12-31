@@ -3343,7 +3343,10 @@ These descriptions never read a project or identify a connection. Only
    revision of the state it left when the host holds exactly its entries, so
    the next edit builds on it without a read. `authority/expiry.rs` keeps what
    ended a revision and words the refusal. A retry of the latest successful
-   write can return its result without adding entries.
+   write can return its result without adding entries. The replies of a batch
+   follow it in a session of the assistant itself (`authority/replies.rs`),
+   part of the same delivery. `authority/unread.rs` counts the open threads
+   with something the assistant has not read.
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
    without switching the user's branch or replacing drafts. A stopped

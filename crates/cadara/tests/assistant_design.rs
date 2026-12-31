@@ -572,6 +572,7 @@ fn a_batch_can_repair_a_failed_cut_without_weakening_the_standalone_guard() {
                 distance_mm: 2.,
                 output: None,
             }],
+            replies: Vec::new(),
         },
     )
     .unwrap();

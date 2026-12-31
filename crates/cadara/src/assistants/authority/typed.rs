@@ -58,6 +58,7 @@ pub(super) fn operations(tool: &Tool) -> Option<(&[Operation], bool)> {
         Tool::Batch {
             operations,
             preview,
+            ..
         } if !matches!(operations.first(), Some(Operation::ChangeExtrude { .. })) => {
             Some((operations, *preview))
         }

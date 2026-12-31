@@ -5,6 +5,8 @@
 mod assistant_work;
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
+#[path = "assistant_access/comments.rs"]
+mod comments;
 
 use authority::{Authority, Completion, Dispatch, Open, Target, Work};
 use desktop_mcp::policy::{Call, Error, Role, Tool};

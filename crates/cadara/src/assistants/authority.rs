@@ -8,17 +8,21 @@ mod expiry;
 mod export;
 #[path = "authority/jobs.rs"]
 mod jobs;
+#[path = "authority/replies.rs"]
+mod replies;
 #[path = "authority/revert.rs"]
 pub mod revert;
 #[path = "authority/scope.rs"]
 mod scope;
 #[path = "authority/typed.rs"]
 mod typed;
+#[path = "authority/unread.rs"]
+mod unread;
 
 use super::design::inspection::GeometryKey;
 use desktop_mcp::policy::Selection;
 
-use desktop_mcp::policy::{text, Call, Error, Role, Tool};
+use desktop_mcp::policy::{text, Call, Error, Role, Section, Tool};
 use model_cache::{Halt, ModelCache, PartStep};
 use modeling_module::expression::LengthUnit;
 use project::{Access, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
@@ -110,6 +114,7 @@ pub struct Grant {
     // write that led to it.
     read: Option<Uuid>,
     expired: Option<expiry::Expired>,
+    unread: unread::Unread,
     files: BTreeSet<project::AttachmentId>,
     available: BTreeSet<project::AttachmentId>,
     scope: scope::Scope,
@@ -277,11 +282,13 @@ impl Authority {
             return Ok(json!({"label":connection.label, "approved":false}));
         };
         let target = &grant.target;
-        Ok(json!({
+        let mut status = json!({
             "label":connection.label, "approved":true, "grant":grant.id, "role":grant.role,
             "project":target.project, "project_name":text(&target.name),
             "branch":target.branch.uuid(), "branch_name":text(&target.branch_name),
-        }))
+        });
+        grant.tell_unread(&mut status);
+        Ok(status)
     }
 
     pub fn approve(
@@ -350,7 +357,13 @@ impl Authority {
             target.branch_name = name;
         }
         let (applied, files) = scope::branch_files(host, reg, target.branch)?;
+        let mut unread = unread::Unread::default();
+        let view = host
+            .create_view_at(reg, target.branch, u64::MAX)
+            .map_err(|_| Error::Failed)?;
+        unread.refresh(&view, author);
         connection.grant = Some(Grant {
+            unread,
             available: scope::available(host, &files),
             files,
             scope: scope::Scope::default(),
@@ -415,6 +428,7 @@ impl Authority {
                         .create_view_at(reg, grant.target.branch, u64::MAX)
                         .map_err(|_| Error::Failed)?;
                     grant.files = scope::files(host, &view, &applied);
+                    grant.unread.refresh(&view, grant.author);
                     grant.available = scope::available(host, &grant.files);
                     grant.applied = applied;
                     grant.target.branch_name = name;
@@ -517,6 +531,7 @@ impl Authority {
             token,
             version: grant.version,
             halts: grant.halts.clone(),
+            signature: (grant.author, author_name(&connection.label)),
             project,
         })))
     }
@@ -572,6 +587,7 @@ impl Authority {
                     .scope
                     .publish(done.picks, done.call.tool(), &mut response["result"])?;
             }
+            grant.note_read(done.call.tool(), &response["result"]);
             return Ok(response);
         }
         if let Some((read, _)) = done.call.edit() {
@@ -587,6 +603,7 @@ impl Authority {
             ) {
                 response["request_id"] = json!(done.call.edit().map(|e| e.1));
             }
+            grant.tell_unread(&mut response);
             preflight(&response)?;
             // Check the resulting branch on the delivery replica before the
             // live write. A batch can remove file references, never grant new ones.
@@ -686,6 +703,8 @@ pub struct Work {
     call: Call,
     version: usize,
     halts: HashMap<PartStep, Halt>,
+    /// Who the assistant writes comments as. A batch has an author of its own.
+    signature: (UserId, String),
     project: Project,
 }
 
@@ -719,6 +738,24 @@ pub struct Completion {
     version: usize,
     halts: HashMap<PartStep, Halt>,
     result: Result<(Value, Vec<LogEntry>), Error>,
+}
+
+impl Grant {
+    fn note_read(&mut self, tool: &Tool, result: &Value) {
+        if let Tool::Inspect {
+            section: Section::Comments,
+            ..
+        } = tool
+        {
+            self.unread.saw(result);
+        }
+    }
+
+    fn tell_unread(&self, answer: &mut Value) {
+        if let Some(unread) = self.unread.summary() {
+            answer["unread_comments"] = unread;
+        }
+    }
 }
 
 impl Completion {
@@ -805,7 +842,17 @@ impl Work {
             .then(|| project.create_view(&modules::registry()));
         let mut picks = Vec::new();
         let mut file = None;
-        let value = if let Some(stage) = self.export {
+        let answered = if tool.replies().is_empty() {
+            Ok(())
+        } else {
+            project
+                .create_view(&modules::registry())
+                .map_err(|_| Error::Failed)
+                .and_then(|view| replies::check(&view, tool.replies()))
+        };
+        let value = if let Err(refused) = answered {
+            Err(refused)
+        } else if let Some(stage) = self.export {
             file = Some(stage.run(project, cache, sync));
             Ok(Value::Null)
         } else if let Some((operations, preview)) = typed {
@@ -827,8 +874,8 @@ impl Work {
         } else {
             execute(project, tool)
         };
-        let result = value.and_then(|value| {
-            let entries = if let Some(view) = before {
+        let result = value.and_then(|mut value| {
+            let mut entries = if let Some(view) = before {
                 let delta = project.log().get(start..).ok_or(Error::Failed)?;
                 changes::validate(
                     delta,
@@ -849,6 +896,18 @@ impl Work {
             } else {
                 Vec::new()
             };
+            if !tool.replies().is_empty() {
+                value["replies"] = tool.replies().iter().map(|r| json!(r.thread)).collect();
+            }
+            if tool.writes() {
+                let replies = tool.replies();
+                entries.extend(replies::write(
+                    project,
+                    &modules::registry(),
+                    self.signature,
+                    replies,
+                )?);
+            }
             Ok((value, entries))
         });
         Completion {

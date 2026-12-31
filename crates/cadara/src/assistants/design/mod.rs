@@ -9,6 +9,7 @@ pub use design_tools::part_edit;
 pub use design_tools::sketch_edit;
 
 mod comments;
+pub use comments::{answer, check_thread};
 pub mod edit;
 pub mod export;
 pub mod extrusion;
@@ -144,6 +145,7 @@ pub fn execute(
         Tool::Batch {
             preview,
             operations,
+            ..
         } => batch::apply(project, &modules::registry(), cache, operations, *preview),
         Tool::CheckDesign {
             document,

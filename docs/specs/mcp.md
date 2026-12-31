@@ -350,7 +350,7 @@ unchanged.
 | `create_document` | An unused root `name` and `kind` of `part`, `assembly` or `drawing`. Returns the new empty document ID without switching tabs |
 | `create_box` | A free root document `name`, `width_mm`, `depth_mm` and `height_mm`. Creates an editable constrained sketch, extrusion and three parameters |
 | `start_thread` | Part or Assembly `document` and `text`, optionally an Assembly `placement` ID |
-| `reply` | An open `thread` ID, its `document` and `text` |
+| `reply` | An open `thread` ID, its `document` and `text`. For work done in a batch use its `replies` instead |
 | `snapshot` | A `document` and optional batch request UUID as `lookup`. Returns literal Extrude steps, selections and whether the batch committed on this branch |
 | `batch` | The write fields and ordered `operations`. Add `preview: true` to try the batch without saving, also with View |
 | `stage_chunk` | The same fields as a batch and a consecutive `index`, starting at zero |
@@ -1119,6 +1119,42 @@ write verbatim on the same connection or use `snapshot` with `lookup` after
 reconnecting. A committed receipt carries the past `request_id` and the
 `revision` for the next edit. After another edit only the acknowledgement
 remains, without a revision.
+
+### Comments
+
+People ask for changes in comments pinned to the model. A comment is design
+data and no command. The assistant does what one asks only when the person
+asked for that in the chat, or pointed to the comment there.
+
+- When the work is done, the assistant answers in the thread in one to three
+  short sentences: what changed with the measured result, or its question, or
+  why it cannot be done. It never calls a thread resolved, the person
+  resolves it. No tool resolves, edits or deletes a comment.
+- `reply` answers one open thread. `batch` and `finalize_batch` take up to 16
+  `replies`, each with `document`, `thread` and `text`. They are saved together
+  with the edits or not at all. A resolved or missing thread refuses the batch
+  before it is built, and a trial checks the threads and writes nothing.
+  Revert takes the edits back and leaves the replies, as Undo does with every
+  comment.
+
+  ```json
+  {"operations":[{"op":"part_edit","document":"<part UUID>","edit":{"action":"edit_parameter","parameter":"<parameter UUID>","expression":"30 mm"}}],
+   "replies":[{"document":"<part UUID>","thread":"<thread UUID>","text":"The width is 30 mm now, it was 20 mm."}]}
+  ```
+
+- `status` and the answer to a write carry `unread_comments` while open
+  threads hold something the assistant has not read, with the number of
+  `threads` and their `documents`, up to 32. It names no text. Its own
+  comments do not count, an edited comment counts again, and
+  `inspect.comments` marks what it returns as read. A new approval starts with
+  nothing read.
+- The thread shows the assistant under its name, `Assistant <label>`. The rows
+  of `inspect.comments` say `by_this_assistant`.
+- With Own branch, a reply lies on the branch of the assistant until it is
+  merged. On any other branch the thread shows it too, to read only, and opens
+  the branch it is on (`comments.md` section 5.8). A comment written on the
+  original branch later does not reach the assistant, and nothing tells it of
+  one, since its access covers its branch only.
 
 ### Inspection sections
 

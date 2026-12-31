@@ -144,6 +144,18 @@ pub enum DocumentKind {
     Drawing,
 }
 
+/// The most threads one batch answers.
+pub const MAX_REPLIES: usize = 16;
+
+/// An answer to an open thread that is saved together with the edits of a batch.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadReply {
+    pub document: Uuid,
+    pub thread: Uuid,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Tool {
@@ -203,6 +215,8 @@ pub enum Tool {
         #[serde(default)]
         preview: bool,
         operations: Vec<Operation>,
+        #[serde(default)]
+        replies: Vec<ThreadReply>,
     },
     StageChunk {
         #[serde(default)]
@@ -215,6 +229,8 @@ pub enum Tool {
         chunks: usize,
         #[serde(default)]
         preview: bool,
+        #[serde(default)]
+        replies: Vec<ThreadReply>,
     },
     JobStatus {
         job: Uuid,
@@ -344,6 +360,20 @@ impl Tool {
         }
     }
 
+    /// The answers saved together with a batch.
+    #[must_use]
+    pub fn replies(&self) -> &[ThreadReply] {
+        match self {
+            Self::Batch { replies, .. } | Self::FinalizeBatch { replies, .. } => replies,
+            _ => &[],
+        }
+    }
+
+    fn replies_fit(&self) -> bool {
+        let fits = |r: &ThreadReply| !r.document.is_nil() && !r.thread.is_nil() && comment(&r.text);
+        self.replies().len() <= MAX_REPLIES && self.replies().iter().all(fits)
+    }
+
     fn check(&self) -> Result<(), Error> {
         match self {
             Self::Geometry { .. } => geometry::check(self),
@@ -387,12 +417,13 @@ impl Tool {
             Self::RenderSketch(request) => request.valid(),
             Self::StageChunk { index, .. } if *index >= MAX_OPERATIONS => false,
             Self::Batch { operations, .. } | Self::StageChunk { operations, .. } => {
-                !operations.is_empty()
+                self.replies_fit()
+                    && !operations.is_empty()
                     && operations.len() <= MAX_OPERATIONS
                     && operations.iter().all(Operation::valid)
             }
             Self::FinalizeBatch { job, chunks, .. } => {
-                !job.is_nil() && (1..=MAX_OPERATIONS).contains(chunks)
+                !job.is_nil() && (1..=MAX_OPERATIONS).contains(chunks) && self.replies_fit()
             }
             Self::JobStatus { job } | Self::CancelJob { job } | Self::JobResult { job } => {
                 !job.is_nil()

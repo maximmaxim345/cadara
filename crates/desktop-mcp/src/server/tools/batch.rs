@@ -1,5 +1,5 @@
 //! The direct and staged tools accept the same ordered operations.
-use desktop_mcp::policy::MAX_OPERATIONS;
+use desktop_mcp::policy::{MAX_OPERATIONS, MAX_REPLIES};
 use rmcp::model::{Tool, ToolAnnotations};
 use serde_json::{json, Value};
 use texts::untranslated;
@@ -82,6 +82,10 @@ pub(super) fn catalog() -> Vec<Tool> {
         json!({"type":"array","minItems":1,"maxItems":MAX_OPERATIONS,"items":{"oneOf":choices}});
     let batch = json!({"revision":id(),"request_id":id(),"operations":operations,"preview":{"type":"boolean","default":false}});
     let mut stage = batch.clone();
+    let replies = json!({"type":"array","maxItems":MAX_REPLIES,"items":{"type":"object","additionalProperties":false,
+        "required":["document","thread","text"],"properties":{"document":id(),"thread":id(),"text":super::comment_text()}}});
+    let mut batch = batch;
+    batch["replies"] = replies.clone();
     stage["index"] = json!({"type":"integer","minimum":0,"maximum":MAX_OPERATIONS-1});
     let job = json!({"job":id()});
     vec![
@@ -90,9 +94,9 @@ pub(super) fn catalog() -> Vec<Tool> {
         tool("drawing_items",untranslated("Find projected geometry for dimensions on a Drawing. For later pages pass the original snapshot and next_offset as offset."),json!({"document":id(),"snapshot":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000}}),&["document"],false),
         tool("sample_motion",untranslated("Sample joint positions independently from the current Assembly. A pair check covers each sampled pose only."),json!({"document":id(),"motion":design_commands::schema::sample_motion()}),&["document","motion"],false),
         tool("snapshot",untranslated("Read a document's editable Extrude steps and scoped selections. Continue with snapshot and next_offset as offset. Optional lookup checks a past batch request UUID on this branch."),json!({"document":id(),"snapshot":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000},"lookup":id()}),&["document"],false),
-        tool("batch",untranslated("Apply ordered edits as one change. Get one operation_schema from capabilities with guide (sketch, part, assembly or drawing) and action. Add relation for one sketch constraint. Use document UUIDs. Name outputs with as for a later ref in that document. Batch change_extrude separately. Use preview true for a trial, even with View. The answer carries the revision for the next edit."),batch,&["revision","request_id","operations"],true),
+        tool("batch",untranslated("Apply ordered edits as one change. Get one operation_schema from capabilities with guide (sketch, part, assembly or drawing) and action. Add relation for one sketch constraint. Use document UUIDs. Name outputs with as for a later ref in that document. Batch change_extrude separately. Use preview true for a trial, even with View. Put answers to the comments this work settles in replies, saved together with it. The answer carries the revision for the next edit."),batch,&["revision","request_id","operations"],true),
         tool("stage_chunk",untranslated("Stage batch operations for five minutes. Get operation_schema from capabilities with guide and action. Start at index zero. Keep revision, request_id and preview unchanged across chunks and finalization."),stage,&["revision","request_id","index","operations"],true),
-        tool("finalize_batch",untranslated("Start the staged batch with its exact chunk count. Commit on success unless preview was set. Check job_status and retrieve job_result."),json!({"revision":id(),"request_id":id(),"job":id(),"chunks":{"type":"integer","minimum":1,"maximum":MAX_OPERATIONS},"preview":{"type":"boolean","default":false}}),&["revision","request_id","job","chunks"],true),
+        tool("finalize_batch",untranslated("Start the staged batch with its exact chunk count. Commit on success unless preview was set. Check job_status and retrieve job_result."),json!({"revision":id(),"request_id":id(),"job":id(),"chunks":{"type":"integer","minimum":1,"maximum":MAX_OPERATIONS},"preview":{"type":"boolean","default":false},"replies":replies}),&["revision","request_id","job","chunks"],true),
         tool("job_status",untranslated("Check the staged job on this connection."),job.clone(),&["job"],false),
         tool("job_result",untranslated("Get a completed job's result. Check snapshot with lookup after a lost reply."),job.clone(),&["job"],false),
         tool("cancel_job",untranslated("Cancel a staged or running job. A completed change remains in History."),job,&["job"],false),

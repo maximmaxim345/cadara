@@ -106,8 +106,12 @@ pub(super) fn validate(
             let open = annotations::annotations(before, document)
                 .and_then(|a| a.thread(*thread))
                 .is_some_and(|t| t.is_shown() && !t.is_resolved());
-            open && matches!(change.transaction::<AnnotationsModule>(), Some((id, AnnotationsChange::Answer { thread: to, comment }))
-                if Some(id) == annotations::annotations_id(before, document) && to == thread && comment.by == author && comment.text == *text)
+            open && change
+                .transaction::<AnnotationsModule>()
+                .is_some_and(|(id, answer)| {
+                    Some(id) == annotations::annotations_id(before, document)
+                        && answers(answer, author, *thread, text)
+                })
         }
         Tool::CreateDocument { name, .. } | Tool::CreateBox { name, .. } => {
             matches!(entries,[_,edit] if edit.scope().is_none())
@@ -116,6 +120,17 @@ pub(super) fn validate(
         _ => false,
     };
     allowed.then_some(()).ok_or(Error::Denied)
+}
+
+/// Whether `change` adds exactly the comment `text` of `author` to `thread`.
+pub(super) fn answers(
+    change: &AnnotationsChange,
+    author: UserId,
+    thread: Uuid,
+    text: &str,
+) -> bool {
+    matches!(change, AnnotationsChange::Answer { thread: to, comment }
+        if *to == thread && comment.by == author && comment.text == text)
 }
 
 pub(super) fn session_changes(

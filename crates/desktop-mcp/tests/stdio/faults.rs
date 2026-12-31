@@ -89,6 +89,25 @@ fn a_call_that_does_not_fit_its_schema_names_the_field() {
         let said = refused(&mut client, &mut window, "batch", arguments);
         assert!(said.starts_with(expected), "{said}");
     }
+    let reply = |thread: Uuid, text: &str| {
+        let mut call = batch(std::slice::from_ref(&extrude));
+        call["replies"] = json!([{"document":id,"thread":thread,"text":text}]);
+        call
+    };
+    for (arguments, expected) in [
+        (reply(id, " \n"), "replies[0].text may not be blank."),
+        (
+            reply(Uuid::nil(), "Done"),
+            "replies[0].thread may not be all zeros.",
+        ),
+        (
+            reply(id, "Done\u{200b}"),
+            "replies[0].text may not have a character that does not show.",
+        ),
+    ] {
+        let said = refused(&mut client, &mut window, "batch", arguments);
+        assert_eq!(said, expected);
+    }
     let page = json!({"grant":id,"document":id,"section":"step"});
     let said = refused(&mut client, &mut window, "inspect", page);
     assert!(

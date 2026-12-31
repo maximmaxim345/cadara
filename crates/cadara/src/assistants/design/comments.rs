@@ -5,7 +5,7 @@ use super::{
 };
 use annotations::{annotations, write_change, AnnotationsChange, Comment, Pin, Target};
 use modeling_module::ModelingModule;
-use project::ModuleId;
+use project::{DocumentId, ModuleId, ProjectView};
 use serde_json::{json, Value};
 use std::time::{SystemTime, UNIX_EPOCH};
 use texts::untranslated;
@@ -37,6 +37,40 @@ pub(super) fn read(doc: &DocumentView<'_>, offset: usize) -> Value {
     page(offset, rows)
 }
 
+fn signed(project: &Project, words: &str) -> Result<Comment, Error> {
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Error::Failed)?;
+    let at = u64::try_from(at.as_millis()).map_err(|_| Error::Failed)?;
+    Ok(Comment::new(project.user(), at, words.to_owned()))
+}
+
+/// Refuses a `thread` of `document` that takes no reply.
+pub fn check_thread(view: &ProjectView, document: DocumentId, thread: Uuid) -> Result<(), Error> {
+    annotations(view, document)
+        .and_then(|a| a.thread(thread))
+        .is_some_and(|thread| thread.is_shown() && !thread.is_resolved())
+        .then_some(())
+        .ok_or_else(|| {
+            problem(untranslated(
+                "Thread missing or resolved. Inspect comments for an open thread.",
+            ))
+        })
+}
+
+/// Answers the open `thread` of `document` as the user of `project`.
+pub fn answer(
+    project: &mut Project,
+    reg: &ModuleRegistry,
+    document: DocumentId,
+    thread: Uuid,
+    words: &str,
+) -> Result<(), Error> {
+    let comment = signed(project, words)?;
+    let change = AnnotationsChange::Answer { thread, comment };
+    write_change(project, reg, document, change).map_err(|_| Error::Failed)
+}
+
 pub(super) fn write(
     project: &mut Project,
     reg: &ModuleRegistry,
@@ -50,11 +84,11 @@ pub(super) fn write(
             "Open a Part or Assembly to discuss its design.",
         )));
     }
-    let at = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| Error::Failed)?;
-    let at = u64::try_from(at.as_millis()).map_err(|_| Error::Failed)?;
-    let comment = |words: &str| Comment::new(project.user(), at, words.to_owned());
+    if let Tool::Reply { thread, text, .. } = tool {
+        check_thread(doc.project, doc.id, *thread)?;
+        answer(project, reg, doc.id, *thread, text)?;
+        return Ok(json!({"document":doc.id,"thread":thread,"review":"comments"}));
+    }
     let change = match tool {
         Tool::StartThread {
             text, placement, ..
@@ -78,21 +112,7 @@ pub(super) fn write(
                     data: doc.primary(),
                     on,
                 },
-                comment: comment(text),
-            }
-        }
-        Tool::Reply { thread, text, .. } => {
-            let open = annotations(doc.project, doc.id)
-                .and_then(|a| a.thread(*thread))
-                .is_some_and(|thread| thread.is_shown() && !thread.is_resolved());
-            if !open {
-                return Err(problem(untranslated(
-                    "Thread missing or resolved. Inspect comments for an open thread.",
-                )));
-            }
-            AnnotationsChange::Answer {
-                thread: *thread,
-                comment: comment(text),
+                comment: signed(project, text)?,
             }
         }
         _ => return Err(Error::Invalid),
