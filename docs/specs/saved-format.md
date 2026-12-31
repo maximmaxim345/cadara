@@ -2382,8 +2382,8 @@ Two more files in the project folder keep the session a project is in
 folder. No export and no `Save a copy` takes them, they are never sent, and
 nothing of them reaches the log:
 
-    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"}}
-    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"]}
+    host.state  {"version":1,"project":"P","user":"U","folder":"<path>","written":7,"generation":"<uuid or null>","session":{...},"admission":"<base64>","codes":{"<participant>":"<request code>"},"withheld":["<file>"]}
+    join.state  {"version":1,"project":"P","service":"<address>","pass":{...},"host":"Alex","host_id":"<public key>","code":"<request code>","over":"ended","told":{"stored":{"<session>":[[1,9]]},"held":{},"refused":{},"own_only":false},"users":["<user>"],"withheld":["<file>"]}
 
 - `host.state` lies with whom hosts: the state of `joining` with the code of
   the session, the file of whom it admitted from above, and the request code
@@ -2404,6 +2404,11 @@ nothing of them reaches the log:
   this host again (`joining.md` section 5). It stays in the inactive record,
   so the next session of the same install in this folder has it too. A file
   without one, of an older build, gets one when it is read.
+- `withheld`, in both files, are the attachments others named and nobody gave
+  (`sync.md` section 4). The app reads them from the attachments of all
+  projects like any other, but never sends them. It is missing while there are
+  none. It stays in the inactive record, and who hosts the project later goes
+  on with the list of either file.
 - `generation` is the value of `.library/hosting/<project>.end.bin` when
   hosting starts, absent or null before the first end. End replaces this
   value with a fresh random UUID (16 bytes), even during a project save.

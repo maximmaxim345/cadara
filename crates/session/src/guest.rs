@@ -3,7 +3,7 @@
 use crate::{read_state, Device, ReadStateError, RequestCode};
 use connection::{BadAddress, GuestEvent, NotJoined, ServiceAddress, Visiting};
 use joining::{Code, HostId, Inquiry, Name, Pass, Person, Receipt, Refusal, Way, MAX_RECEIPTS};
-use project::{Access, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
+use project::{Access, AttachmentId, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -67,6 +67,9 @@ struct File {
         skip_serializing_if = "BTreeSet::is_empty"
     )]
     users: BTreeSet<UserId>,
+    /// What [`Peer::withheld`] gives.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    withheld: BTreeSet<AttachmentId>,
 }
 
 fn if_it_reads<'de, D, T>(from: D) -> Result<T, D::Error>
@@ -195,6 +198,8 @@ pub struct GuestSession {
     peer: Peer,
     /// What the host had said when the file was written last, and when that was.
     kept: (Said, Option<Instant>),
+    /// The files nobody gave when the file was written last.
+    withheld: BTreeSet<AttachmentId>,
     link: Option<LinkId>,
     /// Whether everything the host had arrived once.
     arrived: bool,
@@ -256,8 +261,10 @@ impl GuestSession {
         for user in file.users {
             peer.count_as_own(user);
         }
+        peer.withhold(file.withheld.iter().copied());
         Ok(Some(Self {
             kept: (peer.said(), None),
+            withheld: file.withheld,
             peer,
             host: Some(file.host),
             host_id: file.host_id,
@@ -288,6 +295,7 @@ impl GuestSession {
             checking: None,
             peer: Peer::new(reg),
             kept: (Said::default(), None),
+            withheld: BTreeSet::new(),
             link: None,
             arrived: false,
             other_version: None,
@@ -425,6 +433,13 @@ impl GuestSession {
         self.folder = Some(folder);
     }
 
+    /// The files of `project` nobody gave to its copy in the folder `folder`.
+    pub(crate) fn withheld_in(folder: &Path, project: Uuid) -> BTreeSet<AttachmentId> {
+        let file = read(folder).ok().flatten();
+        let file = file.filter(|file| file.project == project);
+        file.map_or_default(|file| file.withheld)
+    }
+
     fn store(&mut self) {
         let (Some(folder), Some(project), Some(host), Way::Pass(pass)) =
             (&self.folder, self.project, &self.host, &self.way)
@@ -446,7 +461,9 @@ impl GuestSession {
             checking: self.checking.is_some(),
             told: self.peer.told(),
             users: self.peer.users().clone(),
+            withheld: self.peer.withheld().clone(),
         };
+        self.withheld.clone_from(&file.withheld);
         self.kept = (self.peer.said(), Some(Instant::now()));
         let path = storage::layout::join_state_path(folder);
         let bytes = serde_json::to_vec(&file).map_err(io::Error::from);
@@ -494,7 +511,8 @@ impl GuestSession {
         let said = self.peer.said();
         let (kept, at) = self.kept;
         let is_due = last || at.is_none_or(|at| at.elapsed() >= TOLD_AGAIN);
-        if said.own != kept.own || (said != kept && is_due) {
+        let withheld = *self.peer.withheld() != self.withheld;
+        if withheld || said.own != kept.own || (said != kept && is_due) {
             self.store();
         }
     }

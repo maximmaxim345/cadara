@@ -235,6 +235,12 @@ impl Judged {
         self.pending.contains(key)
     }
 
+    /// Refuses the entry at `key` after all, which was taken and the project did not get.
+    pub fn refuse(&mut self, key: LogKey) {
+        self.pending.remove(&key);
+        self.refused.insert(key);
+    }
+
     #[must_use]
     pub const fn refused(&self) -> &HashSet<LogKey> {
         &self.refused

@@ -92,6 +92,8 @@ pub struct Disk {
     pub viewer: Option<Vec<u8>>,
     /// Whom a host admitted.
     pub admission: Option<Vec<u8>>,
+    /// The files others named and nobody gave ([`sync::Peer::withheld`]).
+    pub withheld: BTreeSet<AttachmentId>,
     /// The projects of refused work, by their id.
     pub copies: BTreeMap<uuid::Uuid, Vec<u8>>,
     pub files: BTreeMap<AttachmentId, Vec<u8>>,
@@ -171,6 +173,7 @@ impl Device {
         self.disk.viewer = project.viewer_to_bytes(reg).unwrap();
         let admission = self.peer.admission();
         self.disk.admission = admission.map(|admission| admission.to_bytes().unwrap());
+        self.disk.withheld = self.peer.withheld().clone();
         self.dropped = project.times_dropped();
         self.stored = project.log_len();
     }
@@ -193,6 +196,7 @@ impl Device {
         self.stored = Project::from_bytes(&self.disk.log, reg).unwrap().log_len();
         self.dropped = 0;
         self.peer = sync::Peer::new(reg);
+        self.peer.withhold(self.disk.withheld.iter().copied());
         if let Some(admission) = &self.disk.admission {
             let admission = Admission::from_bytes(admission, &project, reg).unwrap();
             self.peer.host(admission);

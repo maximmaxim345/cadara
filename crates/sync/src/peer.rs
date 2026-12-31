@@ -31,6 +31,10 @@ const MAX_DENIED: usize = 1 << 14;
 /// The most files the project lacks that one pump looks at. The next one goes on after them.
 const LOOK: usize = 4096;
 
+/// The most files named by other peers that nobody gave this one. A guest's entry that would pass it
+/// is refused, and a project that lost more of its files can't be joined.
+const MAX_WITHHELD: usize = 4096;
+
 /// The most entries of a guest a host refuses on one connection. A guest who may write nothing any
 /// more sends all they did offline, which is far less.
 const MAX_REFUSED: usize = 1 << 18;
@@ -178,6 +182,19 @@ impl Peer {
         }
     }
 
+    /// Files other peers named and nobody gave this one. The device may hold them for another
+    /// project, so they are not given out. The caller stores them whenever they changed, before the
+    /// project, and says so again after a restart ([`Peer::withhold`]).
+    #[must_use]
+    pub const fn withheld(&self) -> &BTreeSet<AttachmentId> {
+        &self.files.withheld
+    }
+
+    /// Gives `files` to nobody until one of the peers gave them, or the user added them anew.
+    pub fn withhold(&mut self, files: impl IntoIterator<Item = AttachmentId>) {
+        self.files.withheld.extend(files);
+    }
+
     /// Starts on a new connection. The peers only tell their versions until [`Peer::share`].
     pub fn connect(&mut self) -> LinkId {
         self.connected += 1;
@@ -312,7 +329,7 @@ impl Peer {
         self.look_up_grant(id, link, events);
         if let Some(local) = local.as_deref_mut() {
             self.follow_drop(link, local);
-            self.catch_up(local);
+            self.catch_up(link, local);
         }
         // First, so the other peer learns why this one ends the connection over its versions.
         if !link.opening.sent_hello {
@@ -436,15 +453,26 @@ impl Peer {
     }
 
     /// Reads the entries the log gained and what the project keeps beside it.
-    fn catch_up(&mut self, local: &Local) {
+    fn catch_up(&mut self, link: &Link, local: &Local) {
         self.count_as_own(local.project.user());
+        let ended = self.ended.as_ref().map(|(_, told)| told);
         let log = local.project.log();
         for (at, entry) in log.iter().enumerate().skip(self.index.len()) {
             self.index.insert(entry.key(), at);
             if let LogPayload::NewSession { user, .. } = entry.payload() {
                 self.writers.entry(entry.key().session).or_insert(*user);
             }
+            let writer = self.writers.get(&entry.key().session);
+            // A host lets nobody write as itself. To a guest the host may send anything.
+            let came = |stored: &Keys| stored.contains(&entry.key());
+            let is_own = writer.is_some_and(|user| self.users.contains(user))
+                && (self.admission.is_some()
+                    || !came(&link.theirs.stored) && ended.is_none_or(|told| !came(&told.stored)));
             for id in entry.attachments() {
+                if is_own {
+                    // The user had its bytes.
+                    self.files.withheld.remove(&id);
+                }
                 if self.files.named.insert(id) {
                     self.files.missing.insert(id, false);
                 }
@@ -646,7 +674,7 @@ impl Peer {
             }
             link.fresh.extend(ready.iter().map(LogEntry::key));
             events.push(Event::Received(local.project.receive(&ready, local.reg)));
-            self.catch_up(local);
+            self.catch_up(link, local);
         }
         if self.is_refused_anew(link, local) {
             events.push(Event::Refused);
@@ -715,16 +743,7 @@ impl Peer {
         match verdict {
             Verdict::Take => return Ok(true),
             Verdict::Refuse(denial) => {
-                link.status.refused.insert(key);
-                link.status.denied.push((key, denial));
-                link.told_refused.insert(key);
-                // The project may get another entry at this key, from whom it belongs to.
-                link.theirs.stored.remove(&key);
-                if link.judged.refused().len() > MAX_REFUSED {
-                    return Err(LinkError::Broken(
-                        "it goes on sending what it may not write",
-                    ));
-                }
+                refuse(link, key, denial)?;
             }
             Verdict::Unknown => {
                 link.status.gone.push(key);
@@ -760,19 +779,29 @@ impl Peer {
             let Some((entry, _)) = link.queue.front() else {
                 break;
             };
+            let key = entry.key();
             let files: BTreeSet<AttachmentId> = entry.attachments().collect();
             if files.len() > MAX_FILES {
                 return Err(LinkError::Broken("a change adds too many files"));
             }
             let mut waits = false;
+            // Of a file the project does not have for itself only the peer that names it is asked,
+            // whatever other projects of this device have.
+            let is_equal = link.other == Other::Equal;
+            let foreign = |of: &Fetching, file| {
+                !is_equal && (!of.named.contains(&file) || of.withheld.contains(&file))
+            };
             for &file in &files {
-                if local.project.attachment(file).is_some()
-                    || self.files.is_stored(file)
-                    || link.lacks.contains(&file)
-                {
+                let foreign = foreign(&self.files, file);
+                let here = if foreign {
+                    self.files.is_given(file)
+                } else {
+                    local.project.attachment(file).is_some() || self.files.is_stored(file)
+                };
+                if here || link.lacks.contains(&file) {
                     continue;
                 }
-                if !self.files.is_arriving(file) && !self.files.is_here(file) {
+                if !foreign && !self.files.is_arriving(file) && !self.files.is_here(file) {
                     match local.files.read(file) {
                         FileRead::Bytes(bytes) if AttachmentId::of(&bytes) == file => {
                             self.files.found.insert(file);
@@ -796,6 +825,26 @@ impl Peer {
                 }
                 break;
             }
+            let lacking = files.iter().copied();
+            let lacking = lacking.filter(|file| foreign(&self.files, *file));
+            let lacking = lacking.filter(|file| !self.files.is_given(*file));
+            let lacking: Vec<AttachmentId> = lacking.collect();
+            let new = lacking.iter();
+            let new = new.filter(|file| !self.files.withheld.contains(file));
+            if self.files.withheld.len() + new.count() > MAX_WITHHELD {
+                if !link.is_guest() {
+                    return Err(LinkError::Broken(
+                        "it names too many files it does not have",
+                    ));
+                }
+                link.judged.refuse(key);
+                refuse(link, key, Denial::Invalid)?;
+                if let Some((_, share)) = link.queue.pop_front() {
+                    link.queue_bytes -= share;
+                }
+                continue;
+            }
+            self.files.withheld.extend(lacking);
             if let Some((entry, share)) = link.queue.pop_front() {
                 link.queue_bytes -= share;
                 ready.push(entry);
@@ -828,11 +877,12 @@ impl Peer {
             let Some(&looked) = self.files.missing.get(&file) else {
                 continue;
             };
-            if local.project.attachment(file).is_some() {
+            let withheld = self.files.withheld.contains(&file);
+            if !withheld && local.project.attachment(file).is_some() {
                 self.files.missing.remove(&file);
                 continue;
             }
-            let looked = looked && !self.files.found.contains(&file);
+            let looked = withheld || looked && !self.files.found.contains(&file);
             let read = match self.files.give(file) {
                 Some(bytes) => FileRead::Bytes(bytes),
                 None if looked => FileRead::Missing,
@@ -1119,6 +1169,7 @@ impl Peer {
         let here = |file: &&AttachmentId| {
             let attachment = project.attachment(**file);
             self.files.named.contains(file)
+                && !self.files.withheld.contains(file)
                 && attachment.is_some_and(|bytes| bytes.len() as u64 <= MAX_FILE)
         };
         let Some(file) = link.denied.iter().find(here).copied() else {
@@ -1135,7 +1186,9 @@ impl Peer {
             let want = link.serve.pop_front()?;
             let file = want.id;
             // The files of this device may be those of other projects.
-            let named = self.files.named.contains(&file) && !link.is_removed();
+            let named = self.files.named.contains(&file)
+                && !self.files.withheld.contains(&file)
+                && !link.is_removed();
             let attachment = local
                 .project
                 .attachment(file)
@@ -1473,6 +1526,21 @@ impl Peer {
             && !self.files.waits_for(link)
             && here.len() as u64 == theirs.stored.count()
     }
+}
+
+/// Tells the guest on `link` that the project does not get its entry at `key`.
+fn refuse(link: &mut Link, key: LogKey, denial: Denial) -> Result<(), LinkError> {
+    link.status.refused.insert(key);
+    link.status.denied.push((key, denial));
+    link.told_refused.insert(key);
+    // The project may get another entry at this key, from whom it belongs to.
+    link.theirs.stored.remove(&key);
+    if link.judged.refused().len() > MAX_REFUSED {
+        return Err(LinkError::Broken(
+            "it goes on sending what it may not write",
+        ));
+    }
+    Ok(())
 }
 
 /// Tells the other peer that this one can't give `file`. Past the bound it won't hear of the

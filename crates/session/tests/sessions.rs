@@ -3,10 +3,12 @@
 
 mod common;
 
-use common::{person, App, Table, UNDER_LOAD};
+use common::{person, App, Table, QUIET, UNDER_LOAD};
 use connection::NotJoined;
 use joining::{Code, Refusal};
-use project::{Access, AdmitError, BranchId, Project, ProjectSource};
+use project::{
+    Access, AdmitError, AttachmentId, BranchId, Change, ChangeBuilder, Project, ProjectSource,
+};
 use session::{
     GuestNews, GuestSession, HostNews, HostSession, NotLetIn, NotStarted, Over, Relay, Stage,
     Waited,
@@ -1664,4 +1666,55 @@ fn an_older_copy_learns_its_host_when_it_comes_back_with_its_pass() {
         matches!(table.guest.stage(), Stage::In)
     });
     assert!(table.guest.has_copy_in(&folder, project));
+}
+
+/// Alex names a file they do not have, which Robin has for another project. Robin's app reads it
+/// for the project after a restart, and still nobody gets it, in this session and the next.
+#[test]
+fn a_file_of_another_project_stays_with_its_device() {
+    let mut table = Table::joined("foreign-file", Access::Edit);
+    let secret = b"of another project".to_vec();
+    let file = AttachmentId::of(&secret);
+    storage::layout::store_attachment(&table.robin.root, file, &secret).unwrap();
+    let project = table.alex.project.as_mut().unwrap();
+    let view = project.create_view(&table.alex.reg).unwrap();
+    let mut changes = ChangeBuilder::from(&view);
+    changes.push(Change::AddAttachment(file));
+    project.apply_changes(changes, &table.alex.reg).unwrap();
+    table.alex.save();
+    table.until("the change", |table| {
+        table.robin.project().attachment_ids().contains(&file)
+    });
+    let withholds = |host: &HostSession| host.peer().unwrap().withheld().contains(&file);
+    assert!(withholds(&table.host));
+    assert!(table.robin.project().attachment(file).is_none());
+
+    let open = |table: &mut Table| {
+        let project = table.robin.project.as_mut().unwrap();
+        project.insert_attachment(file, secret.clone()).unwrap();
+    };
+    let stays = |table: &mut Table| {
+        table.until("the way back", |table| {
+            table.host.participants().iter().any(|who| who.is_connected)
+                && table.guest.has_arrived()
+        });
+        for _ in 0..QUIET {
+            table.pump();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(withholds(&table.host));
+        assert!(table.alex.project().attachment(file).is_none());
+        let path = storage::layout::attachment_path(&table.alex.root, file);
+        assert!(!path.exists());
+    };
+    table.close_host();
+    table.robin.restart();
+    open(&mut table);
+    table.host = table.robin.host_again();
+    stays(&mut table);
+
+    next_session(&mut table);
+    open(&mut table);
+    table.admit(Access::Edit, true).unwrap();
+    stays(&mut table);
 }

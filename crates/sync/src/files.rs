@@ -110,6 +110,10 @@ pub struct Fetching {
     pub missing: BTreeMap<AttachmentId, bool>,
     /// Files of entries not in the log yet that this device had stored before.
     pub found: HashSet<AttachmentId>,
+    /// Files named by an entry from another peer that nobody gave this one. That a file of the
+    /// same hash is on this device, of another project, is nobody else's business: it is asked
+    /// for like any other, and not given out until its bytes came over a connection.
+    pub withheld: BTreeSet<AttachmentId>,
     arriving: BTreeMap<AttachmentId, Arriving>,
     here: BTreeMap<AttachmentId, Here>,
     tried: BTreeMap<AttachmentId, Tried>,
@@ -423,19 +427,26 @@ impl Fetching {
         self.found.contains(&id) || self.here.get(&id).is_some_and(|file| file.stored)
     }
 
+    /// Whether the whole file came over a connection and is stored.
+    pub fn is_given(&self, id: AttachmentId) -> bool {
+        self.here.get(&id).is_some_and(|file| file.stored)
+    }
+
     /// Gives out a file that is stored, for the project.
     pub fn give(&mut self, id: AttachmentId) -> Option<Vec<u8>> {
         self.found.remove(&id);
         if !self.here.get(&id)?.stored {
             return None;
         }
+        self.withheld.remove(&id);
         Some(self.here.remove(&id)?.bytes)
     }
 
     /// Whether [`Fetching::tidy`] has anything to look at.
     pub fn holds_some(&self) -> bool {
         let none = self.here.is_empty() && self.arriving.is_empty();
-        !(none && self.found.is_empty() && self.tried.is_empty())
+        let ours = self.withheld.is_subset(&self.named);
+        !(none && self.found.is_empty() && self.tried.is_empty() && ours)
     }
 
     /// Lets go of the files no entry waits for, with `needed` naming those one does. Returns which
@@ -448,9 +459,11 @@ impl Fetching {
             arriving,
             here,
             tried,
+            withheld,
             ..
         } = self;
         let mut removed = Vec::new();
+        withheld.retain(|id| named.contains(id) || needed.contains(id));
         found.retain(|id| needed.contains(id) || missing.contains_key(id));
         let kept = |left: u64| now.saturating_sub(left) < KEPT;
         arriving.retain(|_, file| file.from.is_some() || kept(file.left));

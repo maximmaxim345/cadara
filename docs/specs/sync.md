@@ -128,8 +128,19 @@ Entries that only wait for their replay are not listed.
   it arrives, from the length it already has on. That entry and the ones
   behind it on the same connection wait.
 - A whole file is checked against its hash and stored on its own, before
-  the entry joins the log. After a restart it is there and not asked for
-  again.
+  the entry joins the log. Once that is stored too, a restart asks for it no
+  more.
+- The device keeps the files of all projects in one place, and what lies there
+  of other projects is nobody's business. So for an entry of a guest, or of a
+  host, only the files of this project count as here. Any other is asked for,
+  also when the device has one of the same hash, and it takes the time any
+  file takes. Whoever sends an entry without having its file is answered as
+  if nobody had it: the entry joins, the file is not looked for on this
+  device, and it is neither passed on nor told as here. This holds until a peer sends
+  the file or the user of this device adds it to the project, and is kept over
+  restarts (`host.state` and `join.state`, `saved-format.md` section 14.16).
+  An entry of a guest that would make it more than 4,096 such files is
+  refused, and a host with more of them can't be joined.
 - The hash says nothing about a part of a file, so the bytes of a file on
   its way are always those of one peer. A lost connection carries on in the
   middle with the peer of the same name. With any other peer, and after a
@@ -226,6 +237,7 @@ others may send:
 | Files asked for in vain that a peer is told of once they are here | 16,384, for more it asks again when it connects |
 | Files held that are not in the project yet, with those on their way at the length told | 4,096 and 1 GiB |
 | Files and bytes of all lost peers together that are not in the project yet | 4,096 and 1 GiB |
+| Files named by others that nobody gave | 4,096 |
 | Files it is known of who was asked for them in vain, of all peers together | 4,096 |
 | Unsaved values | 1,024 and 16 MiB of JSON, of a guest at its host 64 and 4 MiB |
 | Entries of a guest its host refuses | 262,144 |
@@ -421,8 +433,8 @@ With several peers in memory, natively and on the web
    adds nothing.
 2. A connection lost after each single message: the next one brings the
    rest, no entry twice.
-3. A restart between a file and its entry: the file is not sent again, and
-   the entry arrives.
+3. A restart between a file and its entry: the entry arrives, and between
+   peers without a host the file is not sent again.
 4. A host that crashes before it stored an entry has passed it to no one.
 5. An older and a newer build: neither learns anything of the project, the
    older one is told to update. The bytes of the first message and of a
@@ -470,3 +482,7 @@ With several peers in memory, natively and on the web
     which the test decides on its own. In the end the host and the guests hold the
     same, everything ever stored is there or in a copy, and nobody got in what
     their role forbade.
+15. A guest names a file the host has for another project, and a host one of
+    its guest (`other_projects.rs`): the answers are the same as without the
+    file, nothing is read for them, and nobody gets it, also after a restart.
+    A file the guest does give is passed on.

@@ -86,7 +86,7 @@ pub fn person(text: &str) -> Person {
 /// The app of one user, with the folder of one project.
 pub struct App {
     pub me: Person,
-    root: PathBuf,
+    pub root: PathBuf,
     pub folder: PathBuf,
     pub device: Device,
     pub reg: ModuleRegistry,
