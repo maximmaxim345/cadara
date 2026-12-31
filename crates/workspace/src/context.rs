@@ -211,7 +211,7 @@ pub struct ViewContext<'a, S> {
     pub shown: bool,
     pub layout: crate::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
-    pub in_place: Option<crate::InPlace>,
+    pub in_place: Option<&'a crate::InPlace>,
     /// Why the tab only reads, see [`Context::read_only`].
     pub read_only: Option<&'a ReadOnly>,
 }
@@ -305,7 +305,7 @@ impl<S> Read<S> for Context<'_, S> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.as_ref(),
             read_only: self.read_only.as_ref(),
         }
     }

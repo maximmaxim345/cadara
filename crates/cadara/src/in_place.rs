@@ -58,13 +58,13 @@ impl App {
         self.keep_export(index, true);
         self.refresh_shown_thumbnail();
         let tab = &mut self.tabs[index];
-        let in_place = workspace::InPlace { host, instance };
+        let in_place = workspace::InPlace::directly(host, instance);
         let mut viewport = viewport::Viewport::new(std::sync::Arc::clone(&view));
         viewport.set_bounds(tab.viewport.bounds());
         viewport.pipeline = part.embedded_pipeline(
             &tab.workspace,
-            workspace::Hosting { instance, source },
-            in_place,
+            in_place.hosting(source),
+            in_place.clone(),
             placement,
         );
         #[cfg(not(target_arch = "wasm32"))]
@@ -162,7 +162,7 @@ impl App {
         let host = *tab.host.take().expect("checked above");
         let part = tab.data;
         tab.document = host.document;
-        tab.data = host.at.host;
+        tab.data = host.at.around;
         tab.workspace = host.workspace;
         host.viewport.set_bounds(tab.viewport.bounds());
         tab.viewport = host.viewport;
@@ -170,7 +170,7 @@ impl App {
         tab.doc_rename = None;
         let path = tab.path.clone();
         if let Some(cache) = self.model_cache_of(&path) {
-            cache.release_hosting(host.at.host, host.at.instance);
+            cache.release_hosting(host.at.around, host.at.way[0]);
         }
         if shown {
             self.with_workspace(WorkspaceState::enter);
@@ -221,7 +221,7 @@ impl App {
             }
         }
         let placed = cache
-            .and_then(|cache| cache.hosted_placement(host.at.host, host.at.instance, tab.data));
+            .and_then(|cache| cache.hosted_placement(host.at.around, host.at.way[0], tab.data));
         if let Some(placement) = placed.filter(|placed| moved(&host.placement, placed)) {
             // The part's view moves with the instance, so the Assembly around it stays put.
             let (rotation, translation) = glam_of(&(placement.inverse() * host.placement));
@@ -233,14 +233,8 @@ impl App {
             host.placement = placement;
             tab.viewport.pipeline = tab.workspace.embedded_pipeline(
                 &host.workspace,
-                workspace::Hosting {
-                    instance: host.at.instance,
-                    source: tab.data,
-                },
-                workspace::InPlace {
-                    host: host.at.host,
-                    instance: host.at.instance,
-                },
+                host.at.hosting(tab.data),
+                host.at.clone(),
                 placement,
             );
         }
@@ -335,14 +329,14 @@ fn shown_name(view: &project::ProjectView, host: &Host, placed: uuid::Uuid) -> S
     let state = host.viewport.state.plugin_state::<ModelingViewportState>();
     let model = state.as_ref().and_then(|state| state.view.model.as_ref());
     let occurrence = model.and_then(|m| m.0.occurrences.iter().find(|o| o.id == placed));
-    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.at.host);
+    let assembly = view.open_data_by_id::<assembly_module::AssemblyModule>(host.at.around);
     match (occurrence, assembly) {
         (Some(occurrence), Some(assembly)) => workspace_kit::documents::occurrence_name(
             view,
             assembly.persistent.instances(),
             occurrence,
         ),
-        _ => instance_names(view, host.at.host, placed).0,
+        _ => instance_names(view, host.at.around, placed).0,
     }
 }
 

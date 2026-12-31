@@ -110,17 +110,17 @@ pub struct ModelNode {
     pub cache: super::SharedCache,
     /// The instance edited in place in front of this model, which the model leaves out.
     pub hosting: Option<workspace::Hosting>,
-    /// The instance of a host this model is edited at, whose overrides it builds with.
+    /// The instance this model is edited at, whose overrides it builds with.
     pub in_place: Option<workspace::InPlace>,
 }
 
 #[node(ModelNode)]
 fn run(&self, project: &ProjectState) -> SharedModel {
-    let shown = match (self.hosting, self.in_place) {
+    let shown = match (&self.hosting, &self.in_place) {
         (Some(hosting), _) => {
             self.cache
                 .0
-                .hosting_tracked(project, self.data_uuid, hosting.instance, hosting.source)
+                .hosting_tracked(project, self.data_uuid, hosting.way[0], hosting.source)
         }
         (None, Some(in_place)) => {
             self.cache
@@ -163,7 +163,7 @@ fn index_ahead(mesh: &RichMesh) {
 pub struct BeforeDraftNode {
     pub data_uuid: project::DataId,
     pub cache: super::SharedCache,
-    /// The instance of a host this model is edited at, whose overrides it builds with.
+    /// The instance this model is edited at, whose overrides it builds with.
     pub in_place: Option<workspace::InPlace>,
 }
 
@@ -190,13 +190,13 @@ fn run(&self, project: &ProjectState) -> Option<SharedModel> {
     let model = self.cache.0.before_draft_placed_tracked(
         project,
         self.data_uuid,
-        self.in_place.map(placed),
+        self.in_place.as_ref().map(placed),
     )?;
     picks_before.then_some(SharedModel(model, true))
 }
 
 /// Where the model cache finds the overrides of a part edited in place.
-const fn placed(in_place: workspace::InPlace) -> model_cache::Placed {
+const fn placed(in_place: &workspace::InPlace) -> model_cache::Placed {
     model_cache::Placed {
         host: in_place.host,
         instance: in_place.instance,

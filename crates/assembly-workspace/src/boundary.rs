@@ -1835,7 +1835,7 @@ impl Workspace for AssemblyWorkspace {
             modeling_workspace::viewport::ModelingViewportPlugin {
                 data_uuid: self.data,
                 cache: modeling_workspace::viewport::SharedCache(Arc::clone(&self.cache)),
-                embedding: *embedding,
+                embedding: embedding.clone(),
             }
             .into(),
         )

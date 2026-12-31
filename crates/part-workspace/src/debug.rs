@@ -846,7 +846,7 @@ impl PartWorkspace {
         let instances = host.map_or(&[][..], |h| h.persistent.instances());
         for run in self
             .cache
-            .hosted_runs(in_place.host, in_place.instance, cx.data)
+            .hosted_runs(in_place.around, in_place.way[0], cx.data)
         {
             let Some(id) = run.overrides else {
                 continue;

@@ -104,7 +104,7 @@ impl PartWorkspace {
     ) -> Option<Arc<BuiltAssembly>> {
         let in_place = cx.in_place?;
         cache
-            .hosted(in_place.host, in_place.instance, cx.data)?
+            .hosted(in_place.around, in_place.way[0], cx.data)?
             .output::<BuiltAssembly>()
     }
 
