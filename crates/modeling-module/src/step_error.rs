@@ -118,6 +118,9 @@ pub struct StepWarning {
     pub accept: Vec<ModelingTransaction>,
     /// A failure naming the input that picking again repairs.
     pub pick_again: Option<WalkError>,
+    /// Whether only its Part tells of it: the shape is what the step asks for all the same, or
+    /// [`LeftOut`] says what it lacks. Others reach the exports, drawings and Assemblies of the part.
+    pub only_here: bool,
 }
 
 /// What an Import step could not bring in as its file means it, parts by their names, which are

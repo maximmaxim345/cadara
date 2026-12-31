@@ -366,6 +366,7 @@ impl WalkState<'_> {
                 message: format!("{feature} failed, so {name} copies only the other steps."),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
         Some(changes)
@@ -627,7 +628,12 @@ impl WalkState<'_> {
         let ShortCuts { less, nothing } = short_cuts;
         if !less.is_empty() {
             let verb = if plural(&less) { "cut" } else { "cuts" };
-            self.warn_instances(step, &less, &format!("{verb} less than the original"));
+            self.warn_instances(
+                step,
+                &less,
+                &format!("{verb} less than the original"),
+                false,
+            );
         }
         self.warn_of_no_cuts(step, &nothing);
         if !loose_joins.is_empty() {
@@ -636,7 +642,7 @@ impl WalkState<'_> {
             } else {
                 "doesn't"
             };
-            self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"));
+            self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"), false);
         }
     }
 
@@ -735,11 +741,18 @@ impl WalkState<'_> {
         if !instances.is_empty() {
             let verb = if instances.len() > 1 { "cut" } else { "cuts" };
             let what = format!("{verb} nothing, as the body has no material there");
-            self.warn_instances(step, instances, &what);
+            // A row of holes often runs past the body on purpose.
+            self.warn_instances(step, instances, &what, true);
         }
     }
 
-    pub(super) fn warn_instances(&mut self, step: Uuid, instances: &[String], what: &str) {
+    pub(super) fn warn_instances(
+        &mut self,
+        step: Uuid,
+        instances: &[String],
+        what: &str,
+        only_here: bool,
+    ) {
         let noun = if instances.len() > 1 {
             "Instances"
         } else {
@@ -750,6 +763,7 @@ impl WalkState<'_> {
             message: format!("{noun} {} {what}.", instances.join(", ")),
             accept: vec![],
             pick_again: None,
+            only_here,
         });
     }
 

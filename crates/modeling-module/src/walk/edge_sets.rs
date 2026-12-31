@@ -271,6 +271,7 @@ impl WalkState<'_> {
                 .into_iter()
                 .collect(),
             pick_again: Some(in_set(at.place, FilletError::UnclearStart.into())),
+            only_here: false,
         });
     }
 
@@ -308,6 +309,7 @@ impl WalkState<'_> {
                     message: set.message(message),
                     accept: vec![],
                     pick_again: Some(in_set(set.place, FilletError::MissingTarget.into())),
+                    only_here: false,
                 });
             }
             let chains = builder(&self.body, &[set.part()]).map_or_else(Vec::new, |b| b.contours());

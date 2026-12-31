@@ -1214,6 +1214,7 @@ impl<'a> WalkState<'a> {
                     change,
                 }],
                 pick_again: Some(pick_again),
+                only_here: false,
             });
         }
     }
@@ -1278,6 +1279,7 @@ impl<'a> WalkState<'a> {
                 message,
                 accept: keep_pieces(step, ids, taken, &pieces),
                 pick_again: Some(pick_again.clone()),
+                only_here: false,
             });
         }
         let on_piece = |id: &BodyId| match led.get(id)?.0 {
@@ -1325,6 +1327,7 @@ impl<'a> WalkState<'a> {
                 .into_iter()
                 .collect(),
             pick_again,
+            only_here: false,
         });
     }
 
@@ -1347,6 +1350,7 @@ impl<'a> WalkState<'a> {
                 message: message.into(),
                 accept: Vec::new(),
                 pick_again: None,
+                only_here: false,
             });
         }
     }
@@ -1384,6 +1388,7 @@ impl<'a> WalkState<'a> {
                 message: format!("{name} has errors, so {} may be wrong.", step.name),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
     }

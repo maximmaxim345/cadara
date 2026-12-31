@@ -48,7 +48,7 @@ impl WalkState<'_> {
             MoveFaceKind::Turn => (m.angle, "With an angle of 0 deg this step changes nothing."),
         };
         if amount == 0.0 {
-            self.warn(step, nothing);
+            self.warn(step, nothing, true);
             return;
         }
         let motion = |share: f64| motion(&line, m.kind, amount * share);
@@ -57,6 +57,7 @@ impl WalkState<'_> {
             self.warn(
                 step,
                 "The picked faces only slide along themselves this way, so this step changes nothing. Pick another axis.",
+                true,
             );
             return;
         }

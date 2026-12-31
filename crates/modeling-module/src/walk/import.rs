@@ -47,12 +47,13 @@ impl WalkState<'_> {
         }
         let tree = contents.as_ref().as_ref().ok();
         let left_out = tree.map_or_default(|tree| left_out(import, tree, &solids));
-        for message in tree.map_or_default(|tree| warnings(import, tree, &left_out)) {
+        for (message, only_here) in tree.map_or_default(|tree| warnings(import, tree, &left_out)) {
             self.warnings.push(StepWarning {
                 step,
                 message,
                 accept: vec![],
                 pick_again: None,
+                only_here,
             });
         }
         self.left_out
@@ -112,14 +113,13 @@ impl WalkState<'_> {
     }
 }
 
-/// What `import` reads wrong of its file or lacks, `left_out` of it.
-fn warnings(import: &Import, tree: &StepTree, left_out: &LeftOut) -> Vec<String> {
+/// What `import` reads wrong of its file or lacks, `left_out` of it, each with
+/// [`StepWarning::only_here`].
+fn warnings(import: &Import, tree: &StepTree, left_out: &LeftOut) -> Vec<(String, bool)> {
     let mut messages = Vec::new();
     if tree.distorts && !import.placed_as_written {
-        messages.push(
-            "The file mirrors or scales parts and they came in wrong. Use Replace file\u{2026} with the same file to correct them."
-                .to_owned(),
-        );
+        let wrong = "The file mirrors or scales parts and they came in wrong. Use Replace file\u{2026} with the same file to correct them.";
+        messages.push((wrong.to_owned(), false));
     }
     let product = import.part.as_ref().map(|part| part.of(tree));
     let skipped = product.map_or(tree.flat.skipped, |product| {
@@ -129,18 +129,19 @@ fn warnings(import: &Import, tree: &StepTree, left_out: &LeftOut) -> Vec<String>
         }
     });
     if skipped > 0 {
-        messages.push(format!(
-            "Shells or faces outside of solids were left out: {skipped}."
-        ));
+        let left_out = format!("Shells or faces outside of solids were left out: {skipped}.");
+        messages.push((left_out, true));
     }
     // The Assembly an imported part comes with notes the files it lacks.
     if import.part.is_none() && !tree.missing_files.is_empty() {
-        messages.push(format!(
-            "Parts in other files were left out: {}.",
-            tree.missing_files.join(", ")
+        let elsewhere = tree.missing_files.join(", ");
+        messages.push((
+            format!("Parts in other files were left out: {elsewhere}."),
+            true,
         ));
     }
-    messages.extend(import::damages(&left_out.damaged, &left_out.misplaced));
+    let damages = import::damages(&left_out.damaged, &left_out.misplaced);
+    messages.extend(damages.into_iter().map(|damage| (damage, true)));
     messages
 }
 

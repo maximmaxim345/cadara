@@ -128,6 +128,7 @@ impl WalkState<'_> {
                 message: message.into(),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
         if flange.relief == Relief::None && flange.is_set_in() {

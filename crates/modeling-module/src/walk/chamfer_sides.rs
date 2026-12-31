@@ -375,6 +375,7 @@ impl WalkState<'_> {
                     }
                     .into(),
                 ),
+                only_here: false,
             });
         }
     }

@@ -615,6 +615,7 @@ impl WalkState<'_> {
                 &format!(
                     "{verb} covered in places, as the body reaches further out there than at the original"
                 ),
+                false,
             );
         }
     }

@@ -378,6 +378,7 @@ impl WalkState<'_> {
                 .into_iter()
                 .collect(),
             pick_again: None,
+            only_here: false,
         });
     }
 
@@ -575,12 +576,13 @@ impl WalkState<'_> {
             samples,
         });
         let checked_volume = check.as_ref().map(|check| check.volume);
-        let warn = |warnings: &mut Vec<StepWarning>, message: String| {
+        let warn = |warnings: &mut Vec<StepWarning>, message: String, only_here: bool| {
             warnings.push(StepWarning {
                 step,
                 message,
                 accept: vec![],
                 pick_again: None,
+                only_here,
             });
         };
         let combined = match mode {
@@ -638,7 +640,7 @@ impl WalkState<'_> {
                             }
                             Some(Turn::Inside) | None => "",
                         };
-                        warn(&mut self.warnings, format!("{ADDS_NOTHING}{hint}"));
+                        warn(&mut self.warnings, format!("{ADDS_NOTHING}{hint}"), true);
                     } else if fused.solids().len() > solids.len()
                         && self.last_fuse != LastFuse::SteppedAside
                     {
@@ -679,7 +681,7 @@ impl WalkState<'_> {
                         .any(|solid| overlaps(solid, &tool))
                 {
                     let message = removes_nothing(self);
-                    warn(&mut self.warnings, message);
+                    warn(&mut self.warnings, message, false);
                 }
                 let tools = CutTools {
                     step,
@@ -697,7 +699,7 @@ impl WalkState<'_> {
                         if let (Some(body), Some(tool_volume)) = (before, checked_volume) {
                             if body - self.volume_of(&self.body.clone()) <= tool_volume * 1e-6 {
                                 let message = removes_nothing(self);
-                                warn(&mut self.warnings, message);
+                                warn(&mut self.warnings, message, false);
                             }
                         }
                         Ok(())
@@ -969,6 +971,7 @@ impl WalkState<'_> {
                     .into_iter()
                     .collect(),
                 pick_again: (!hidden).then(|| ProfileError::MissingRegion(feature).into()),
+                only_here: false,
             });
         }
         let frame = sketch.frame.clone();

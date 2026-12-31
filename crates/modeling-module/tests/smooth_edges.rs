@@ -143,6 +143,7 @@ fn a_fillet_on_a_smooth_and_a_sharp_edge_rounds_the_sharp_one_and_counts_the_smo
             message: "1 picked edge joins its faces smoothly and stays as it is.".into(),
             accept: vec![],
             pick_again: Some(FilletError::SmoothEdge.into()),
+            only_here: true,
         }]
     );
 }

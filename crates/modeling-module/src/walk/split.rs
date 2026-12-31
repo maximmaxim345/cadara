@@ -206,6 +206,7 @@ impl WalkState<'_> {
                     .into(),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
         // First of the parted names, so a piece is known by its cut face whatever else merges into that face.

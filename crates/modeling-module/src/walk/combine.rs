@@ -5,6 +5,7 @@ use super::{
 };
 use crate::body::{Body, Heir};
 use crate::operation::combine::{Combine, CombineMode};
+use crate::operation::extrude::ADDS_NOTHING;
 use crate::step_error::{CombineError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
@@ -136,7 +137,7 @@ impl WalkState<'_> {
                 return;
             }
             if !removes {
-                self.warn(step, "This cut removes nothing.");
+                self.warn(step, "This cut removes nothing.", false);
             }
         }
         self.preview_combine(step, c.mode, &target.shape, &operands, &combined);
@@ -206,12 +207,12 @@ impl WalkState<'_> {
         } else if apart {
             Some("One of the other bodies doesn't touch the body to keep, so it stays a separate part.")
         } else if added <= tools_volume * 1e-6 {
-            Some("This adds nothing.")
+            Some(ADDS_NOTHING)
         } else {
             None
         };
         if let Some(message) = message {
-            self.warn(step, message);
+            self.warn(step, message, message == ADDS_NOTHING);
         }
         self.preview_combine(step, c.mode, &target.shape, operands, &model);
         let beside = total(&self.volumes, others) - dropped;
@@ -316,12 +317,13 @@ impl WalkState<'_> {
         Some(grown)
     }
 
-    pub(super) fn warn(&mut self, step: Uuid, message: &str) {
+    pub(super) fn warn(&mut self, step: Uuid, message: &str, only_here: bool) {
         self.warnings.push(StepWarning {
             step,
             message: message.into(),
             accept: vec![],
             pick_again: None,
+            only_here,
         });
     }
 
