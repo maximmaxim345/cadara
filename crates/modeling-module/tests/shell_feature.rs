@@ -990,3 +990,33 @@ fn shell_hollows_a_plate_with_holes() {
     let volume = built.shape.volume();
     assert!(volume > 0.0 && volume < solid / 2.0, "{volume} of {solid}");
 }
+
+#[test]
+fn dragging_a_later_step_keeps_the_shell_hollow_after_release() {
+    use modeling_module::inputs::NoProject;
+    use modeling_module::persistent_data::WalkCache;
+
+    let (mut pd, top) = cone();
+    let shell = Shell {
+        thickness: -0.5,
+        faces: vec![top],
+    };
+    add(&mut pd, SHELL, ModelingOperation::Shell(shell));
+    let sketch = common::square_sketch(40.0, 1000);
+    add(&mut pd, SKETCH, ModelingOperation::Sketch(sketch));
+    let mut session = common::drafting(ModelingOperation::Extrude(Extrude {
+        sketch_id: Uuid::from_u128(SKETCH),
+        picked_mode: Some(ExtrudeMode::NewBody),
+        ..Extrude::default()
+    }));
+    let cache = WalkCache::default();
+    let fresh = pd.build_session(&session);
+    assert!(fresh.errors.is_empty());
+    assert!(fresh.preview.unwrap().handle.is_some());
+    for dragging in [true, false] {
+        session.handle_drag = dragging;
+        let cached = pd.build_shown_cached(session.shown(), &NoProject, &cache.walk());
+        assert_eq!(cached.errors, fresh.errors, "dragging {dragging}");
+        assert!((cached.shape.volume() - fresh.shape.volume()).abs() < 1e-6);
+    }
+}

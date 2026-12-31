@@ -589,7 +589,8 @@ what is inside, like "More options: edges, bottom".
   condition. A body with a spline side skips them: there they never built what
   the others could not and could run for minutes. A Thickness handle drag leaves
   them out until its release, so a cone shows the shell's error while the handle
-  is held.
+  is held. Dragging a handle of a later step still gives the cone its sharp
+  joins, even when the Shell has to rebuild during the drag.
 - "This body can't be hollowed from the opened faces, not with a thinner wall
   either. Open other faces." says that a tenth of the thickness failed as well,
   as on a loft from a rectangle to a circle opened at the circle, where its

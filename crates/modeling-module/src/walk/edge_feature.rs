@@ -858,7 +858,7 @@ impl WalkState<'_> {
             });
         }
         // A handle drag rebuilds every frame, so the checks wait for its release.
-        if self.dragged == Some(step) {
+        if self.handle_drag {
             return;
         }
         let message = if made_faces_cross(chosen, history, result) {
@@ -918,7 +918,7 @@ impl WalkState<'_> {
         }
         let mut built = builder.build(&self.body);
         // A handle drag rebuilds every frame, so it gets the plain text and the release the retries and the diagnosis.
-        let released = self.dragged != Some(step);
+        let released = !self.handle_drag;
         let failed = built.is_err().then(|| {
             let smooth = chosen.iter().all(|e| self.body.is_smooth_edge(e));
             (smooth, builder.contours())
