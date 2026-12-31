@@ -1062,7 +1062,9 @@ promise covers more than the bytes:
   a curved wall gets holes that go through, and its other copies keep their
   shape and names. A copied cut in a freeform face counts only once the body
   lost all of the copy and nothing else, so a saved part whose copies left
-  plugs or lost more gets the right shape. Where no try passes that, the copies
+  plugs or lost more gets the right shape. A Pattern also checks the piece
+  removed from a freeform face before copying it, since a broken face on
+  that piece can break the body at each copy. Where no try passes, the copies
   are cut as before, and the step fails only when the volume of the body can't
   come from them or the body is no longer valid.
 - Bodies sharing a face: an Extrude with New body from a flat face or up to
