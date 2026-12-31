@@ -143,8 +143,9 @@ Builds on: the CRDT log of the `project` crate, attachments
   view a view shows (`Shows::Model::explosion`, `SetExplosion`), version 3
   dimensions, notes and center marks, version 4 the order of sheets (`MoveSheet`),
   tolerances and own text of dimensions, the parts a view leaves out and center lines,
-  version 5 sections (`Shows::Section`, `SetCutLine`, `SetFlipped`, `SetPartWhole`) and parts lists
-  (`AddPartsTable`, `EditPartsTable`, `RemovePartsTable`),
+  version 5 sections (`Shows::Section`, `SetCutLine`, `SetFlipped`, `SetPartWhole`), parts
+  lists (`AddPartsTable`, `EditPartsTable`, `RemovePartsTable`) and which side a dimension
+  measures of what a section cuts (`ItemRef::cut`),
   and older args read unchanged. A project
   lists only the modules whose data it holds, so one without a drawing still
   opens in builds without that module:

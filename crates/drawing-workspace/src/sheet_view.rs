@@ -448,7 +448,7 @@ impl SheetState {
     pub fn ink(&self, id: Uuid, trust: Trust) -> iced::Color {
         match trust {
             Trust::Lost(_) => icara::theme::DANGER,
-            Trust::Repaired => icara::theme::WARNING_INK,
+            Trust::Repaired | Trust::PartTurned => icara::theme::WARNING_INK,
             Trust::Sure if [self.selected, self.hovered].contains(&Some(id)) => {
                 icara::theme::ACCENT
             }

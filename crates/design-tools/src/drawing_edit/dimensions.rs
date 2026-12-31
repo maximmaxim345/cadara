@@ -105,6 +105,10 @@ pub(super) fn projected(
     Ok((lines, area))
 }
 
+/// The most edges and faces of one view, and the most places and sides where a section cuts them.
+const MOST_ITEMS: usize = 4096;
+const MOST_OF_CUT: usize = 4 * MOST_ITEMS;
+
 pub struct Projection {
     pub lines: crate::layout::SheetLines,
     pub model: Arc<BuiltModel>,
@@ -113,15 +117,19 @@ pub struct Projection {
 }
 
 impl Projection {
-    /// Each source once, however many stretches of it are drawn.
+    /// Each source once, however many stretches of it are drawn. What a section cuts comes with the
+    /// sides of its round faces and the ends of each line of a face the cut falls into several of.
     pub(super) fn references(&self, hidden: bool) -> Result<Vec<ItemRef>, Error> {
         let mut items = Vec::new();
+        let (mut wholes, mut of_cuts) = (0, 0);
         let mut used = std::collections::HashSet::new();
+        let mut known = std::collections::HashSet::new();
         let parts = ViewParts::OnSheet {
             explosion: None,
             left_out: self.looking.left_out.clone(),
             cut: None,
         };
+        let mut picker = dimension::Picker::new(&self.model, &self.looking);
         for line in self
             .lines
             .iter()
@@ -132,19 +140,35 @@ impl Projection {
                 Item::Cut(face) => Item::Face(face),
                 item => item,
             };
-            if !used.insert((line.from.solid, item)) {
+            let is_new = used.insert((line.from.solid, item));
+            if !is_new && !matches!(line.from.item, Item::Cut(_)) {
                 continue;
             }
             let Some((instance, body)) = parts.body(&self.model, line.from.solid) else {
                 continue;
             };
-            if let Some(reference) =
-                dimension::reference(&self.model, instance, &body, line.from.item)
-            {
-                if reference.path.len() > 64 || items.len() >= 4096 {
+            let on = (instance, &body);
+            let Some(pick) = picker.picked(on, line) else {
+                continue;
+            };
+            let all = pick.alone.into_iter().chain([pick.beside]);
+            let of_cut = all.filter(|item| item.cut.is_some());
+            let of_cut: Vec<_> = of_cut.filter(|item| known.insert(item.clone())).collect();
+            let whole = is_new.then(|| picker.reference(on, line.from.item));
+            // A row of holes splits a face into pieces, each with ends of its own.
+            let whole = whole.flatten().map(|item| (item, MOST_ITEMS));
+            let of_cut = of_cut.into_iter().map(|item| (item, MOST_OF_CUT));
+            for (item, most) in whole.into_iter().chain(of_cut) {
+                let count = if item.cut.is_some() {
+                    &mut of_cuts
+                } else {
+                    &mut wholes
+                };
+                *count += 1;
+                if item.path.len() > 64 || *count > most {
                     return Err(Error::TooLarge);
                 }
-                items.push(reference);
+                items.push(item);
             }
         }
         Ok(items)
@@ -249,10 +273,11 @@ impl Editor<'_> {
         let read = looking.measure(model, &d.measures, writing);
         let rays = dimension::rays_of(&d.measures);
         if matches!(edit, Edit::ConfirmDimension { .. }) {
-            if read.trust != Trust::Repaired {
+            if !read.trust.is_doubted() {
                 return Err(Error::Invalid);
             }
-            let updated = dimension::confirmed_measures(model, &d.measures).ok_or(Error::Stale)?;
+            let updated =
+                dimension::confirmed_measures(model, looking, &d.measures).ok_or(Error::Stale)?;
             if looking.measure(model, &updated, writing).trust != Trust::Sure {
                 return Err(Error::Stale);
             }

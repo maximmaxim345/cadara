@@ -417,7 +417,19 @@
                     }
                   ]
                 },
-                "alike": 1
+                "alike": 1,
+                "cut": {
+                  "in_part": [
+                    -1.0,
+                    0.0,
+                    0.0
+                  ],
+                  "in_model": [
+                    0.0,
+                    1.0,
+                    0.0
+                  ]
+                }
               },
               "to": null,
               "along": "Aligned"

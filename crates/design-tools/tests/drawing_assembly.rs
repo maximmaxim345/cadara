@@ -16,7 +16,9 @@ use design_tools::{
     PlanError as Error,
 };
 use drawing_module::{
-    Drawing, DrawingModule, DrawingTransaction as Tx, Paper, Scale, Sheet, Shows, ViewChange,
+    Cut, CutSide, Dimension, DimensionChange, Drawing, DrawingModule, DrawingTransaction as Tx,
+    Finite, GivenTolerance, ItemRef, Paper, Part, PartNumber, PartsTable, PartsTableChange, Scale,
+    Sheet, SheetChange, Shows, Tolerance, View, ViewChange,
 };
 use model_cache::ModelCache;
 use modeling_module::{persistent_data::ModelingTransaction, ModelingModule};
@@ -984,4 +986,257 @@ fn only_a_view_of_an_assembly_has_a_parts_list() {
     let add = json!({"action":"add_parts_list","sheet":sheet,"view":base});
     let why = book.plan(add, Uuid::new_v4()).err().unwrap();
     assert!(matches!(why, Error::Design(_)), "{why:?}");
+}
+
+/// A row of a block, a pin and a block again, with their documents.
+fn trio(f: &mut Fixture) -> (Uuid, DataId, [DataId; 2]) {
+    let (_, block) = f.part(0.);
+    let (_, pin) = f.part(0.);
+    let (source, assembly) = f.document::<AssemblyModule>();
+    f.place(assembly, 11, block, 0.);
+    f.place(assembly, 12, pin, 3.);
+    f.place(assembly, 13, block, 6.);
+    (source.uuid(), assembly, [block, pin])
+}
+
+/// Every number an entry can bring in what a section, a parts list and a dimension save. Whatever
+/// it is, the sheet can still be laid out, at once and with what was there before.
+#[test]
+fn no_number_an_entry_brings_keeps_a_sheet_from_being_laid_out() {
+    let finite = |number: f64| Finite::try_from(number).unwrap();
+    let mut f = Fixture::new();
+    let (source, _, [block, pin]) = trio(&mut f);
+    let mut book = Book::new(&mut f);
+    let (sheet, base) = book.start(source);
+    let level = json!([[-1.0, 0.5], [9.0, 0.5]]);
+    let cut = book
+        .apply(json!({"action":"add_section","sheet":sheet,"parent":base,"line_mm":level}))
+        .id;
+    let list = book
+        .apply(json!({"action":"add_parts_list","sheet":sheet,"view":base}))
+        .id;
+    let size = book
+        .apply(
+            json!({"action":"add_dimension","sheet":sheet,"view":base,"picks":{"overall":"width"}}),
+        )
+        .id;
+    let good = book.drawing();
+    let section = good.view(cut).unwrap().1.clone();
+    let dimension = good.dimension(size).unwrap().clone();
+    let table = good.parts_table(list).unwrap().clone();
+
+    let view = |change| Tx::EditView { id: cut, change };
+    let tx_list = |change| Tx::EditPartsTable { id: list, change };
+    let tolerance = |off| {
+        let on = dimension.measures.quantity();
+        let change = DimensionChange::SetTolerance(Some(GivenTolerance { on, off }));
+        Tx::EditDimension { id: size, change }
+    };
+    // Anew after the one that is there goes, with one thing changed.
+    let anew_section = |change: &dyn Fn(&mut Cut, &mut [Finite; 2], &mut String)| {
+        let mut view: View = section.clone();
+        view.id = Uuid::new_v4();
+        if let Shows::Section {
+            cut, at, letter, ..
+        } = &mut view.shows
+        {
+            change(cut, at, letter);
+        }
+        vec![Tx::AddView { sheet, view }]
+    };
+    let anew_list = |change: &dyn Fn(&mut PartsTable)| {
+        let mut table = table.clone();
+        change(&mut table);
+        vec![
+            Tx::RemovePartsTable(list),
+            Tx::AddPartsTable(Box::new(table)),
+        ]
+    };
+    let anew_dimension = |side: [f64; 3]| {
+        let mut dimension: Dimension = dimension.clone();
+        dimension.id = Uuid::new_v4();
+        dimension.view = cut;
+        dimension.measures = dimension.measures.with_items(|item| ItemRef {
+            cut: Some(CutSide {
+                in_part: side.map(finite),
+                in_model: Some(side.map(finite)),
+            }),
+            ..item.clone()
+        });
+        vec![Tx::AddDimension(Box::new(dimension))]
+    };
+    let given = |source, number| PartNumber {
+        part: Part {
+            source,
+            overrides: modeling_module::expression::ParameterOverrides::new(),
+        },
+        number,
+    };
+    let most = f64::MAX;
+    let line = |from: [f64; 2], to: [f64; 2]| [from, to].map(|end| end.map(finite));
+    let bad_lines = [
+        line([0.0; 2], [1.7e308; 2]),
+        line([-most; 2], [most; 2]),
+        line([0.0; 2], [1e12, 0.0]),
+        line([1.0; 2], [1.0; 2]),
+        line([0.0; 2], [5e-324, 0.0]),
+    ];
+    let mut entries: Vec<(String, Vec<Tx>)> = Vec::new();
+    for line in bad_lines {
+        let change = ViewChange::SetCutLine(line);
+        entries.push((format!("the line {line:?}"), vec![view(change)]));
+        let anew = anew_section(&|cut, _, _| cut.line = line);
+        entries.push((format!("a new section along {line:?}"), anew));
+    }
+    for far in [most, -most, 1e9] {
+        let at = [finite(far); 2];
+        entries.extend([
+            (
+                format!("a section at {far}"),
+                vec![view(ViewChange::SetPlace(at))],
+            ),
+            (
+                format!("a new section at {far}"),
+                anew_section(&|_, place, _| *place = at),
+            ),
+            (
+                format!("a list at {far}"),
+                vec![tx_list(PartsTableChange::SetPlace(Some(at)))],
+            ),
+            (
+                format!("a new list at {far}"),
+                anew_list(&|table| table.at = Some(at)),
+            ),
+            (
+                format!("a circle at {far}"),
+                vec![tx_list(PartsTableChange::PlaceBalloon {
+                    number: 1,
+                    at: Some(at),
+                })],
+            ),
+            (
+                format!("a new circle at {far}"),
+                anew_list(&|table| {
+                    table.placed.insert(1, at);
+                }),
+            ),
+            (
+                format!("the side {far} of a face"),
+                anew_dimension([far; 3]),
+            ),
+            (
+                format!("a tolerance of {far}"),
+                vec![tolerance(Tolerance::Symmetric(finite(far)))],
+            ),
+            (
+                format!("limits from {far}"),
+                vec![tolerance(Tolerance::Limits {
+                    upper: finite(far),
+                    lower: finite(-far),
+                })],
+            ),
+        ]);
+    }
+    entries.push(("no side of a face".into(), anew_dimension([0.0; 3])));
+    for number in [0, u32::MAX] {
+        let both = vec![given(block, number), given(pin, number)];
+        entries.push((
+            format!("the number {number} for all"),
+            anew_list(&|table| table.numbers.clone_from(&both)),
+        ));
+        let give = PartsTableChange::GiveNumbers(both.clone());
+        entries.push((format!("the number {number} given"), vec![tx_list(give)]));
+    }
+    for letter in ["", " ", &"M".repeat(100_000)] {
+        let anew = anew_section(&|_, _, own| *own = letter.to_owned());
+        entries.push((format!("{} letters", letter.len()), anew));
+    }
+    for (paper, model) in [(u32::MAX, 1), (1, u32::MAX)] {
+        let scale = Scale::new(paper, model).unwrap();
+        let change = SheetChange::SetScale(scale);
+        let whole = Tx::EditSheet { id: sheet, change };
+        entries.push((format!("the sheet at {paper}:{model}"), vec![whole]));
+        let change = ViewChange::SetScale(Some(scale));
+        entries.push((format!("a section at {paper}:{model}"), vec![view(change)]));
+    }
+
+    let before = book.project.fork_replica(book.project.user());
+    for (what, entries) in entries {
+        book.project = before.fork_replica(before.user());
+        let data = book.data;
+        book.write(
+            (entries.into_iter()).map(|tx| Change::new_transaction::<DrawingModule>(data, tx)),
+        );
+        let rows = book.rows();
+        let rows = rows.as_array().unwrap();
+        let views = rows.iter().filter(|row| row["type"] == "view").count();
+        assert!(views >= 2, "{what}: {rows:#?}");
+        let lists =
+            drawing_edit::parts_lists(&book.view(), &book.cache, book.document, sheet).unwrap();
+        let Some(list) = lists.first() else {
+            // One whose own places lie far off never comes onto the sheet.
+            assert!(what.starts_with("a new "), "{what}: its list is gone");
+            continue;
+        };
+        let numbers = list.rows.iter().map(|row| row.number);
+        let numbers: std::collections::BTreeSet<_> = numbers.collect();
+        assert_eq!(numbers.len(), 2, "{what}: every part has its own number");
+        for area in &list.table.areas {
+            let all = area.low.iter().chain(&area.high);
+            assert!(all.copied().all(f64::is_finite), "{what}: {area:?}");
+        }
+    }
+}
+
+/// A change of the numbers of a list.
+type Forge<'a> = &'a dyn Fn(&mut Vec<PartNumber>);
+
+#[test]
+fn a_command_gives_only_the_numbers_the_list_has_for_its_parts() {
+    let mut f = Fixture::new();
+    let (source, assembly, [block, pin]) = trio(&mut f);
+    let (_, plate) = f.part(0.);
+    let mut book = Book::new(&mut f);
+    let (sheet, base) = book.start(source);
+    let counted = |book: &Book, writes: &[Tx]| {
+        drawing_edit::gives_free_numbers(&book.view(), &book.cache, book.document, writes)
+    };
+    let add = json!({"action":"add_parts_list","sheet":sheet,"view":base});
+    let plan = book.plan(add.clone(), Uuid::new_v4()).unwrap();
+    assert!(counted(&book, &plan.writes));
+    let [Tx::AddPartsTable(table)] = plan.writes.as_slice() else {
+        panic!("{:?}", plan.writes);
+    };
+    let changed: [Forge<'_>; 3] = [
+        &|numbers| numbers[0].number = 7,
+        &|numbers| drop(numbers.pop()),
+        &|numbers| numbers[0].part.source = numbers[1].part.source,
+    ];
+    for change in changed {
+        let mut forged = table.clone();
+        change(&mut forged.numbers);
+        assert!(!counted(&book, &[Tx::AddPartsTable(forged)]));
+    }
+
+    let list = book.apply(add).id;
+    let placed = AssemblyTx::AddInstance(common::instance(14, plate, 9.));
+    book.write([Change::new_transaction::<AssemblyModule>(assembly, placed)]);
+    let edit = json!({"action":"edit_parts_list","sheet":sheet,"parts_list":list,"balloons":false});
+    let plan = book.plan(edit, Uuid::new_v4()).unwrap();
+    assert_eq!(plan.writes.len(), 2, "the new part has a number to save");
+    assert!(counted(&book, &plan.writes));
+    let give = |source: DataId, number| Tx::EditPartsTable {
+        id: list,
+        change: PartsTableChange::GiveNumbers(vec![PartNumber {
+            part: Part {
+                source,
+                overrides: modeling_module::expression::ParameterOverrides::new(),
+            },
+            number,
+        }]),
+    };
+    assert!(counted(&book, &[give(plate, 3)]));
+    for (source, number) in [(plate, 4), (plate, 1), (pin, 3), (block, 1)] {
+        assert!(!counted(&book, &[give(source, number)]), "{number}");
+    }
 }

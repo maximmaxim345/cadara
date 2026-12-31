@@ -406,9 +406,12 @@ fn the_drilled_plate_requires_confirmation_only_for_the_replaced_hole() {
         .persistent;
     let hole = &drawing.sheets()[0].dimensions()[0];
     let projection = drawing_edit::projection(&replaced, &cache, document, hole.view).unwrap();
-    let pick =
-        model_io::dimension::confirmed(&projection.model, hole.measures.items().next().unwrap())
-            .unwrap();
+    let pick = model_io::dimension::confirmed(
+        &projection.model,
+        &projection.looking,
+        hole.measures.items().next().unwrap(),
+    )
+    .unwrap();
     let mut expected = saved.clone();
     let drawing_module::Measures::Diameter(reference) = &saved.dimension(hole.id).unwrap().measures
     else {

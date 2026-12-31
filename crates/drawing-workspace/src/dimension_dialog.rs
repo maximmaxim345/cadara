@@ -8,16 +8,16 @@ use crate::lines::Subject;
 use crate::place::fine;
 use crate::sheet_view::{Place, PlacedView, Tool};
 use crate::title_dialog::missing_letters;
-use crate::{Cx, DrawingWorkspace, Message, ViewCx};
+use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
 use drawing_module::tool::{DimensionEdit, DrawingTool, Refusal, Writes};
 use drawing_module::{Area, Dimension, Drawing, Finite, ItemRef, Measures, Ray};
 use iced::widget::column;
 use iced::Element;
-use model_io::dimension::{self, Flat, Kind, Looking, Measured, Trust, Writing};
+use model_io::dimension::{self, Flat, Kind, Looking, Measured, Pick, Picker, Trust, Writing};
 use modeling_module::persistent_data::BuiltModel;
 use std::sync::Arc;
 use uuid::Uuid;
-use view_lines::Source;
+use view_lines::{Source, ViewLine};
 use workspace::Read;
 
 const UNMEASURABLE: &str = "Only straight edges, circles and round faces can be measured.";
@@ -47,6 +47,9 @@ pub struct Choice {
     view: Option<Uuid>,
     /// One or two, none before the first pick.
     items: Vec<ItemRef>,
+    /// What the only pick so far measures beside a second one. A cut through a round face is then
+    /// measured from its side, and one alone as a circle.
+    first: Option<ItemRef>,
     /// `None` for the one that suits the items and the place of the number.
     kind: Option<Kind>,
     /// The sides of a saved angle. A new one takes them from the place of its number.
@@ -58,6 +61,17 @@ pub struct Choice {
     pub written: Written,
     /// Clicks on the sheet pick items.
     picking: bool,
+}
+
+impl Choice {
+    /// How many lines were clicked for what it measures.
+    const fn picks(&self) -> usize {
+        match (self.items.is_empty(), &self.first) {
+            (true, _) => 0,
+            (false, Some(_)) => 1,
+            (false, None) => 2,
+        }
+    }
 }
 
 /// Messages of the Dimension dialog.
@@ -113,8 +127,8 @@ impl DimensionDialog {
 
     /// What a click on the sheet gives it.
     pub const fn tool(&self) -> Option<Tool> {
-        let Choice { items, picking, .. } = &self.choices.now;
-        match (picking, items.len()) {
+        let choice = &self.choices.now;
+        match (choice.picking, choice.picks()) {
             (false, _) => None,
             (true, 0 | 1) => Some(Tool::Pick),
             (true, _) => Some(Tool::Place),
@@ -141,6 +155,7 @@ impl DimensionDialog {
         self.choices.set(Choice {
             view: now.view.filter(|_| !self.new),
             items: Vec::new(),
+            first: None,
             kind: None,
             rays: None,
             picking: true,
@@ -209,9 +224,11 @@ impl DrawingWorkspace {
         let Some(dimension) = Self::drawing(cx.view, self.data).dimension(id) else {
             return;
         };
+        let items: Vec<_> = dimension.measures.items().cloned().collect();
         let choice = Choice {
             view: Some(dimension.view),
-            items: dimension.measures.items().cloned().collect(),
+            first: items.first().filter(|_| items.len() == 1).cloned(),
+            items,
             kind: Some(dimension::kind_of(&dimension.measures)),
             rays: Some(dimension::rays_of(&dimension.measures)),
             at: Some(dimension.at),
@@ -251,6 +268,7 @@ impl DrawingWorkspace {
                 let Some(items) = self.confirmed(dialog.id, &choice.items) else {
                     return;
                 };
+                choice.first = items.first().filter(|_| items.len() == 1).cloned();
                 choice.items = items;
             }
             DimensionMessage::PickAgain | DimensionMessage::Written(_) => {}
@@ -264,11 +282,11 @@ impl DrawingWorkspace {
         }
     }
 
-    /// `items` of the dimension `id` on the sheet, named after what was found for them.
+    /// `items` of the dimension `id` on the sheet, saved after what was found for them.
     fn confirmed(&self, id: Uuid, items: &[ItemRef]) -> Option<Vec<ItemRef>> {
-        let model = self.dimensions.model(id)?;
-        let items = items.iter().map(|item| dimension::confirmed(&model, item));
-        items.collect()
+        let (model, looking) = self.dimensions.model(id)?;
+        let anew = |item| dimension::confirmed(&model, looking, item);
+        items.iter().map(anew).collect()
     }
 
     /// Keeps the dimension `id` measuring what was found in place of what was picked.
@@ -278,9 +296,9 @@ impl DrawingWorkspace {
         }
         let read = cx.read();
         let tool = self.tool(&read);
-        let measures = self.dimensions.model(id).and_then(|model| {
+        let measures = self.dimensions.model(id).and_then(|(model, looking)| {
             let saved = &tool.drawing().dimension(id)?.measures;
-            dimension::confirmed_measures(&model, saved)
+            dimension::confirmed_measures(&model, looking, saved)
         });
         let edit = measures.map(|new| DimensionEdit {
             measures: Some(new),
@@ -304,12 +322,30 @@ impl DrawingWorkspace {
         self.lines.looking(&subject, drawing.scale_of(id)?)
     }
 
-    /// The items `source` stands for in the view `id`, `None` for nothing a dimension measures.
-    fn item_of(&self, drawing: &Drawing, id: Uuid, source: Source) -> Option<ItemRef> {
-        let (model, _) = self.shown_in(drawing, id)?;
-        let parts = Subject::of(drawing, drawing.view(id)?.1)?.parts();
-        let (instance, body) = parts.body(&model, source.solid)?;
-        dimension::reference(&model, instance, &body, source.item)
+    /// What the line of `source` that lies nearest to `at`, from the middle of the view `id`, picks.
+    /// `None` for nothing a dimension measures.
+    fn picked(
+        &self,
+        drawing: &Drawing,
+        id: Uuid,
+        source: Source,
+        at: Option<Place>,
+    ) -> Option<Pick> {
+        let (model, looking) = self.shown_in(drawing, id)?;
+        let subject = Subject::of(drawing, drawing.view(id)?.1)?;
+        let lines = self.lines.settled(&subject).ok()?.0?;
+        let at = at.unwrap_or_default();
+        let at = [0, 1].map(|axis| at[axis] / looking.factor + looking.middle[axis]);
+        let far = |line: &ViewLine| {
+            let near = dimension::nearest(&line.curve.points(1.0 / looking.factor), at);
+            (near[0] - at[0]).hypot(near[1] - at[1])
+        };
+        let own = lines.iter().filter(|line| line.from == source);
+        let (_, line) = own
+            .map(|line| (far(line), line))
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))?;
+        let (instance, body) = subject.parts().body(&model, source.solid)?;
+        Picker::new(&model, &looking).picked((instance, &body), line)
     }
 
     /// Why no dimension of the view `id` measures `items`, `None` when one does.
@@ -355,21 +391,30 @@ impl DrawingWorkspace {
             return;
         }
         let drawing = Self::drawing(cx.view, self.data);
-        if let Some((view, source)) = line.filter(|_| choice.items.len() < 2) {
+        if let Some((view, source)) = line.filter(|_| choice.picks() < 2) {
             let own = choice.view.is_none_or(|own| own == view);
-            let item = self.item_of(drawing, view, source);
-            let mut says = match item {
+            let middle = Self::state(&cx.read()).and_then(|state| {
+                let mut views = state.sheet.views.iter();
+                Some(views.find(|placed| placed.id == view)?.at)
+            });
+            let from_middle = middle.map(|middle| [0, 1].map(|axis| at[axis] - middle[axis]));
+            let mut says = match self.picked(drawing, view, source, from_middle) {
                 _ if !own => Some(OTHER_VIEW.into()),
                 None => Some(UNMEASURABLE.into()),
                 // The second click of a double click.
-                Some(item) if choice.items.contains(&item) => return,
-                Some(item) => {
-                    choice.items.push(item);
+                Some(pick) if choice.first.as_ref() == Some(&pick.beside) => return,
+                Some(pick) => {
+                    if let Some(first) = choice.first.take() {
+                        choice.items = vec![first, pick.beside];
+                    } else {
+                        choice.items = pick.alone;
+                        choice.first = Some(pick.beside);
+                    }
                     None
                 }
             };
-            // One item alone is only lacking when another one could complete it.
-            if says.is_none() && choice.items.len() == 2 {
+            // One pick alone is only lacking when another one could complete it.
+            if says.is_none() && choice.picks() == 2 {
                 says = self.refusal(drawing, view, &choice);
             }
             if let Some(says) = says {
@@ -378,7 +423,7 @@ impl DrawingWorkspace {
             }
             choice.view = Some(view);
             // Two is all a dimension takes.
-            choice.picking = new || choice.items.len() < 2;
+            choice.picking = new || choice.picks() < 2;
             if let Some(Dialog::Dimension(dialog)) = &mut self.dialog {
                 dialog.choices.set(choice);
             }
@@ -597,7 +642,7 @@ impl DrawingWorkspace {
         });
         let body = column![field].push(kinds).push(decimals);
         let body = body.push(self.written_rows(cx, dialog)).spacing(8);
-        let hint = match choice.items.len() {
+        let hint = match choice.picks() {
             _ if !choice.picking => None,
             0 => Some("Click an edge, a circle or the outline of a round face."),
             1 if kind.is_none() => Some("Click a second edge."),
@@ -652,6 +697,7 @@ impl DrawingWorkspace {
                 let words = self.dimensions.words(id)?;
                 format!("What it measured changed, so {words} may be of another edge now.")
             }
+            Trust::PartTurned => says::drawing_part_turned_check(self.dimensions.words(id)?),
             Trust::Lost(why) => why.to_string(),
         };
         Some((measured.trust, says))

@@ -36,9 +36,11 @@ fn short(trust: Trust) -> Option<&'static str> {
     match trust {
         Trust::Sure => None,
         Trust::Repaired => Some("May be of another edge now."),
+        Trust::PartTurned => Some(says::drawing_part_turned()),
         Trust::Lost(Unmeasured::Gone) => Some("What it measured is gone."),
         Trust::Lost(Unmeasured::Turned) => Some("What it measures turned."),
         Trust::Lost(Unmeasured::LeftOut) => Some(says::drawing_part_left_out()),
+        Trust::Lost(Unmeasured::CutAway) => Some(says::drawing_cut_away()),
         Trust::Lost(Unmeasured::Apart) => Some("Its parts stand apart here."),
         Trust::Lost(Unmeasured::Shortened) => Some("Iso views shorten it."),
     }
@@ -434,7 +436,7 @@ impl DrawingWorkspace {
             if let Some((trust, says)) = trust.and_then(|trust| Some((trust, short(trust)?))) {
                 let again = tile("Pick again", icara::Icon::Select, Message::PickAgain(id));
                 tiles.insert(0, again);
-                if trust == Trust::Repaired {
+                if trust.is_doubted() {
                     let keep = tile("Looks right", icara::Icon::Linked, Message::LooksRight(id));
                     tiles.insert(0, keep);
                 }

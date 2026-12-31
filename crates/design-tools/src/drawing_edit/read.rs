@@ -232,11 +232,16 @@ fn dimension_row(
     let (trust, export) = match measured.trust {
         Trust::Sure => ("sure", "included"),
         Trust::Repaired => ("repaired", "warning"),
+        Trust::PartTurned => {
+            row["reason"] = json!("part_turned");
+            ("repaired", "warning")
+        }
         Trust::Lost(why) => {
             row["reason"] = json!(match why {
                 Unmeasured::Gone => "gone",
                 Unmeasured::Turned => "turned",
                 Unmeasured::LeftOut => "left_out",
+                Unmeasured::CutAway => "cut_away",
                 Unmeasured::Apart => "apart",
                 Unmeasured::Shortened => "shortened",
             });

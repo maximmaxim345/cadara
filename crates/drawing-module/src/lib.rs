@@ -48,8 +48,8 @@ mod transaction;
 mod view;
 
 pub use dimension::{
-    Along, Dimension, DimensionText, GivenTolerance, HoleSpot, ItemRef, Measures, Note, Quantity,
-    Ray, Tolerance,
+    Along, CutSide, Dimension, DimensionText, GivenTolerance, HoleSpot, ItemRef, Measures, Note,
+    Quantity, Ray, Tolerance,
 };
 pub use drawing::{Drawing, LengthUnit, ProjectionAngle};
 pub use layout::{Area, Rail, Seen, TITLE_BLOCK};

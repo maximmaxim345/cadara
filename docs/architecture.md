@@ -2217,7 +2217,12 @@ out lines, arrows and number for any place of the number, so a drag measures
 nothing. `Dimensions` (`measured.rs`) keeps what each dimension read from the
 model whose lines are on the sheet, and the old number while new lines are
 worked out. `Item` and `Source` of `view-lines` say which edge or face a line on
-the sheet is of, which is how a click finds what to measure.
+the sheet is of, which is how a click finds what to measure. In a section
+`dimension/cut.rs` turns the clicked line into the side of a round face or the
+ends of one piece of a flat one (`ItemRef::cut`), and tells what the cut took
+away. Between two parts it saves the side as each part and as the Assembly has
+it (`CutSide`), so a part that was turned gives `Trust::PartTurned`. The dialog
+and the command both ask it.
 
 `Drawing::apply` replays entries of other people, so it checks the numbers and
 the letter of a section and the numbers of a parts list itself. `DrawingTool`

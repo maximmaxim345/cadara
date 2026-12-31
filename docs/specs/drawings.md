@@ -362,8 +362,17 @@ view, with what lies behind the cut drawn as usual.
   has a mark with the reason, and an export waits, as for any view without lines. The line stays
   on its view, and it can be drawn again.
 - Dimensions work on a section as on any view and stay on their edges and faces when the model
-  changes. The outline of a cut face belongs to the faces the cut runs through, and an edge
-  the cut goes through is measured as long as it is in the part. Hatching can't be picked.
+  changes. Hatching can't be picked. The outline of a cut face belongs to the faces the cut runs through:
+  - Two clicks on the two lines of a wall read its thickness, also where one is the wall of a hole or
+    both are round, as in a tube. The side of the hole that was clicked counts, not its axis.
+  - One click on the line of a flat face reads that line. Where a hole or a slot splits the face, it
+    reads the piece that was clicked, so the top of the wall beside a hole gives its thickness too.
+    The number is the distance of the two ends, also when something is taken out between them later.
+    When another hole or a slot takes one of the ends away, the dimension is lost.
+  - One click on the line of a round face reads its diameter or radius, as everywhere.
+- A dimension on what the section takes away, as after `Look the other way` or a new line, is red with
+  its number struck through and says "It is cut away here." It is black again
+  once that shows. An edge the cut goes through is measured as long as it is in the part.
 - A section has no side views and no section of its own.
 
 ## Dimensions
@@ -480,6 +489,11 @@ follows the part, and moving the part in its assembly changes nothing.
   check. The dimension has no record of which sketch point the hole followed.
 - A wall turned by more than a right angle in one edit can also hand a dimension from
   one of its edges to another in black.
+- A section can cut a part on two sides, such as a pin in its hole. When one of the parts a
+  dimension measures between was turned in the Assembly by more than about 60 degrees since,
+  nothing says which side is meant. The dimension then is amber with the side that lies where the
+  picked one lay, and says "Its part was turned. Check it." A dimension within one part turns with
+  it and stays black.
 - The row of the view in the Sheets panel shows a warning with how many of its
   dimensions are amber and red as its tip.
 - The suggestion bar says why for the selected one. `Looks right` keeps the edge
@@ -719,6 +733,13 @@ they are made of, with a number for each that stands at the part in the view too
   the axes of it and the holes before and after it (`holes`, left out when there are
   none).
   `Looks right` stores all of it anew.
+- An item picked where a section cuts it stores as `cut` on which side that is: the side of a round
+  face, or the end of a line on an edge. `in_part` is the way there from the middle of the circle, at
+  length 1 in the part, for another curve from the middle of the two places the plane cuts or
+  from the line between its ends, and zero for an edge that does not bend. Between two parts
+  `in_model` is the same way in the Assembly, and when the two lead to different sides one of the
+  parts was turned. `cut` is left out for all of an edge or a face, as in every drawing before
+  version 5.
 - An angle stores which way it leaves the corner along each edge (`rays`): toward the
   middle of the edge, away from it, or along an edge that lies on both sides of the
   corner, each with its direction in the part. The middle counts while the edge lies on

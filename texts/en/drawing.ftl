@@ -237,6 +237,20 @@ drawing-all-left-out = Every part of { $name } is left out of this view. Edit th
 # State beside a selected dimension, short, whose number is lost because its part is left out of the view.
 drawing-part-left-out = Its part is left out here.
 
+# State beside a selected dimension in a section, a view cut open along a line. Its number is lost
+# because the cut took away the edge or face it measures. Short.
+drawing-cut-away = It is cut away here.
+
+# State beside a selected dimension in a section whose part, such as a pin in its hole, was turned in
+# the assembly after the dimension was added. The number may now be of the other side of the part.
+# Below it is a button "Looks right" to keep the number. Short.
+drawing-part-turned = Its part was turned. Check it.
+
+# State in the dialog of the dimension, the same warning with more room. The buttons "Looks right"
+# and "Pick again" follow it.
+# $number: the number the dimension shows now, for example 5.5.
+drawing-part-turned-check = The part was turned in the assembly, so { $number } may be of its other side now.
+
 # Label of the tool that adds a section to a drawing, a view cut open along a line to show the
 # inside, and title of its dialog. One word.
 drawing-section = Section

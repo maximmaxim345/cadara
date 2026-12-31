@@ -230,7 +230,7 @@ fn drawing_issues(
                 }
                 let trust = match measured.trust {
                     Trust::Sure => continue,
-                    Trust::Repaired => "repaired",
+                    Trust::Repaired | Trust::PartTurned => "repaired",
                     Trust::Lost(_) => "lost",
                 };
                 issues.push(Issue::visible(json!({

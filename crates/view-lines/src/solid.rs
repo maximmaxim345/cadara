@@ -195,6 +195,12 @@ impl Solid {
         })
     }
 
+    /// The corners of its triangles, in the frame it was read in.
+    #[must_use]
+    pub fn vertices(&self) -> &[[f64; 3]] {
+        &self.vertices
+    }
+
     /// Input to the projection of one placement, counting the solid, its
     /// vertices, triangles, faces and the samples used to project its edges.
     #[must_use]
