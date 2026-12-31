@@ -305,6 +305,13 @@ jobs:
           pattern: package-*
           merge-multiple: true
           path: ${{ runner.temp }}/dist
+      - name: Download the web app for cad.hinagata.app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hosted-web
+          path: ${{ runner.temp }}/hosted
+      - name: Check that Pages takes it with the Flatpak repository
+        run: ci/release-github.sh fits "$RUNNER_TEMP/hosted" "$RUNNER_TEMP/dist/hinagata-$VERSION-flatpak-repository.tar"
       - name: Write the notes
         id: notes
         uses: release-drafter/release-drafter@219950ee989b0cc9e6515de35a006bb6686309b7 # v8.0.0

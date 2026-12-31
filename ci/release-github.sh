@@ -9,6 +9,8 @@
 #   ci/release-github.sh publish VERSION PARENT COMMIT NOTES DIST
 #                                            publishes the packages in DIST with the notes in the file NOTES
 #                                            and tags COMMIT, made on PARENT of main, as vVERSION
+#   ci/release-github.sh fits DIR ARCHIVE    fails when the web app in DIR and the Flatpak repository in
+#                                            the tar file ARCHIVE are too much for Pages, before they are public
 #   ci/release-github.sh site DIR [VERSION]  adds the Flatpak repository and release.json of the last
 #                                            release, which must be VERSION, to the web app in DIR
 #
@@ -272,8 +274,23 @@ previous() {
     fi
 }
 
+# Fails when the folder $1 has more than $2 KB. Pages takes no site above 1 GB.
+pages_take() {
+    local size
+    size=$(du -sk "$1" | cut -f1)
+    [ "$size" -lt "$2" ] || fail "cad.hinagata.app would have $((size / 1000)) MB and Pages takes 1000. Keep fewer versions in ci/release-flatpak.sh, then press Run workflow."
+    echo "cad.hinagata.app has $((size / 1000)) MB."
+}
+
+fits() {
+    cp -R "$1" "$work/site"
+    tar -xf "$2" -C "$work/site"
+    # Less than the final check allows, which also counts release.json.
+    pages_take "$work/site" 940000
+}
+
 site() {
-    local dir=$1 version=${2:-} tag archive id size
+    local dir=$1 version=${2:-} tag archive id
     tag=$(last)
     # The list may lag behind the release that was published just now.
     for _ in 1 2 3 4 5; do
@@ -297,16 +314,14 @@ site() {
             ($sums | split("\n") | map(select(. != "") | split("  ") | {(.[1]): .[0]}) | add) as $sha256
             | $release[0] + {version: ($release[0].tag | ltrimstr("v")), files: map(select($sha256[.name]) | . + {url: "\($files)/\(.name)", sha256: $sha256[.name]})}
             | del(.tag)' > "$dir/release.json"
-    # Pages takes no site above 1 GB.
-    size=$(du -sk "$dir" | cut -f1)
-    [ "$size" -lt 950000 ] || fail "The site has $((size / 1000)) MB and Pages takes 1000. Keep fewer versions in ci/release-flatpak.sh."
-    echo "Added the Flatpak repository of $tag, the site has $((size / 1000)) MB."
+    pages_take "$dir" 950000
+    echo "It has the Flatpak repository and the downloads of $tag."
 }
 
 case "${1:-}:$#" in
-    last:1 | checks:2 | previous:2 | publish:6 | site:2 | site:3) "$@" ;;
+    last:1 | checks:2 | previous:2 | publish:6 | fits:3 | site:2 | site:3) "$@" ;;
     *)
-        sed -n '4,14p' "$0" | cut -c3- >&2
+        sed -n '4,16p' "$0" | cut -c3- >&2
         exit 2
         ;;
 esac

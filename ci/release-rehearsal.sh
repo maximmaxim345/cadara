@@ -383,6 +383,21 @@ state
 export RELEASE_WAIT=0
 hosted=$scratch/hosted
 fresh() { rm -rf "$hosted" && mkdir "$hosted" && echo app > "$hosted/index.html"; }
+# Counts DU_MORE more than there is, so that no test has to write 1 GB.
+cat > "$scratch/bin/du" << DU
+#!/usr/bin/env bash
+read -r size folder < <("$(command -v du)" "\$@")
+printf '%s\t%s\n' "\$((size + \${DU_MORE:-0}))" "\$folder"
+DU
+chmod +x "$scratch/bin/du"
+fresh
+mkdir "$scratch/together"
+cp "$hosted/index.html" "$scratch/together/"
+tar -xf "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar" -C "$scratch/together"
+together=$(du -sk "$scratch/together" | cut -f1)
+expect "a site just below what Pages takes passes before the release" env DU_MORE=$((939999 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
+refuse "one with 1 KB more is refused before the release" "Keep fewer versions" env DU_MORE=$((940000 - together)) "$github" fits "$hosted" "$scratch/dist1/hinagata-0.2.0-flatpak-repository.tar"
+holds "the check adds nothing to the web app" test "$(ls "$hosted")" = index.html
 fresh
 expect "the site before the first release is the web app alone" "$github" site "$hosted"
 holds "with nothing added" test "$(ls "$hosted")" = index.html
@@ -393,6 +408,10 @@ holds "as the folder flatpak" test "$(cat "$hosted/flatpak/repo/summary")" = sum
 holds "release.json names the version and its page" test "$(jq -r '.version + " " + .date + " " + .page' "$hosted/release.json")" = "0.2.0 2026-12-31 https://github.com/owner/repo/releases/tag/v0.2.0"
 holds "and every package with its size and checksum" test "$(jq -r '.files[] | select(.name | endswith(".dmg")) | "\(.size) \(.sha256) \(.url)"' "$hosted/release.json")" = "$(wc -c < "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg" | tr -d ' ') $(cut -d' ' -f1 "$scratch/dist1/hinagata-0.2.0-macos-arm64.dmg.sha256") https://github.com/owner/repo/releases/download/v0.2.0/hinagata-0.2.0-macos-arm64.dmg"
 holds "but not SHA256SUMS" test "$(jq '.files | length' "$hosted/release.json")" = 7
+fresh
+expect "what passed before the release passes with the list of downloads too" env DU_MORE=$((939999 - together)) "$github" site "$hosted" 0.2.0
+fresh
+refuse "a site that is too large never goes out" "Pages takes 1000" env DU_MORE=950000 "$github" site "$hosted"
 fresh
 refuse "refuses a site for another version than the last release" "not v0.3.0" "$github" site "$hosted" 0.3.0
 expect "the next release takes the repository of this one" "$github" previous "$scratch/previous"
