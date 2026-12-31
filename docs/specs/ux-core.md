@@ -1512,9 +1512,9 @@ macOS, on Windows and in the browser it finds nothing yet.
   none.
 - White text lies on `ACCENT_FILL`, blue text is `ACCENT_INK`. `ACCENT` itself
   is for outlines and marks.
-- The glyph of an automatic constraint is paler, `AUTOMATIC_INK` at 2.6:1 on a
-  panel. No grey has 3:1 there and stands apart from the ink of a kept one as
-  well as it does, and the tip of the glyph says the same.
+- The glyph of an automatic constraint is paler, `AUTOMATIC_INK` at 1.9:1 on the
+  canvas and 2.6:1 on a panel. No grey has 3:1 there and stands apart from the
+  ink of a kept one as well as it does, and the tip of the glyph says the same.
 - The frame of a drawing's view is `WARNING_FRAME` or `FAILED_FRAME`, both at
   least 3:1 on the paper and 2:1 from each other, also to somebody who sees no
   red or no green.

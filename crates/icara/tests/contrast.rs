@@ -26,7 +26,7 @@ const EXEMPT: [(&str, &str); 6] = [
     ("DISABLED_OUTLINE", "only for a control that takes no press"),
     (
         "AUTOMATIC_INK",
-        "2.62:1 on a panel, a darker one looks too much like a kept constraint's glyph",
+        "1.9:1 on the canvas, a darker one looks too much like a kept constraint's glyph",
     ),
     ("PICKED", "only in the view, over models of any color"),
     ("WARNING", "only the palette iced asks for"),
