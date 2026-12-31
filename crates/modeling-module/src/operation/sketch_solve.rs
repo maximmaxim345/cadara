@@ -103,12 +103,17 @@ struct Translated {
 
 #[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
 fn translate(sketch: &Sketch, fixed_radii: &HashSet<Uuid>) -> Translated {
-    translate_from(sketch, fixed_radii, sketch)
+    translate_from(sketch, fixed_radii, sketch, &[])
 }
 
 /// [`translate`], each Fix holding its geometry where `stored` has it.
 #[allow(clippy::too_many_lines, reason = "one arm per entity kind")]
-fn translate_from(sketch: &Sketch, fixed_radii: &HashSet<Uuid>, stored: &Sketch) -> Translated {
+fn translate_from(
+    sketch: &Sketch,
+    fixed_radii: &HashSet<Uuid>,
+    stored: &Sketch,
+    changes: &[SketchChange],
+) -> Translated {
     let mut sys = System::new();
     let mut points: HashMap<Uuid, PointHandle> = HashMap::new();
     let mut scalars: HashMap<Uuid, ScalarHandle> = HashMap::new();
@@ -184,7 +189,19 @@ fn translate_from(sketch: &Sketch, fixed_radii: &HashSet<Uuid>, stored: &Sketch)
         if let SketchConstraint::Fix { geometry } = constraint {
             hold(stored, *geometry, &points, &scalars, &mut sys, &mut held);
         } else {
-            translate_constraint(sketch, &points, &scalars, &mut curves, constraint, &mut sys);
+            let new_tangent = matches!(constraint, SketchConstraint::Tangent { .. })
+                && changes.iter().any(|change| {
+                    matches!(change, SketchChange::AddConstraint { id: added, .. } if added == id)
+                });
+            translate_constraint(
+                sketch,
+                &points,
+                &scalars,
+                &mut curves,
+                constraint,
+                new_tangent,
+                &mut sys,
+            );
         }
         if sys.constraint_count() > index {
             constraints.push((*id, index));
@@ -316,8 +333,12 @@ pub(super) fn is_met(sketch: &Sketch, id: Uuid) -> bool {
 }
 
 /// The constraints of `sketch` that over define it, see [`System::conflicts`], among those `blamed` takes, automatic ones leaving a smallest set first.
-fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
-    let translated = translate(sketch, &HashSet::new());
+fn conflicts(
+    sketch: &Sketch,
+    changes: &[SketchChange],
+    blamed: impl Fn(Uuid) -> bool,
+) -> Vec<Uuid> {
+    let translated = translate_from(sketch, &HashSet::new(), sketch, changes);
     let index = |translated: &Translated, id: Uuid| {
         translated
             .constraints
@@ -330,7 +351,7 @@ fn conflicts(sketch: &Sketch, blamed: impl Fn(Uuid) -> bool) -> Vec<Uuid> {
         // A tangent along a spline adds points of its own, so its two forms don't share their handles.
         tangents.retain(|id| !runs_along_curve(sketch, *id));
         // Both translations add the same points and radii in the same order, so the form's handles hold here.
-        let alone = translate(&without, &HashSet::new());
+        let alone = translate_from(&without, &HashSet::new(), &without, changes);
         for tangent in tangents {
             if let (Some(dropped), Some(at), Some(other)) = (
                 index(&translated, holder),
@@ -760,7 +781,15 @@ fn offset_handle(
 /// Solves the sketch, pulling a point toward a drag target when given.
 #[must_use]
 pub fn solve_sketch(sketch: &Sketch, drag: Option<(Uuid, Point2D)>) -> SolvedSketch {
-    let mut translated = translate(sketch, &HashSet::new());
+    solve_changed(sketch, drag, &[])
+}
+
+fn solve_changed(
+    sketch: &Sketch,
+    drag: Option<(Uuid, Point2D)>,
+    changes: &[SketchChange],
+) -> SolvedSketch {
+    let mut translated = translate_from(sketch, &HashSet::new(), sketch, changes);
     if let Some((id, target)) = drag {
         if let Some(&p) = translated.points.get(&id) {
             translated.sys.constrain(Constraint::Drag {
@@ -1031,6 +1060,7 @@ fn translate_constraint(
     scalars: &HashMap<Uuid, ScalarHandle>,
     curves: &mut HashMap<Uuid, CurveHandle>,
     constraint: &SketchConstraint,
+    new_tangent: bool,
     sys: &mut System,
 ) {
     let point = |id: &Uuid| points.get(id).copied();
@@ -1212,12 +1242,14 @@ fn translate_constraint(
                             let ((ax, ay), (bx, by)) = (sys.point(c1), sys.point(c2));
                             let (px, py) = sys.point(p);
                             let side = math::mul_add(px - ax, px - bx, (py - ay) * (py - by));
-                            // The curves keep the side they touch from, inside or outside.
-                            if side.abs() > 0.0 {
+                            // A new Tangent chooses the side. Older sketches can have the
+                            // other side in their stored positions and must keep solving there.
+                            if new_tangent || side.abs() > 0.0 {
+                                let inside = if new_tangent { internal } else { side > 0.0 };
                                 Constraint::Angle {
                                     a: (c1, p),
                                     b: (c2, p),
-                                    radians: if side > 0.0 { 0.0 } else { PI },
+                                    radians: if inside { 0.0 } else { PI },
                                 }
                             } else {
                                 Constraint::Parallel {
@@ -1394,7 +1426,12 @@ pub const TOO_LARGE_TO_SOLVE: &str =
 /// Solves the sketch and returns `MovePoint`s for the converged positions.
 #[must_use]
 pub fn converged_moves(sketch: &Sketch) -> Vec<SketchChange> {
-    moves(sketch, solve_sketch(sketch, None))
+    edit_moves(sketch, &[])
+}
+
+/// The solve of an edit before its positions are stored, including the side of each new Tangent.
+pub(super) fn edit_moves(sketch: &Sketch, changes: &[SketchChange]) -> Vec<SketchChange> {
+    moves(sketch, plain(sketch, changes))
 }
 
 /// Like [`converged_moves`], but turning polygons onto the constraints of their sides rather than resizing them where it can, as after a side count change.
@@ -1485,8 +1522,8 @@ fn move_from(
     sketch.place_derived(stored);
 }
 
-fn plain(sketch: &Sketch) -> SolvedSketch {
-    solve_sketch(sketch, None)
+fn plain(sketch: &Sketch, changes: &[SketchChange]) -> SolvedSketch {
+    solve_changed(sketch, None, changes)
 }
 
 /// Why the degrees of freedom left in a sketch are not known.
@@ -1497,8 +1534,7 @@ enum Unsolved {
 }
 
 /// Degrees of freedom left.
-fn freedom(sketch: &Sketch, solve: fn(&Sketch) -> SolvedSketch) -> Result<usize, Unsolved> {
-    let solved = solve(sketch);
+const fn freedom(solved: &SolvedSketch) -> Result<usize, Unsolved> {
     match (solved.status, solved.state) {
         (SolveStatus::Converged, Some(ConstraintState::UnderConstrained { dof })) => Ok(dof),
         (SolveStatus::Converged, Some(_)) => Ok(0),
@@ -1518,8 +1554,12 @@ enum Trial {
 }
 
 /// How adding `changes` one after another affects the degrees of freedom, solving with `solve`.
-fn trial(sketch: &Sketch, changes: &[SketchChange], solve: fn(&Sketch) -> SolvedSketch) -> Trial {
-    let mut left = match freedom(sketch, solve) {
+fn trial(
+    sketch: &Sketch,
+    changes: &[SketchChange],
+    solve: fn(&Sketch, &[SketchChange]) -> SolvedSketch,
+) -> Trial {
+    let mut left = match freedom(&solve(sketch, &[])) {
         Ok(left) => left,
         Err(Unsolved::Contradicts) => return Trial::Inconsistent,
         Err(Unsolved::TooLarge) => return Trial::TooLarge,
@@ -1527,7 +1567,7 @@ fn trial(sketch: &Sketch, changes: &[SketchChange], solve: fn(&Sketch) -> Solved
     let mut trial = sketch.clone();
     for change in changes {
         trial.apply_change(change.clone());
-        match freedom(&trial, solve) {
+        match freedom(&solve(&trial, changes)) {
             Err(Unsolved::Contradicts) => return Trial::Conflicts,
             Err(Unsolved::TooLarge) => return Trial::TooLarge,
             Ok(next) if next >= left => return Trial::Implied,
@@ -1552,7 +1592,7 @@ pub fn implied(sketch: &Sketch, changes: &[SketchChange]) -> bool {
 /// `changes` without those that follow from the sketch and the changes kept before them, and whether a kept one contradicts the sketch, which [`classify_addition`] then reports. Every kept change takes freedom when none contradicts.
 #[must_use]
 pub fn taking_freedom(sketch: &Sketch, changes: Vec<SketchChange>) -> (Vec<SketchChange>, bool) {
-    let Ok(mut left) = freedom(sketch, plain) else {
+    let Ok(mut left) = freedom(&plain(sketch, &[])) else {
         return (changes, true);
     };
     let mut trial = sketch.clone();
@@ -1561,13 +1601,16 @@ pub fn taking_freedom(sketch: &Sketch, changes: Vec<SketchChange>) -> (Vec<Sketc
     for change in changes {
         let mut next = trial.clone();
         next.apply_change(change.clone());
-        match freedom(&next, plain) {
-            Ok(after) if after >= left => continue,
+        kept.push(change);
+        match freedom(&plain(&next, &kept)) {
+            Ok(after) if after >= left => {
+                kept.pop();
+                continue;
+            }
             Ok(after) => left = after,
             Err(_) => contradicts = true,
         }
         trial = next;
-        kept.push(change);
     }
     (kept, contradicts)
 }
@@ -1594,7 +1637,7 @@ pub fn implying_automatic(sketch: &Sketch, changes: &[SketchChange]) -> Vec<Uuid
             added.apply_change(change.clone());
         }
         matches!(
-            (freedom(&base, plain), freedom(&added, plain)),
+            (freedom(&plain(&base, &[])), freedom(&plain(&added, changes))),
             (Ok(before), Ok(after)) if after >= before
         )
     };
@@ -1651,7 +1694,7 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
             } else {
                 added
             };
-            Addition::Conflicts(conflicts(&added, |id| {
+            Addition::Conflicts(conflicts(&added, changes, |id| {
                 sketch.constraints.iter().any(|(i, _)| *i == id) && !sketch.is_driven(id)
             }))
         }
@@ -1661,7 +1704,7 @@ pub fn classify_addition(sketch: &Sketch, changes: &[SketchChange]) -> Addition 
 /// Like [`classify_addition`] for a dimension with a typed value, solving with [`solve_typed`].
 #[must_use]
 pub fn classify_typed(sketch: &Sketch, changes: &[SketchChange]) -> Addition {
-    if trial(sketch, changes, solve_typed) == Trial::Constrains {
+    if trial(sketch, changes, |sketch, _| solve_typed(sketch)) == Trial::Constrains {
         Addition::Constrains
     } else {
         classify_addition(sketch, changes)
@@ -2608,7 +2651,7 @@ fn follow(
         .filter(|(id, e)| e.saved_radius().is_some() && !through.contains(id))
         .map(|(id, _)| *id)
         .collect();
-    let mut translated = translate_from(&local, &circles, sketch);
+    let mut translated = translate_from(&local, &circles, sketch, &[]);
     if translated.sys.solve().status != SolveStatus::Converged {
         return None;
     }
@@ -2754,7 +2797,7 @@ pub fn defining_driven(sketch: &Sketch, id: Uuid, value: f64) -> Vec<Uuid> {
     let mut driving = sketch.clone();
     driving.apply_change(SketchChange::SetConstraintValue { id, value });
     driving.apply_change(SketchChange::SetDriven { id, driven: false });
-    conflicts(&driving, |c| {
+    conflicts(&driving, &[], |c| {
         c != id && sketch.constraints.iter().any(|(i, _)| *i == c) && !sketch.is_driven(c)
     })
 }
@@ -2888,7 +2931,7 @@ pub fn sketch_definition(sketch: &Sketch) -> SketchDefinition {
         ..
     }) = consistent(sketch)
     else {
-        let conflicts = conflicts(sketch, |_| true);
+        let conflicts = conflicts(sketch, &[], |_| true);
         let mut conflicting = vec![];
         for (_, constraint) in sketch
             .constraints

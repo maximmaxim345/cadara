@@ -305,7 +305,9 @@ Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
 centers lie on the same side of it. Otherwise, and always for equal circles,
 it touches from outside. The side is stored with the constraint and kept
-while the geometry moves. A line tangent to a circle or arc at a point they
+while the geometry moves. A new Tangent uses that side even at a point
+held on both rims. Older sketches keep the side their stored positions
+chose at a shared point. A line tangent to a circle or arc at a point they
 share keeps the side of the radius there that it runs to.
 
 Of three lines for Symmetric the mirror is the one axis or construction

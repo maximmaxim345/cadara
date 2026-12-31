@@ -7,7 +7,7 @@ use super::sketch::{
 use super::sketch_collapse::Collapse;
 use super::sketch_scale::{first_dimension_scale, scaled};
 use super::sketch_solve::{
-    classify_addition, classify_typed, converged_moves, defining_driven, driving_changes, implied,
+    classify_addition, classify_typed, defining_driven, driving_changes, edit_moves, implied,
     implying_automatic, polygon_moves, solve_sketch, solve_typed, taking_freedom, typed_moves,
     Addition, TOO_LARGE_TO_SOLVE,
 };
@@ -173,7 +173,7 @@ pub fn solve_edit(
     {
         polygon_moves(&solving)
     } else {
-        converged_moves(&solving)
+        edit_moves(&solving, &asked)
     };
     for change in &moves {
         sketch.apply_change(change.clone());
