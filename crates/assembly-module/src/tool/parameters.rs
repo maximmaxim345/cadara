@@ -11,7 +11,7 @@ use crate::tool::host::HostWrites;
 use crate::tool::Writes;
 use crate::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
-use modeling_module::persistent_data::{Fitted, Formulas, InnerFormulas, ModelingTransaction};
+use modeling_module::persistent_data::{Fitted, Formulas, InnerFormulas};
 use modeling_module::session_data::SessionChange as PartSessionChange;
 use modeling_module::ModelingModule;
 use project::{DataId, DataView, ProjectView};
@@ -256,11 +256,7 @@ impl<'a> ParameterTool<'a> {
             to: to.clone(),
         };
         self.settle(&mut writes, set.into_iter().chain([rename]).collect());
-        let in_part = ModelingTransaction::RenameParameter {
-            from: from.clone(),
-            to: to.clone(),
-        };
-        self.rewrite_uses(&mut writes, &from, &to, &in_part);
+        self.rewrite_uses(&mut writes, &from, &to);
         Ok(writes)
     }
 
@@ -295,12 +291,7 @@ impl<'a> ParameterTool<'a> {
         };
         self.settle(&mut writes, vec![delete]);
         if let Some(value) = value {
-            let in_part = ModelingTransaction::DeleteParameter {
-                name: name.to_owned(),
-                value: Some(value.clone()),
-                settled: None,
-            };
-            self.rewrite_uses(&mut writes, name, &value, &in_part);
+            self.rewrite_uses(&mut writes, name, &value);
         }
         Ok(writes)
     }
@@ -329,15 +320,9 @@ impl<'a> ParameterTool<'a> {
         }
     }
 
-    /// Writes `to` in place of the parameter `from` into the overrides reading it, and `in_part`
-    /// into the inline parts that do, with their open drafts.
-    fn rewrite_uses(
-        &self,
-        writes: &mut HostWrites,
-        from: &str,
-        to: &str,
-        in_part: &ModelingTransaction,
-    ) {
+    /// Writes `to` in place of the parameter `from` into the overrides reading it and into the
+    /// inline parts that do, with their open drafts.
+    fn rewrite_uses(&self, writes: &mut HostWrites, from: &str, to: &str) {
         for instance in self.assembly.instances() {
             if !self.override_reads(instance, from) {
                 continue;
@@ -355,7 +340,7 @@ impl<'a> ParameterTool<'a> {
             let Some(part) = self.view.open_data_by_id::<ModelingModule>(data) else {
                 continue;
             };
-            for change in part.persistent.settled(vec![in_part.clone()]) {
+            for change in part.persistent.outer_replaced(from, to) {
                 writes.part(data, change);
             }
             if part.session_data.draft.is_some() {

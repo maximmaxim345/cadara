@@ -99,6 +99,11 @@ Undo:
   and `JointChange::SetExpression`.
 - Nothing new is stored in parts: an inline part finds its assembly
   through the document it sits in.
+- A rename or a deletion writes the new text into each expression of an
+  inline part that reads the parameter (the part's `SetParameter` and
+  `SetExpression`). Another person's text typed at the same time into one
+  of them competes with that write like any two edits of one field: the
+  later one stays.
 
 ## 3. Choices made like Fusion 360
 

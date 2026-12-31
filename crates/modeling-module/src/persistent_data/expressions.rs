@@ -1,6 +1,7 @@
-use super::{PersistentData, Settled, SettledStep, Step};
+use super::{ModelingTransaction, PersistentData, Settled, SettledStep, Step};
 use crate::expression::{
-    parameter_value, Expression, ExpressionError, Parameter, ParameterOverrides, Quantity, Values,
+    names, parameter_value, replace_name, Expression, ExpressionError, Parameter,
+    ParameterOverrides, Quantity, Values,
 };
 use crate::number::words;
 use crate::number::{Input, Number};
@@ -119,6 +120,70 @@ impl PersistentData {
             .flat_map(|s| s.expressions.iter().map(|(_, e)| e));
         let texts = parameters.chain(steps).map(|e| e.text.as_str());
         crate::expression::may_replace(texts, from, to)
+    }
+
+    /// The changes that put `to`, a name or the text of a value, in place of the parameter `name`
+    /// of the assembly around this inline part, in each expression reading it. Empty
+    /// when a parameter of its own has the name or the texts would get too long.
+    ///
+    /// They write the texts, as [`ModelingTransaction::RenameParameter`] and
+    /// [`ModelingTransaction::DeleteParameter`] reach only the document's own parameters
+    /// (`docs/specs/history-semantics.md` section 16). A number that reads no name any more is
+    /// stored as its value like there, a sketch with all of its numbers at once.
+    #[must_use]
+    pub fn outer_replaced(&self, name: &str, to: &str) -> Vec<ModelingTransaction> {
+        let own = self.parameters.iter().any(|p| p.name == name);
+        if own || !self.may_replace_parameter(name, to) {
+            return Vec::new();
+        }
+        let replaced = |expression: &Expression| {
+            let reads = names(&expression.text).iter().any(|read| read == name);
+            reads.then(|| Expression {
+                text: replace_name(&expression.text, name, to),
+                ..expression.clone()
+            })
+        };
+        let parameters = self.parameters.iter().filter_map(|parameter| {
+            let expression = replaced(&parameter.expression)?;
+            Some(ModelingTransaction::SetParameter(Parameter {
+                expression,
+                ..parameter.clone()
+            }))
+        });
+        let mut changes: Vec<_> = parameters.collect();
+        let is_value = names(to).is_empty();
+        // What each sketch settles on with all of its numbers in place.
+        let settled = is_value.then(|| {
+            self.clone()
+                .delete_parameter(name, Some(to), Step::settle_plain_expressions)
+        });
+        let settled = settled.flatten().unwrap_or_default();
+        let mut numbers = Vec::new();
+        for step in &self.steps {
+            let moved = settled.iter().find(|settled| settled.step == step.id);
+            let first = numbers.len();
+            for (input, expression) in &step.expressions {
+                numbers.extend(replaced(expression).map(|expression| {
+                    ModelingTransaction::SetExpression {
+                        step_id: step.id,
+                        input: *input,
+                        expression: Some(expression),
+                        settled: moved.map(|_| Settled::default()),
+                    }
+                }));
+            }
+            if let (Some(moved), Some(ModelingTransaction::SetExpression { settled, .. })) =
+                (moved, numbers[first..].last_mut())
+            {
+                *settled = Some(moved.settled());
+            }
+        }
+        changes.extend(if is_value {
+            self.settled(numbers)
+        } else {
+            numbers
+        });
+        changes
     }
 
     /// Every expression of the document: parameters first, then step inputs.

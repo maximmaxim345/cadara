@@ -50,6 +50,12 @@ impl Table {
         let mut reg = ModuleRegistry::new();
         reg.register::<ModelingModule>();
         reg.register_references::<AssemblyModule>();
+        // As the app registers them, which changes how a rename is replayed.
+        reg.register_field_writes::<ModelingModule>();
+        reg.register_edits_objects::<ModelingModule>();
+        reg.register_solves_parts::<ModelingModule>();
+        reg.register_field_writes::<AssemblyModule>();
+        reg.register_edits_objects::<AssemblyModule>();
         let mut project = Project::new();
         let view = project.create_view(&reg).unwrap();
         let mut cb = ChangeBuilder::from(&view);
