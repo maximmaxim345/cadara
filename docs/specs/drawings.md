@@ -389,7 +389,8 @@ view, with what lies behind the cut drawn as usual.
   with the reason, and the first one stays picked.
 - Where a section cuts a face in several pieces and an end of the picked piece cannot
   be followed, the dialog asks for a second edge. The piece alone has no length
-  dimension. It never gives the distance across the gaps.
+  dimension. It never gives the distance across the gaps. A cut line in one piece
+  measures its whole length, also where another body covers a part of it.
 
 | Picked | Measures |
 |---|---|

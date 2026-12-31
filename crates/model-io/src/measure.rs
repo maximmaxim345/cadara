@@ -546,7 +546,7 @@ fn direction(direction: &Direction) -> Vector3<f64> {
     Vector3::new(x, y, z)
 }
 
-/// The distance between two parallel planes, from a point of `b` straight onto `a`, nothing for crossing ones.
+/// The distance between two parallel planes along the direction halfway between their normals, measured in the middle of their origins. Nothing for crossing ones.
 fn planes_distance(a: &ResolvedFrame, b: &ResolvedFrame) -> Measurement {
     if a.normal.cross(&b.normal).norm() > PARALLEL {
         return Measurement::default();
