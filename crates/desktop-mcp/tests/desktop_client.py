@@ -22,7 +22,7 @@ from jsonschema import Draft202012Validator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from assembly_client import assembly_tools_workflow, inline_part_workflow
+from assembly_client import assembly_tools_workflow, inline_part_workflow, new_part_workflow
 from pattern_client import pattern_workflow
 
 
@@ -2410,6 +2410,7 @@ async def exercise(tmp, app, extra_workflow=None):
         await run_case(assembly_workflow, plate, assembly, box)
         await run_case(assembly_tools_workflow, plate, workshop)
         await run_case(inline_part_workflow, workshop)
+        await run_case(new_part_workflow, workshop)
         await run_case(drawing_workflow, drawing, plate)
         await run_case(nested_workflow, assembly, empty)
         await run_case(exact_geometry, box)
