@@ -39,7 +39,7 @@ fn geometry() -> Tool {
     let path = json!({"type":"array","maxItems":128,"items":id()});
     let pick = json!({"type":"object","additionalProperties":false,"required":["document","snapshot","id","kind","path"],
         "properties":{"snapshot":id(),"document":id(),"kind":{"enum":["face","edge","vertex","body","datum"]},"id":id(),"path":path}});
-    let fields = json!({"document":id(),"path":path,"snapshot":id(),"sketch":id(),"step":id(),
+    let fields = json!({"document":id(),"inline_part":super::inline_part(),"path":path,"snapshot":id(),"sketch":id(),"step":id(),
         "offset":{"type":"integer","minimum":0,"maximum":1_000_000},
         "query":{"enum":["bodies","faces","edges","vertices","datums","regions","lost","dependencies","dependents","diagnostics","measure","properties"]},
         "filter":design_commands::schema::geometry_filter(),"first":pick,"second":pick});
@@ -90,7 +90,7 @@ pub(super) fn catalog() -> Vec<Tool> {
     let job = json!({"job":id()});
     vec![
         geometry(),
-        tool("sketch",untranslated("Inspect a sketch step and its solver state. Read the next page with next_offset as offset."),json!({"document":id(),"sketch":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000}}),&["document","sketch"],false),
+        tool("sketch",untranslated("Inspect a sketch step and its solver state. Read the next page with next_offset as offset."),json!({"document":id(),"inline_part":super::inline_part(),"sketch":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000}}),&["document","sketch"],false),
         tool("drawing_items",untranslated("Find projected geometry for dimensions on a Drawing. For later pages pass the original snapshot and next_offset as offset."),json!({"document":id(),"snapshot":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000}}),&["document"],false),
         tool("sample_motion",untranslated("Sample joint positions independently from the current Assembly. A pair check covers each sampled pose only."),json!({"document":id(),"motion":design_commands::schema::sample_motion()}),&["document","motion"],false),
         tool("snapshot",untranslated("Read a document's editable Extrude steps and scoped selections. Continue with snapshot and next_offset as offset. Optional lookup checks a past batch request UUID on this branch."),json!({"document":id(),"snapshot":id(),"offset":{"type":"integer","minimum":0,"maximum":1_000_000},"lookup":id()}),&["document"],false),

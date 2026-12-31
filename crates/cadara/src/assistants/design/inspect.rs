@@ -29,17 +29,24 @@ use uuid::Uuid;
 use workspace_kit::ui::thumbnail;
 
 pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> Answer {
-    let (id, section, offset, render) = match tool {
-        Tool::Render(request) => (request.document, Section::Image, 0, Some(request.as_ref())),
+    let (id, inline_part, section, offset, render) = match tool {
+        Tool::Render(request) => (
+            request.document,
+            request.inline_part,
+            Section::Image,
+            0,
+            Some(request.as_ref()),
+        ),
         Tool::Inspect {
             document,
+            inline_part,
             section,
             offset,
-        } => (*document, *section, *offset, None),
+        } => (*document, *inline_part, *section, *offset, None),
         _ => return Err(Error::Invalid),
     };
     let doc = &super::document(view, id)?;
-    let data = doc.primary();
+    let data = super::edited(view, id, inline_part)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .map(|p| p.persistent);
@@ -53,23 +60,23 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
         Section::Comments => return Ok(comments::read(doc, offset)),
         Section::Steps => {
             if let Some(part) = part {
+                let around = model_cache::outer_parameters(view, data);
                 return Ok(page(
                     offset,
-                    part.steps().iter().map(|step| feature(part, step)),
+                    part.steps().iter().map(|step| feature(part, &around, step)),
                 ));
             }
         }
         Section::Parameters => {
-            if let Some(table) = part
-                .map(PersistentData::parameters)
-                .or_else(|| assembly.map(Assembly::parameters))
-            {
-                let values = Values::new(table);
-                let mut rows = page(offset, table.iter().map(|p| parameter(p, &values)));
-                if let Some(part) = part {
-                    rows["shown_units"] = super::part_edit::units_report(part.units());
-                }
+            if let Some(part) = part {
+                let mut rows =
+                    part_parameters(part, &model_cache::outer_parameters(view, data), offset);
+                rows["shown_units"] = super::part_edit::units_report(part.units());
                 return Ok(rows);
+            }
+            if let Some(table) = assembly.map(Assembly::parameters) {
+                let values = Values::new(table);
+                return Ok(page(offset, table.iter().map(|p| parameter(p, &values))));
             }
         }
         Section::Materials if part.is_some() => return Ok(materials(view, offset)),
@@ -89,6 +96,27 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
         _ => {}
     }
     Err(problem(untranslated("Section unavailable. Use steps on Parts, items on Assemblies or Drawings, and geometry on Parts or Assemblies.")))
+}
+
+/// The parameters of a part, then the ones of the assembly around it that its formulas read too.
+fn part_parameters(part: &PersistentData, around: &[Parameter], offset: usize) -> Value {
+    let own = part.parameters();
+    let scope = own.scoped(around);
+    let values = Values::new(&scope);
+    let outside = Values::new(around);
+    let around = around.iter().map(|p| {
+        let mut row = parameter(p, &outside);
+        row["of_assembly"] = json!(true);
+        if own.iter().any(|own| own.name == p.name) {
+            // A formula of the part that reads this name reads the part's own.
+            row["hidden_by_part"] = json!(true);
+        }
+        row
+    });
+    page(
+        offset,
+        own.iter().map(|p| parameter(p, &values)).chain(around),
+    )
 }
 
 /// The materials a body can be given, which every Part of the project shares, then the built in
@@ -355,11 +383,11 @@ pub(super) fn parameter(p: &Parameter, values: &Values<'_>) -> Value {
         "literal":modeling_module::expression::is_literal(&p.expression.text)})
 }
 
-fn feature(part: &PersistentData, step: &Step) -> Value {
+fn feature(part: &PersistentData, around: &[Parameter], step: &Step) -> Value {
     // Count every dimension, but build descriptions for only the first few.
     const MAX_FIELDS: usize = 12;
     let editable_distance_mm = super::extrusion::literal_depth(step).map(f64::abs);
-    let (step, error) = part.resolved(step, &[]);
+    let (step, error) = part.resolved(step, around);
     let op = &step.operation;
     let field = |input: Input, value: f64| {
         let unit = match input.unit(op) {

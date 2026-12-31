@@ -220,8 +220,11 @@ fn sheet_and_sketch_schemas_advertise_only_the_bounded_read() {
         assert_eq!(schema["additionalProperties"], false);
         assert_eq!(schema["required"], json!(["grant", "document", target]));
         let fields = &schema["properties"];
-        assert_eq!(fields.as_object().unwrap().len(), 5);
-        for id in ["grant", "document", target] {
+        // A sketch can also be one of a part modeled in an Assembly.
+        let part = (name == "render_sketch").then_some("inline_part");
+        let count = 5 + usize::from(part.is_some());
+        assert_eq!(fields.as_object().unwrap().len(), count);
+        for id in ["grant", "document", target].into_iter().chain(part) {
             assert_eq!(fields[id]["type"], "string");
             assert_eq!(fields[id]["format"], "uuid");
             assert_eq!(fields[id]["not"]["const"], json!(Uuid::nil()));

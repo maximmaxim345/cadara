@@ -1,5 +1,5 @@
 //! A committed sketch in its own plane, independent of the window and camera.
-use super::{inspect, problem, Answer, Error, ModelCache, ProjectView};
+use super::{edited, inspect, problem, Answer, Error, ModelCache, ProjectView};
 use design_tools::sketch_edit::image::{prepare, Geometry};
 use desktop_mcp::policy::render::{valid_dimensions, RenderSketch};
 use modeling_module::{
@@ -25,6 +25,7 @@ use uuid::Uuid;
 pub fn render(view: &Arc<ProjectView>, cache: &ModelCache, request: &RenderSketch) -> Answer {
     let RenderSketch {
         document,
+        inline_part,
         sketch,
         width_px: width,
         height_px: height,
@@ -32,7 +33,7 @@ pub fn render(view: &Arc<ProjectView>, cache: &ModelCache, request: &RenderSketc
     if document.is_nil() || !valid_dimensions(width, height) {
         return Err(Error::Invalid);
     }
-    let data = design_tools::edited(view, document).ok_or(Error::Stale)?;
+    let data = edited(view, document, inline_part)?;
     let geometry = prepare(view, cache, data, sketch)?;
     let curves = curves(&geometry)?;
     let points = geometry
@@ -64,12 +65,15 @@ pub fn render(view: &Arc<ProjectView>, cache: &ModelCache, request: &RenderSketc
         let dot = PathBuilder::from_circle(x, y, 3.0).ok_or(Error::Failed)?;
         fill(&mut image, &dot, color(&geometry, id, true));
     }
-    let result = json!({
+    let mut result = json!({
         "document": document, "sketch": sketch,
         "image_png": inspect::png(image.data(), width, height)?,
         "width_px": width, "height_px": height,
         "center_mm": frame.center, "mm_per_px": frame.mm_per_px,
     });
+    if let Some(part) = inline_part {
+        result["inline_part"] = json!(part);
+    }
     if !desktop_mcp::transport::fits_reply(&result) {
         return Err(Error::TooLarge);
     }

@@ -153,3 +153,75 @@ fn export_formats_are_exact_strings_only() {
         );
     }
 }
+
+#[test]
+fn only_reads_of_a_part_name_one_modeled_in_an_assembly() {
+    let (document, part) = (Uuid::new_v4(), Uuid::new_v4());
+    let reads = |id: &Value| {
+        [
+            ("sketch", json!({"sketch":Uuid::new_v4()})),
+            ("render_sketch", json!({"sketch":Uuid::new_v4()})),
+            ("render", json!({})),
+            ("geometry", json!({"query":"faces"})),
+        ]
+        .into_iter()
+        .chain(
+            [
+                "steps",
+                "parameters",
+                "materials",
+                "geometry",
+                "issues",
+                "image",
+            ]
+            .map(|section| ("inspect", json!({"section":section}))),
+        )
+        .map(|(tool, mut args)| {
+            args["grant"] = json!(Uuid::new_v4());
+            args["document"] = json!(document);
+            args["inline_part"] = id.clone();
+            (tool, args)
+        })
+        .collect::<Vec<_>>()
+    };
+    let refused = |tool: &str, args: &Value, why: &str| {
+        let said = Call::parse(tool, args.clone());
+        assert!(
+            matches!(&said, Err(Error::Input(said)) if said.starts_with(why)),
+            "{tool} {args}: {said:?}"
+        );
+    };
+    for (tool, args) in reads(&json!(part)) {
+        let call = Call::parse(tool, args.clone()).unwrap_or_else(|e| panic!("{tool} {args}: {e}"));
+        assert!(!call.tool().writes());
+        // What only a whole document has is not read of a part in it.
+        let mut whole = args.clone();
+        match tool {
+            "inspect" => {
+                for section in ["comments", "items", "assembly", "drawing"] {
+                    whole["section"] = json!(section);
+                    refused(tool, &whole, "inline_part goes with the sections steps");
+                }
+            }
+            "render" => {
+                whole["explosion"] = json!(Uuid::new_v4());
+                assert_eq!(Call::parse(tool, whole), Err(Error::Invalid));
+            }
+            "geometry" => {
+                whole["path"] = json!([Uuid::new_v4()]);
+                refused(tool, &whole, "path leads to a placed component");
+            }
+            _ => {}
+        }
+    }
+    for id in [Value::Null, json!(Uuid::nil()), json!("Leg"), json!([part])] {
+        for (tool, args) in reads(&id) {
+            assert_eq!(Call::parse(tool, args), Err(Error::Invalid), "{tool} {id}");
+        }
+    }
+    // The writes and checks of a whole document take none.
+    for tool in ["check_design", "snapshot", "drawing_items"] {
+        let args = json!({"grant":Uuid::new_v4(),"document":document,"inline_part":part});
+        assert_eq!(Call::parse(tool, args), Err(Error::Invalid), "{tool}");
+    }
+}

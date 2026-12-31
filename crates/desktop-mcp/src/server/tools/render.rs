@@ -10,6 +10,12 @@ fn pixels(default: u32) -> Value {
     json!({"type":"integer","minimum":MIN_SIDE,"maximum":MAX_SIDE,"default":default})
 }
 
+/// The part a read is of, where the document is an assembly that models it.
+pub(super) fn inline_part() -> Value {
+    json!({"type":"string","format":"uuid","not":{"const":uuid::Uuid::nil()},
+        "description":untranslated("A part modeled in this Assembly, from inspect assembly. Reads it like a Part. Omit for the document itself.")})
+}
+
 pub(super) fn schema() -> Tool {
     let id = json!({"type":"string","format":"uuid"});
     let number = json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000});
@@ -35,7 +41,7 @@ pub(super) fn schema() -> Tool {
         "properties":{"path":{"type":"array","maxItems":128,"items":id},"body_step":id,"mode":{"enum":["highlight","isolate","fit"]}}});
     let input = json!({"type":"object","additionalProperties":false,"required":["grant","document"],
         "description":format!("{} {MAX_PIXELS}.",untranslated("Maximum pixels per PNG")),
-        "properties":{"grant":id,"document":id,
+        "properties":{"grant":id,"document":id,"inline_part":inline_part(),
             "width_px":pixels(DEFAULT_WIDTH_PX),
             "height_px":pixels(DEFAULT_HEIGHT_PX),
             "view":{"oneOf":[{"enum":["isometric","front","back","left","right","top","bottom"]},camera],"default":"isometric"},
@@ -81,9 +87,12 @@ pub(super) fn sheet_schema() -> Tool {
 }
 
 pub(super) fn sketch_schema() -> Tool {
-    flat_image(
+    let mut tool = flat_image(
         "render_sketch",
         "sketch",
         untranslated("Render a Part sketch as a PNG in its local XY plane. Use the sketch step ID from inspect steps. No file is saved."),
-    )
+    );
+    let fields = std::sync::Arc::make_mut(&mut tool.input_schema);
+    fields["properties"]["inline_part"] = inline_part();
+    tool
 }

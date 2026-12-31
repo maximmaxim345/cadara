@@ -423,7 +423,7 @@ const fn id(target: &Named) -> Option<Uuid> {
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
     let (document, data) = match operation {
         Operation::PartEdit { document, edit, .. } => {
-            let data = edited(view, *document)?;
+            let data = edited(view, *document, None)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             if edit.writes_library() {
                 return library::effects(view, *document, edit, seed);
@@ -435,7 +435,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             )
         }
         Operation::SketchEdit { document, edit, .. } => {
-            let data = edited(view, *document)?;
+            let data = edited(view, *document, None)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let allowed = sketch::effects(part, edit, seed)?;
             (
@@ -444,7 +444,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             )
         }
         Operation::AssemblyEdit { document, edit, .. } => {
-            let data = edited(view, *document)?;
+            let data = edited(view, *document, None)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let allowed = assembly::effects(view, (data, assembly), edit, seed)?;
             let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
@@ -459,7 +459,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         }
         #[cfg(not(target_arch = "wasm32"))]
         Operation::DrawingEdit { document, edit, .. } => {
-            let data = edited(view, *document)?;
+            let data = edited(view, *document, None)?;
             let drawing = view.open_data_by_id::<DrawingModule>(data)?.persistent;
             let allowed = drawing::effects(view, drawing, edit, seed)?;
             (

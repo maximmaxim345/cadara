@@ -28,6 +28,7 @@ fn inspect(project: &mut Project, document: Uuid, section: Section) -> Value {
         project,
         &Tool::Inspect {
             document,
+            inline_part: None,
             section,
             offset: 0,
         },
@@ -296,6 +297,7 @@ fn image_is_a_model_only_png_and_empty_parts_have_no_preview() {
         &mut project,
         &Tool::Inspect {
             document: empty,
+            inline_part: None,
             section: Section::Image,
             offset: 0
         }
@@ -525,6 +527,7 @@ fn every_page_of_issues_quotes_the_names_it_shows() {
     while let Some(at) = offset {
         let issues = Tool::Inspect {
             document,
+            inline_part: None,
             section: Section::Issues,
             offset: at,
         };

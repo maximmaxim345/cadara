@@ -1,5 +1,5 @@
 //! Geometry requests refer to a single document and its placed components.
-use super::{check_page, schema, Error, GeometryFilter, Selection, SelectionKind, Tool};
+use super::{check_page, named, schema, Error, GeometryFilter, Selection, SelectionKind, Tool};
 use serde::Deserialize;
 use texts::untranslated;
 
@@ -24,6 +24,7 @@ pub enum GeometryQuery {
 pub(super) fn check(tool: &Tool) -> Result<(), Error> {
     let Tool::Geometry {
         document,
+        inline_part,
         snapshot,
         path,
         query,
@@ -54,6 +55,12 @@ pub(super) fn check(tool: &Tool) -> Result<(), Error> {
     };
     check_page(*document, *snapshot, *offset)?;
     schema(valid_path(path) && [sketch, step].into_iter().flatten().all(|id| !id.is_nil()))?;
+    schema(named(*document, *inline_part))?;
+    if inline_part.is_some() && !path.is_empty() {
+        return Err(Error::input(untranslated(
+            "path leads to a placed component. inline_part already names the part, so leave path out.",
+        )));
+    }
     if (*query == GeometryQuery::Regions) != sketch.is_some() {
         return Err(Error::input(untranslated("The query regions needs the step ID of a sketch in sketch. No other query takes sketch.")));
     }

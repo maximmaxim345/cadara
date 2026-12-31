@@ -1,6 +1,9 @@
 //! Bodies draw in the color of their material or file, by the rule the viewport asks too.
 use super::{common, render, render_of, render_size, Fixture, ModelCache};
-use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
+use assembly_module::{
+    assembly::{AssemblyTransaction, InlinePart},
+    AssemblyModule,
+};
 use image::RgbaImage;
 use materials::{linear_from_srgb_hex, plan_add, plan_edit, Look, Material, MaterialChange};
 use modeling_module::{
@@ -163,6 +166,42 @@ fn placements_keep_the_colors_of_their_bodies_also_apart() {
             assert_eq!(seen, colors);
         }
         assert_eq!(at(&image, 650), from_above(material_base(GLASS)));
+    }
+}
+
+/// A picture of one part modeled in an Assembly has the colors of its bodies, not of its sibling.
+#[test]
+fn a_part_modeled_inside_has_the_colors_of_its_bodies() {
+    let mut f = Fixture::new();
+    let (doc, root) = f.document::<AssemblyModule>();
+    let [painted, sibling] = [1, 2].map(|id| {
+        let part = f.inline_part(doc);
+        let name = "Inside".into();
+        let inline = AssemblyTransaction::AddInlinePart(InlinePart { data: part, name });
+        f.change(root, inline);
+        f.place(root, id, part, 0.);
+        part
+    });
+    f.bar(painted, [2., 3.], 3, ExtrudeMode::NewBody);
+    paint(&mut f, painted, 2, BRASS);
+    paint(&mut f, painted, 4, BLACK);
+    paint(&mut f, sibling, 2, GLASS);
+    let top = |srgb| from_above(material_base(srgb));
+    let crop = json!({"center_mm":[1.5,0.5,0],"width_mm":4});
+    for (part, seen) in [
+        (painted, [top(BRASS), top(BLACK)]),
+        (sibling, [top(GLASS), [0; 4]]),
+    ] {
+        let options = json!({"inline_part":part,"crop":crop});
+        let (_, image) = render(&f, doc, options).unwrap();
+        assert_eq!([at(&image, 50), at(&image, 150)], seen);
+        let mut project = f.project().fork_replica(UserId::new());
+        let args = json!({"document":doc,"section":"image","inline_part":part});
+        let (_, image) = render_of(&mut project, "inspect", args).unwrap();
+        for srgb in [BRASS, BLACK, GLASS] {
+            let shows = image.pixels().any(|pixel| pixel.0 == top(srgb));
+            assert_eq!(shows, seen.contains(&top(srgb)), "{srgb:?}");
+        }
     }
 }
 

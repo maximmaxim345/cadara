@@ -15,7 +15,7 @@ pub(super) fn check(tools: &[Value]) {
             "render_sketch",
             true,
             json!(["grant", "document", "sketch"]),
-            5,
+            6,
         ),
         (
             "request_export",

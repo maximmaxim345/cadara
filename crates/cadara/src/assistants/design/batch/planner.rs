@@ -144,7 +144,7 @@ impl Trial<'_> {
                 .create_view(self.registry)
                 .map_err(|_| Error::Failed)?,
         );
-        let data = edited(&view, *doc)?;
+        let data = edited(&view, *doc, None)?;
         let model = inspect::build(self.cache, &view, data)?;
         let part = view
             .open_data_by_id::<ModelingModule>(data)
@@ -237,7 +237,7 @@ impl Trial<'_> {
         let seed = seed(&self.project, index)?;
         let next = match &op {
             Operation::PartEdit { edit, .. } if edit.writes_library() => {
-                let part = edited(&current, doc)?;
+                let part = edited(&current, doc, None)?;
                 if current.open_data_by_id::<ModelingModule>(part).is_none() {
                     return Err(no_part());
                 }
@@ -254,7 +254,7 @@ impl Trial<'_> {
                 }
             }
             Operation::PartEdit { .. } | Operation::SketchEdit { .. } => {
-                let data = edited(&current, doc)?;
+                let data = edited(&current, doc, None)?;
                 // An edit and its inverse can restore the original content hash.
                 // A pick still belongs to the revision before both edits.
                 if !self.edited_parts.insert(data) && takes_picks(&op) {

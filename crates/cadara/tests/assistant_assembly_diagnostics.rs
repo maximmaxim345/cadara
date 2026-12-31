@@ -41,6 +41,7 @@ fn origin(n: u128) -> Option<Box<Snap>> {
 fn inspect(f: &Fixture, doc: DocumentId, section: Section) -> Result<Value, Error> {
     let tool = Tool::Inspect {
         document: doc.uuid(),
+        inline_part: None,
         section,
         offset: 0,
     };

@@ -119,6 +119,21 @@ pub enum Section {
     Drawing,
 }
 
+impl Section {
+    /// Whether a part modeled in an assembly has it. The others belong to a whole document.
+    const fn of_a_part(self) -> bool {
+        match self {
+            Self::Steps
+            | Self::Parameters
+            | Self::Materials
+            | Self::Geometry
+            | Self::Image
+            | Self::Issues => true,
+            Self::Comments | Self::Items | Self::Assembly | Self::Drawing => false,
+        }
+    }
+}
+
 /// Only single-document deliverables. The destination stays in the window.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -169,6 +184,9 @@ pub enum Tool {
     },
     Sketch {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, read in place of the assembly.
+        #[serde(default, deserialize_with = "present_id")]
+        inline_part: Option<Uuid>,
         sketch: Uuid,
         #[serde(default)]
         offset: usize,
@@ -192,6 +210,9 @@ pub enum Tool {
     RenderSketch(render::RenderSketch),
     Geometry {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, read in place of the assembly.
+        #[serde(default, deserialize_with = "present_id")]
+        inline_part: Option<Uuid>,
         snapshot: Option<Uuid>,
         #[serde(default)]
         path: Vec<Uuid>,
@@ -255,6 +276,9 @@ pub enum Tool {
     },
     Inspect {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, read in place of the assembly.
+        #[serde(default, deserialize_with = "present_id")]
+        inline_part: Option<Uuid>,
         section: Section,
         #[serde(default)]
         offset: usize,
@@ -310,6 +334,16 @@ fn document_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || " _-.()".contains(c))
+}
+
+/// A present value, so null does not read like a field that was left out.
+fn present_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    Uuid::deserialize(d).map(Some)
+}
+
+/// Whether a call names a document, and no part in it by a nil ID.
+fn named(document: Uuid, inline_part: Option<Uuid>) -> bool {
+    !document.is_nil() && inline_part.is_none_or(|id| !id.is_nil())
 }
 
 fn check_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> Result<(), Error> {
@@ -391,22 +425,40 @@ impl Tool {
                 check_page(*document, *snapshot, *offset)?;
                 schema(lookup.is_none_or(|id| !id.is_nil()))
             }
+            Self::Inspect {
+                document,
+                inline_part,
+                section,
+                offset,
+            } => {
+                schema(named(*document, *inline_part) && *offset <= MAX_OFFSET)?;
+                if inline_part.is_some() && !section.of_a_part() {
+                    return Err(Error::input(untranslated(
+                        "inline_part goes with the sections steps, parameters, materials, geometry, image and issues. The others belong to the whole document, so leave inline_part out.",
+                    )));
+                }
+                Ok(())
+            }
             _ => schema(self.fits_schema()),
         }
     }
 
     fn fits_schema(&self) -> bool {
         match self {
-            Self::Geometry { .. } | Self::DrawingItems { .. } | Self::Snapshot { .. } => false,
+            Self::Geometry { .. }
+            | Self::Inspect { .. }
+            | Self::DrawingItems { .. }
+            | Self::Snapshot { .. } => false,
             Self::RequestExport {
                 document, revision, ..
             } => !document.is_nil() && !revision.is_nil(),
             Self::ExportFile { handle } => !handle.is_nil(),
             Self::Sketch {
                 document,
+                inline_part,
                 sketch,
                 offset,
-            } => !document.is_nil() && !sketch.is_nil() && *offset <= MAX_OFFSET,
+            } => named(*document, *inline_part) && !sketch.is_nil() && *offset <= MAX_OFFSET,
             Self::CheckDesign {
                 document,
                 parameter,
@@ -431,9 +483,6 @@ impl Tool {
             Self::Documents { offset } | Self::Branches { offset } | Self::History { offset } => {
                 *offset <= MAX_OFFSET
             }
-            Self::Inspect {
-                document, offset, ..
-            } => !document.is_nil() && *offset <= MAX_OFFSET,
             Self::StartThread {
                 document,
                 text,

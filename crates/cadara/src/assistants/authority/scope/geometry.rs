@@ -17,6 +17,7 @@ const MAX_RETAINED: usize = 8 * 1024 * 1024;
 // separately and never turn into cursors.
 struct Page {
     document: Uuid,
+    inline_part: Option<Uuid>,
     path: Box<[Uuid]>,
     query: GeometryQuery,
     sketch: Option<Uuid>,
@@ -27,6 +28,7 @@ impl Page {
     fn new(tool: &Tool) -> Result<Self, Error> {
         let Tool::Geometry {
             document,
+            inline_part,
             path,
             query,
             sketch,
@@ -38,6 +40,7 @@ impl Page {
         };
         Ok(Self {
             document: *document,
+            inline_part: *inline_part,
             path: path.clone().into_boxed_slice(),
             query: *query,
             sketch: *sketch,
@@ -47,6 +50,12 @@ impl Page {
 
     fn accepts(&self, key: &GeometryKey) -> bool {
         if key.document().uuid() != self.document || !key.path().eq(self.path.iter().copied()) {
+            return false;
+        }
+        if self
+            .inline_part
+            .is_some_and(|part| key.source().uuid() != part)
+        {
             return false;
         }
         match (self.query, key.kind()) {

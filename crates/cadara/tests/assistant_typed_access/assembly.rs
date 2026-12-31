@@ -1404,3 +1404,174 @@ fn a_parameter_a_sketch_without_a_solution_reads_names_its_part() {
         "A sketch in \"Leg\" reads this parameter and its sizes contradict each other. Ask the user";
     assert!(refused.contains(said), "{refused}");
 }
+
+/// Reads the part inside like the client does, through the window.
+fn read(p: &mut Parameters, tool: &str, mut args: Value) -> Result<Value, Error> {
+    args["document"] = json!(p.document);
+    p.w.read(tool, args).map(|answer| answer["result"].clone())
+}
+
+#[test]
+fn a_part_modeled_inside_is_read_like_a_part() {
+    let mut p = parameters();
+    let part = p.inside.uuid();
+    let inspect = |p: &mut Parameters, section: &str| {
+        read(p, "inspect", json!({"inline_part":part,"section":section})).unwrap()["items"].clone()
+    };
+    let steps = inspect(&mut p, "steps");
+    assert_eq!(steps[0]["step"], json!(SKETCH));
+    // The size reads the Assembly's `gap / 2`.
+    let depth = &steps[1]["dimensions"][0];
+    assert_eq!(depth["value"], json!(2.0));
+    assert_eq!(depth["expression"], json!("gap / 2"));
+    assert_eq!(steps[1]["input_error"], json!(false));
+    let rows = inspect(&mut p, "parameters");
+    let rows = rows.as_array().unwrap();
+    let names: Vec<_> = rows
+        .iter()
+        .map(|r| (&r["name"], &r["of_assembly"], &r["value"]))
+        .collect();
+    let (yes, no) = (json!(true), Value::Null);
+    let numbers = [
+        json!("own"),
+        json!("gap"),
+        json!("twice"),
+        json!(1.0),
+        json!(4.0),
+        json!(8.0),
+    ];
+    assert_eq!(
+        names,
+        [
+            (&numbers[0], &no, &numbers[3]),
+            (&numbers[1], &yes, &numbers[4]),
+            (&numbers[2], &yes, &numbers[5]),
+        ]
+    );
+    assert_eq!(inspect(&mut p, "geometry")[0]["bodies"], json!(1));
+    assert_eq!(inspect(&mut p, "issues"), json!([]));
+    assert_eq!(inspect(&mut p, "materials")[0]["in_project"], json!(false));
+    assert!(inspect(&mut p, "image")["image_png"].is_null());
+
+    let sketch = read(
+        &mut p,
+        "sketch",
+        json!({"inline_part":part,"sketch":SKETCH}),
+    )
+    .unwrap();
+    assert!(!sketch["items"].as_array().unwrap().is_empty(), "{sketch}");
+    let image = json!({"inline_part":part,"sketch":SKETCH});
+    let image = read(&mut p, "render_sketch", image).unwrap();
+    assert_eq!(image["inline_part"], json!(part));
+    let image = json!({"inline_part":part,"width_px":64,"height_px":64});
+    assert!(read(&mut p, "render", image).unwrap()["image_png"].is_string());
+}
+
+#[test]
+fn a_read_of_a_part_inside_names_one_of_that_assembly() {
+    let mut f = Fixture::new();
+    let (document, data) = f.document::<AssemblyModule>();
+    let inside = f.inline_part(document);
+    let (other, other_data) = f.document::<AssemblyModule>();
+    let elsewhere = f.inline_part(other);
+    let (whole, plain) = f.part(0.);
+    // Its data belongs to the Assembly, which does not list it as a part.
+    let loose = f.inline_part(document);
+    for (assembly, part) in [(data, inside), (other_data, elsewhere)] {
+        let name = "Leg".into();
+        f.change(assembly, Tx::AddInlinePart(InlinePart { data: part, name }));
+    }
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let calls = [
+        ("inspect", json!({"section":"steps"})),
+        ("inspect", json!({"section":"geometry"})),
+        ("sketch", json!({"sketch":SKETCH})),
+        ("render_sketch", json!({"sketch":SKETCH})),
+        ("render", json!({"width_px":64,"height_px":64})),
+        ("geometry", json!({"query":"faces"})),
+    ];
+    for (tool, args) in calls {
+        let mut read = |document: DocumentId, part: Uuid| {
+            let mut args = args.clone();
+            args["document"] = json!(document);
+            args["inline_part"] = json!(part);
+            w.read(tool, args)
+        };
+        read(document, inside.uuid()).unwrap_or_else(|e| panic!("{tool}: {e:?}"));
+        for (document, part) in [
+            (document, elsewhere),
+            (document, plain),
+            (document, data),
+            (document, loose),
+            (whole, plain),
+            (whole, inside),
+        ] {
+            let Err(Error::Input(why)) = read(document, part.uuid()) else {
+                panic!("{tool} reads {part:?}")
+            };
+            assert!(
+                why.contains("models no part with this inline_part ID"),
+                "{why}"
+            );
+        }
+        assert_eq!(read(document, Uuid::nil()), Err(Error::Invalid));
+    }
+}
+
+#[test]
+fn picks_in_a_part_inside_measure_among_themselves() {
+    let mut p = parameters();
+    let part = p.inside.uuid();
+    let faces = |p: &mut Parameters, args: Value| {
+        let mut args = args;
+        args["query"] = json!("faces");
+        args["document"] = json!(p.document);
+        p.w.call("geometry", args).unwrap()
+    };
+    let inside = faces(&mut p, json!({"inline_part":part}));
+    let snapshot = &inside["snapshot"];
+    let pick = |answer: &Value, n: usize| answer["result"]["items"][n]["selection"].clone();
+    let placed = faces(&mut p, json!({"path":[PLATE],"snapshot":snapshot}));
+    let measure = |p: &mut Parameters, part: Option<Uuid>, first: &Value, second: &Value| {
+        let mut args = json!({"query":"measure","snapshot":snapshot,"first":first,"second":second});
+        if let Some(part) = part {
+            args["inline_part"] = json!(part);
+        }
+        read(p, "geometry", args)
+    };
+    let (one, two, plate) = (pick(&inside, 0), pick(&inside, 1), pick(&placed, 0));
+    let answer = measure(&mut p, Some(part), &one, &two).unwrap();
+    assert!(!answer["quantities"].as_array().unwrap().is_empty());
+    // Its coordinates are not those of the Assembly.
+    for (part, first, second) in [
+        (None, &one, &two),
+        (Some(part), &one, &plate),
+        (Some(part), &plate, &one),
+        (None, &plate, &one),
+    ] {
+        let Err(Error::Design(why)) = measure(&mut p, part, first, second) else {
+            panic!("{first} and {second} measured")
+        };
+        assert!(why.contains("another part"), "{why}");
+    }
+    // A filter and a later page read the part too, and its faces keep their selections.
+    let part_faces = |p: &mut Parameters, more: Value| {
+        let mut args = json!({"inline_part":part,"snapshot":snapshot});
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        faces(p, args)["result"]["items"].clone()
+    };
+    let all = &inside["result"]["items"];
+    let extrude = json!({"filter":{"body_step":all[0]["body_step"],"type":"plane"}});
+    assert_eq!(&part_faces(&mut p, extrude), all);
+    let round = json!({"filter":{"type":"cylinder"}});
+    assert_eq!(part_faces(&mut p, round), json!([]));
+    assert_eq!(part_faces(&mut p, json!({"offset":1}))[0], all[1]);
+    let through = json!({"inline_part":part,"query":"faces","path":[LEG]});
+    let refused = read(&mut p, "geometry", through);
+    assert!(
+        matches!(&refused, Err(Error::Input(why)) if why.contains("leave path out")),
+        "{refused:?}"
+    );
+}

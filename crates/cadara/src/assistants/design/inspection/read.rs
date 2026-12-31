@@ -8,7 +8,7 @@ use modeling_module::persistent_data::{BodyMaterial, BuiltModel, PersistentData}
 use modeling_module::topo::name::{GeometryKey as Surface, SubshapeKind};
 use modeling_module::ModelingModule;
 use occara::shape::Stop;
-use project::{DocumentId, ProjectView};
+use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use texts::untranslated;
@@ -183,6 +183,17 @@ const fn unweighed(reason: &materials::Unweighed) -> &'static str {
     }
 }
 
+/// The path of a pick, for a call that reads `data`, the part inside a document when `inline`.
+///
+/// A part has coordinates of its own, so its picks measure among themselves only.
+fn placed(key: &GeometryKey, data: DataId, inline: bool) -> Result<Vec<uuid::Uuid>, Error> {
+    let path = key.path().collect::<Vec<_>>();
+    if (path.is_empty() && key.source() != data) || (inline && !path.is_empty()) {
+        return Err(Error::Design(untranslated("A pick is of another part than this call reads. Pass the inline_part both picks were read with, or pick both on placements in the assembly.").into()));
+    }
+    Ok(path)
+}
+
 /// Answer a geometry query and return the keys for any new picks.
 ///
 /// # Errors
@@ -195,6 +206,7 @@ pub fn read(
 ) -> Result<(Value, Vec<GeometryKey>), Error> {
     let Tool::Geometry {
         document,
+        inline_part,
         path,
         query,
         offset,
@@ -208,16 +220,16 @@ pub fn read(
         return Err(Error::Invalid);
     };
     let root = DocumentId::from_uuid(*document);
-    let primary = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let data = super::super::edited(view, *document, *inline_part)?;
     let open = |ids: &[uuid::Uuid]| {
         let source = if ids.is_empty() {
-            Source::Definition(primary)
+            Source::Definition(data)
         } else {
             Source::Occurrence(ids)
         };
         Inspection::open(view, cache, root, source).map_err(lookup)
     };
-    let from_pick = |key: &GeometryKey| open(&key.path().collect::<Vec<_>>());
+    let from_pick = |key: &GeometryKey| open(&placed(key, data, inline_part.is_some())?);
     let plain = |value| Ok((value, Vec::new()));
     match query {
         Query::Measure => {

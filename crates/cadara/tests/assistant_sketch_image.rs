@@ -85,6 +85,7 @@ fn part(sketch: Sketch) -> (Fixture, DocumentId, DataId) {
 fn request(doc: DocumentId) -> RenderSketch {
     RenderSketch {
         document: doc.uuid(),
+        inline_part: None,
         sketch: id(1),
         width_px: 320,
         height_px: 200,
@@ -436,10 +437,11 @@ fn the_image_requires_a_matching_committed_sketch_in_the_primary_part() {
     let cache = ModelCache::new(modules::kinds());
     let render = |f: &Fixture, request| design::sketch_image::render(&f.view(), &cache, &request);
     assert!(render(&f, request(doc)).is_ok());
+    let gone = Error::Design("Document not found. Call documents on this branch.".into());
     for (document, sketch, expected) in [
         (empty.uuid(), id(1), Error::Stale),
         (assembly.uuid(), id(1), Error::Invalid),
-        (Uuid::new_v4(), id(1), Error::Stale),
+        (Uuid::new_v4(), id(1), gone),
         (doc.uuid(), id(99), Error::Stale),
         (doc.uuid(), id(2), Error::Invalid),
         (doc.uuid(), Uuid::nil(), Error::Invalid),

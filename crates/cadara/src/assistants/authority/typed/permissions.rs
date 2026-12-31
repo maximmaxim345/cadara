@@ -354,7 +354,7 @@ pub(super) fn check_group(
     else {
         return Err(Error::Invalid);
     };
-    let data = design_tools::edited(view, *document).ok_or(Error::Stale)?;
+    let data = design_tools::edited(view, *document, None).ok_or(Error::Stale)?;
     let document = DocumentId::from_uuid(*document);
     let library = BranchLibrary::of(before.project);
     if !allowed(library, group) {

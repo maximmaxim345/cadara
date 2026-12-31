@@ -1,5 +1,5 @@
 //! One transient image of a committed model, drawing sheet or sketch.
-use super::{valid_distance_mm, MAX_VALUE};
+use super::{named, present_id, valid_distance_mm, MAX_VALUE};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -89,10 +89,6 @@ pub struct Focus {
     pub mode: Mode,
 }
 
-fn present_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
-    Uuid::deserialize(d).map(Some)
-}
-
 const fn yes() -> bool {
     true
 }
@@ -110,6 +106,9 @@ const fn iso() -> View {
 #[serde(deny_unknown_fields)]
 pub struct Render {
     pub document: Uuid,
+    /// A part modeled in the assembly of `document`, drawn in place of the assembly.
+    #[serde(default, deserialize_with = "present_id")]
+    pub inline_part: Option<Uuid>,
     #[serde(default = "width")]
     pub width_px: u32,
     #[serde(default = "height")]
@@ -150,6 +149,9 @@ impl RenderSheet {
 #[serde(deny_unknown_fields)]
 pub struct RenderSketch {
     pub document: Uuid,
+    /// A part modeled in the assembly of `document`, drawn in place of the assembly.
+    #[serde(default, deserialize_with = "present_id")]
+    pub inline_part: Option<Uuid>,
     pub sketch: Uuid,
     #[serde(default = "width")]
     pub width_px: u32,
@@ -158,8 +160,8 @@ pub struct RenderSketch {
 }
 
 impl RenderSketch {
-    pub(super) const fn valid(&self) -> bool {
-        !self.document.is_nil()
+    pub(super) fn valid(&self) -> bool {
+        named(self.document, self.inline_part)
             && !self.sketch.is_nil()
             && valid_dimensions(self.width_px, self.height_px)
     }
@@ -185,7 +187,9 @@ fn squared([x, y, z]: [f64; 3]) -> f64 {
 
 impl Render {
     pub(super) fn valid(&self) -> bool {
-        if self.document.is_nil()
+        if !named(self.document, self.inline_part)
+            // Only an assembly has exploded views.
+            || (self.inline_part.is_some() && self.explosion.is_some())
             || self.explosion.is_some_and(|id| id.is_nil())
             || !valid_dimensions(self.width_px, self.height_px)
         {

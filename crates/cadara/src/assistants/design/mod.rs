@@ -54,10 +54,18 @@ fn document(view: &ProjectView, id: Uuid) -> Result<DocumentView<'_>, Error> {
         })
 }
 
-/// The data a command on the document `id` edits.
-fn edited(view: &ProjectView, id: Uuid) -> Result<DataId, Error> {
-    let doc = document(view, id)?;
-    design_tools::edited(view, doc.id.uuid()).ok_or(Error::Stale)
+/// The data a call on the document `id` reads or edits, of the part `inline_part` in it when one
+/// is named.
+fn edited(view: &ProjectView, id: Uuid, inline_part: Option<Uuid>) -> Result<DataId, Error> {
+    document(view, id)?;
+    design_tools::edited(view, id, inline_part).ok_or_else(|| {
+        if inline_part.is_none() {
+            return Error::Stale;
+        }
+        Error::input(untranslated(
+            "This document models no part with this inline_part ID. Read inspect assembly for its inline parts.",
+        ))
+    })
 }
 
 fn kind(doc: &DocumentView<'_>) -> &'static str {
@@ -113,19 +121,22 @@ fn branches(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
     ))
 }
 
-fn inspect_sketch(
-    view: &Arc<ProjectView>,
-    cache: &ModelCache,
-    id: Uuid,
-    sketch: Uuid,
-    offset: usize,
-) -> Answer {
-    let data = edited(view, id)?;
+fn inspect_sketch(view: &Arc<ProjectView>, cache: &ModelCache, tool: &Tool) -> Answer {
+    let Tool::Sketch {
+        document,
+        inline_part,
+        sketch,
+        offset,
+    } = tool
+    else {
+        return Err(Error::Invalid);
+    };
+    let data = edited(view, *document, *inline_part)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;
     let model = inspect::build(cache, view, data)?;
-    sketch_edit::inspect(part.persistent, &model, sketch, offset).map_err(Error::from)
+    sketch_edit::inspect(part.persistent, &model, *sketch, *offset).map_err(Error::from)
 }
 
 pub fn execute(
@@ -185,20 +196,18 @@ fn dispatch(
         Tool::Batch { .. } | Tool::CheckDesign { .. } | Tool::SampleMotion { .. } => {
             Err(Error::Invalid)
         }
-        Tool::Sketch {
-            document: id,
-            sketch,
-            offset,
-        } => inspect_sketch(&view, cache, *id, *sketch, *offset),
+        Tool::Sketch { .. } => inspect_sketch(&view, cache, tool),
         Tool::Inspect {
             document,
             section: wire::Section::Drawing,
             offset,
+            ..
         } => drawing_edit::read(&view, cache, *document, *offset).map_err(Error::from),
         Tool::Inspect {
             document,
             section: wire::Section::Assembly,
             offset,
+            ..
         } => assembly_edit::inspect(project, &reg, cache, *document, *offset).map_err(Error::from),
         Tool::RequestExport { .. }
         | Tool::ExportFile { .. }

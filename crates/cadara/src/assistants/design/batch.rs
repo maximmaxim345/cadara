@@ -47,7 +47,7 @@ pub fn expected(
                 else {
                     return Err(Error::Invalid);
                 };
-                let data = edited(view, *root)?;
+                let data = edited(view, *root, None)?;
                 let part = view
                     .open_data_by_id::<ModelingModule>(data)
                     .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;

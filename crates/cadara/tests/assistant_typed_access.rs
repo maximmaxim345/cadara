@@ -234,7 +234,7 @@ pub mod design {
 
 use assembly_module::AssemblyModule;
 use authority::{revert, Authority, Dispatch, Open, Target};
-use desktop_mcp::policy::{Call, Error, Role};
+use desktop_mcp::policy::{Call, Error, Role, Tool};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{
@@ -296,7 +296,27 @@ impl Window {
         self.project.create_view(&modules::registry()).unwrap()
     }
 
-    fn call(&mut self, tool: &str, mut args: Value) -> Result<Value, Error> {
+    fn call(&mut self, tool: &str, args: Value) -> Result<Value, Error> {
+        self.call_with(tool, args, |_, _| {
+            panic!("Typed writes and scoped picks must bypass general dispatch.")
+        })
+    }
+
+    /// A call the general dispatch answers.
+    fn read(&mut self, tool: &str, args: Value) -> Result<Value, Error> {
+        self.call_with(tool, args, |project, tool| {
+            let cache = ModelCache::new(modules::kinds());
+            let length = modeling_module::expression::LengthUnit::default();
+            design::execute(project, tool, &cache, length)
+        })
+    }
+
+    fn call_with(
+        &mut self,
+        tool: &str,
+        mut args: Value,
+        general: fn(&mut Project, &Tool) -> Result<Value, Error>,
+    ) -> Result<Value, Error> {
         args["grant"] = json!(self.auth.get(self.channel).unwrap().id);
         let call = Call::parse(tool, args)?;
         let reg = modules::registry();
@@ -308,8 +328,7 @@ impl Window {
             Dispatch::Retry(value) => return Ok(value),
         };
         let job = work.job();
-        let done =
-            work.run(|_, _| panic!("Typed writes and scoped picks must bypass general dispatch."));
+        let done = work.run(general);
         let result = self.auth.finish(
             self.channel,
             &mut self.project,

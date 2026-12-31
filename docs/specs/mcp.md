@@ -574,6 +574,9 @@ it, whatever the filter.
 - For `measure`, pass the snapshot and one complete selection as `first`.
   Add `second` for a measurement between two items. Both must belong to
   the same document. Their selections already include the placement paths.
+  Picks read with `inline_part` lie in the coordinates of that part. They
+  measure with each other, not with picks on placements. To measure across
+  parts, pick both through their `path`.
   You can inspect a datum axis and read its origin and direction. Measure
   accepts datum points and planes, and reports axes as unsupported.
 - For `properties`, pass one body selection as `first`. A missing density
@@ -1212,6 +1215,14 @@ asked for that in the chat, or pointed to the comment there.
 
 ### Inspection sections
 
+A part modeled in an Assembly has no document of its own. Read its
+`inline_part` ID from section `assembly` of the document that models it and
+pass it with that `document` to `inspect`, `sketch`, `geometry`, `render` or
+`render_sketch`. They read the part in its own coordinates then, like a Part.
+`inspect` takes the sections `steps`, `parameters`, `materials`, `geometry`,
+`issues` and `image` for it, the others belong to the whole document. A part
+that this Assembly does not model is refused, also one of another document.
+
 - **steps** gives Part feature IDs, suppression, expressions and up to 12
   input dimensions per feature, with the full count. Use `folder.id` for
   grouped steps. For a sketch dimension with `diameter` set to true,
@@ -1238,7 +1249,10 @@ asked for that in the chat, or pointed to the comment there.
 - **parameters** gives Part and Assembly expressions and evaluated values.
   Use the reported unit (`mm`, `deg` or `scalar`). A missing value means the
   expression could not be evaluated. Use `change_parameter` for literal
-  Part parameters and `part_edit` to edit a Part formula.
+  Part parameters and `part_edit` to edit a Part formula. For a part modeled
+  in an Assembly the rows of the part come first, then those of the Assembly
+  that its formulas can read too, with `of_assembly`. `hidden_by_part` marks
+  one whose name the part has itself, so its formulas read their own.
 - **materials** gives the ID, name, color, metalness, roughness and density of
   every material the project has, and in how many documents bodies have it. All
   Parts share them. The built in ones it does not use follow with `in_project`
