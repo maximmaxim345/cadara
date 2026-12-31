@@ -1,4 +1,4 @@
-# Desktop assistants (MCP)
+# AI assistants (MCP)
 
 Keep working in Hinagata while an assistant examines one open project. Give
 it **Own branch** to try a change that you can review in History. Each
@@ -16,9 +16,11 @@ connection gets its own choice of project and access.
    From source, follow the [build instructions](../../README.md) and run
    `cargo build --release -p cadara -p desktop-mcp`. Both executables are in
    `target/release` (with `.exe` on Windows).
-2. Open a local project in Hinagata. In **App settings** under **Working with
-   others**, choose **Assistants (MCP)** and **Turn on connections**. Only
-   one window can accept connections at a time.
+2. Open a local project in Hinagata. Press **Share**, choose **Connect an AI
+   assistant** and then **Turn on connections**. The card **Work with an AI
+   assistant** in the Learning Center and **AI assistants (MCP)** in **App
+   settings** open the same box. Only one window can accept connections at a
+   time.
 3. Add a local stdio server to the assistant's MCP settings. For clients
    using `mcpServers`, copy the [example](../../crates/desktop-mcp/examples/client.json)
    below and replace the command and arguments with the ones the box shows.
@@ -38,9 +40,11 @@ connection gets its own choice of project and access.
    ```
 
 4. Ask the assistant to **call status and show its connection label**.
-   Find that label in Hinagata, choose a project and grant access. The short
-   label distinguishes connections even if two clients report the same name.
-   The client supplies its own name. Hinagata cannot verify it or identify the model.
+   Hinagata then shows a card with that label. Compare the two, choose what
+   the assistant may do and press **Let it in**. The short label
+   distinguishes connections even if two clients report the same name. The
+   client supplies its own name. Hinagata cannot verify it or identify the
+   model.
 
 The assistant client launches the helper and talks to it over standard
 input and output. It never needs a project path, login, invitation code or
@@ -54,15 +58,77 @@ access, use two independent stdio processes. Check that they show different
 labels before approving either one. A connection can use one project at a
 time. Stop it and reconnect to change projects or access.
 
+## The card of a request
+
+A client starts its helper as soon as it starts itself, long before anybody
+asks it for something. So a connection only counts as a request once the
+assistant called something, and until then only the box lists it.
+
+- The card lies where a person who wants to join a session appears
+  (`sessions.md` section 3), folds on a small window like that one and takes
+  no focus. A person comes first, then the assistants one after the other
+  ("1 of 2", `Next request`).
+- It names the assistant and the project, shows the label to compare and asks
+  what the assistant may do: `Look`, `Own branch`, which is chosen at first,
+  or `Edit`. `Decline` ends the connection.
+- With one open local project the card names it. With several it lists them
+  and nothing is chosen, so `Let it in` waits for the choice. When the project
+  on the card closes, gets another name or another branch, or when a second
+  one opens beside the only one, the choice is gone, also what it may do, and
+  the card asks again.
+- It waits while the message of something that failed shows, like a failed save,
+  and while the box of the assistants is open, since it would cover the message
+  or the buttons that stop an assistant. Until then the button Share says who
+  asks.
+- After `Decline` no request opens its card by itself, also none that waited
+  already, so nobody can ask again and again. The button Share says who asks,
+  and a press on it opens that request, like `Show` on its line in the menu or
+  `Answer its request` in the box. Once the person opened one, cards open by
+  themselves again. Nothing of this is saved.
+- `Edit` leads to a second question, with `Allow direct edits`.
+- A press answers only what the card showed when it was drawn: this connection,
+  this project and this access. The buttons stay grey for half a second after
+  the card shows another request, another project or the second question, and
+  while it waits for something else, like the request of a person, so a double
+  click never answers something nobody read.
+- Nothing is remembered. Each request starts with `Own branch`, also the next
+  one of the same assistant.
+- The name is what the client calls itself in its first call, and any program
+  can say anything. It stands in quotation marks, on one line, cut after 24
+  letters. Quotation marks, characters nobody sees and piles of accents are
+  left out of it. A name with control characters, or none at all, reads "An
+  assistant".
+
+`Stop` in the menu of Share or in the box ends a connection. Both show the
+label, since two assistants may have the same name. In the box a
+request has `Answer its request`, which closes the box and shows the card.
+
+## When an assistant is done
+
+The app can't tell that an assistant finished while it stays connected. Once
+one that changed something ends its connection, a card says that it is done
+and where its changes are. `See changes` shows a document of the project with
+History open, at the assistant's own branch if it had one. `Later` hides the
+card.
+
+- No card comes for an assistant that only looked or changed nothing, nor
+  after `Stop`, `Turn off and stop all`, or when the project closed or the
+  access ended.
+- It waits while a dialog, a tool, a sketch, a menu, a lesson, History or the
+  message of something that failed is open. Until then only the button Share
+  says that the assistant is done, and its menu has `See changes`. It never
+  covers the suggestion bar or the floating buttons.
+- The cards last until the app quits.
+
 ## What each assistant can do
 
 | Access | What the assistant can do | Where the result goes |
 | --- | --- | --- |
-| View only | Inspect the chosen branch, read discussions and preview edits, including batches | The trial is discarded |
+| Look | Inspect the chosen branch, read discussions and preview edits, including batches | The trial is discarded |
 | Own branch | Inspect, comment, reply and model on a new branch from the selected project’s current branch | `Assistant <label>` in History |
-| Main | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
+| Edit | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
 
-Main needs a second confirmation naming the connection, project and actual
+Edit needs a second confirmation naming the connection, project and actual
 branch, even when the main branch was renamed. It applies to future writes
 too. A writer can remove steps, placements, joints, views and annotations.
 The assistant cannot delete projects, documents or branches, merge, switch
@@ -74,10 +140,9 @@ The client cannot list the library, inspect other branches, read drafts or
 capture the window. An image shows only the model.
 
 Switching tabs or branches leaves access pinned to the approved branch. Your
-camera, drafts, open tabs and Undo remain yours. On wide windows the **MCP**
-count opens the connections box. On narrow windows the count appears in the
-tab switcher and the controls remain in App settings. The count includes
-connections waiting for approval.
+camera, drafts, open tabs and Undo remain yours. The button **Share**
+(`ux-core.md` section 5.5) says on every page whether an assistant asks, works
+or is done.
 
 **Stop** ends one connection. **Turn off and stop all** also stops accepting
 new ones. Closing the project, deleting the granted branch, losing ownership,
@@ -89,7 +154,8 @@ normally. Stopping a connection cannot take back data already delivered.
 ## Approve a file export
 
 Any connection with project access can ask for one new file. Check its
-label, project, branch, document and format in **Assistants (MCP)**. Choose
+label, project, branch, document and format in **AI assistants (MCP)**, which
+`Show` in the menu of **Share** opens. Choose
 **Choose file and allow once** and pick a new file with the requested
 extension (`.step`, `.stl`, `.3mf`, `.obj` or `.pdf`). The app shows the destination only to you. **Cancel export**
 withdraws the request or approval up to delivery. Closing the picker leaves

@@ -289,6 +289,18 @@ impl Boxes {
         self.shown == Some(Shown::Join)
     }
 
+    /// How long the buttons of a request stay grey once it shows something new.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const fn settle_time(&self) -> Duration {
+        self.settles.0
+    }
+
+    /// Whether somebody who wants to join waits for an answer.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const fn asks(&self) -> bool {
+        self.asked.is_some()
+    }
+
     /// Whether the buttons of the request on screen are still grey.
     pub fn settles(&self) -> bool {
         self.asked.as_ref().is_some_and(Asked::settles)
@@ -352,7 +364,7 @@ const fn boxed(message: BoxMessage) -> Message {
 }
 
 /// `name` for a button, which has no room for a long one.
-fn short(name: &str) -> String {
+pub fn short(name: &str) -> String {
     const MOST: usize = 24;
     if name.chars().count() <= MOST {
         return name.to_owned();
@@ -716,6 +728,7 @@ impl App {
         self.home.menu = None;
         self.gallery = None;
         self.tool_search = None;
+        self.share_open = false;
         if let Some(tab) = self.tab_mut() {
             tab.menu = None;
         }
@@ -752,7 +765,7 @@ impl App {
         use crate::tabs::TabMessage;
         use iced::keyboard::{key::Named, Key};
         if !self.boxes.is_open() && self.settings.is_none() {
-            return None;
+            return self.share_menu_takes(message);
         }
         match message {
             Message::Key(Key::Named(Named::Tab), modifiers) => {
@@ -918,7 +931,7 @@ impl App {
     }
 
     /// Whether the box of the project at `path` offers to start a session.
-    fn offers_session(&self, path: &Path) -> bool {
+    pub(crate) fn offers_session(&self, path: &Path) -> bool {
         self.joined(path).is_none()
             && !self.sessions.starts(path)
             && self
@@ -1663,10 +1676,52 @@ impl App {
         } else {
             icara::footed_panel(title, content, footer)
         };
-        let panel = icara::shield(panel.width(Fill).max_width(BOX_WIDTH));
+        Some(self.place_request(panel, folded))
+    }
+
+    /// The card of a request where it lies, on a small window also `folded` to its title line.
+    pub(crate) fn place_request<'a>(
+        &self,
+        card: container::Container<'a, Message>,
+        folded: bool,
+    ) -> Element<'a, Message> {
+        let card = icara::shield(card.width(Fill).max_width(BOX_WIDTH));
         let (x, y, padding) = self.request_place(folded);
-        let placed = container(panel).width(Fill).height(Fill);
-        Some(placed.align_x(x).align_y(y).padding(padding).into())
+        let placed = container(card).width(Fill).height(Fill);
+        placed.align_x(x).align_y(y).padding(padding).into()
+    }
+
+    /// A card that asks for nothing where a request lies, on every size of window clear of the
+    /// tools and buttons at the bottom.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn place_notice<'a>(
+        &self,
+        card: container::Container<'a, Message>,
+    ) -> Element<'a, Message> {
+        let page = self.page();
+        let mut layout = page.layout();
+        let on_home = self.active_tab == crate::home::ActiveTab::Projects;
+        if page.class == crate::layout::SizeClass::Phone {
+            layout = layout.with_strip();
+        }
+        let bottom = if on_home {
+            layout.bottom.max(MARGIN)
+        } else {
+            workspace_kit::view_frame::bar_above_buttons(&layout, false) + layout.bottom
+        };
+        let side = if page.small() {
+            iced::Alignment::Center
+        } else {
+            iced::Alignment::End
+        };
+        let card = icara::shield(card.width(Fill).max_width(BOX_WIDTH));
+        let placed = container(card).width(Fill).height(Fill);
+        let around = iced::Padding::new(MARGIN);
+        placed
+            .align_x(side)
+            .align_y(iced::Alignment::End)
+            .padding(iced::Padding { bottom, ..around })
+            .into()
     }
 
     /// Where the request box lies in the window, on a small one also `folded` to its title line.
@@ -1723,7 +1778,11 @@ impl App {
             let shown = self.settings_box()?;
             Some(self.in_safe_area(icara::focus::area(shown, area, key)))
         });
-        let asked = self.request_box().map(|shown| {
+        let asked = self.request_box();
+        // Who wants to join comes first.
+        #[cfg(not(target_arch = "wasm32"))]
+        let asked = asked.or_else(|| self.assistant_card().map(icara::focus::alert));
+        let asked = asked.map(|shown| {
             // It is no dialog: Tab goes on where the user works, and F6 gets here.
             let card = icara::focus::Part::Card;
             self.in_safe_area(match self.active_tab {
@@ -1731,8 +1790,10 @@ impl App {
                 crate::home::ActiveTab::Document => self.page_part(card, shown),
             })
         });
+        let share = self.share_menu().map(|menu| self.in_safe_area(menu));
         iced::widget::stack![
             page,
+            share.unwrap_or_else(|| space().into()),
             covered.unwrap_or_else(|| space().into()),
             asked.unwrap_or_else(|| space().into()),
         ]

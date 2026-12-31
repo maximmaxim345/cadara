@@ -64,9 +64,11 @@ impl App {
             .padding(8)
             .style(icara::theme::header_band_style);
         if page.tabs() && history_only {
-            icara::tab_strip(icara::inert(self.tab_bar()), band)
+            let tabs = self.tabs_with_share(|_, content| content);
+            icara::tab_strip(icara::inert(tabs), band)
         } else if page.tabs() {
-            icara::tab_strip(self.page_part(Part::Tabs, self.tab_bar()), band)
+            let tabs = self.tabs_with_share(|part, content| self.page_part(part, content));
+            icara::tab_strip(tabs, band)
         } else {
             band.into()
         }

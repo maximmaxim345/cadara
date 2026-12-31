@@ -1646,7 +1646,7 @@ impl App {
         let page_column = self.home_column(page, body.into());
         let framed = self.in_safe_area(if page.tabs() {
             icara::tab_strip(
-                self.home_part(Part::Tabs, self.tab_bar()),
+                self.tabs_with_share(|part, content| self.home_part(part, content)),
                 column![icara::hairline(icara::theme::OUTLINE), page_column],
             )
         } else {
@@ -1857,12 +1857,20 @@ impl App {
                 words::projects_search(),
             )
         });
+        let share = (page.share && !upright_drawer)
+            .then(|| self.round_share_button())
+            .flatten();
         let field =
             (phone && self.home.search_open && !open).then(|| icara::shield(self.search_field()));
         let buttons: iced::Element<'a, Message> = container(
             column![]
                 .push(field)
-                .push(row![left, space().width(Fill)].push(search))
+                .push(
+                    row![left, space().width(Fill)]
+                        .push(share)
+                        .push(search)
+                        .spacing(8),
+                )
                 .spacing(8),
         )
         .align_bottom(Fill)
