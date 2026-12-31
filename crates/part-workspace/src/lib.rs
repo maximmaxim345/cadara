@@ -210,7 +210,7 @@ pub struct PartWorkspace {
     /// Dimension whose value is being typed.
     dimension_edit: Option<crate::dimension::DimensionEdit>,
     /// The pick field of the open sketch pattern dialog that clicks go to.
-    pattern_field: Option<crate::sketch_patterns::PatternField>,
+    pattern_field: Option<modeling_module::tool::sketch_pattern::PatternField>,
     /// Clicks go to the open fillet dialog's corners.
     fillet_picking: bool,
     /// The curve the fillet dialog took as the first of a corner, waiting for the second.

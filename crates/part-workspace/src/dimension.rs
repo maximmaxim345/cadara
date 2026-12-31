@@ -1,9 +1,10 @@
 //! The ruler on a dimensionable selection and turning it into a dimension.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::tool::sketch_names::collapse_notice;
 use workspace::Read;
 
-use crate::constraint_tool::{collapse_notice, Added, ConstraintMessage};
+use crate::constraint_tool::{Added, ConstraintMessage};
 use crate::numbers::{Field, Input, Unit};
 use crate::sketch::SketchMessage;
 

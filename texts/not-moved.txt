@@ -296,7 +296,6 @@ crates/part-workspace/src/size_field.rs
 crates/part-workspace/src/sketch_dialog.rs
 crates/part-workspace/src/sketch_fillets.rs
 crates/part-workspace/src/sketch_help.rs
-crates/part-workspace/src/sketch_losses.rs
 crates/part-workspace/src/sketch_patterns.rs
 crates/part-workspace/src/sketch_plane.rs
 crates/part-workspace/src/sketch_polygons.rs

@@ -3,22 +3,22 @@
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::inputs::HeldFiles;
 use modeling_module::operation::sketch_spline::named_by_curves;
+use modeling_module::tool::sketch_names::{
+    constraint_label, element_name, fillet_name, pattern_name,
+};
+use modeling_module::tool::sketch_pattern::type_of;
 
-use crate::constraint_tool::{constraint_icon, constraint_label, ConstraintMessage};
+use crate::constraint_tool::{constraint_icon, ConstraintMessage};
 use crate::dimension;
 use crate::glyph_rows::{self, Beside, Curves, PLATE};
 use crate::sketch::SketchMessage;
-use crate::sketch_fillets::{fillet_name, fillet_picks, FilletMessage};
-use crate::sketch_patterns::{
-    pattern_name, pattern_picks, pattern_symbol, type_of, PatternMessage,
-};
+use crate::sketch_fillets::{fillet_picks, FilletMessage};
+use crate::sketch_patterns::{pattern_picks, pattern_symbol, PatternMessage};
 use workspace_kit::views::open_dialog_tip;
 
 use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
 use icara::Icon;
-use modeling_module::operation::sketch::{
-    Point2D, ResolvedFrame, Sketch, SketchConstraint, SketchEntity, ORIGIN, X_AXIS, Y_AXIS,
-};
+use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchConstraint};
 use modeling_module::operation::sketch_fillet::CornerShape;
 use modeling_module::operation::sketch_pattern::PatternKind;
 use modeling_module::session_data::ConstraintKind;
@@ -188,57 +188,6 @@ pub fn constraint_picks(sketch: &Sketch, constraint: &SketchConstraint) -> Vec<S
             }
         })
         .collect()
-}
-
-/// "Line 3", "Circle 1", "Point 2", numbered among elements of the same kind.
-pub fn element_name(sketch: &Sketch, pick: SketchPick) -> String {
-    let kind = |entity: &SketchEntity| match entity {
-        SketchEntity::Line { .. } => "Line",
-        SketchEntity::Circle { .. } => "Circle",
-        SketchEntity::Arc { .. } => "Arc",
-        SketchEntity::Ellipse { .. } => "Ellipse",
-        SketchEntity::EllipticalArc { .. } => "Elliptical arc",
-        SketchEntity::Spline { .. } => "Spline",
-        SketchEntity::Curve(_) => "Curve",
-        SketchEntity::Text(_) => "Text",
-        SketchEntity::Projected { .. } => "Projected edge",
-    };
-    match pick {
-        SketchPick::Point(id) if id == ORIGIN => "Origin".into(),
-        SketchPick::Entity(id) if id == X_AXIS => "X axis".into(),
-        SketchPick::Entity(id) if id == Y_AXIS => "Y axis".into(),
-        SketchPick::Point(id) | SketchPick::Entity(id) if sketch.arm_of(id).is_some() => {
-            let own = sketch.arm_of(id).and_then(|arm| {
-                let point = sketch.spline_points(arm.spline)?.get(arm.index)?.point;
-                Some(element_name(sketch, SketchPick::Point(point)))
-            });
-            format!("Arm of {}", own.unwrap_or_default())
-        }
-        SketchPick::Point(id) if sketch.arm_behind(id).is_some() => {
-            let arm = sketch.arm_behind(id).unwrap_or(id);
-            format!(
-                "{}, other side",
-                element_name(sketch, SketchPick::Point(arm))
-            )
-        }
-        SketchPick::Point(id) => {
-            let number = sketch.drawn_points().take_while(|(i, _)| *i != id).count() + 1;
-            format!("Point {number}")
-        }
-        SketchPick::Entity(id) => {
-            let Some((_, entity)) = sketch.entities.iter().find(|(i, _)| *i == id) else {
-                return String::new();
-            };
-            let number = sketch
-                .entities
-                .iter()
-                .take_while(|(i, _)| *i != id)
-                .filter(|(_, e)| kind(e) == kind(entity))
-                .count()
-                + 1;
-            format!("{} {number}", kind(entity))
-        }
-    }
 }
 
 /// The icon of a geometric constraint, for a Coincident only when `automatic`.
@@ -521,7 +470,7 @@ impl PartWorkspace {
             return format!("{}: {corners}", fillet_name(sketch, id, fillet.shape));
         }
         if let Some(pattern) = sketch.pattern(id) {
-            let names = crate::sketch_patterns::source_names(sketch, pattern);
+            let names = modeling_module::tool::sketch_pattern::source_names(sketch, pattern);
             let layout = match &pattern.kind {
                 PatternKind::Mirror { .. } => String::new(),
                 PatternKind::Linear { first, second } => second.as_ref().map_or_else(

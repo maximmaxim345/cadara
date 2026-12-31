@@ -1,22 +1,17 @@
 //! The Move tool of a sketch: its dialog, its handles and its live preview.
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
+use modeling_module::tool::sketch_names::{element_name, polygon_name};
+use modeling_module::tool::sketch_transform as tool;
 use workspace::Read;
 
-use crate::constraint_tool::collapse_notice;
-use crate::glyphs::element_name;
 use crate::numbers::{Field, Input, NumberMessage, Unit};
-use crate::sketch_patterns::pattern_name;
-use crate::sketch_polygons::polygon_name;
-use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchEntity};
 use modeling_module::operation::sketch_commit::followed_changes;
 use modeling_module::operation::sketch_pattern::copy_id;
-use modeling_module::operation::sketch_polygon::{polygon_part, PolygonPart};
 use modeling_module::operation::sketch_solve::{apply_solution_from, solve_typed};
 use modeling_module::operation::sketch_transform::{
-    copy_changes, move_changes, PickError, TransformCenter, TransformError, TransformValue,
-    TransformValues, Transformed,
+    PickError, TransformCenter, TransformValue, TransformValues, Transformed,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::placement::Placement;
@@ -65,9 +60,6 @@ pub struct MoveStart {
 /// The dialog last built, with what it writes or why it writes nothing.
 pub type TransformState = Option<(Uuid, TransformDialog, Result<Transformed, String>)>;
 
-/// How many removed constraints a line names before it counts the rest.
-const NAMED: usize = 4;
-
 pub const fn transform_unit(value: TransformValue) -> Unit {
     match value {
         TransformValue::Angle => Unit::Degree,
@@ -80,129 +72,39 @@ pub fn field_id(value: TransformValue) -> iced::widget::Id {
     iced::widget::Id::from(format!("transform-number-{}", value.label()))
 }
 
-const fn id_of(pick: SketchPick) -> Uuid {
-    let (SketchPick::Point(id) | SketchPick::Entity(id)) = pick;
-    id
-}
-
-fn pick_of(sketch: &Sketch, id: Uuid) -> SketchPick {
-    if sketch.entity(id).is_some() {
-        SketchPick::Entity(id)
-    } else {
-        SketchPick::Point(id)
-    }
-}
-
-/// `id`, or its polygon's circle standing for the whole polygon.
-fn whole_pick(sketch: &Sketch, id: Uuid) -> Uuid {
-    sketch.polygon_of(id).map_or(id, |(polygon, _)| {
-        polygon_part(polygon, PolygonPart::Circle)
-    })
-}
-
-/// "A, B and 3 more" of `names`.
-fn listed(mut names: Vec<String>) -> String {
-    if names.len() > NAMED + 1 {
-        let more = names.len() - NAMED;
-        names.truncate(NAMED);
-        names.push(format!("{more} more"));
-    }
-    let last = names.pop().unwrap_or_default();
-    if names.is_empty() {
-        last
-    } else {
-        format!("{} and {last}", names.join(", "))
-    }
-}
-
-/// Where `dialog` turns the picks of `sketch` about.
-fn center_of(
-    sketch: &Sketch,
-    dialog: &TransformDialog,
-    inputs: &dyn ProjectInputs,
-) -> Option<Point2D> {
-    match dialog.center {
-        TransformCenter::Middle => None,
-        TransformCenter::Point(id) => sketch.point_position(id),
-        TransformCenter::At(at) => Some(at),
-    }
-    .or_else(|| sketch.middle_of(&dialog.picks, inputs))
-}
-
-/// The name of a pattern, polygon, curve or constraint of `sketch`, the last from `constraint`.
-fn held_name(sketch: &Sketch, held: Uuid, constraint: impl Fn(Uuid) -> String) -> String {
-    if let Some(pattern) = sketch.pattern(held) {
-        return pattern_name(sketch, held, &pattern.kind);
-    }
-    if sketch.polygon(held).is_some() {
-        polygon_name(sketch, held)
-    } else if sketch.entity(held).is_some() {
-        element_name(sketch, SketchPick::Entity(held))
-    } else {
-        constraint(held)
-    }
-}
-
-/// What the dialog writes over `sketch`, or why it writes nothing.
-///
-/// `expressions` are the dimensions following an expression and `name` names a constraint.
-fn build(
-    sketch: &Sketch,
-    id: Uuid,
-    dialog: &TransformDialog,
-    inputs: &dyn ProjectInputs,
-    expressions: &[Uuid],
-    name: impl Fn(Uuid) -> String,
-) -> Result<Transformed, String> {
-    let Some(center) = center_of(sketch, dialog, inputs).filter(|_| !dialog.picks.is_empty())
-    else {
-        return Err("Pick the curves and points to move.".into());
-    };
-    if dialog.values == TransformValues::default() {
-        return Err("Drag a handle or type a distance, an angle or a scale.".into());
-    }
-    let transform = dialog.values.about(center);
-    if sketch.stays_under(&dialog.picks, transform, dialog.copy) {
-        return Err("This leaves the selection where it is. Type other numbers.".into());
-    }
-    let built = if dialog.copy {
-        copy_changes(sketch, &dialog.picks, transform, id)
-    } else {
-        move_changes(sketch, &dialog.picks, transform, expressions, id)
-    };
-    built.map_err(|error| match error {
-        TransformError::Fixed(held) => {
-            let held = if sketch.entity(held).is_some() {
-                SketchPick::Entity(held)
-            } else {
-                SketchPick::Point(held)
-            };
-            format!(
-                "{} is fixed and holds the selection.",
-                element_name(sketch, held)
-            )
-        }
-        TransformError::ArcStays(arc) => format!(
-            "{} cannot follow this move. Select it too, or move less.",
-            element_name(sketch, SketchPick::Entity(arc))
-        ),
-        TransformError::HeldByCopy(held) => format!(
-            "{} needs a pattern copy that this move takes away. Delete it first, or tick Copy.",
-            held_name(sketch, held, &name)
-        ),
-        TransformError::Expression(dimension) => format!(
-            "{} follows an expression. Cancel and type a plain value into it first, or tick Copy.",
-            held_name(sketch, dimension, &name)
-        ),
-        TransformError::TooFar => "This goes too far away. Type smaller numbers.".into(),
-        TransformError::TooLarge => {
-            "This scale takes the sketch beyond 1 km. Type a smaller one.".into()
-        }
-        TransformError::Collapses(collapse) => format!("{}.", collapse_notice(sketch, &collapse)),
-    })
-}
-
 impl PartWorkspace {
+    fn picks_summary(sketch: &Sketch, picks: &[Uuid]) -> Option<String> {
+        let name = |id: Uuid| {
+            sketch.polygon_of(id).map_or_else(
+                || element_name(sketch, SketchPick::of(sketch, id)),
+                |(polygon, _)| polygon_name(sketch, polygon),
+            )
+        };
+        let curves = picks
+            .iter()
+            .filter(|id| sketch.entity(**id).is_some())
+            .count();
+        let counted = |count: usize, what: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {what}")),
+            _ => Some(format!("{count} {what}s")),
+        };
+        match picks {
+            [] => None,
+            [id] => Some(name(*id)),
+            _ => Some(
+                [
+                    counted(curves, "curve"),
+                    counted(picks.len() - curves, "point"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", "),
+            ),
+        }
+    }
+
     /// The open move dialog.
     pub(crate) fn transform_draft<'v>(cx: &ViewCx<'v>) -> Option<&'v TransformDraft> {
         Self::session(cx).sketch_transform.as_ref()
@@ -284,19 +186,7 @@ impl PartWorkspace {
                 std::mem::take(&mut s.tools.sketch_selection)
             })
             .unwrap_or_default();
-        let mut picks: Vec<Uuid> = Vec::new();
-        let mut refused = Vec::new();
-        for pick in selected {
-            match sketch.takes_transform(id_of(pick)) {
-                Ok(()) => {
-                    let id = whole_pick(&sketch, id_of(pick));
-                    if !picks.contains(&id) {
-                        picks.push(id);
-                    }
-                }
-                Err(error) => refused.push((pick, error)),
-            }
-        }
+        let (dialog, refused) = tool::opened(&sketch, selected);
         let id = Uuid::new_v4();
         let stored = Self::draft(&cx.read()).and_then(|draft| match &draft.item.operation {
             ModelingOperation::Sketch(stored) => Some(stored.clone()),
@@ -310,12 +200,6 @@ impl PartWorkspace {
         self.transform_field = Some(TransformField::Picks);
         self.transform_typing = None;
         self.transform_target = None;
-        let dialog = TransformDialog {
-            picks,
-            center: TransformCenter::Middle,
-            values: TransformValues::default(),
-            copy: false,
-        };
         let history = Self::draft(&cx.read()).map_or(0, |d| d.history.len());
         Self::commit_session(
             cx,
@@ -327,8 +211,8 @@ impl PartWorkspace {
                 history,
             })),
         );
-        if let Some((pick, error)) = refused.first() {
-            self.refuse_moved(&sketch, *pick, *error);
+        if let Some((pick, error)) = refused {
+            self.refuse_moved(&sketch, pick, error);
         }
     }
 
@@ -363,20 +247,12 @@ impl PartWorkspace {
         }
         let sketch = self.moving_sketch(cx)?;
         let step = Self::step(cx, Self::session(cx).active_sketch?)?;
-        let expressions: Vec<Uuid> = step
-            .expressions
-            .iter()
-            .filter_map(|(input, _)| match input {
-                Input::Dimension(id) | Input::TextHeight(id) => Some(*id),
-                _ => None,
-            })
-            .collect();
-        let built = build(
+        let built = tool::build(
             &sketch,
             edit.id,
             &edit.dialog,
             &**cx.view,
-            &expressions,
+            &tool::expressed(&step),
             |id| Self::conflict_name(cx, step.id, &sketch, id),
         );
         *self.transform_built.borrow_mut() = Some((edit.id, edit.dialog.clone(), built.clone()));
@@ -543,33 +419,6 @@ impl PartWorkspace {
         }
     }
 
-    /// The geometry of `sketch` a click on previewed `id` means, which in a copy has ids of its own.
-    fn source_of(sketch: &Sketch, edit: &TransformDraft, id: Uuid) -> Uuid {
-        if sketch.entity(id).is_some() || sketch.point_position(id).is_some() {
-            return id;
-        }
-        let polygon = sketch.polygons.iter().find_map(|(polygon, shape)| {
-            let copy = copy_id(edit.id, *polygon, 1);
-            shape
-                .parts(copy)
-                .iter()
-                .any(|(part, _)| *part == id)
-                .then(|| polygon_part(*polygon, PolygonPart::Circle))
-        });
-        let points = sketch.points.iter().map(|(source, _)| *source);
-        polygon
-            .or_else(|| {
-                sketch
-                    .entities
-                    .iter()
-                    .map(|(source, _)| *source)
-                    .chain(points)
-                    .chain([modeling_module::operation::sketch::ORIGIN])
-                    .find(|source| copy_id(edit.id, *source, 1) == id)
-            })
-            .unwrap_or(id)
-    }
-
     /// Adds `pick` to what moves, or takes it out unless a box picked it.
     fn pick_moved(&mut self, cx: &mut Cx<'_>, pick: SketchPick, boxed: bool) {
         let (Some(sketch), Some(edit)) = (
@@ -578,15 +427,15 @@ impl PartWorkspace {
         ) else {
             return;
         };
-        let id = Self::source_of(&sketch, edit, id_of(pick));
+        let id = tool::source_of(&sketch, edit.id, pick.id());
         if let Err(error) = sketch.takes_transform(id) {
             if !boxed {
-                self.refuse_moved(&sketch, pick_of(&sketch, id), error);
+                self.refuse_moved(&sketch, SketchPick::of(&sketch, id), error);
                 self.blink_prompt();
             }
             return;
         }
-        let id = whole_pick(&sketch, id);
+        let id = tool::whole_pick(&sketch, id);
         self.change_transform(cx, |edit| {
             let picks = &mut edit.dialog.picks;
             match picks.iter().position(|p| *p == id) {
@@ -608,7 +457,7 @@ impl PartWorkspace {
             return;
         };
         let shift = edit.dialog.values;
-        let source = pick.map(|pick| Self::source_of(&sketch, edit, id_of(pick)));
+        let source = pick.map(|pick| tool::source_of(&sketch, edit.id, pick.id()));
         let point = source.and_then(|id| match sketch.entity(id) {
             Some(SketchEntity::Circle { center, .. } | SketchEntity::Arc { center, .. }) => {
                 Some(center)
@@ -692,7 +541,7 @@ impl PartWorkspace {
             .iter()
             .flat_map(|id| {
                 sketch.polygon_of(*id).map_or_else(
-                    || vec![pick_of(&sketch, shown(*id))],
+                    || vec![SketchPick::of(&sketch, shown(*id))],
                     |(polygon, _)| {
                         let copy = copy_id(edit.id, polygon, 1);
                         let polygon = if edit.dialog.copy && sketch.polygon(copy).is_some() {
@@ -721,7 +570,7 @@ impl PartWorkspace {
         if edit.dialog.picks.is_empty() {
             return None;
         }
-        let center = center_of(&self.moving_sketch(cx)?, &edit.dialog, &**cx.view)?;
+        let center = tool::center_of(&self.moving_sketch(cx)?, &edit.dialog, &**cx.view)?;
         let state = cx.viewport.state.plugin_state::<ModelingViewportState>()?;
         let frame = state.view.last_sketch_frame.as_ref()?;
         let pivot = frame.lift(center);
@@ -899,76 +748,6 @@ impl PartWorkspace {
         });
     }
 
-    /// What the move or copy takes away, a line each.
-    fn transform_losses(
-        cx: &ViewCx<'_>,
-        sketch: &Sketch,
-        edit: &TransformDraft,
-        built: &Transformed,
-    ) -> Vec<String> {
-        let Some(step) = Self::session(cx).active_sketch else {
-            return Vec::new();
-        };
-        let mut lines = Vec::new();
-        if !built.removed.is_empty() {
-            let names = listed(
-                built
-                    .removed
-                    .iter()
-                    .map(|id| Self::conflict_name(cx, step, sketch, *id))
-                    .collect(),
-            );
-            lines.push(if edit.dialog.copy {
-                format!("The copy goes without {names}.")
-            } else {
-                format!("Accept removes {names}.")
-            });
-        }
-        if !built.let_go.is_empty() {
-            let names = listed(
-                built
-                    .let_go
-                    .iter()
-                    .map(|id| element_name(sketch, SketchPick::Point(*id)))
-                    .collect(),
-            );
-            lines.push(format!("Accept takes the selection off {names}."));
-        }
-        lines
-    }
-
-    fn picks_summary(sketch: &Sketch, picks: &[Uuid]) -> Option<String> {
-        let name = |id: Uuid| {
-            sketch.polygon_of(id).map_or_else(
-                || element_name(sketch, pick_of(sketch, id)),
-                |(polygon, _)| polygon_name(sketch, polygon),
-            )
-        };
-        let curves = picks
-            .iter()
-            .filter(|id| sketch.entity(**id).is_some())
-            .count();
-        let counted = |count: usize, what: &str| match count {
-            0 => None,
-            1 => Some(format!("1 {what}")),
-            _ => Some(format!("{count} {what}s")),
-        };
-        match picks {
-            [] => None,
-            [id] => Some(name(*id)),
-            _ => Some(
-                [
-                    counted(curves, "curve"),
-                    counted(picks.len() - curves, "point"),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(", "),
-            ),
-        }
-    }
-
     /// The move dialog in place of the Sketch dialog.
     pub(crate) fn transform_dialog<'a>(
         &'a self,
@@ -1015,7 +794,11 @@ impl PartWorkspace {
             )
         };
         let losses = match self.transformed(cx) {
-            Some(Ok(built)) => Self::transform_losses(cx, &sketch, edit, &built),
+            Some(Ok(built)) => Self::session(cx).active_sketch.map_or_default(|step| {
+                tool::losses(&sketch, edit.dialog.copy, &built, |id| {
+                    Self::conflict_name(cx, step, &sketch, id)
+                })
+            }),
             _ => Vec::new(),
         };
         let body = column![
@@ -1079,7 +862,11 @@ impl PartWorkspace {
         };
         let sketch = self.moving_sketch(cx).unwrap_or_default();
         let losses = match self.transformed(cx) {
-            Some(Ok(built)) => Self::transform_losses(cx, &sketch, edit, &built),
+            Some(Ok(built)) => Self::session(cx).active_sketch.map_or_default(|step| {
+                tool::losses(&sketch, edit.dialog.copy, &built, |id| {
+                    Self::conflict_name(cx, step, &sketch, id)
+                })
+            }),
             _ => Vec::new(),
         };
         format!(
@@ -1087,7 +874,7 @@ impl PartWorkspace {
             edit.dialog.picks.len(),
             self.transform_field,
             edit.dialog.values,
-            center_of(&sketch, &edit.dialog, &**cx.view),
+            tool::center_of(&sketch, &edit.dialog, &**cx.view),
             edit.dialog.copy,
             self.transform_blocker(cx)
         )

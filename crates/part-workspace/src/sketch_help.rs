@@ -3,7 +3,7 @@
 use icara::{drawings as d, ToolHelp};
 use modeling_module::session_data::{ConstraintKind, SketchTool};
 
-use crate::sketch_patterns::PatternType;
+use modeling_module::tool::sketch_pattern::PatternType;
 
 /// What `tool` does.
 #[allow(clippy::too_many_lines, reason = "one arm per tool")]

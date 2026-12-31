@@ -11,9 +11,7 @@ use crate::sketch::SketchMessage;
 use crate::sketch_plane::PlanePick;
 
 use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchPlane};
-use modeling_module::operation::sketch_solve::{
-    sketch_definition, solve_sketch, TOO_LARGE_TO_SOLVE,
-};
+use modeling_module::operation::sketch_solve::{sketch_definition, solve_sketch};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::step_error::{SketchError, WalkError};
@@ -447,15 +445,6 @@ impl PartWorkspace {
                 glam::Vec3::new(world.x() as f32, world.y() as f32, world.z() as f32)
             })
             .collect()
-    }
-}
-
-/// Why a sketch dialog that leaves the sketch with `status` can't be accepted, `None` when it solves.
-pub const fn unsolved(status: SolveStatus) -> Option<&'static str> {
-    match status {
-        SolveStatus::Converged => None,
-        SolveStatus::Inconsistent => Some("This would over define the sketch."),
-        SolveStatus::TooLarge => Some(TOO_LARGE_TO_SOLVE),
     }
 }
 

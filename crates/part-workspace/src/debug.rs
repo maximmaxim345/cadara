@@ -1,8 +1,8 @@
 //! Debug driver dumps and messages of the part on screen.
 
-use crate::constraint_tool::{constraint_label, ConstraintMessage};
+use crate::constraint_tool::ConstraintMessage;
 use crate::design_panel::StepMessage;
-use crate::glyphs::{constraint_picks, element_name};
+use crate::glyphs::constraint_picks;
 use crate::numbers::NumberMessage;
 use crate::parameters::ParamMessage;
 use crate::params::{DraftMessage, ExtentKind};
@@ -38,6 +38,7 @@ use modeling_module::tool::coil;
 use modeling_module::tool::datum;
 use modeling_module::tool::hole::{self, HoleType};
 use modeling_module::tool::pattern::{PatternKind, PatternObjects};
+use modeling_module::tool::sketch_names::{constraint_label, element_name};
 use modeling_module::tool::sweep;
 use modeling_module::tool::{chamfer, revolve};
 use modeling_module::topo::name::CapSide;
@@ -209,8 +210,9 @@ impl PartWorkspace {
 
     /// Sketch pattern messages, `None` for names the pattern dialog does not take.
     pub(crate) fn debug_pattern_message(cx: &ViewCx<'_>, head: &str, arg: &str) -> Option<Message> {
-        use crate::sketch_patterns::{PatternField, PatternMessage, PatternType as PatternKind};
+        use crate::sketch_patterns::PatternMessage;
         use modeling_module::operation::sketch_pattern::{AngleSpread, PatternValue};
+        use modeling_module::tool::sketch_pattern::{PatternField, PatternType as PatternKind};
         let open = Self::pattern_draft(cx).is_some();
         let nth_pattern = || {
             let (_, sketch) = Self::active_sketch(cx)?;
