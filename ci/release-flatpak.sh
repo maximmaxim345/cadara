@@ -128,19 +128,31 @@ take_keys() {
     key
     [ -n "${FLATPAK_SIGNING_KEY:-}" ] ||
         fail "There is no signing key for the Flatpak. Run ci/flatpak-key.sh create, it stores FLATPAK_SIGNING_KEY in the environment release."
-    local secret stored=
-    for secret in "$FLATPAK_SIGNING_KEY" "${FLATPAK_NEXT_SIGNING_KEY:-}"; do
-        [ -n "$secret" ] || continue
-        gpg --batch --quiet --import <<< "$secret" 2> /dev/null || fail "A signing key of the environment release is no key that gpg can read."
-        signing=$(gpg --batch --with-colons --list-secret-keys | can_sign)
-        stored=${stored:-$signing}
-    done
+    # A secret can't be read back, so nothing here says to delete one that may be the only copy of a key.
+    local stored delete="Delete it on GitHub under Settings, Environments, release"
+    local first_again="$delete, then run ci/flatpak-key.sh create with the stick of the first key."
+    local next_again="Then run ci/flatpak-key.sh change with the stick of the new key. Leave FLATPAK_SIGNING_KEY as it is."
+    take_key "$FLATPAK_SIGNING_KEY" || fail "FLATPAK_SIGNING_KEY is no key that gpg can read. $first_again"
+    # Before the next one, which would hide that this one is missing.
+    stored=$signing
+    [ -n "$stored" ] || fail "FLATPAK_SIGNING_KEY holds no secret key that can sign. $first_again"
+    [ "$(wc -w <<< "$stored")" -eq 1 ] || fail "FLATPAK_SIGNING_KEY holds more than one key. Leave it as it is and ask for help."
+    if [ "$stored" != "$first" ] && [ "$stored" != "$trusted" ]; then
+        [ ! -e "$before" ] || fail "FLATPAK_SIGNING_KEY is not the first key of this repository, so installed apps would find no update. $first_again"
+        fail "FLATPAK_SIGNING_KEY does not belong to packaging/flatpak/hinagata.asc. Leave it as it is, since it may be the only copy of an older key, and ask for help. After ci/flatpak-key.sh change, hinagata-before-change.asc must be committed too."
+    fi
+    if [ -n "${FLATPAK_NEXT_SIGNING_KEY:-}" ]; then
+        take_key "$FLATPAK_NEXT_SIGNING_KEY" || fail "FLATPAK_NEXT_SIGNING_KEY is no key that gpg can read. $delete. $next_again"
+    fi
     unset FLATPAK_SIGNING_KEY FLATPAK_NEXT_SIGNING_KEY
-    local repair="Delete the wrong one on GitHub under Settings, Environments, release, and run ci/flatpak-key.sh again with the stick that has the right one"
     grep -qx "$trusted" <<< "$signing" ||
-        fail "No signing key of the environment release belongs to the public key at packaging/flatpak/hinagata.asc. $repair."
-    [ "$stored" = "$first" ] || [ "$stored" = "$trusted" ] ||
-        fail "FLATPAK_SIGNING_KEY is not the first key of this repository, so installed apps would find no update. $repair."
+        fail "FLATPAK_NEXT_SIGNING_KEY is missing or not the new key of this repository. If it is there, delete it on GitHub under Settings, Environments, release. $next_again"
+}
+
+# Imports the key $1 and sets `signing` to the fingerprints of all secret keys so far.
+take_key() {
+    gpg --batch --quiet --import <<< "$1" 2> /dev/null || return 1
+    signing=$(gpg --batch --with-colons --list-secret-keys | can_sign) || true
 }
 
 # Fails when the app in the unsigned repository $1 may reach more or less than `permissions` says.

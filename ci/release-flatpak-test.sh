@@ -299,13 +299,26 @@ else
     holds "and it is the fourth version again" test "$(installed)" = 1.3.0
 
     echo "== another key"
-    refuse "refuses a changed public key without its secret" "belongs to the public key" bash -c "cp '$scratch/second.asc' '$public'; '$tree/ci/release-flatpak.sh' sign 1.4.0 '$scratch/unsigned-1.4.0' none '$scratch/dist'"
+    refuse "refuses a changed public key without its secret" "FLATPAK_NEXT_SIGNING_KEY is missing .* Leave FLATPAK_SIGNING_KEY as it is" bash -c "cp '$scratch/second.asc' '$public'; '$tree/ci/release-flatpak.sh' sign 1.4.0 '$scratch/unsigned-1.4.0' none '$scratch/dist'"
     FLATPAK_NEXT_SIGNING_KEY=$(cat "$GH_STATE/FLATPAK_NEXT_SIGNING_KEY")
     export FLATPAK_NEXT_SIGNING_KEY
     right=$FLATPAK_SIGNING_KEY
     FLATPAK_SIGNING_KEY=$foreign
-    refuse "refuses a wrong first key beside the new one" "not the first key" sign 1.4.0 "$(packed 1.3.0)"
+    refuse "refuses a wrong first key beside the new one" "FLATPAK_SIGNING_KEY is not the first key" sign 1.4.0 "$(packed 1.3.0)"
+    FLATPAK_SIGNING_KEY=$(cat "$scratch/first.asc")
+    refuse "refuses the public half of the first key beside the new one" "FLATPAK_SIGNING_KEY holds no secret key" sign 1.4.0 "$(packed 1.3.0)"
+    FLATPAK_SIGNING_KEY=$right$'\n'$FLATPAK_NEXT_SIGNING_KEY
+    refuse "refuses two keys in one secret, which may be the only copy" "more than one key. Leave it as it is" sign 1.4.0 "$(packed 1.3.0)"
     FLATPAK_SIGNING_KEY=$right
+    mv "$before" "$scratch/before.asc"
+    refuse "never says to delete the first key when only its public file is missing" "Leave it as it is.*hinagata-before-change.asc must be committed" sign 1.4.0 "$(packed 1.3.0)"
+    mv "$scratch/before.asc" "$before"
+    next=$FLATPAK_NEXT_SIGNING_KEY
+    FLATPAK_NEXT_SIGNING_KEY=$foreign
+    refuse "names the new key when that one is wrong" "FLATPAK_NEXT_SIGNING_KEY is missing or not .* Leave FLATPAK_SIGNING_KEY as it is" sign 1.4.0 "$(packed 1.3.0)"
+    FLATPAK_NEXT_SIGNING_KEY=nonsense
+    refuse "also when it is no key" "FLATPAK_NEXT_SIGNING_KEY is no key that gpg can read" sign 1.4.0 "$(packed 1.3.0)"
+    FLATPAK_NEXT_SIGNING_KEY=$next
     expect "signs with both keys after a change" sign 1.4.0 "$(packed 1.3.0)"
     serve "$(packed 1.4.0)"
     expect "an app installed before the change updates" update
@@ -363,9 +376,9 @@ else
     refuse "refuses an app whose permissions are a link" "no plain file" sign 1.8.0 none
     refuse "refuses to sign without the secret" "no signing key" sign 1.3.0 none
     FLATPAK_SIGNING_KEY=nonsense
-    refuse "refuses a secret that is no key" "no key that gpg can read" sign 1.3.0 none
+    refuse "refuses a secret that is no key" "FLATPAK_SIGNING_KEY is no key that gpg can read" sign 1.3.0 none
     FLATPAK_SIGNING_KEY=$foreign
-    refuse "refuses a key that is not the one of the repository" "belongs to the public key" sign 1.3.0 none
+    refuse "refuses a key that is not the one of the repository" "FLATPAK_SIGNING_KEY does not belong to" sign 1.3.0 none
     FLATPAK_SIGNING_KEY=$good
     rm "$public"
     refuse "refuses to sign without the public key" "no public key" sign 1.3.0 none
