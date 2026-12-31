@@ -6,6 +6,7 @@ use modeling_module::body::BodyId;
 use modeling_module::expression::LengthUnit;
 use modeling_module::operation::sketch::Point2D;
 use modeling_module::persistent_data::BuiltModel;
+use modeling_module::tool::bodies;
 use modeling_module::topo::name::TopoRef;
 use modeling_workspace::viewport::flat_lines::FlatLines;
 use occara::shape::{CurveType, Edge, Face, Shape};
@@ -106,17 +107,8 @@ impl FlatError {
 impl Base {
     /// The face of `body` that `base` stands for in `model`.
     fn of(model: &BuiltModel, body: &Shape, base: &TopoRef) -> Result<Self, FlatError> {
-        let names = &model.names;
-        let shape = (names.resolve_single(base)).filter(|shape| {
-            body.faces()
-                .any(|face| Shape::from_face(&face).is_same(shape))
-        });
-        let face = shape.and_then(Shape::as_face).ok_or(FlatError::BaseGone)?;
-        let repaired = if names.repaired_by_neighbors(base) {
-            Some("neighbors")
-        } else {
-            names.found_by_fingerprint(base).then_some("position")
-        };
+        let face = bodies::base_face(model, body, base).ok_or(FlatError::BaseGone)?;
+        let repaired = bodies::base_repaired_by(model, base);
         Ok(Self { face, repaired })
     }
 }

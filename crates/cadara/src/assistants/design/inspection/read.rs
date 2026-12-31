@@ -63,7 +63,12 @@ fn describe(view: &ProjectView, model: &Inspection<'_>, key: &GeometryKey) -> Re
                 .body_name_in(built, id)
                 .or(body.label.as_deref())
                 .map_or_else(|| body.default_name(), text);
-            json!({"step":id.step,"name":name,"split_piece":mark.is_some()})
+            let mut item = json!({"step":id.step,"name":name,"split_piece":mark.is_some()});
+            if let Some((_, saved)) = part.persistent.flat_pattern_in(built, id) {
+                item["flat_pattern"] = json!({"k_factor":saved.bend.k_factor(),
+                    "base":if saved.base.is_some() { "face" } else { "largest" }});
+            }
+            item
         }
         Item::Subshape { reference, body } => {
             let f = reference.fingerprint.transformed(frame);

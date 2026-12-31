@@ -649,7 +649,7 @@ async def part_commands(call, doc):
 
 
 async def part_tree_workflow(call, doc):
-    """Sort steps of the Bracket into a folder and change its units, then put all of it back."""
+    """Sort the steps of the Bracket, change its units and lay it flat, then put all of it back."""
     def part(action, alias=None, **fields):
         return op("part", doc, action, alias, **fields)
 
@@ -658,7 +658,7 @@ async def part_tree_workflow(call, doc):
 
     before = await steps()
     ids = [row["step"] for row in before["result"]["items"]]
-    sketch = ids[0]
+    sketch, solid = ids[:2]
 
     # Two guide sketches make a folder that can move without breaking a feature.
     first, second = [op("sketch", doc, "create", name, name=name, plane="xy") for name in ("Low", "High")]
@@ -683,7 +683,11 @@ async def part_tree_workflow(call, doc):
         shown = await call("inspect", document=doc, section="parameters")
         assert shown["result"]["shown_units"] == {"length": length, "angle": angle}
 
-    print("part_tree_workflow passed. Sorted steps into a folder and changed the units.")
+    result = await apply_edits(call, await steps(), part("set_flat_pattern", body_step=solid, k_factor=0.4))
+    assert result["operations"][0]["bend_count"] == 0
+    body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
+    assert body["flat_pattern"] == {"k_factor": 0.4, "base": "largest"}
+    print("part_tree_workflow passed. Sorted steps into a folder, changed the units and saved a flat pattern.")
 
 
 async def sketch_workflow(call, doc):

@@ -9,6 +9,7 @@ use assembly_module::assembly::Assembly;
 use assembly_module::explosion::ExplosionChange;
 use drawing_module::{Drawing, DrawingTransaction as D};
 use modeling_module::{
+    body::BodyId,
     number::Input,
     operation::{sketch::SketchChange, ModelingChange, ModelingOperation},
     persistent_data::{Create, Delete, PersistentData, Reorder, Settled, Step},
@@ -179,14 +180,21 @@ fn data<M: Module>(view: &ProjectView, id: DataId) -> Result<&M::PersistentData,
 }
 
 pub(super) fn equal(id: DataId, left: &ProjectView, right: &ProjectView, later: &Later) -> bool {
-    fn same<M: Module>(id: DataId, left: &ProjectView, right: &ProjectView, later: &Later) -> bool {
+    fn same<M: Module>(
+        id: DataId,
+        [left, right]: [&ProjectView; 2],
+        later: &Later,
+        alike: impl Fn(&M::PersistentData, &M::PersistentData) -> bool,
+    ) -> bool {
         later
             .projected::<M>(id, left)
-            .is_ok_and(|wanted| data::<M>(right, id).is_ok_and(|actual| *wanted == *actual))
+            .is_ok_and(|wanted| data::<M>(right, id).is_ok_and(|actual| alike(&wanted, actual)))
     }
-    same::<ModelingModule>(id, left, right, later)
-        || same::<AssemblyModule>(id, left, right, later)
-        || same::<DrawingModule>(id, left, right, later)
+    let views = [left, right];
+    // Restoring a flat pattern puts it behind those of the other bodies.
+    same::<ModelingModule>(id, views, later, PersistentData::same_by_body)
+        || same::<AssemblyModule>(id, views, later, PartialEq::eq)
+        || same::<DrawingModule>(id, views, later, PartialEq::eq)
 }
 
 // Build the inverse from the batch's own snapshots only. Use later edits
@@ -417,11 +425,32 @@ fn create(s: &Step, before: Option<uuid::Uuid>, writes: &mut Vec<P>) {
     }
 }
 
+/// The bodies only `new` has an entry for, then the entries of `old` that `new` lacks. The entries
+/// both have are left alone, since the designer may have changed those of other bodies since.
+fn entries<'a, T: PartialEq>(
+    old: &'a [(BodyId, T)],
+    new: &'a [(BodyId, T)],
+) -> (
+    impl Iterator<Item = &'a BodyId>,
+    impl Iterator<Item = &'a (BodyId, T)>,
+) {
+    let ids = new.iter().map(|(id, _)| id);
+    let added = ids.filter(|id| old.iter().all(|(had, _)| had != *id));
+    (added, old.iter().filter(|entry| !new.contains(entry)))
+}
+
 fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
     let mut writes = Vec::new();
     if old.units() != new.units() {
         writes.push(P::SetUnits(old.units()));
     }
+    let pattern = |body: &BodyId, pattern| P::SetFlatPattern {
+        body: body.clone(),
+        pattern,
+    };
+    let (laid, changed) = entries(old.flat_patterns(), new.flat_patterns());
+    writes.extend(laid.map(|body| pattern(body, None)));
+    writes.extend(changed.map(|(body, saved)| pattern(body, Some(Box::new(saved.clone())))));
     let parameters = common(old.parameters(), new.parameters());
     for parameter in &new.parameters()[parameters..] {
         writes.push(P::DeleteParameter {

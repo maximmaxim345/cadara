@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 // The creator is public. The complete body ID, including its topology seed,
 // comes only from this build. Never choose by position or guess a split piece.
-fn current_body<'a>(
+pub(super) fn current_body<'a>(
     part: &PersistentData,
     model: &'a BuiltModel,
     target: &Target,
@@ -38,6 +38,19 @@ fn current_body<'a>(
         )));
     }
     Ok(found)
+}
+
+/// The body an edit of the body itself is about.
+pub(super) fn built_body<'a>(
+    part: &PersistentData,
+    model: &'a BuiltModel,
+    target: &Target,
+) -> Result<&'a Body, Error> {
+    // A partial build can make an ambiguous body look unique.
+    if !model.errors.is_empty() {
+        return Err(problem(untranslated("A step of this Part fails, so its bodies are not certain. Find it with the geometry query diagnostics and repair it first.")));
+    }
+    current_body(part, model, target)
 }
 
 pub(super) fn body(

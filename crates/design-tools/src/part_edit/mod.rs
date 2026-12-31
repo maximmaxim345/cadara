@@ -1,6 +1,7 @@
 //! Prepare Part operations with the desktop tool's own private draft.
 mod combine_changes;
 pub(crate) mod field;
+mod flat;
 mod parameters;
 mod pattern_changes;
 mod patterns;
@@ -543,6 +544,11 @@ fn plan_with_regions(
         | Edit::RenameParameter { .. }
         | Edit::RemoveParameter { .. } => {
             let (id, writes, result) = parameters::edit(part, edit, seed)?;
+            report = Some(result);
+            (id, writes)
+        }
+        Edit::SetFlatPattern { .. } => {
+            let (id, writes, result) = flat::edit(part, model, edit, None)?;
             report = Some(result);
             (id, writes)
         }

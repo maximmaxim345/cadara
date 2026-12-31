@@ -16,6 +16,7 @@ use drawing_module::{
     ViewChange,
 };
 use modeling_module::{
+    flat_pattern::BendAllowance,
     number::Input,
     operation::{
         sketch::{Sketch, SketchChange},
@@ -125,6 +126,10 @@ impl State {
             Self::Part { data: part, .. } => match (write.within, write.item) {
                 (Some(step), item) => sketch(part, step).is_some_and(|s| in_sketch(s, item, id)),
                 (None, Item::Part) => id.is_nil(),
+                (None, Item::Body) => {
+                    part.steps().iter().any(|s| s.id == id)
+                        || part.flat_patterns().iter().any(|(body, _)| body.step == id)
+                }
                 (None, Item::Step) => part.steps().iter().any(|s| s.id == id),
                 (None, Item::Folder) => part.folder(id).is_some(),
                 (None, Item::Parameter) => part.parameters().iter().any(|p| p.id == id),
@@ -345,13 +350,17 @@ fn part_write(part: &PersistentData, tx: &ModelingTransaction) -> Option<Write> 
                 folder: None,
             })
         }
-        // Names and materials of bodies, repairs, flat patterns and a step
+        Tx::SetFlatPattern { body, pattern } => {
+            let BendAllowance::KFactor(share) =
+                (pattern.as_ref()).map_or_else(BendAllowance::default, |pattern| pattern.bend);
+            edit(Item::Body, Field::FlatPattern, body.step).value(Value::KFactor(share))
+        }
+        // Names and materials of bodies, repairs and a step
         // put elsewhere have no command.
         Tx::Create(_)
         | Tx::RenameBody(_)
         | Tx::SetBodyMaterial(_)
         | Tx::ReplaceReferences { .. }
-        | Tx::SetFlatPattern { .. }
         | Tx::MoveFolder { .. } => return None,
     })
 }

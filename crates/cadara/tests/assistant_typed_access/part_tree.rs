@@ -2,6 +2,7 @@
 use super::{actual, common, Window};
 use desktop_mcp::policy::{Call, Error};
 use modeling_module::{
+    body::BodyId,
     expression::{AngleUnit, LengthUnit, Units},
     operation::extrude::ExtrudeMode,
     persistent_data::{ModelingTransaction as Tx, PersistentData},
@@ -50,13 +51,18 @@ impl Part {
         Ok((key, reply["result"]["operations"].clone()))
     }
 
-    /// Commits `edits`, reverts them and checks that nothing is left of them.
+    /// Commits `edits`, reverts them and checks that nothing is left of them. The flat patterns
+    /// of bodies may come back in another order.
     fn reverts(&mut self, edits: &[Value]) -> Value {
         let before = self.part();
         let (key, reply) = self.run(edits).unwrap();
         assert_ne!(self.part(), before, "{edits:?}");
         self.window.undo_batch(key).unwrap();
-        assert_eq!(self.part(), before, "{edits:?}");
+        let after = self.part();
+        assert!(
+            after.same_by_body(&before),
+            "{edits:?} left {after:?} of {before:?}"
+        );
         reply
     }
 
@@ -173,4 +179,112 @@ fn an_alias_of_a_folder_is_no_step() {
     ] {
         assert!(batch(wrong.clone()).is_err(), "{wrong}");
     }
+}
+
+/// The choices saved for the body of each step, the ones with the smallest K factor first.
+fn sheets(part: &Part) -> Vec<(Uuid, f64, bool)> {
+    let data = part.part();
+    let sheets = data.flat_patterns().iter();
+    let mut sheets: Vec<_> = sheets
+        .map(|(body, saved)| (body.step, saved.bend.k_factor(), saved.base.is_some()))
+        .collect();
+    sheets.sort_by(|a, b| a.1.total_cmp(&b.1));
+    sheets
+}
+
+#[test]
+fn flat_patterns_change_and_revert() {
+    let (mut part, steps, _) = grouped();
+    let (first, second) = (steps[1], steps[3]);
+    let lay = |step: Uuid, share: f64| json!({"action":"set_flat_pattern","body_step":step,"k_factor":share});
+    let reply = part.reverts(&[lay(first, 0.3)]);
+    assert_eq!(reply[0]["object"], json!(first));
+    assert_eq!(reply[0]["k_factor"], 0.3);
+
+    part.run(&[lay(first, 0.3), lay(second, 0.4)]).unwrap();
+    assert_eq!(sheets(&part), [(first, 0.3, false), (second, 0.4, false)]);
+    let read = json!({"document":part.document,"query":"bodies"});
+    let read = part.window.call("geometry", read).unwrap()["result"].clone();
+    assert_eq!(
+        read["items"][0]["flat_pattern"],
+        json!({"k_factor":0.3,"base":"largest"})
+    );
+    part.reverts(&[lay(first, 0.5)]);
+    part.reverts(&[lay(first, 0.44)]);
+    part.reverts(&[json!({"action":"remove","step":steps[5]}), lay(first, 0.5)]);
+
+    // The base is a face the assistant picked, which stays with the K factor.
+    let faces = json!({"document":part.document,"query":"faces"});
+    let faces = part.window.call("geometry", faces).unwrap()["result"].clone();
+    let on = |step: Uuid| {
+        let mut items = faces["items"].as_array().unwrap().iter();
+        let face = items.find(|face| face["body_step"] == json!(step)).unwrap();
+        json!({"kind":"face","face":face["selection"]})
+    };
+    let base =
+        |step: Uuid, face: Value| json!({"action":"set_flat_pattern","body_step":step,"base":face});
+    assert!(
+        part.run(&[base(first, on(second))]).is_err(),
+        "another body"
+    );
+    let revision = json!({"document":part.document});
+    let revision = part.window.call("snapshot", revision).unwrap()["revision"].clone();
+    let commit = json!({"revision":revision,"request_id":Uuid::new_v4(),"operations":[
+        {"op":"part_edit","document":part.document,"edit":base(first, on(first))}]});
+    part.window.call("batch", commit).unwrap();
+    assert_eq!(sheets(&part), [(first, 0.3, true), (second, 0.4, false)]);
+    let key = part.window.project.log().last().unwrap().key();
+
+    // The user lays the other body flat by default again, which stays.
+    let other = part.part().flat_patterns()[0].0.clone();
+    assert_eq!(other.step, second);
+    part.by_hand(Tx::SetFlatPattern {
+        body: other,
+        pattern: None,
+    });
+    part.window.undo_batch(key).unwrap();
+    assert_eq!(sheets(&part), [(first, 0.3, false)]);
+}
+
+#[test]
+fn a_changed_flat_pattern_reverts_after_the_user_laid_another_body_flat() {
+    let (mut part, steps, _) = grouped();
+    let lay =
+        |share: f64| json!({"action":"set_flat_pattern","body_step":steps[1],"k_factor":share});
+    part.run(&[lay(0.3)]).unwrap();
+    let (key, _) = part.run(&[lay(0.5)]).unwrap();
+    let (body, saved) = part.part().flat_patterns()[0].clone();
+    let by_hand = |step: Uuid| Tx::SetFlatPattern {
+        body: BodyId {
+            step,
+            ..body.clone()
+        },
+        pattern: Some(Box::new(saved.clone())),
+    };
+    part.by_hand(by_hand(steps[3]));
+    part.window.undo_batch(key).unwrap();
+    let both = [(steps[1], 0.3, false), (steps[3], 0.5, false)];
+    assert_eq!(sheets(&part), both);
+
+    // The user chose for the same body since.
+    let (key, _) = part.run(&[lay(0.4)]).unwrap();
+    part.by_hand(by_hand(steps[1]));
+    assert_eq!(part.window.undo_batch(key), Err(Error::Stale));
+}
+
+#[test]
+fn the_user_lays_another_body_flat_and_keeps_that() {
+    let (mut part, steps, _) = grouped();
+    let lay = |step: Uuid| json!({"action":"set_flat_pattern","body_step":step,"k_factor":0.3});
+    let (key, _) = part.run(&[lay(steps[1])]).unwrap();
+    let (body, saved) = part.part().flat_patterns()[0].clone();
+    part.by_hand(Tx::SetFlatPattern {
+        body: BodyId {
+            step: steps[3],
+            ..body
+        },
+        pattern: Some(Box::new(saved)),
+    });
+    part.window.undo_batch(key).unwrap();
+    assert_eq!(sheets(&part), [(steps[3], 0.3, false)]);
 }

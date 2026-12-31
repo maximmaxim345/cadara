@@ -24,6 +24,7 @@ use drawing_module::DrawingModule;
 use drawing_module::TitleField;
 use modeling_module::{
     expression::Units,
+    flat_pattern::KFactor,
     number::Number,
     operation::{
         sketch::SketchEntity,
@@ -82,6 +83,8 @@ pub enum Action {
 pub enum Item {
     // A Part. The first is the settings of the Part itself.
     Part,
+    /// A body goes by the step that made it.
+    Body,
     Step,
     Folder,
     Parameter,
@@ -113,6 +116,7 @@ pub enum Field {
     Formula,
     // A Part, a step of it and its parameters.
     Units,
+    FlatPattern,
     Suppressed,
     /// The definition of a feature, which its number inputs belong to.
     Inputs(StepKind),
@@ -225,6 +229,7 @@ pub enum Value {
     Beside(Uuid),
     Explosion(Option<Uuid>),
     Units(Units),
+    KFactor(KFactor),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -8,6 +8,7 @@ use super::{
 use modeling_module::{
     body::BodyId,
     expression::{Expression, LengthUnit, Parameter, Units},
+    flat_pattern::{BendAllowance, KFactor},
     number::{Input, Number},
     operation::{
         extrude::{ExtrudeChange, ExtrudeMode},
@@ -72,6 +73,8 @@ pub const SMUGGLED: &[&str] = &[
     "another place in the timeline",
     "another folder of steps",
     "another unit",
+    "another K factor",
+    "a flat pattern of another body",
 ];
 
 fn part(view: &ProjectView, data: DataId) -> &PersistentData {
@@ -417,6 +420,24 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
                     },
                 );
             }
+            Tx::SetFlatPattern { body, pattern } => {
+                let mut other = pattern.clone().unwrap_or_default();
+                other.bend = BendAllowance::KFactor(KFactor::new(0.9).unwrap());
+                add(
+                    "another K factor",
+                    Tx::SetFlatPattern {
+                        body: body.clone(),
+                        pattern: Some(other),
+                    },
+                );
+                add(
+                    "a flat pattern of another body",
+                    Tx::SetFlatPattern {
+                        body: BodyId { step: BAR, ..body },
+                        pattern,
+                    },
+                );
+            }
             Tx::SetUnits(units) => add(
                 "another unit",
                 Tx::SetUnits(Units {
@@ -608,6 +629,7 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"suppress","step":block,"suppressed":false}),
         json!({"action":"reorder","step":first}),
         json!({"action":"reorder","step":first,"before":block}),
+        json!({"action":"set_flat_pattern","body_step":block,"k_factor":0.3}),
         json!({"action":"set_units","length":"in","angle":"rad"}),
         json!({"action":"remove","step":block}),
     ] {

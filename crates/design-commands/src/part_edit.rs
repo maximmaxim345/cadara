@@ -139,6 +139,28 @@ pub enum Unit {
     Turns,
 }
 
+crate::named::commands! { "kind",
+/// The flat face of a sheet that stays where it is.
+#[derive(Eq)]
+pub enum FlatBase {
+    /// The largest flat face of the body.
+    Largest {},
+    Face {
+        #[cfg_attr(feature = "schema", schemars(schema_with = "crate::schema::face"))]
+        face: Selection,
+    },
+}
+}
+
+// Omission keeps what is saved. An explicit null must never do so.
+fn given<'de, D, T>(input: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(input).map(Some)
+}
+
 /// The unit a Part shows its lengths in.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -409,6 +431,18 @@ pub enum Edit {
         #[serde(deserialize_with = "crate::string_enum")]
         angle: AngleUnit,
     },
+    /// Saves how one body of bent sheet is laid flat. Give a K factor, a base
+    /// or both, the other one stays.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::flat_pattern))]
+    SetFlatPattern {
+        body_step: Target,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 1)))]
+        k_factor: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "FlatBase", default))]
+        base: Option<FlatBase>,
+    },
 }
 }
 
@@ -447,7 +481,8 @@ impl Action {
             | Self::EditParameter
             | Self::RenameParameter
             | Self::RemoveParameter
-            | Self::SetUnits => Exposure::Open,
+            | Self::SetUnits
+            | Self::SetFlatPattern => Exposure::Open,
         }
     }
 }
@@ -472,6 +507,10 @@ impl Edit {
             }
             Self::Fillet { edges, .. } | Self::Chamfer { edges, .. } => edges,
             Self::Shell { faces, .. } => faces,
+            Self::SetFlatPattern {
+                base: Some(FlatBase::Face { face }),
+                ..
+            } => std::slice::from_ref(face),
             _ => &[],
         }
     }
@@ -670,6 +709,21 @@ impl Edit {
             }
             Self::AddParameter { name, expression } => text(name) && text(expression),
             Self::SetUnits { .. } => true,
+            Self::SetFlatPattern {
+                body_step,
+                k_factor,
+                base,
+            } => {
+                visit(body_step)
+                    && (k_factor.is_some() || base.is_some())
+                    && k_factor.is_none_or(|share| (0. ..=1.).contains(&share))
+                    && match base {
+                        Some(FlatBase::Face { face }) => {
+                            picks(std::slice::from_ref(face), &[SelectionKind::Face])
+                        }
+                        Some(FlatBase::Largest {}) | None => true,
+                    }
+            }
         }
     }
 }

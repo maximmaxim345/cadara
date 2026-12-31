@@ -2,8 +2,8 @@
 //! operation in the batch, before constructing the same draft as a manual pick.
 use super::super::inspection::{GeometryKey, Inspection, Source};
 use super::{
-    create_feature, id, plan_with_regions, profiles, step, wire, Edit, Error, ModelingOperation,
-    PersistentData, Sketch, Tx,
+    create_feature, flat, id, plan_with_regions, profiles, step, wire, Edit, Error,
+    ModelingOperation, PersistentData, Sketch, Tx,
 };
 use design_commands::Selection;
 use model_cache::ModelCache;
@@ -15,7 +15,7 @@ use modeling_module::{
         fillet::{self, FilletInput},
         shell,
     },
-    topo::name::SubshapeKind,
+    topo::name::{RefSelector, SubshapeKind},
     ModelingModule,
 };
 use project::{DocumentId, ProjectView};
@@ -153,6 +153,15 @@ pub fn plan_selected(
             seed,
             RegionSelection::Regions(refs),
         );
+    }
+    if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &keys[..]) {
+        let mut base = inspection
+            .placed_subshape(key, SubshapeKind::Face)
+            .map_err(|_| Error::Stale)?;
+        // The dialog stores the face without its place, which only steps keep.
+        base.selector = RefSelector::Single;
+        let (id, writes, result) = flat::edit(part, inspection.model(), edit, Some(base))?;
+        return Ok((writes, id, result));
     }
     let kind = match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } => SubshapeKind::Edge,

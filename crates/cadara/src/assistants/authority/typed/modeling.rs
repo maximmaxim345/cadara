@@ -404,7 +404,10 @@ pub(super) fn matches(
         // All into a subset or substitute a different valid pick or probe.
         Operation::PartEdit {
             document,
-            edit: edit @ (PartEdit::Extrude { .. } | PartEdit::Revolve { .. }),
+            edit:
+                edit @ (PartEdit::Extrude { .. }
+                | PartEdit::Revolve { .. }
+                | PartEdit::SetFlatPattern { .. }),
             ..
         } => {
             if edit.selections().is_empty() {

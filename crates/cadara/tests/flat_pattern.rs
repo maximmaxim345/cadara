@@ -2,8 +2,15 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
-use modeling_module::operation::sketch::Point2D;
+use design_tools::{commands::part_edit::Edit, inspection, part_edit, PlanError};
+use modeling_module::{
+    operation::sketch::Point2D, persistent_data::ModelingTransaction, topo::name::SubshapeKind,
+    ModelingModule,
+};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use uuid::Uuid;
 
 /// What the dialog says of the bracket: legs of 40 and 60 mm outside make flat ones of 36 and
 /// 56 mm, and the bend between them takes 90 degrees of 2 + 0.44 * 2 mm.
@@ -601,6 +608,9 @@ fn a_base_face_found_by_its_place_asks_for_a_check() {
     let repaired = "warning: The base face was repaired from its ";
     assert!(shown.contains(repaired), "{shown}");
     assert!(shown.contains(SIZE), "{shown}");
+    // The command says so too, also when it changes only the K factor.
+    let (_, answer) = commanded(&part, json!({"k_factor":0.3}), None).unwrap();
+    assert_eq!(answer["warnings"], json!({"base_face_repaired":1}));
 
     let again = part.ui_text("Pick again").unwrap().center();
     part.ui_click(again);
@@ -948,4 +958,100 @@ fn history_opens_no_flat_pattern() {
     assert!(part.tools().iter().all(|(tool, _)| tool != "Flat pattern"));
     part.msg("flatpattern");
     assert!(!part.has_dialog());
+}
+
+/// What the assistant's command writes and answers for the only body, its base face the flat one
+/// through `at` when it names one.
+fn commanded(
+    part: &WorkspaceHarness,
+    mut edit: Value,
+    at: Option<[f64; 3]>,
+) -> Result<(Vec<ModelingTransaction>, Value), PlanError> {
+    let view = part.view();
+    let document = view.owner_of(part.data()).unwrap();
+    edit["action"] = json!("set_flat_pattern");
+    edit["body_step"] = json!(part.built().bodies[0].id.step);
+    let cache = model_cache::ModelCache::new(modules::kinds());
+    let mut keys = BTreeMap::new();
+    let planned = if let Some(at) = at {
+        let source = inspection::Source::Definition(part.data());
+        let opened = inspection::Inspection::open(view, &cache, document, source).unwrap();
+        let faces = opened.page(inspection::Kind::Topology(SubshapeKind::Face), 0);
+        let key = (faces.unwrap().0.into_iter())
+            .find(|key| {
+                let middle = opened.geometry(key).unwrap().centroid;
+                (0..3).all(|i| (middle[i] - at[i]).abs() < 1e-6)
+            })
+            .expect("a face has its middle there");
+        let id = Uuid::new_v4();
+        edit["base"] = json!({"kind":"face","face":{"snapshot":Uuid::new_v4(),
+            "document":document,"kind":"face","id":id,"path":[]}});
+        keys.insert(id, key);
+        let edit: Edit = serde_json::from_value(edit).unwrap();
+        part_edit::plan_selected(view, &cache, document.uuid(), &edit, Uuid::new_v4(), &keys)
+    } else {
+        let edit: Edit = serde_json::from_value(edit).unwrap();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        part_edit::plan(data.persistent, &part.built(), &edit, Uuid::new_v4())
+    };
+    planned.map(|(writes, _, answer)| (writes, answer))
+}
+
+/// What the dialog wrote last.
+fn saved(part: &WorkspaceHarness) -> Vec<ModelingTransaction> {
+    let changes = part.project().history_changes_in(part.data(), false);
+    let written = (changes.iter()).filter_map(|change| change.transaction::<ModelingModule>());
+    written.map(|(_, written)| written.clone()).collect()
+}
+
+#[test]
+fn a_command_saves_what_the_dialog_saves_and_tells_the_flat_size() {
+    let mut part = bracket();
+    let (command, answer) = commanded(&part, json!({"k_factor":0.4}), None).unwrap();
+    // 36 and 56 mm and a quarter turn of 2 + 0.4 * 2 mm.
+    let length = 92.0 + 2.8 * std::f64::consts::FRAC_PI_2;
+    let mut size: Vec<f64> = serde_json::from_value(answer["size_mm"].clone()).unwrap();
+    size.sort_by(f64::total_cmp);
+    assert!(
+        (size[0] - 30.0).abs() < 1e-6 && (size[1] - length).abs() < 1e-6,
+        "{size:?}"
+    );
+    assert_eq!(answer["bend_count"], 1);
+    assert_eq!(answer["base"], "largest");
+    assert_eq!(answer["warnings"], json!({}));
+    assert!((answer["bends"][0]["angle_deg"].as_f64().unwrap() - 90.0).abs() < 1e-6);
+    part.msg("flatpattern");
+    part.msg("flatpattern:k:0.4");
+    part.msg("accept");
+    assert_eq!(saved(&part), command);
+
+    // The same choice again changes nothing.
+    for same in [json!({"k_factor":0.4}), json!({"base":{"kind":"largest"}})] {
+        let refusal = commanded(&part, same, None);
+        assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+    }
+
+    // The inner face of the long leg, which keeps the K factor.
+    let (command, answer) = commanded(&part, json!({}), Some([2.0, -32.0, 15.0])).unwrap();
+    assert_eq!(answer["base"], "face");
+    assert_eq!(answer["warnings"], json!({}));
+    assert_eq!(answer["k_factor"], 0.4);
+    assert_eq!(answer["bends"][0]["direction"], "up");
+    choose(&mut part, "0.4");
+    part.msg("accept");
+    assert_eq!(saved(&part), command);
+}
+
+#[test]
+fn a_command_is_refused_with_the_reason_the_dialog_shows() {
+    let mut part = WorkspaceHarness::part();
+    sharp_angle(&mut part);
+    let refusal = commanded(&part, json!({"k_factor":0.4}), None);
+    assert!(
+        matches!(&refusal, Err(PlanError::Design(why)) if why.contains("no bend")),
+        "{refusal:?}"
+    );
+    let part = bracket();
+    let refusal = commanded(&part, json!({"k_factor":0.44}), None);
+    assert!(refusal.is_err(), "it is laid flat so already: {refusal:?}");
 }

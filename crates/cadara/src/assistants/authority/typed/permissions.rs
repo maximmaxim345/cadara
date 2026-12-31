@@ -94,6 +94,7 @@ fn permitted(change: &Change) -> bool {
             | Part::RenameFolder { .. }
             | Part::MoveFolder { .. }
             | Part::SetUnits(_)
+            | Part::SetFlatPattern { .. }
             | Part::MarkPieces { .. } => true,
             _ => false,
         };
@@ -266,7 +267,8 @@ fn proven(
             | PartEdit::Mirror { .. }
             | PartEdit::Combine { .. }
             | PartEdit::Move { .. }
-            | PartEdit::Scale { .. } => {
+            | PartEdit::Scale { .. }
+            | PartEdit::SetFlatPattern { .. } => {
                 modeling::matches(view, cache, primary, op, seed, group, keys)
             }
             PartEdit::AddParameter { .. }

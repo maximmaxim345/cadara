@@ -3,6 +3,7 @@ use super::{id, Action, Allowed, Field, Item, Target, Value};
 use crate::part_edit::field::number;
 use design_commands::part_edit::Edit;
 use modeling_module::{
+    flat_pattern::KFactor,
     operation::{
         pattern::{Pattern, PatternChange},
         ModelingChange, ModelingOperation as Feature,
@@ -299,6 +300,20 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             let write = Allowed::edit(Item::Part, Field::Units, Target::Id(Uuid::nil()));
             let units = crate::part_edit::shown_units(*length, *angle);
             Some(vec![write.value(Value::Units(units)).once()])
+        }
+        Edit::SetFlatPattern {
+            body_step,
+            k_factor,
+            ..
+        } => {
+            // A body keeps the entry it got before a reorder gave it another ID.
+            let saved = part.flat_patterns().iter().map(|(body, _)| body.step);
+            let bodies = saved.chain([id(body_step)?]).collect();
+            let write = Allowed::edit(Item::Body, Field::FlatPattern, Target::OneOf(bodies)).once();
+            Some(vec![match k_factor {
+                Some(share) => write.value(Value::KFactor(KFactor::new(*share)?)),
+                None => write,
+            }])
         }
         Edit::RemoveParameter { parameter: id } => Some(parameter(Allowed::remove(
             Item::Parameter,

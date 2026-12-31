@@ -175,6 +175,10 @@ pub(super) fn edges_and_faces(_: &mut SchemaGenerator) -> Schema {
     let kinds = json!({"enum":["edge","face"]});
     picks(kinds, (1, part_edit::MAX_PICKS), (0, 0))
 }
+pub(super) fn face(generator: &mut SchemaGenerator) -> Schema {
+    let mut one = Value::from(faces(generator));
+    Schema::try_from(one["items"].take()).expect("a selection is a schema object")
+}
 pub(super) fn joint_picks(_: &mut SchemaGenerator) -> Schema {
     picks(json!({"enum":["face","edge"]}), (0, 2), (1, 1))
 }
@@ -294,6 +298,12 @@ pub(super) fn movement(schema: &mut Schema) {
     schema.insert(
         "anyOf".into(),
         json!([{"required":["translation_mm"]},{"required":["rotation_deg"]}]),
+    );
+}
+pub(super) fn flat_pattern(schema: &mut Schema) {
+    schema.insert(
+        "anyOf".into(),
+        json!([{"required":["k_factor"]},{"required":["base"]}]),
     );
 }
 pub(super) fn dimension(schema: &mut Schema) {

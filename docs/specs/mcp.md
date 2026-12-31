@@ -553,6 +553,10 @@ A trial’s new IDs belong to the trial. Read fresh IDs after committing.
 | `assembly` | `assembly_edit` | Place whole documents, move free roots, ground, override parameters, join origins or picked geometry, set limits, drive joints, link motion and edit exploded views |
 | `drawing` | `drawing_edit` | Add sheets, set paper and title, edit assembled or exploded views, notes and associative dimensions. Use paper mm even for inch dimensions |
 
+`set_flat_pattern` lists under `warnings` what to check before cutting.
+`base_face_repaired` says that the saved base face is gone and one like it
+stands in for it, as the Flat pattern dialog says too.
+
 For a rectangular pocket, create a sketch named `pocket` with `as` and
 use this edit in the next `sketch_edit` operation. Here the Part already
 has length parameters named `width` and `depth`.
