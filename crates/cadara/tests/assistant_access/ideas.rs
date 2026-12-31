@@ -177,6 +177,25 @@ fn every_branch_counts_the_comments_on_the_shared_design_since_the_approval() {
     assert!(status["comments_on_start_branch"].is_null(), "{status}");
 }
 
+/// The window checks all branches on its own thread, so what is alike for them is looked up once.
+#[test]
+fn a_check_goes_over_the_log_once_for_each_branch_and_once_for_all() {
+    let mut w = Ideas::new();
+    for name in ["round", "tall", "flat"] {
+        w.create(name, None);
+    }
+    w.status();
+    let replays = |w: &mut Ideas| {
+        let before = w.f.project.whole_replays();
+        w.status();
+        w.f.project.whole_replays() - before
+    };
+    w.asks(project::now_wall_clock() + 1000, "And taller.");
+    let asked = replays(&mut w);
+    assert!(asked <= 5, "{asked} for four branches");
+    assert_eq!(replays(&mut w), 0);
+}
+
 #[test]
 fn the_revision_of_a_write_goes_on_only_on_its_branch() {
     let (mut w, second) = Ideas::two();

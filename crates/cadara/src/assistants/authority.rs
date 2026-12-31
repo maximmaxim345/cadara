@@ -30,8 +30,11 @@ use desktop_mcp::policy::Selection;
 use desktop_mcp::policy::{text, Call, Error, Role, Section, Tool};
 use model_cache::{Halt, ModelCache, PartStep};
 use modeling_module::expression::LengthUnit;
-use project::{Access, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId};
+use project::{
+    Access, Branch, BranchId, LogEntry, LogKey, ModuleRegistry, Project, ProjectSource, UserId,
+};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
@@ -95,6 +98,22 @@ impl Target {
             .find(|b| b.id == self.branch)
             .map(|b| b.name)
             .ok_or(Error::Denied)
+    }
+}
+
+/// What one check looks up once for all branches of an approval. The list of branches and the
+/// comments on the shared one each take a replay of the log.
+#[derive(Default)]
+struct Shared {
+    branches: OnceCell<Vec<Branch>>,
+    written: start::Written,
+}
+
+impl Shared {
+    /// Empty when the project can not be read.
+    fn branches(&self, host: &Project, reg: &ModuleRegistry) -> &[Branch] {
+        let list = || host.branches(reg).unwrap_or_default();
+        self.branches.get_or_init(list)
     }
 }
 
@@ -185,7 +204,7 @@ impl Grant {
         host: &Project,
         cache: &ModelCache,
         reg: &ModuleRegistry,
-        written: &start::Written,
+        shared: &Shared,
     ) -> Result<bool, Error> {
         // Stop and Build Again change what the project can build without
         // appending to the log, even between a preview and its edit.
@@ -203,12 +222,13 @@ impl Grant {
             self.checked = host.log_len();
             return Ok(true);
         }
-        let Ok(name) = self.target.branch_name(host, reg) else {
+        let mut listed = shared.branches(host, reg).iter();
+        let Some(listed) = listed.find(|b| b.id == self.target.branch) else {
             return Ok(false);
         };
         let applied = host.applied_changes(reg, self.target.branch);
         if applied != self.applied
-            || name != self.target.branch_name
+            || listed.name != self.target.branch_name
             || scope::history_changed(host, self.checked, self.target.branch)
         {
             self.expire(expiry::Cause::Edit {
@@ -221,10 +241,10 @@ impl Grant {
             self.unread.refresh(&view, self.author);
             self.available = scope::available(host, &self.files);
             self.applied = applied;
-            self.target.branch_name = name;
+            self.target.branch_name.clone_from(&listed.name);
         }
         if let Some(start) = &mut self.start {
-            start.refresh(host, reg, self.checked, written);
+            start.refresh(host, reg, self.checked, shared);
         }
         self.checked = host.log_len();
         Ok(true)
@@ -525,7 +545,7 @@ impl Authority {
         let connection = self.connection_mut(channel).ok_or(Error::Denied)?;
         let approval = connection.grant.as_mut().ok_or(Error::Denied)?;
         let mut result = Ok(());
-        let written = start::Written::default();
+        let shared = Shared::default();
         approval.branches.retain_mut(|grant| {
             if host.log_len() < grant.checked || !grant.target.matches(host, cache) {
                 return false;
@@ -533,7 +553,7 @@ impl Authority {
             if !used(grant.target.branch) {
                 return true;
             }
-            let there = grant.refresh(host, cache, reg, &written);
+            let there = grant.refresh(host, cache, reg, &shared);
             there.unwrap_or_else(|error| {
                 result = Err(error);
                 true

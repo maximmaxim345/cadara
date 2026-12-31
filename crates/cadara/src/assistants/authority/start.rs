@@ -7,7 +7,7 @@
 //! Every branch of one approval has the start of the first, also one made later or from another own
 //! branch. What such a branch lacks is what people wrote since the approval.
 
-use super::is_assistant;
+use super::{is_assistant, Shared};
 use annotations::{Annotations, AnnotationsModule};
 use project::{
     BranchId, BranchesModule, Change, DocumentId, LogEntry, LogPayload, ModuleRegistry, Project,
@@ -48,7 +48,7 @@ impl Start {
     /// The same start for `own`, another branch of the approval, as `host` with both counts it.
     pub fn of(&self, own: BranchId, host: &Project, reg: &ModuleRegistry) -> Self {
         let mut start = Self { own, ..*self };
-        start.count = start.counted(host, reg, &Written::default());
+        start.count = start.counted(host, reg, &Shared::default());
         start
     }
 
@@ -57,21 +57,18 @@ impl Start {
     }
 
     /// Counts again when an entry of `host` from position `since` on can change the number.
-    pub fn refresh(
-        &mut self,
-        host: &Project,
-        reg: &ModuleRegistry,
-        since: usize,
-        written: &Written,
-    ) {
+    pub fn refresh(&mut self, host: &Project, reg: &ModuleRegistry, since: usize, shared: &Shared) {
         if host.log()[since..].iter().any(matters) {
-            self.count = self.counted(host, reg, written);
+            self.count = self.counted(host, reg, shared);
         }
     }
 
-    /// Those of `written` that the own branch lacks in documents it holds.
-    fn counted(&self, host: &Project, reg: &ModuleRegistry, written: &Written) -> usize {
-        let written = written.0.get_or_init(|| self.written(host, reg));
+    /// The comments on the shared branch that the own branch lacks in documents it holds.
+    fn counted(&self, host: &Project, reg: &ModuleRegistry, shared: &Shared) -> usize {
+        let written = shared
+            .written
+            .0
+            .get_or_init(|| self.written(host, reg, shared));
         if written.is_empty() {
             return 0;
         }
@@ -89,9 +86,9 @@ impl Start {
     }
 
     /// Nothing once the shared branch is gone.
-    fn written(&self, host: &Project, reg: &ModuleRegistry) -> Vec<Place> {
-        let listed = host.branches(reg).unwrap_or_default();
-        if !listed.iter().any(|branch| branch.id == self.branch) {
+    fn written(&self, host: &Project, reg: &ModuleRegistry, shared: &Shared) -> Vec<Place> {
+        let mut listed = shared.branches(host, reg).iter();
+        if !listed.any(|branch| branch.id == self.branch) {
             return Vec::new();
         }
         let Ok(there) = host.create_view_at(reg, self.branch, u64::MAX) else {
