@@ -108,8 +108,10 @@ impl App {
     pub fn new(test: &str, who: &str, service: Option<&Here>) -> Self {
         let scratch = Path::new(env!("CARGO_TARGET_TMPDIR"));
         // Saving stores added files in the projects folder of the process, which is the user's own
-        // unless named.
-        std::env::set_var("CADARA_PROJECTS_DIR", scratch.join("session-projects"));
+        // unless named, as a shell beside this one did.
+        if std::env::var_os("CADARA_PROJECTS_DIR").is_none() {
+            std::env::set_var("CADARA_PROJECTS_DIR", scratch.join("session-projects"));
+        }
         let root = scratch.join(format!("{test}-{who}"));
         let _ = std::fs::remove_dir_all(&root);
         let folder = root.join("Personal").join("Workshop");
