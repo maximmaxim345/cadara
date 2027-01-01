@@ -199,7 +199,7 @@ pub fn execute(
         Tool::PreviewParameter { .. } | Tool::PreviewExtrude { .. }
     );
     let project = if preview {
-        trial = project.fork_replica(project.user());
+        trial = project.fork_going_on(project.user());
         &mut trial
     } else {
         project

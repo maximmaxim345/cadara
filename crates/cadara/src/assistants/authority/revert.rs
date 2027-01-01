@@ -271,7 +271,7 @@ impl Revert {
         key: LogKey,
     ) -> Result<Self, Error> {
         let halts = source.halt_snapshot();
-        let project = host.fork_replica(UserId::new());
+        let project = host.fork_going_on(UserId::new());
         let shown = project.create_view(&modules::registry()).ok();
         let begun = shown.map(|shown| source.begun_of(&shown, project.current_branch()));
         let models = Models::new(source, begun.as_ref());

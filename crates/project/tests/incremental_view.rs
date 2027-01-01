@@ -601,3 +601,66 @@ fn an_undo_after_an_import_of_version_1_shows_on_its_target() {
         assert_matches_full_replay(&project, &reg);
     }
 }
+
+/// What a fork writes stays in it, although it goes on from a copy of the kept replay, which shares
+/// its data with the one of the project until one of them changes it.
+#[test]
+fn a_fork_going_on_from_the_kept_replay_never_reaches_the_project() {
+    let Setup {
+        reg,
+        mut project,
+        doc,
+        data,
+        orphan,
+    } = setup();
+    project.set_user(UserId::new(), None);
+    edit_user(&mut project, &reg, data, 20);
+    let numbers = |project: &Project| {
+        let view = project.create_view(&reg).unwrap();
+        view.open_data_by_id::<MinimalTestModule>(data)
+            .map(|d| (d.persistent.num, d.persistent_user.num))
+    };
+    let json = |project: &Project| {
+        let view = project.create_view(&reg).unwrap();
+        serde_json::to_value(view).unwrap()
+    };
+    let before = json(&project);
+    assert_eq!(numbers(&project), Some((10, 20)));
+    let (whole, log) = (project.whole_replays(), project.log_len());
+
+    for user in [project.user(), UserId::new()] {
+        let mut fork = project.fork_going_on(user);
+        let camera = if user == project.user() { 20 } else { 10 };
+        assert_eq!(numbers(&fork), Some((10, camera)), "the camera of `user`");
+        edit(&mut fork, &reg, data, 30);
+        edit_user(&mut fork, &reg, data, 31);
+        assert_eq!(numbers(&fork), Some((30, 31)));
+        edit(&mut fork, &reg, orphan, 32);
+        let mut cb = ChangeBuilder::from(&fork);
+        let view = fork.create_view(&reg).unwrap();
+        let _ = view.create_document::<MinimalTestModule>(&mut cb, "/more".try_into().unwrap());
+        view.open_document(doc).unwrap().delete(&mut cb);
+        fork.apply_changes(cb, &reg).unwrap();
+        assert_eq!(numbers(&fork), None);
+        assert_eq!(fork.whole_replays(), 0, "the fork went on");
+
+        assert_eq!(json(&project), before);
+        assert_eq!(project.whole_replays(), whole, "the project goes on");
+        assert_eq!(project.log_len(), log);
+    }
+
+    // A fork for somebody whose entries the project holds shows their camera, which its own
+    // replay left out.
+    let mut peer = project.fork_going_on(UserId::new());
+    edit_user(&mut peer, &reg, data, 35);
+    project.merge_remote(&peer, &reg).unwrap();
+    assert_eq!(numbers(&project), Some((10, 20)));
+    let fork = project.fork_going_on(peer.user());
+    assert_eq!(numbers(&fork), Some((10, 35)));
+
+    // Nor does what the project writes later reach a fork.
+    let fork = project.fork_going_on(project.user());
+    edit(&mut project, &reg, data, 40);
+    assert_eq!(numbers(&project), Some((40, 20)));
+    assert_eq!(numbers(&fork), Some((10, 20)));
+}

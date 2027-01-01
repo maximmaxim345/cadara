@@ -300,7 +300,7 @@ pub(super) fn receive_checked<T>(
     if host.waiting().next().is_some() {
         return Err(Error::Busy);
     }
-    let mut trial = host.fork_replica(host.user());
+    let mut trial = host.fork_going_on(host.user());
     if trial.receive(entries, reg).exposed != entries.len() {
         return Err(Error::Failed);
     }

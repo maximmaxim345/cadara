@@ -239,7 +239,7 @@ fn prepare(
     if !edit.valid() {
         return Err(Error::Invalid);
     }
-    let mut scratch = project.fork_replica(project.user());
+    let mut scratch = project.fork_going_on(project.user());
     let view = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
     let data = primary(&view, document)?;
     let owner = view
@@ -1008,7 +1008,7 @@ pub fn inspect(
     document: Uuid,
     offset: usize,
 ) -> Result<Value, Error> {
-    let scratch = project.fork_replica(project.user());
+    let scratch = project.fork_going_on(project.user());
     let view = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
     let data = primary(&view, document)?;
     let owner = view

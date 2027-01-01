@@ -95,7 +95,7 @@ pub fn apply(
 ) -> Answer {
     let before = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
     let writes = expected(&before, operations)?;
-    let mut trial = project.fork_replica(project.user());
+    let mut trial = project.fork_going_on(project.user());
     let mut cb = ChangeBuilder::from(before.as_ref());
     let mut aliases = BTreeMap::new();
     let mut results = Vec::new();

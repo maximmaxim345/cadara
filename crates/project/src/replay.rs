@@ -331,6 +331,22 @@ impl Replays {
     }
 }
 
+impl Replays {
+    /// Copies of the replays of the whole log made for `viewer`, for a fork of the project that
+    /// shows it to `user`. One whose state `user` wrote is left out, as it lacks that.
+    ///
+    /// A copy shares each data with the replay here until one of them changes it, and nothing it
+    /// replays later reaches this one.
+    pub fn for_fork(&self, viewer: UserId, user: UserId) -> Self {
+        let tips = self.tips.iter();
+        let tips = tips.filter_map(|replay| replay.shown_to(viewer, user));
+        Self {
+            tips: tips.collect(),
+            browsed: None,
+        }
+    }
+}
+
 impl FromIterator<Replay> for Replays {
     fn from_iter<I: IntoIterator<Item = Replay>>(replays: I) -> Self {
         let mut kept = Self::default();
@@ -618,6 +634,22 @@ impl Replay {
             branch,
             ..self.clone()
         }
+    }
+
+    /// This replay made for `viewer` as one for `user`, `None` when `user` wrote entries. The
+    /// viewer only matters for their own user state ([`State::own_user`]).
+    fn shown_to(&self, viewer: UserId, user: UserId) -> Option<Self> {
+        if user == viewer {
+            return Some(self.clone());
+        }
+        let wrote = self.sessions.values().any(|writer| *writer == user);
+        // What the `local` user wrote every viewer sees.
+        if wrote && user != UserId::local() {
+            return None;
+        }
+        let mut replay = self.clone();
+        replay.state.own_user.clear();
+        Some(replay)
     }
 
     /// This replay for a log that holds the same entries in another order.

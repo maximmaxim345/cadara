@@ -531,7 +531,9 @@ The complete list found, since it is the part most likely to matter:
 - View creation on every commit. A view shares each data with the kept replay
   behind an `Arc` and copies only the data the change writes. An
   ordinary edit replays only the entries it appended, on top of the kept
-  replay of the branch (`Replay::extend`).
+  replay of the branch (`Replay::extend`). The forks an assistant's command
+  is planned and checked in go on from copies of it
+  (`Project::fork_going_on`).
 - An Undo or Redo outside a draft applies the changes after the newest
   replay snapshot below the entry it reaches again (section 3.13), sketch
   solves inside `apply` included. `Replay::follow`

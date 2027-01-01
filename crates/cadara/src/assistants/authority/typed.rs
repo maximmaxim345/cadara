@@ -163,7 +163,7 @@ fn apply_exact(
 /// A replica of `project` for `user`, which may do what `project` may. A fork may write
 /// everything, and a plan leaves out what its writer may not do.
 fn replica_for(project: &Project, user: UserId) -> Project {
-    let mut replica = project.fork_replica(user);
+    let mut replica = project.fork_going_on(user);
     replica.set_access(project.access());
     if project.writes_material_library() {
         replica.allow_material_library();
@@ -200,7 +200,7 @@ pub(super) fn apply(
     let replica = replica_for(project, planner);
     let mut aliases = aliases::Aliases::default();
     // The groups that passed, for the plans the check makes itself.
-    let mut checked = project.fork_replica(project.user());
+    let mut checked = project.fork_going_on(project.user());
     let (result, groups) = batch::plan_checked(
         &replica,
         &reg,
@@ -254,7 +254,7 @@ pub(super) fn apply(
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;
     permissions::check_final(&after, cache, &writes, &BTreeSet::new())?;
     // Prove the inverse actually replays before promising a reversible edit.
-    let mut trial = project.fork_replica(UserId::new());
+    let mut trial = project.fork_going_on(UserId::new());
     reverse(
         &mut trial,
         &reg,
@@ -457,7 +457,7 @@ pub(super) fn compensate(
     }
     let current = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
     preserve.protect_history(project, reg, key, &ids, (&before, &after), &current)?;
-    let mut trial = project.fork_replica(UserId::new());
+    let mut trial = project.fork_going_on(UserId::new());
     let start = trial.log_len();
     let undo = reverse(&mut trial, reg, &before, &after, edits, &preserve)?;
     if undo.is_empty() {

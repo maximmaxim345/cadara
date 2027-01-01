@@ -1049,7 +1049,7 @@ fn is_assistant(name: &str) -> bool {
 }
 
 fn replica(host: &Project, author: UserId, label: &str, branch: BranchId) -> Project {
-    let mut project = host.fork_replica(author);
+    let mut project = host.fork_going_on(author);
     project.set_user(author, Some(author_name(label)));
     project.switch_branch(branch);
     project

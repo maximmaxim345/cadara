@@ -95,7 +95,7 @@ impl Trial<'_> {
         for write in writes {
             changes.push(Change::new_transaction::<ModelingModule>(self.data, write));
         }
-        let mut scratch = self.project.fork_replica(self.project.user());
+        let mut scratch = self.project.fork_going_on(self.project.user());
         scratch
             .apply_changes_in(changes, self.data, self.registry)
             .map_err(|_| PlanError::Failed)?;

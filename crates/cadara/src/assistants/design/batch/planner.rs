@@ -502,7 +502,7 @@ fn with_new_parts(
     for change in made {
         cb.push(change.clone());
     }
-    let mut start = project.fork_replica(project.user());
+    let mut start = project.fork_going_on(project.user());
     start
         .apply_changes(cb, registry)
         .map_err(|_| Error::Failed)?;
@@ -523,7 +523,7 @@ pub fn plan_checked(
     let mut trial = Trial {
         asked: project,
         original: original.clone(),
-        project: project.fork_replica(project.user()),
+        project: project.fork_going_on(project.user()),
         registry,
         cache,
         keys,
@@ -567,7 +567,7 @@ pub fn plan_checked(
     if let Some(idle) = idle.filter(|_| groups.iter().all(Vec::is_empty)) {
         return Err(idle);
     }
-    let mut replay = project.fork_replica(project.user());
+    let mut replay = project.fork_going_on(project.user());
     replay
         .apply_changes(combined, registry)
         .map_err(|_| Error::Failed)?;

@@ -977,10 +977,28 @@ impl Project {
         }
     }
 
-    /// Like [`Self::fork_replica`], exposing only the requested logged files to builds.
+    /// Like [`Project::fork_replica`], for a fork that shows its views right away: they go on
+    /// from copies of the replays this project keeps and read only what comes after. For a `user`
+    /// who wrote to the log already, other than this project's own, they start over.
+    ///
+    /// Nothing the fork replays or takes reaches this project or its replays.
+    #[must_use]
+    pub fn fork_going_on(&self, user: UserId) -> Self {
+        let replays = self
+            .replays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .for_fork(self.user, user);
+        Self {
+            replays: std::sync::Mutex::new(replays),
+            ..self.fork_replica(user)
+        }
+    }
+
+    /// Like [`Project::fork_going_on`], exposing only the requested logged files to builds.
     #[must_use]
     pub fn fork_with_files(&self, user: UserId, files: &BTreeSet<AttachmentId>) -> Self {
-        let mut replica = self.fork_replica(user);
+        let mut replica = self.fork_going_on(user);
         replica.attachments = Arc::new(
             files
                 .iter()
