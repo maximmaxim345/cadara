@@ -986,6 +986,45 @@ fn assembly_inside(harness: &WorkspaceHarness, index: usize) -> Assembly {
 }
 
 #[test]
+fn flexible_rows_survive_a_loop_and_keep_both_sibling_positions() {
+    let door = door();
+    let inside = door.data();
+    let mut harness = cabinet(door);
+    harness.msg("partflexible:0");
+    harness.msg("partflexible:1");
+    let outside = harness.data();
+    let placed = assembly(&harness);
+    let mut back = placed.instances()[0].clone();
+    back.source = outside;
+    back.id = Uuid::new_v4();
+    let moving = assembly_module::tool::positions::moving_joints(harness.view(), &back);
+    assert_eq!(moving.len(), 2);
+    for (joint, instance) in moving.iter().zip(placed.instances()) {
+        assert_eq!(joint.path, [instance.id]);
+    }
+
+    // The opposite placement arrives from another branch.
+    harness.show_tab_of(inside);
+    harness.change_assembly(AssemblyTransaction::AddInstance(back));
+    for (data, count) in [(inside, 1), (outside, 2)] {
+        harness.show_tab_of(data);
+        let notes = lines(&harness, "debug dump positions:");
+        assert_eq!(notes.len(), count);
+        assert!(
+            notes
+                .iter()
+                .all(|line| line.contains(r#"note=Some("flexible")"#)),
+            "{notes:?}"
+        );
+        let rows = lines(&harness, "debug dump instance:");
+        let errors = rows
+            .iter()
+            .filter(|line| line.contains("contains this assembly"));
+        assert_eq!(errors.count(), count, "{rows:?}");
+    }
+}
+
+#[test]
 fn pulling_a_leaf_opens_the_door_of_a_flexible_instance_alone() {
     let door = door();
     let document = door.data();

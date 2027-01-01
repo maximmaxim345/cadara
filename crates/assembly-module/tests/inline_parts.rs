@@ -131,6 +131,20 @@ fn a_new_part_is_numbered_past_a_part_moved_to_its_own_document() {
 }
 
 #[test]
+fn a_new_part_skips_taken_numbers_when_a_neighbor_has_the_largest_number() {
+    let mut f = Fixture::new();
+    let (table, _) = f.table();
+    f.apply(|view, cb| {
+        let _part =
+            view.create_document::<ModelingModule>(cb, "/Part 4294967295".try_into().unwrap());
+    });
+    f.apply(|view, cb| {
+        new_inline_part(view, cb, table, Placement::default()).unwrap();
+    });
+    assert_eq!(part_names(&f, table), ["Part 1", "Part 2"]);
+}
+
+#[test]
 fn a_new_part_is_numbered_past_a_document_beside_the_assembly() {
     let mut f = Fixture::new();
     let mut table = None;

@@ -693,7 +693,7 @@ impl Assembly {
             .map(|i| i.number)
             .max()
             .unwrap_or(0)
-            + 1
+            .saturating_add(1)
     }
 
     /// Adds `instance`, grounded when it is the first one of the assembly.

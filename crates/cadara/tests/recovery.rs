@@ -302,30 +302,18 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
     std::fs::create_dir_all(&dir).unwrap();
     write_project(&log_path(&dir), &project, &reg).unwrap();
     let mut autosave = Autosave::new(dir.clone(), &project, cadara_lib::workspaces::shell_drafts);
-    let id = Uuid::new_v4();
-    let draft = Draft {
-        item: Step {
-            id,
-            name: "Sketch 1".into(),
-            operation: ModelingOperation::Sketch(Sketch::default()),
-            part_number: None,
-            expressions: vec![],
-            suppressed: false,
-            merged: false,
-            piece_marks: vec![],
-            joins_touching: true,
-        },
-        origin: DraftOrigin::New(None),
-        preview: true,
-        history: vec![],
-        redo: vec![],
-    };
+    let mut draft = sketch_draft("Sketch 1");
+    let id = draft.item.id;
+    let limit = storage::recovery::KEPT_CHECKPOINTS;
+    let opened_at = 3 * limit;
+    for _ in 0..=opened_at + 2 * limit {
+        draft.checkpoint();
+    }
+    for _ in 0..2 * limit {
+        draft.undo();
+    }
     session(&mut project, &reg, data, SessionChange::OpenDraft(draft));
     session(&mut project, &reg, data, SessionChange::EnterSketch(id));
-    let opened_at = storage::recovery::KEPT_CHECKPOINTS + 1;
-    for _ in 0..=opened_at {
-        session(&mut project, &reg, data, SessionChange::CheckpointDraft);
-    }
     let mirror = SketchPattern::new(
         vec![Uuid::new_v4()],
         PatternKind::Mirror {
@@ -359,7 +347,10 @@ fn an_open_sketch_pattern_dialog_is_kept_and_reopened_where_it_opened() {
         .open_data_by_id::<ModelingModule>(data)
         .unwrap()
         .session_data;
-    let dropped = opened_at + 1 - storage::recovery::KEPT_CHECKPOINTS;
+    let restored = session_data.draft.as_ref().unwrap();
+    assert_eq!(restored.history.len(), limit);
+    assert_eq!(restored.redo.len(), limit);
+    let dropped = opened_at + 1 - limit;
     assert_eq!(
         session_data.sketch_pattern,
         Some(PatternDraft {

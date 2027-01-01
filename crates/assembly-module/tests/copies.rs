@@ -228,6 +228,22 @@ fn a_copy_taken_out_is_a_part_at_the_same_place_with_the_same_id() {
 }
 
 #[test]
+fn placements_past_the_highest_number_a_file_can_hold_keep_that_number() {
+    for number in [u32::MAX - 1, u32::MAX] {
+        let mut cubes = Assy::cubes(3);
+        let mut last = instance(9, cubes.assembly.instances()[0].source, 30.0, false);
+        last.number = number;
+        let source = last.source;
+        cubes.assembly.apply(AssemblyTransaction::AddInstance(last));
+        assert_eq!(cubes.assembly.next_number(source), u32::MAX);
+        cubes.apply(|tool, built| tool.take_out(&[copy(1), copy(2)], built));
+        for own in [copy(1), copy(2)] {
+            assert_eq!(cubes.assembly.instance(own).unwrap().number, u32::MAX);
+        }
+    }
+}
+
+#[test]
 fn two_writers_taking_out_the_same_copy_leave_one_part() {
     let spots = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0)];
     let mut bolted = Assy::bolted(drilled(&spots), [-20.0, 0.0, 5.0]);
@@ -278,6 +294,25 @@ fn a_bolt_taken_out_brings_its_washer_and_both_joints() {
         let shift = now.translation.vector - before[&id].translation.vector;
         assert!((shift.x - 7.0).abs() < 1e-6, "{id} moved by {shift}");
     }
+}
+
+#[test]
+fn copied_joints_skip_taken_numbers_when_the_largest_number_is_taken() {
+    let spots = [(-20.0, 0.0), (0.0, 0.0), (20.0, 0.0)];
+    let mut bolted = Assy::bolted(drilled(&spots), [-20.0, 0.0, 5.0]);
+    bolted.assembly.apply(AssemblyTransaction::EditJoint {
+        id: JOINT,
+        change: assembly_module::joint::JointChange::Rename("Rigid 4294967295".into()),
+    });
+    let bolt = bolted.build().copies[2].id;
+    bolted.apply(|tool, built| tool.take_out(&[bolt], built));
+    let names: Vec<_> = bolted
+        .assembly
+        .joints()
+        .iter()
+        .map(|j| j.name.as_str())
+        .collect();
+    assert_eq!(names, ["Rigid 4294967295", "Rigid 2", "Rigid 1", "Rigid 3"]);
 }
 
 /// The joint of a bolt taken out of a hole through two flanges is on the flange it was on.

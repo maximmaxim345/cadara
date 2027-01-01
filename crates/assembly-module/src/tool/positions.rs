@@ -74,10 +74,17 @@ fn collect(
     [own, set]: [&Flexible; 2],
     (path, within): (&[Uuid], &str),
     moving: &mut Vec<MovingJoint>,
+    ancestors: &mut Vec<DataId>,
 ) {
     let Some(document) = view.open_data_by_id::<AssemblyModule>(source) else {
         return;
     };
+    // A merge can close a loop, which the build refuses. Only the assemblies around this one
+    // count, since a sibling can place the same assembly again.
+    if ancestors.contains(&source) {
+        return;
+    }
+    ancestors.push(source);
     let assembly = document.persistent;
     let [own, set]: [Cow<'_, Assembly>; 2] = [own, set].map(|values| assembly.flexed(values));
     let named = |name: String| {
@@ -106,9 +113,17 @@ fn collect(
         if let (Some(own), Some(set)) = (positions(&own), positions(&set)) {
             let path = [path, &[instance.id]].concat();
             let name = named(instance_name(view, assembly.instances(), instance.id));
-            collect(view, instance.source, [&own, &set], (&path, &name), moving);
+            collect(
+                view,
+                instance.source,
+                [&own, &set],
+                (&path, &name),
+                moving,
+                ancestors,
+            );
         }
     }
+    ancestors.pop();
 }
 
 /// The joints `instance` moves for itself, or would once it is flexible, none for a part.
@@ -118,7 +133,14 @@ pub fn moving_joints(view: &ProjectView, instance: &Instance) -> Vec<MovingJoint
     let set = instance.flexible.as_ref().unwrap_or(&document);
     let mut moving = Vec::new();
     let source = instance.source;
-    collect(view, source, [&document, set], (&[], ""), &mut moving);
+    collect(
+        view,
+        source,
+        [&document, set],
+        (&[], ""),
+        &mut moving,
+        &mut Vec::new(),
+    );
     moving
 }
 

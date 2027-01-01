@@ -62,8 +62,11 @@ pub fn step_gone(sketch: bool) -> String {
 impl KeptDraft {
     /// The open draft of `data` with its whole undo history.
     pub fn of(data: &DataView<ModelingModule>) -> Option<Self> {
-        let draft = data.session_data.draft.clone()?;
-        Some(Self {
+        Some(Self::with_draft(data, data.session_data.draft.clone()?))
+    }
+
+    fn with_draft(data: &DataView<ModelingModule>, draft: Draft) -> Self {
+        Self {
             sketching: data.session_data.active_sketch == Some(draft.item.id),
             draft,
             pattern: data.session_data.sketch_pattern.clone(),
@@ -71,7 +74,7 @@ impl KeptDraft {
             transform: data.session_data.sketch_transform.clone(),
             deleted: data.session_data.draft_deleted.clone(),
             parameters: Vec::new(),
-        })
+        }
     }
 
     fn with_parameters(mut self, scope: &[Parameter]) -> Self {
@@ -109,24 +112,24 @@ impl KeptDraft {
 
     /// The draft as the recovery file keeps it: with only the newest checkpoints and without the
     /// mark of a merged sketch, which the committed step gives again.
-    fn capped(mut self) -> Self {
-        self.draft.item.merged = false;
-        let dropped = self.draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
-        for steps in [&mut self.draft.history, &mut self.draft.redo] {
-            steps.drain(..steps.len().saturating_sub(KEPT_CHECKPOINTS));
-        }
-        if let Some(pattern) = &mut self.pattern {
+    fn for_recovery(data: &DataView<ModelingModule>) -> Option<Self> {
+        let draft = data.session_data.draft.as_ref()?;
+        let dropped = draft.history.len().saturating_sub(KEPT_CHECKPOINTS);
+        let mut kept =
+            Self::with_draft(data, draft.clone_with_recent_checkpoints(KEPT_CHECKPOINTS));
+        kept.draft.item.merged = false;
+        if let Some(pattern) = &mut kept.pattern {
             pattern.history = pattern.history.saturating_sub(dropped);
             pattern.preview_from = pattern.preview_from.and_then(|at| at.checked_sub(dropped));
         }
-        if let Some(fillet) = &mut self.fillet {
+        if let Some(fillet) = &mut kept.fillet {
             fillet.history = fillet.history.saturating_sub(dropped);
             fillet.preview_from = fillet.preview_from.and_then(|at| at.checked_sub(dropped));
         }
-        if let Some(transform) = &mut self.transform {
+        if let Some(transform) = &mut kept.transform {
             transform.history = transform.history.saturating_sub(dropped);
         }
-        self
+        Some(kept)
     }
 
     /// Opens the draft in `data` again, with its preview off while `held`.
@@ -882,7 +885,7 @@ impl Workspace for PartWorkspace {
             .and_then(|part| {
                 let outer = model_cache::outer_parameters(view, data);
                 let scope = part.persistent.parameters().scoped(&outer);
-                let mut kept = KeptDraft::of(&part)?.capped().with_parameters(&scope);
+                let mut kept = KeptDraft::for_recovery(&part)?.with_parameters(&scope);
                 // The document may have other units once the draft comes back.
                 let units = numbers::units_of(view, data, part.persistent);
                 kept.retype(|text, unit| Expression::new(text, units).with_units(unit, &scope));

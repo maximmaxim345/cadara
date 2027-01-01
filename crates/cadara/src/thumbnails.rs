@@ -187,6 +187,7 @@ impl Thumbnails {
                         branch,
                         parts: Vec::new(),
                         renders: false,
+                        document: None,
                     },
                     |own| self.waiting.remove(own),
                 )
@@ -237,10 +238,31 @@ impl std::fmt::Debug for Queue {
     }
 }
 
+/// Where the document of a job lies in the project, by which waiting jobs are ordered.
+struct DocumentOrder {
+    path: project::Path,
+    depth: usize,
+    name: String,
+}
+
+impl DocumentOrder {
+    fn of(view: &project::ProjectView, data: project::DataId) -> Option<Self> {
+        let path = view.open_document(view.owner_of(data)?)?.path()?.clone();
+        Some(Self {
+            depth: workspace_kit::ui::library::folder_names(&path.parent()).len(),
+            name: path.get_name().to_lowercase(),
+            path,
+        })
+    }
+}
+
 /// Render of one data of the project at `path`.
 struct Job {
     path: PathBuf,
     source: Source,
+    /// Unknown before a stored project is read. Kept, since finding it searches all documents
+    /// and every free worker orders all waiting jobs.
+    document: Option<DocumentOrder>,
     data: project::DataId,
     /// The branch it shows.
     branch: project::BranchId,
@@ -358,16 +380,6 @@ impl Loaded {
 impl Job {
     fn of(&self, path: &Path, data: project::DataId) -> bool {
         self.data == data && self.path == path
-    }
-
-    /// Where the document of the data lies in the project, unknown before a stored one is read.
-    fn document(&self) -> Option<project::Path> {
-        let Source::Loaded(Loaded { view, .. }) = &self.source else {
-            return None;
-        };
-        view.open_document(view.owner_of(self.data)?)?
-            .path()
-            .cloned()
     }
 
     #[allow(clippy::future_not_send)]
@@ -1120,13 +1132,16 @@ impl App {
         branch: project::BranchId,
         source: Source,
     ) {
-        let parts = match &source {
-            Source::Loaded(loaded) => parts_of(&loaded.view, data),
-            Source::Stored(..) => Vec::new(),
+        let (document, parts) = match &source {
+            Source::Loaded(Loaded { view, .. }) => {
+                (DocumentOrder::of(view, data), parts_of(view, data))
+            }
+            Source::Stored(..) => (None, Vec::new()),
         };
         let waiting = &mut self.thumbnails.waiting;
         if let Some(job) = waiting.iter_mut().find(|job| job.of(path, data)) {
             job.source = source;
+            job.document = document;
             job.branch = branch;
             job.parts = parts;
             self.thumbnails.of(path).running.insert(data, branch);
@@ -1141,6 +1156,7 @@ impl App {
         self.thumbnails.waiting.push(Job {
             path: path.to_path_buf(),
             source,
+            document,
             data,
             branch,
             parts,
@@ -1196,28 +1212,25 @@ impl App {
             .map(|(path, data)| (path.as_path(), *data))
             .chain(self.thumbnails_on_screen())
             .collect();
-        let rank = |job: &Job| {
+        let waiting = &self.thumbnails.waiting;
+        let rank = |index: &usize| {
+            let job = &waiting[*index];
             let row = (job.path.as_path(), job.data);
             let place = shown.iter().position(|shown| *shown == row);
-            let document = job.document();
-            let inside = document
-                .as_ref()
-                .is_some_and(|document| folder.is_none_or(|folder| document.is_inside(folder)));
-            let depth = document.as_ref().map_or(0, |document| {
-                workspace_kit::ui::library::folder_names(&document.parent()).len()
-            });
+            let document = job.document.as_ref();
+            let inside =
+                document.is_some_and(|doc| folder.is_none_or(|folder| doc.path.is_inside(folder)));
             (
                 place.is_none(),
                 self.thumbnails.parts_first() && !job.parts.is_empty(),
                 place,
                 page != Some(job.path.as_path()),
                 !inside,
-                depth,
-                document.map(|document| document.get_name().to_lowercase()),
+                document.map_or(0, |doc| doc.depth),
+                document.map(|doc| doc.name.as_str()),
             )
         };
-        let waiting = &self.thumbnails.waiting;
-        let next = (0..waiting.len()).min_by_key(|&index| rank(&waiting[index]))?;
+        let next = (0..waiting.len()).min_by_key(rank)?;
         Some(self.thumbnails.take(next))
     }
 

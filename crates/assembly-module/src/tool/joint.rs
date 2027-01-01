@@ -226,14 +226,10 @@ pub fn joint_number(name: &str, kind: JointKind) -> Option<u32> {
 /// `<Kind> N`, numbered past every joint of `assembly` already named `<Kind> N`.
 #[must_use]
 pub fn next_joint_name(assembly: &Assembly, kind: JointKind) -> String {
-    let label = kind_label(kind);
-    let last = assembly
-        .joints()
-        .iter()
-        .filter_map(|j| joint_number(&j.name, kind))
-        .max()
-        .unwrap_or(0);
-    format!("{label} {}", last + 1)
+    module::tool::numbered_name(
+        kind_label(kind),
+        assembly.joints().iter().map(|item| &item.name),
+    )
 }
 
 #[must_use]

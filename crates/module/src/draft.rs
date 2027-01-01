@@ -76,6 +76,19 @@ pub struct Checkpoint<I: Drafted> {
 }
 
 impl<I: Drafted> Draft<I> {
+    /// Copies the draft with at most the newest `limit` checkpoints on each stack.
+    #[must_use]
+    pub fn clone_with_recent_checkpoints(&self, limit: usize) -> Self {
+        let recent = |steps: &[Checkpoint<I>]| steps[steps.len().saturating_sub(limit)..].to_vec();
+        Self {
+            item: self.item.clone(),
+            origin: self.origin.clone(),
+            preview: self.preview,
+            history: recent(&self.history),
+            redo: recent(&self.redo),
+        }
+    }
+
     /// Whether the draft was edited since it opened, counting edits that were undone.
     #[must_use]
     pub const fn has_changes(&self) -> bool {

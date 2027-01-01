@@ -168,13 +168,7 @@ fn edits(
 /// `Pattern N`, numbered past every pattern of `assembly` already named so.
 #[must_use]
 pub fn next_pattern_name(assembly: &Assembly) -> String {
-    let last = assembly
-        .patterns()
-        .iter()
-        .filter_map(|p| p.name.strip_prefix("Pattern ")?.parse::<u32>().ok())
-        .max()
-        .unwrap_or(0);
-    format!("Pattern {}", last + 1)
+    module::tool::numbered_name("Pattern", assembly.patterns().iter().map(|item| &item.name))
 }
 
 /// The pattern whose copies `selected` holds, all of them and nothing else.
