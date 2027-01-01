@@ -481,6 +481,52 @@ fn undo_of_the_tab_takes_back_a_choice_for_a_material() {
 }
 
 #[test]
+fn a_deleted_material_chosen_for_a_body_still_weighs_when_the_merge_is_undone() {
+    for late in [false, true] {
+        let mut shop = Workshop::new();
+        let (main, tall, blue) = (BranchId::main(), shop.tall, BranchId::new());
+        shop.on(tall, |shop| {
+            shop.add_red();
+            let project = &mut shop.peer.project;
+            project.create_branch(blue, "Blue", &shop.reg).unwrap();
+        });
+        shop.on(tall, |shop| shop.delete(RED));
+        shop.on(blue, |shop| shop.give(RED));
+        shop.on(tall, |shop| {
+            shop.peer.project.merge_branch(blue, tall);
+        });
+        shop.on(main, |shop| shop.give(built_in("Steel")));
+
+        let mut session = shop.review_of(tall);
+        if late {
+            shop.accept(&session).unwrap();
+            let left = review_left(&shop.peer.project, &shop.reg).unwrap();
+            let (item, value) = choice(&left, RED);
+            let view = shop.view();
+            let (project, part) = (&mut shop.peer.project, shop.peer.part);
+            merge_review::settle(project, &view, &shop.reg, &item, &value, part).unwrap();
+        } else {
+            let (item, value) = choice(session.review(), RED);
+            session.choose(&shop.reg, &item, Some(value)).unwrap();
+            shop.accept(&session).unwrap();
+        }
+        let holds = |shop: &Workshop, project: &Project, when: &str| {
+            let red = Some(("Red".to_string(), 1234.0));
+            assert_eq!(shop.weighed(project), red, "{when}, late: {late}");
+            let view = project.create_view(&shop.reg).unwrap();
+            let library = materials::library(&view, materials::library_id(project)).unwrap();
+            assert!(library.get(RED).unwrap().deleted, "{when}, late: {late}");
+        };
+        holds(&shop, &shop.peer.project, "merged");
+        shop.peer.project.undo();
+        holds(&shop, &shop.peer.project, "undone");
+        holds(&shop, &shop.reloaded(), "loaded again");
+        shop.peer.project.redo();
+        holds(&shop, &shop.peer.project, "redone");
+    }
+}
+
+#[test]
 fn someone_who_may_only_edit_their_branch_chooses_nothing_for_a_material() {
     let own = |shop: &mut Workshop| shop.peer.project.set_access(Access::OwnBranch(shop.tall));
     let shared = WriteRefusal::SharedByBranches;

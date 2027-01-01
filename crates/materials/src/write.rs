@@ -139,17 +139,43 @@ pub fn plan_keep(
     material: Uuid,
     cb: &mut ChangeBuilder,
 ) {
-    if project.access() != Access::Edit {
-        return;
+    let held = library(view, id).and_then(|l| l.get(material));
+    let held = held.filter(|held| !held.deleted);
+    if let Some(held) = held.filter(|_| needs_keeping(project, id, material)) {
+        push_add(id, held.clone(), cb);
     }
+}
+
+/// Like [`plan_keep`] for a material a body gets as the library has it: a deleted one stays
+/// deleted, which still resolves for the body.
+pub fn plan_keep_as_is(
+    project: &Project,
+    view: &ProjectView,
+    id: DataId,
+    material: Uuid,
+    cb: &mut ChangeBuilder,
+) {
+    let Some(held) = library(view, id).and_then(|l| l.get(material)) else {
+        return;
+    };
+    if !held.deleted {
+        plan_keep(project, view, id, material, cb);
+    } else if needs_keeping(project, id, material) {
+        push_add(id, held.clone(), cb);
+        // An add alone brings back a deleted material the library holds.
+        let delete = LibraryChange::Delete(material);
+        cb.push(Change::new_transaction::<MaterialsModule>(id, delete));
+    }
+}
+
+/// Whether the Undo of a merge could take the material `material` out of the library `id` and
+/// this project may write there.
+fn needs_keeping(project: &Project, id: DataId, material: Uuid) -> bool {
     let adds = |change: &Change| {
         matches!(change.transaction::<MaterialsModule>(),
             Some((_, LibraryChange::Add(added))) if added.id == material)
     };
-    let held = library(view, id).and_then(|l| l.get(material));
-    if let Some(held) = held.filter(|held| !held.deleted && !project.keeps(id, adds)) {
-        push_add(id, held.clone(), cb);
-    }
+    project.access() == Access::Edit && !project.keeps(id, adds)
 }
 
 /// Plans [`plan_keep`] for each material a body of the Parts among `data` names, before these are

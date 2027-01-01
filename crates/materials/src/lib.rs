@@ -57,7 +57,8 @@ pub use look::{
 };
 pub use write::{
     assign, check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_keep,
-    plan_keep_named, plan_use, AddError, DeleteError, EditError, InvalidValue, UseError,
+    plan_keep_as_is, plan_keep_named, plan_use, AddError, DeleteError, EditError, InvalidValue,
+    UseError,
 };
 
 use module::{DataSection, Module};

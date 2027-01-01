@@ -17,8 +17,8 @@ texts::area!(words, "merge");
 
 /// Adds the materials that choices gave to bodies to the library of `project` again, as the
 /// Material dialog does, so a choice keeps its material when the Undo of the merge takes back
-/// what brought it. The choices are the entries of its log from the place `from` on, and `view`
-/// shows the library they chose from.
+/// what brought it. One that is deleted stays so. The choices are the entries of its log from the
+/// place `from` on, and `view` shows the library they chose from.
 pub fn keep_chosen(project: &mut Project, view: &ProjectView, reg: &ModuleRegistry, from: usize) {
     let written = project.log()[from..].iter().flat_map(changes);
     let given = written.filter_map(|change| match change.transaction::<ModelingModule>()? {
@@ -29,7 +29,7 @@ pub fn keep_chosen(project: &mut Project, view: &ProjectView, reg: &ModuleRegist
     let library = materials::library_id(project);
     let mut cb = ChangeBuilder::from(&*project);
     for material in given {
-        materials::plan_keep(project, view, library, material, &mut cb);
+        materials::plan_keep_as_is(project, view, library, material, &mut cb);
     }
     if !cb.is_empty() {
         project

@@ -654,7 +654,7 @@ the review come from plan step 21 and 22):
 | A changes PLA's color, B its density | Both land | No |
 | A and B set PLA's density, neither having seen the other | The change with the higher log key wins | Yes, as "PLA · Density" with both values in g/cm³, also where a document shows inches |
 | A deletes PLA, B assigns PLA to a body | B's body keeps PLA, listed as "PLA (deleted)" while a body uses it | Yes: "PLA was deleted on Main and given to a body on Tall. The body keeps it as PLA (deleted)." |
-| A and B set different materials on one body | The change with the higher log key wins | Yes |
+| A and B set different materials on one body | The change with the higher log key wins | Yes. A material chosen there stays in the library when the merge is undone, a deleted one as deleted |
 | A deletes PLA (setting body X to no material), B sets X to Steel | The change of X with the higher key wins, so X can end with no material although B chose Steel | Yes |
 | A renames PLA, B renames it otherwise | The rename with the higher key wins | Yes |
 | A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes: "PLA was deleted on Main and changed on Tall. It stays deleted." |
