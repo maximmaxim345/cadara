@@ -269,3 +269,14 @@ fn a_new_branch_renders_every_document_once_its_page_shows() {
     click_projects(&mut shell);
     shows(&mut shell, &ALL, "on the new branch");
 }
+
+#[test]
+fn closing_the_only_tab_renders_every_document_of_a_new_branch() {
+    let mut shell = table();
+    shell.msg("tab:1");
+    shell.settle_page();
+    shell.msg("branch:new:Tall");
+    shell.settle_page();
+    shell.msg("closetab:1");
+    shows(&mut shell, &ALL, "after closing the tab");
+}
