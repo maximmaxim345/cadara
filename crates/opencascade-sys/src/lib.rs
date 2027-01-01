@@ -26,6 +26,9 @@ const STATIC_MSVC_RUNTIME: &str = "MultiThreaded";
 /// and a program built so ends with an illegal instruction on others. `.cargo/config.toml` says the same
 /// for all other C and C++ code.
 const PLAIN_X86_64: &str = "-march=x86-64";
+/// The oldest macOS OpenCASCADE is built for, as Rust's own default and as `.cargo/config.toml` says for all
+/// other C and C++ code. Without it that is the macOS of the computer which builds.
+const OLDEST_MACOS: &str = "11.0";
 
 #[cfg(feature = "debug")]
 const DEBUG_BUILD: bool = true;
@@ -86,6 +89,10 @@ impl OpenCascadeSource {
         let plain_x86_64 = env::var("TARGET").unwrap() == "x86_64-unknown-linux-gnu";
         if plain_x86_64 {
             build_config.push_str(&format!("COMPILER_FLAGS={PLAIN_X86_64}\n"));
+        }
+        let macos = env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos";
+        if macos {
+            build_config.push_str(&format!("CMAKE_OSX_DEPLOYMENT_TARGET={OLDEST_MACOS}\n"));
         }
 
         if let Some(prebuilt) = self.prebuilt(&occt_version_lock_path, &build_config) {
@@ -206,6 +213,10 @@ impl OpenCascadeSource {
 
             if plain_x86_64 {
                 config.cflag(PLAIN_X86_64).cxxflag(PLAIN_X86_64);
+            }
+
+            if macos {
+                config.define("CMAKE_OSX_DEPLOYMENT_TARGET", OLDEST_MACOS);
             }
 
             config.build();

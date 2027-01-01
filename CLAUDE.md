@@ -241,6 +241,13 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
   never linked. Debug builds use the release runtime as well, as Rust always
   does. A `RUSTFLAGS` variable replaces these flags and turns it off
 
+**Older processors and macOS versions:**
+- C and C++ code is built for every x86_64 processor on Linux, also one
+  without AVX2 and FMA, and for macOS 11.0 on a Mac, whatever the compiler or
+  the computer that builds would choose. `.cargo/config.toml` says so for the
+  bridge and the crates, `opencascade-sys` for OpenCASCADE, which names it in
+  its build configuration like the Windows runtime
+
 **Patched wgpu-hal:**
 - `[patch.crates-io]` takes `wgpu-hal`, `naga` and `wgpu-types` from the
   `maximmaxim345/wgpu` fork (wgpu v27.0.4 plus one commit on branch

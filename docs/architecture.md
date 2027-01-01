@@ -3037,9 +3037,9 @@ one with `ci/occt-prebuilt.sh`, and `cargo make setup` unpacks them into
 (`ci/occt-fork/README.md`). On Windows it builds OpenCASCADE with
 the MSVC runtime of the Rust code, the static one that `.cargo/config.toml`
 turns on, and the manifest names that runtime. On x86_64 Linux it builds for
-every x86_64 processor, whatever the compiler's default is, and
-`.cargo/config.toml` says the same for the bridge and the C code of other
-crates.
+every x86_64 processor and on a Mac for macOS 11.0, whatever the compiler or
+the computer would choose, and `.cargo/config.toml` says the same for the
+bridge and the C code of other crates.
 `occara` binds it with `cxx` (`src/ffi.rs`) over hand written C++ wrappers
 (`cpp/*.cpp`, `include/*.hpp`) and wraps that in a safe API (`src/geom.rs`,
 `src/shape.rs`, `src/step.rs`).

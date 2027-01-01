@@ -9,3 +9,5 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [env]
 CFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64"
 CXXFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64"
+# The same for an older macOS, which is otherwise the one of the computer that builds.
+MACOSX_DEPLOYMENT_TARGET = "11.0"
