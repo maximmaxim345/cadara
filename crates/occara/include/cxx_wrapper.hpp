@@ -562,6 +562,10 @@ inline bool Shape_shells_are_closed(const Shape& s) {
     return true;
 }
 
+inline bool Shape_meshes_to_edges(const Shape& s, double deflection) {
+    return s.meshes_to_edges(deflection);
+}
+
 inline size_t Shape_hollows(const Shape& s) {
     size_t hollows = 0;
     for (TopExp_Explorer solid(s.shape, TopAbs_SOLID); solid.More(); solid.Next()) {
@@ -1251,6 +1255,10 @@ inline std::unique_ptr<ShapeList> ShellBuilder_generated(const ShellBuilder& s, 
 
 inline bool ShellBuilder_is_deleted(const ShellBuilder& s, const Shape& sub) {
     return s.is_deleted(sub);
+}
+
+inline std::unique_ptr<ShapeList> ShellBuilder_made_faces(const ShellBuilder& s) {
+    return std::make_unique<ShapeList>(s.made_faces());
 }
 
 // Edge wrappers

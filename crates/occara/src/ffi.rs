@@ -762,6 +762,8 @@ pub mod ffi {
         ) -> Result<UniquePtr<ShapeList>>;
         #[namespace = "occara::shape"]
         fn ShellBuilder_is_deleted(shell_builder: &ShellBuilder, sub: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn ShellBuilder_made_faces(shell_builder: &ShellBuilder) -> Result<UniquePtr<ShapeList>>;
 
         // Shape functions
         #[namespace = "occara::shape"]
@@ -841,6 +843,8 @@ pub mod ffi {
         fn Shape_has_new_two_sided_face(shape: &Shape, before: &Shape, step: f64) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_shells_are_closed(shape: &Shape) -> Result<bool>;
+        #[namespace = "occara::shape"]
+        fn Shape_meshes_to_edges(shape: &Shape, deflection: f64) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_hollows(shape: &Shape) -> Result<usize>;
         #[namespace = "occara::shape"]
