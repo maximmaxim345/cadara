@@ -101,7 +101,7 @@ assistants-own-explained = It works on copies beside yours, on up to 8 branches.
 # the user has to confirm.
 # $branch: the name of the main branch, for example Main or Production.
 assistants-edit-explained = It changes “{ $branch }” directly, without your review. The next step asks you once more.
-# The same sentence while the project has another branch open, which the assistant does not change.
+# Sentence in the place of the one above while another branch is open, which the assistant does not change.
 # $branch: the name of the main branch, for example Main or Production.
 # $open: the name of the open branch, for example Variant 1.
 assistants-edit-explained-other = It changes “{ $branch }” directly, not the open “{ $open }”, without your review. The next step asks you once more.
