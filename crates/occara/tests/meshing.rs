@@ -647,3 +647,31 @@ fn a_face_counts_the_triangles_of_its_kept_triangulation() {
     let mesh = shape.mesh_mapped(0.01).unwrap();
     assert_eq!(triangles(), mesh.indices().len() / 3);
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn the_triangles_of_seams_and_tips_end_at_the_edges() {
+    wasm_libc::init();
+    let plane = Point::origin().plane_axis_with(&Direction::z());
+    let cylinder = Shape::cylinder(&plane, 5.0, 10.0).unwrap();
+    let hollow = Shape::cylinder(&plane, 3.0, 10.0).unwrap();
+    let solids = [
+        cylinder.subtract(&hollow).unwrap(),
+        cylinder,
+        Shape::cone(&plane, 5.0, 0.0, 10.0).unwrap(),
+        rounded(1.0),
+    ];
+    for solid in solids {
+        for deflection in [0.5, 0.1, 0.01] {
+            assert!(solid.meshes_to_edges(deflection));
+        }
+        assert!(!solid.triangulated(0.5));
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_sliver_without_triangles_leaves_a_gap_the_kernel_does_not_see() {
+    wasm_libc::init();
+    let coil = coil_turn();
+    assert!(coil.is_valid() && coil.is_closed_solid());
+    assert!(!coil.meshes_to_edges(0.1) && !coil.meshes_to_edges(0.01));
+}

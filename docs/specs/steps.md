@@ -577,6 +577,13 @@ what is inside, like "More options: edges, bottom".
   the result has no volume, inward is not smaller, or the kernel's checks
   find it invalid. Those checks run last since they can crash on a solid
   without volume.
+- It also fails when its triangles would leave a gap in an exported file, or
+  when a picked face stays closed: because it runs smoothly into a curved
+  face, or because the walls fill the part behind it. The kernel's checks pass
+  both. Like any other failed try, such a result first gives way to the next
+  way of building the walls below, and only when none is right the step shows
+  its message. A Shell saved before this check that built such a body now shows
+  as a failed step or gets its right walls.
 - A shell whose open face an earlier step split opens the piece that fits
   the pick best, as before, and says which piece it left closed. When none
   fits best, which failed before, it opens all of them. Both warn with Pick
@@ -614,18 +621,20 @@ what is inside, like "More options: edges, bottom".
 - A body with a thread on it that doesn't hollow says "The shell can't hollow
   this threaded body. Put the Thread after the Shell." It says so after the
   tries at the set thickness and tries no thinner wall, since each try takes
-  seconds on a thread. Some threaded bodies do hollow.
+  seconds on a thread. Many threaded bodies do hollow, as an M24 rod with walls
+  of 3 mm.
 - Whether the kernel finds the walls can depend on the order in which it takes
-  them, as on a threaded body, or on a round cup that is hollowed again with its
-  inner floor opened. So when all else failed, a Shell tries the default in the
-  reverse order and then every face intersected in two more orders. These are
-  the same every time and on every machine, and the first sound hollow is taken.
-  A Thickness handle drag leaves them out until its release too.
-- Known limits: a thickness of exactly the radius of a rounded edge fails as
-  too thick, a little more or less builds. On a loft with rounded edges the
-  kernel can run for many minutes at single thicknesses above the radius,
-  such as 7 mm with a radius of 5 mm, until Stop or Cancel ends the build. A
-  slightly different thickness builds.
+  them, as on a threaded body. So when all else failed, a Shell tries the
+  default in the reverse order and then every face intersected in two more
+  orders. These are the same every time and on every machine, and the first
+  sound hollow is taken. A Thickness handle drag leaves them out until its
+  release too.
+- Known limits: a face that meets a wall in an inward corner doesn't open, as
+  the floor of a cup that is hollowed again. A thickness of exactly the radius
+  of a rounded edge fails as too thick, a little more or less builds. On a loft
+  with rounded edges the kernel can run for many minutes at single thicknesses
+  above the radius, such as 7 mm with a radius of 5 mm, until Stop or Cancel
+  ends the build. A slightly different thickness builds.
 
 ## Adds that touch the body only along a line
 

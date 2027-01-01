@@ -110,6 +110,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -412,6 +413,20 @@ bool ShellBuilder::is_deleted(const Shape &sub) const {
   return !image.IsNull() && shape::is_deleted(maker.get(), Shape{image});
 }
 
+ShapeList ShellBuilder::made_faces() const {
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> given;
+  for (TopExp_Explorer it(shape, TopAbs_FACE); copy && it.More(); it.Next()) {
+    given.Add(copy->copied(it.Current()));
+  }
+  ShapeList made;
+  for (const TopoDS_Shape &sub : kept) {
+    if (sub.ShapeType() == TopAbs_FACE && !given.Contains(sub)) {
+      made.shapes.push_back(Shape{sub});
+    }
+  }
+  return made;
+}
+
 // Shape
 
 Shape Shape::clone() const { return *this; }
@@ -691,6 +706,83 @@ PlannedMesh Shape::triangulate_exact(double deflection, double most) const {
 
 bool Shape::triangulated(double deflection) const {
   return holds_triangulation(shape, deflection);
+}
+
+// Whether the triangles of a meshed `face` end at its edges and nowhere else. It compares numbers of nodes, no places.
+static bool ends_at_edges(const TopoDS_Face &face) {
+  TopLoc_Location location;
+  const Handle(Poly_Triangulation) &mesh = BRep_Tool::Triangulation(face, location);
+  if (mesh.IsNull() || mesh->NbTriangles() == 0) {
+    return false;
+  }
+  // The nodes along a degenerate edge, as at the tip of a cone, are one point.
+  std::vector<int> node(static_cast<size_t>(mesh->NbNodes()) + 1);
+  std::iota(node.begin(), node.end(), 0);
+  const auto line = [&](int a, int b) { return std::pair<int, int>(std::minmax(node[a], node[b])); };
+  std::vector<std::pair<int, int>> outline;
+  std::vector<std::pair<Handle(Poly_PolygonOnTriangulation), bool>> polygons;
+  for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+    const TopoDS_Edge &edge = TopoDS::Edge(it.Current());
+    if (edge.Orientation() != TopAbs_FORWARD && edge.Orientation() != TopAbs_REVERSED) {
+      continue;
+    }
+    const Handle(Poly_PolygonOnTriangulation) polygon = BRep_Tool::PolygonOnTriangulation(edge, mesh, location);
+    const bool is_point = BRep_Tool::Degenerated(edge);
+    if (polygon.IsNull()) {
+      if (is_point) {
+        continue;
+      }
+      return false;
+    }
+    if (is_point) {
+      for (int i = 2; i <= polygon->NbNodes(); ++i) {
+        node[polygon->Node(i)] = node[polygon->Node(1)];
+      }
+    }
+    polygons.emplace_back(polygon, is_point);
+  }
+  for (const auto &[polygon, is_point] : polygons) {
+    for (int i = 2; !is_point && i <= polygon->NbNodes(); ++i) {
+      outline.push_back(line(polygon->Node(i - 1), polygon->Node(i)));
+    }
+  }
+  std::vector<std::pair<int, int>> sides;
+  for (int i = 1; i <= mesh->NbTriangles(); ++i) {
+    int a, b, c;
+    mesh->Triangle(i).Get(a, b, c);
+    for (const auto &side : {line(a, b), line(b, c), line(c, a)}) {
+      if (side.first != side.second) {
+        sides.push_back(side);
+      }
+    }
+  }
+  // Two triangles share each side inside the face, so the ones left over are its end.
+  std::sort(sides.begin(), sides.end());
+  std::vector<std::pair<int, int>> ends;
+  for (size_t i = 0; i < sides.size();) {
+    size_t next = i;
+    while (next < sides.size() && sides[next] == sides[i]) {
+      ++next;
+    }
+    if ((next - i) % 2 == 1) {
+      ends.push_back(sides[i]);
+    }
+    i = next;
+  }
+  std::sort(outline.begin(), outline.end());
+  return ends == outline;
+}
+
+bool Shape::meshes_to_edges(double deflection) const {
+  BRepBuilderAPI_Copy copy(shape, true, false);
+  const Shape meshed = built_shape(copy);
+  mesh_faces(meshed.shape, deflection);
+  for (TopExp_Explorer it(meshed.shape, TopAbs_FACE); it.More(); it.Next()) {
+    if (!ends_at_edges(TopoDS::Face(it.Current()))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 MappedMesh Shape::mesh_mapped(double deflection, bool with_normals) const {

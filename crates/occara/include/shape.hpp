@@ -128,6 +128,8 @@ struct ShellBuilder {
   ShapeList modified(const Shape &sub) const;
   ShapeList generated(const Shape &sub) const;
   bool is_deleted(const Shape &sub) const;
+  // The faces of the built shape that are none of `shape`.
+  ShapeList made_faces() const;
 };
 
 // This is equal to TopAbs_ShapeEnum
@@ -196,6 +198,8 @@ struct Shape {
   bool triangulate_bounded(double deflection) const;
   PlannedMesh triangulate_exact(double deflection, double most) const;
   bool triangulated(double deflection) const;
+  // Whether the triangles of every face, made on a copy at `deflection`, end at the edges of the face and nowhere else.
+  bool meshes_to_edges(double deflection) const;
   ShapeType shape_type() const;
   bool is_null() const;
   bool is_closed() const;

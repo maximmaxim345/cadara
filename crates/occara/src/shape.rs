@@ -606,6 +606,15 @@ impl Shape {
         logged(ffi::Shape_shells_are_closed(&self.0)).unwrap_or(false)
     }
 
+    /// Whether the triangles of every face, made at `deflection`, end at the edges of the face and nowhere else, `false`
+    /// when the kernel cannot mesh it. The mesh of a solid whose shells are closed and whose faces all pass is closed.
+    /// The kernel's checks pass a round face whose outline lacks an end, which fails here. Meshes a copy, so the faces
+    /// get no triangulation.
+    #[must_use]
+    pub fn meshes_to_edges(&self, deflection: f64) -> bool {
+        logged(ffi::Shape_meshes_to_edges(&self.0, deflection)).unwrap_or(false)
+    }
+
     /// How many hollows its solids enclose without an opening, 0 when the kernel cannot tell.
     #[must_use]
     pub fn hollows(&self) -> usize {
@@ -2176,6 +2185,12 @@ impl ShellBuilder {
         Ok(Shape(
             ffi::ShellBuilder_build(self.0.pin_mut()).map_err(KernelError::from)?,
         ))
+    }
+
+    /// The faces of the built shell that are none of the solid, its inner walls and rims.
+    #[must_use]
+    pub fn made_faces(&self) -> Vec<Shape> {
+        listed(ffi::ShellBuilder_made_faces(&self.0))
     }
 }
 
