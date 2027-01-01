@@ -1,6 +1,6 @@
 # Builds the project of `Lamp` with the debug driver (docs/debug-driver.md, Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/lamp crates/cadara/tests/data/edit-at-depth/build.txt
+#   cargo make shots run --app target/debug/hinagata --out /tmp/lamp crates/cadara/tests/data/edit-at-depth/build.txt
 #
 # then copy `/tmp/lamp/driver/projects/New project/project.log` to `Lamp/project.log`. It makes
 # three Parts, each one block: `Plinth` of 120 x 140 x 30 mm, `Collar` of 24 x 24 x 130 mm and
