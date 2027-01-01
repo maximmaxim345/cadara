@@ -9,6 +9,7 @@ pub use design::inspection;
 #[path = "assistants/authority/host.rs"]
 mod host;
 mod request;
+mod setup;
 pub use request::{News, Question};
 
 use crate::{session_boxes, settings::SettingsMessage, App, Message};
@@ -32,6 +33,8 @@ pub struct Assistants {
     revert: Option<authority::revert::Revert>,
     pub shown: bool,
     error: Option<&'static str>,
+    /// What went to the clipboard since the box opened.
+    copied: Option<setup::Copied>,
     asked: Option<request::Asked>,
     /// The request shows only its title line on a small window.
     folded: bool,
@@ -46,6 +49,8 @@ pub enum Action {
     Open,
     Enable,
     Disable,
+    /// Copies a line of the setup.
+    Copy(setup::Copied),
     /// The project, unless it stays as it is, and the access chosen on the request.
     Choose(Question, Option<Target>, Role),
     /// Goes back from the question about direct changes.
@@ -87,6 +92,7 @@ impl Assistants {
         self.shown = false;
         self.chooser.cancel();
         self.error = None;
+        self.copied = None;
     }
 
     pub fn stop_all(&mut self) {
@@ -129,6 +135,7 @@ impl App {
                 Err(_) => state.error = Some(words::assistants_unavailable()),
             },
             Action::Disable => state.stop_all(),
+            Action::Copy(what) => task = state.copy(what),
             Action::Tick => {
                 if let Some(revert) = state.revert.take() {
                     if let Some(result) = revert.poll() {
@@ -232,21 +239,19 @@ impl App {
 
     pub(crate) fn assistants_box(&self) -> Element<'_, Message> {
         let state = &self.assistants;
-        let mut body = column![].spacing(12);
-        if state.enabled() {
-            body = body
-                .push(hint(words::assistants_waiting()))
-                .push(hint(words::assistants_privacy()));
-            for connection in state.auth.connections() {
+        let mut body = column![].spacing(16);
+        let mut connections = state.auth.connections().peekable();
+        if connections.peek().is_none() {
+            body = body.push(state.steps());
+        } else {
+            for connection in connections {
                 body = body.push(self.connection_card(connection));
             }
-        } else {
             body = body
-                .push(hint(words::assistants_setup()))
-                .push(launch_lines())
-                .push(hint(words::assistants_privacy()))
-                .push(button(words::assistants_enable(), Action::Enable));
+                .push(hint(words::assistants_another()))
+                .push(state.launch_lines());
         }
+        body = body.push(hint(words::assistants_privacy()));
         if let Some(reason) = state.error {
             body = body.push(icara::status_block([icara::StatusLine::error(reason)]));
         }
@@ -313,7 +318,7 @@ impl App {
         } else {
             body = body.push(hint(words::assistants_quiet()));
         }
-        column![iced::widget::rule::horizontal(1), body]
+        column![body, iced::widget::rule::horizontal(1)]
             .spacing(10)
             .into()
     }
@@ -353,24 +358,6 @@ fn export_card(
             .wrap(),
     );
     Some(body.into())
-}
-
-/// What to enter in the assistant to start the helper of this app.
-fn launch_lines() -> Option<Element<'static, Message>> {
-    let launch = desktop_mcp::setup::Launch::here()?;
-    let line = |words: String| {
-        text(words)
-            .size(TEXT_ROW)
-            .wrapping(text::Wrapping::WordOrGlyph)
-    };
-    let arguments = (!launch.arguments.is_empty())
-        .then(|| line(words::assistants_arguments(launch.arguments.join(" "))));
-    Some(
-        column![line(words::assistants_command(launch.command))]
-            .push(arguments)
-            .spacing(4)
-            .into(),
-    )
 }
 
 fn hint<'a>(words: impl Into<String>) -> iced::widget::Text<'a> {

@@ -3450,7 +3450,7 @@ and the request types the window accepts. Neither needs the project store,
 the CAD kernel or an iced application. The native shell only starts accepting
 connections on request in the box of [assistants](specs/mcp.md). No helper, listener,
 grants or polling subscription are needed for ordinary startup or the web.
-The box in App settings shows the command of this install (`setup.rs`), for
+The same box shows the command of this install (`setup.rs`), for
 a Flatpak the one that starts the helper inside the sandbox.
 
 The helper answers `capabilities` locally. Its `server/discovery.rs` embeds

@@ -1,5 +1,6 @@
 //! What a person enters in the settings of their assistant to start the helper of this app.
 
+use serde_json::json;
 use std::path::Path;
 
 /// Name of the helper, beside the app in every package.
@@ -50,6 +51,13 @@ impl Launch {
             command: helper.display().to_string(),
             arguments: Vec::new(),
         }
+    }
+
+    /// The same as many assistant apps have it in a settings file.
+    #[must_use]
+    pub fn settings(&self) -> String {
+        let server = json!({"command": self.command, "args": self.arguments});
+        format!("{:#}", json!({"mcpServers": {"hinagata": server}}))
     }
 }
 
