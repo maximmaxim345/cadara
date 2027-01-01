@@ -10,7 +10,7 @@ It is built with [Rust](https://www.rust-lang.org/) on the [OpenCASCADE](https:/
 
 Hinagata is young, but you can use it today to design parts and simple assemblies and export them for 3D printing (STL, 3MF), to other CAD tools (STEP), to renderers (OBJ) or to laser cutters (DXF). Projects you make now keep opening in later versions. Scripting and more are still missing (see Status and Roadmap below).
 
-Hinagata was previously called CADara. Projects saved since 30 November 2026 still open. Project files keep the `.cadara` extension.
+Hinagata was previously called CADara. Projects saved since 30 November 2026 still open. Exported projects end with `.hinagata` now, and `.cadara` files still import. Projects in the folder `CADara` of your home folder stay there and still open. To use the new name, close the app and rename the whole folder to `Hinagata`. The Flatpak sees only the folder `Hinagata`, so rename yours before you first start it. If you already did, move the new `Hinagata` folder away first. A version from before the new name can import a `.hinagata` file once its name ends with `.cadara`.
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="An assembly of a drybox base and its lid, cut open by a section, on a desktop" width="57%">
@@ -22,7 +22,7 @@ Hinagata was previously called CADara. Projects saved since 30 November 2026 sti
 
 [Open Hinagata](https://cad.hinagata.app/) or [see how it works](https://hinagata.app/). Use a recent version of Chrome, Edge, Firefox or Safari on a computer, tablet or phone.
 
-Your browser saves projects on this device. Choose `Export project…` for a `.cadara` backup or to open it elsewhere. If Hinagata says that files are missing from the export, keep the original project, add the files again and export once more.
+Your browser saves projects on this device. Choose `Export project…` for a `.hinagata` backup or to open it elsewhere. If Hinagata says that files are missing from the export, keep the original project, add the files again and export once more.
 
 Guests in a live session can keep a copy of every branch, the full history and all available attachments.
 
@@ -117,7 +117,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - A [ray traced view](docs/specs/ray-traced-view.md) in Parts and Assemblies, with studio lighting, shadows and preview finishes on desktop and WebGPU
 - [Flat patterns](docs/specs/flat-pattern.md) of parts bent from sheet, with their size and bend lines, as DXF for a laser cutter
 - [3D print](docs/specs/print.md), which lays parts flat on a printer's plate. On desktop it opens a 3MF file in your slicer. In a browser, download the file and open it in your slicer
-- STEP and STL import, DXF import into a sketch, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.cadara` files
+- STEP and STL import, DXF import into a sketch, export as STEP, STL, 3MF and OBJ, flat faces, sketches and views as DXF, and project export and import as `.hinagata` files
 - A desktop app (tested on macOS, Linux and Windows in CI) and a web app, with mouse, touchpad and touch input and layouts for phones and tablets
 
 ### Not There Yet

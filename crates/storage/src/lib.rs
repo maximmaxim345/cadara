@@ -5,7 +5,7 @@
 
 //! Project folders and the files in them, without a UI crate: where the
 //! projects root keeps them ([`layout`]), file access on disk or in the
-//! browser's `IndexedDB` ([`fs`]), project logs, autosave and `.cadara`
+//! browser's `IndexedDB` ([`fs`]), project logs, autosave and `.hinagata`
 //! archives ([`files`]), the recovery file of open drafts ([`recovery`]), JSON
 //! files several windows change ([`shared_json`]) and natively the steps being
 //! built (`building`).

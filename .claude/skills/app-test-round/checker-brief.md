@@ -15,7 +15,7 @@ findings touch. They are the spec of the tested build.
 
 Setup:
 - Tested build: `<absolute path to the binary>` at commit `<sha>`. <If the tip moved: tip build `<path>` at `<sha>`.>
-- Your folder: `<scratch>/checker/`. Launch each binary by absolute path with `CADARA_DEBUG_DRIVER`, `CADARA_PROJECTS_DIR` (your own, starting empty) and `CADARA_BACKGROUND=1`, note the pid and stop only that pid. Never write into `~/CADara`.
+- Your folder: `<scratch>/checker/`. Launch each binary by absolute path with `CADARA_DEBUG_DRIVER`, `CADARA_PROJECTS_DIR` (your own, starting empty) and `CADARA_BACKGROUND=1`, note the pid and stop only that pid. Never write into `~/Hinagata` or `~/CADara`.
 - Drive the app as the testers were told: one step per command file, click jitter, `ui*` input on widgets, fingers at phone size, a shot after every step converted to PNG and looked at.
 
 Reports to check: <paths>.

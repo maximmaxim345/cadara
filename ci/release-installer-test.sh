@@ -22,7 +22,7 @@ mkdir "$dir"
 dir=$(cd "$dir" && pwd)
 app=$(cygpath -u "$LOCALAPPDATA")/Programs/Hinagata
 menu="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Hinagata.lnk"
-project=$(cygpath -u "$USERPROFILE")/CADara/Kept/project.log
+project=$(cygpath -u "$USERPROFILE")/Hinagata/Kept/project.log
 silent=(/VERYSILENT /SUPPRESSMSGBOXES /NORESTART)
 [ ! -e "$app" ] && [ ! -e "$project" ] || fail "Hinagata or its projects are on this runner already."
 mkdir -p "$(dirname "$project")"

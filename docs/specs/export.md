@@ -3,7 +3,7 @@
 Scope: exporting a Part or an Assembly as STEP, STL, 3MF or OBJ, and a flat
 face, a sketch or a view as DXF, from the
 document's Export dialog (`crates/workspace-kit/src/export.rs`). Where Export sits
-on each screen size is in `ux-core.md` section 5, the `.cadara` project
+on each screen size is in `ux-core.md` section 5, the `.hinagata` project
 export in `attachments-and-step-import.md`. Laying parts flat for a 3D
 printer and opening them in a slicer is `3D print`, `print.md`.
 
@@ -135,7 +135,7 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   gets it ("lamp" saves "lamp.stl"), also where the system's dialog leaves
   it out, as on Linux. When "lamp.stl" exists the file is saved as typed,
   since the dialog did not ask to replace the other one. The export of a
-  project does the same with `.cadara`.
+  project does the same with `.hinagata`.
 
 ## While an export runs
 

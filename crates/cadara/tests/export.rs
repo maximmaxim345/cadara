@@ -611,6 +611,23 @@ fn a_saved_name_gets_the_ending_it_lacks() {
 }
 
 #[test]
+fn an_exported_project_ends_with_hinagata() {
+    let dir = std::path::Path::new("nowhere");
+    for (typed, expected) in [
+        ("Bench", "Bench.hinagata"),
+        ("Bench.hinagata", "Bench.hinagata"),
+        // Somebody replaces a backup of before the app's rename.
+        ("Bench.cadara", "Bench.cadara"),
+    ] {
+        let named = workspace_kit::export::with_extension(
+            dir.join(typed),
+            &storage::files::ARCHIVE_EXTENSIONS,
+        );
+        assert_eq!(named, dir.join(expected));
+    }
+}
+
+#[test]
 fn an_obj_export_names_each_instance_where_it_is_placed() {
     let file = String::from_utf8(export(&table(), Format::Obj)).unwrap();
     let objects: Vec<(String, [f64; 3])> = file

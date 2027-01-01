@@ -56,7 +56,7 @@ permissions=(
     --socket=wayland --socket=fallback-x11 --share=ipc
     --device=dri
     --share=network
-    "--filesystem=~/CADara:create"
+    "--filesystem=~/Hinagata:create"
 )
 
 # Writes into the folder $1 what the app is and may reach.

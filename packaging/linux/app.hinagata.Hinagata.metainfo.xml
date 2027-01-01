@@ -18,7 +18,7 @@
       <li>Live sessions to model a project together</li>
       <li>STEP, STL, 3MF, OBJ and DXF export</li>
     </ul>
-    <p>Projects are saved in the folder CADara of your home folder. No account is needed.</p>
+    <p>Projects are saved in the folder Hinagata of your home folder. No account is needed.</p>
   </description>
   <launchable type="desktop-id">app.hinagata.Hinagata.desktop</launchable>
   <url type="homepage">https://hinagata.app/</url>

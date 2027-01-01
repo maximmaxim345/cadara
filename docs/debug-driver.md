@@ -158,7 +158,7 @@ apply.
 The app starts on the Projects page and autosaves every opened project into
 its folder in the projects root (`<name>/project.log`). Point
 `CADARA_PROJECTS_DIR` at a scratch folder so debug sessions never write into
-the user's `~/CADara`. An empty projects folder starts with the example
+the user's `~/Hinagata` or `~/CADara`. An empty projects folder starts with the example
 project `Examples` (`ui::example`, `docs/specs/projects.md`), so a fresh
 scratch folder lists one project. `msg save` forces pending changes to disk,
 `msg hidepage` does what the web app does when the browser hides its page. Set
@@ -931,12 +931,12 @@ filled with `msg draft:<text>` and `msg submitdraft`), `msg removetag:<tag>`,
 `msg tagfilter:<tag>` (presses a tag of the Filter panel of a collection),
 `msg pagefilter:<text>` (the filter field of the shown page), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
-writes the `.cadara` archive of the n-th listed project to `path` without
+writes the `.hinagata` archive of the n-th listed project to `path` without
 the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, `msg exportall:<path>` writes
 the zip file of `Export all projects`, `msg browserstorage:maygo`, `:lost` and `:back` have
 the app take its storage for one the browser may delete, lost or reached
 again (`web.md`), `msg dismissbackupnote` closes the note of the first, and
-`msg importproject:<path>` imports a `.cadara` archive
+`msg importproject:<path>` imports a `.hinagata` archive
 without the picker and opens it once it is read, which `shot` and `dump` wait for. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`
 imports a STEP or STL file as a new document in the shown project and folder,

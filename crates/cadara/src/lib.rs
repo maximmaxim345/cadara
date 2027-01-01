@@ -187,7 +187,7 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// STEP files being read for their import, oldest first.
     step_reads: Vec<step_import::StepRead>,
-    /// `.cadara` archives being read for their import, oldest first.
+    /// `.hinagata` archives being read for their import, oldest first.
     #[cfg(not(target_arch = "wasm32"))]
     archive_reads: Vec<project_import::ArchiveRead>,
     /// Files read for an Assembly that still builds.
@@ -354,7 +354,7 @@ enum Message {
     /// The file of every project, what it lacks and how many projects could not be read.
     #[cfg(target_arch = "wasm32")]
     AllArchived(Result<Vec<u8>, String>, browser_storage::Lacks),
-    /// Name and bytes of the `.cadara` archive picked in the browser.
+    /// Name and bytes of the `.hinagata` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
     /// The archive of an export to download under this name, and the attachments it lacks.

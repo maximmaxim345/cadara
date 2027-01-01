@@ -68,7 +68,7 @@ for measuring (`cargo build --release -p cadara --features debug-driver`).
 
 Launch with `CADARA_DEBUG_DRIVER=<path>` pointing at a command file the app
 reads and deletes every 20 ms tick. Always set `CADARA_PROJECTS_DIR` to a
-scratch folder so debug sessions never write into the user's `~/CADara`, and
+scratch folder so debug sessions never write into the user's `~/Hinagata` or `~/CADara`, and
 `CADARA_BACKGROUND=1` to keep the window hidden, so the app never takes focus
 from the user (`shot` still captures real pixels). Write each command file
 atomically (write a temp file, then `mv` it onto the command path).
@@ -153,7 +153,7 @@ The project is organized as a Cargo workspace with the following key crates:
 - **`model-cache`**: The built parts and assemblies of one project, shared by every tab, instance, thumbnail and export that shows them
 - **`scene`**: What a renderer draws of a shown model, without a UI crate: source meshes, occurrences with stable paths and transforms, a material slot per body, clip planes, the view and a revision, plus the depth convention the overlays draw against. The rasterizer draws from it, and a second renderer reads the same `Scene`
 - **`model-io`**: STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches and views, the reading of DXF drawings, the quantities Measure shows and the document a STEP file imports as (`step_import::add_document`), without a UI crate
-- **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI crate
+- **`storage`**: The projects root and its project folders on disk and in the browser's IndexedDB: the folder layout, file access, project logs, autosave, `.hinagata` archives and the recovery file, without a UI crate
 - **`sync`**: What peers of one project send each other over a transport the caller lends: the version handshake, summaries, entries, attachments by hash and unsaved values, without a transport or a UI crate (`docs/specs/sync.md`)
 - **`model-mesh`**: The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI crate. The model cache triangulates every model it builds before publishing it
 - **`project-info`**: What a project says about itself (its description and tags), one data of its own module that belongs to no document
@@ -301,7 +301,7 @@ A C++ wrapper layer (a parse-able subset of C++) for performance-critical code, 
   a project saved by that build or a later one opens and builds in every
   later version. A change to a serialized type (the project log, a
   transaction's `Args`, `PersistentData`, `PersistentUserData`, the
-  `.cadara` export) raises a version, also when it only adds a field with
+  `.hinagata` export) raises a version, also when it only adds a field with
   a default or a variant: the module's `Module::version()` for its args and
   drafts, `FORMAT_VERSION` (`crates/project/src/format.rs`) for the project
   log and the container. An addition with a default needs no migration
@@ -404,7 +404,7 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - `align.md`: Align in the Move step of a Part, which lays a face or round edge of a body on another face, a round edge or a plane
 - `assembly.md`: inserting parts, moving them, joints, motion links, grounding, limits, parameter overrides per instance, flexible sub-assemblies and the parts inside a placed Assembly
 - `assembly-parameters.md`: the parameters of an Assembly, expressions in its numbers and inline parts reading them
-- `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.cadara` export
+- `attachments-and-step-import.md`: imported files kept in the project, STEP import and the `.hinagata` export
 - `background-rebuild.md`: step reuse and builds that run off the drawing thread
 - `branches.md`: branches of a project in History, switching, Branch from here and the merge review
 - `coil.md`: the Coil step, springs and helical cuts around an axis

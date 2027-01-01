@@ -84,7 +84,7 @@ History timeline.
 | An inline part moves to its own document | Its comments stay where they are saved, and its tab goes on showing them with their numbers. New ones are saved in its own document and count on from there. An answer goes to the document of its thread. |
 | Undo takes that move back | The comments written since stay with the part, after those of its Assembly, and can still be answered. No document owns them until Redo. A later comment in the Assembly can raise their numbers, and so can one on the part after it moved out again. |
 | A branch is merged | The comments written on it come along. |
-| STEP, STL and 3MF export | Never holds comments. The `.cadara` file does. |
+| STEP, STL and 3MF export | Never holds comments. The `.hinagata` file does. |
 | An older version opens the project | It refuses a project with a comment, as for every module it does not know (`saved-format.md` section 14.18). |
 
 ## 4. How a pin follows its face
@@ -410,7 +410,7 @@ with the other side panels, `All` and `Mine` work, threads open to read and
   Esc, Undo and Back while writing, the counts on the rows and on the
   project page, a part moved to its own document, Undo of that move and the
   delete question.
-- `crates/modules/tests/comments.rs`: a reload, a `.cadara` archive, a copy
+- `crates/modules/tests/comments.rs`: a reload, a `.hinagata` archive, a copy
   of the document, a copy of an Assembly and a merge that takes the part
   away, a part moved to its own document, Undo of the move, an older build,
   and that writing builds nothing.

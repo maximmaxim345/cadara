@@ -117,7 +117,7 @@ word.
   starts a new session. Of a project and copies of its folder on one device
   only one is hosted, the one at the place the session was at last. A
   session that ended keeps no copy from hosting one.
-- When all of `~/CADara` is synced between two computers of one person,
+- When the whole projects folder is synced between two computers of one person,
   both count as the same install and neither learns that the other one
   hosts. Then only one of them may have Hinagata open.
 - A backup of a project folder holds the session as it was then. Whoever

@@ -55,4 +55,4 @@ body:
     id: project
     attributes:
       label: Project file
-      description: Export the project as a `.cadara` file, zip it and drop it here if the steps need it. Everything attached to an issue is public.
+      description: Export the project as a `.hinagata` file, zip it and drop it here if the steps need it. Everything attached to an issue is public.

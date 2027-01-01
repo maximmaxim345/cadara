@@ -1,4 +1,4 @@
-//! `.cadara` archives imported as new projects. Natively a thread reads and unpacks the file, in
+//! `.hinagata` archives imported as new projects. Natively a thread reads and unpacks the file, in
 //! the browser the page does. Nothing is written before all of it is read.
 
 use crate::home::words;
@@ -68,12 +68,15 @@ impl From<LoadError> for ImportError {
 }
 
 impl App {
-    /// Asks for a `.cadara` archive to import.
+    /// Asks for a `.hinagata` archive to import.
     pub(crate) fn import_project(&mut self) -> iced::Task<crate::Message> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(source) = rfd::FileDialog::new()
-                .add_filter(texts::untranslated("Hinagata project"), &["cadara"])
+                .add_filter(
+                    texts::untranslated("Hinagata project"),
+                    &storage::files::ARCHIVE_EXTENSIONS,
+                )
                 .pick_file()
             {
                 self.read_archive(source);

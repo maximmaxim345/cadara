@@ -175,7 +175,7 @@ Entries that only wait for their replay are not listed.
 - The list only grows and belongs to the project folder, not to a session
   (`given.state`, `saved-format.md` section 14.16). A copy of the project
   (`Save a copy`, an offline copy, one kept because saving failed) takes it
-  along. A `.cadara` export leaves the other files out and says how many
+  along. A `.hinagata` export leaves the other files out and says how many
   somebody else added or another project uses, and that adding them again
   brings them along, apart from those missing on the device. Its import is
   given what the archive holds.

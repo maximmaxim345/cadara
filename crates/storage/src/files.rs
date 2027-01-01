@@ -136,7 +136,11 @@ pub fn create_deleted_again(
 const ARCHIVED_PROJECT: &str = crate::layout::PROJECT_LOG;
 const ARCHIVED_ATTACHMENTS: &str = "attachments/";
 
-/// A `.cadara` archive of a project log and the attachments it uses.
+/// What the name of an archive ends with: first what the app gives it, then what it gave before
+/// it was called Hinagata. The contents are the same.
+pub const ARCHIVE_EXTENSIONS: [&str; 2] = ["hinagata", "cadara"];
+
+/// A `.hinagata` archive of a project log and the attachments it uses.
 ///
 /// # Errors
 /// Returns [`SaveError`] when writing the archive fails.
@@ -157,7 +161,7 @@ pub fn archive_project<'a>(
     Ok(zip.finish()?.into_inner())
 }
 
-/// One zip file of the `.cadara` archives of several projects, each at its path in it.
+/// One zip file of the `.hinagata` archives of several projects, each at its path in it.
 pub struct AllArchives(zip::ZipWriter<std::io::Cursor<Vec<u8>>>);
 
 impl AllArchives {
@@ -193,14 +197,14 @@ impl Default for AllArchives {
     }
 }
 
-/// Contents of a `.cadara` archive.
+/// Contents of a `.hinagata` archive.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unarchived {
     pub project_file: Vec<u8>,
     pub attachments: Vec<(project::AttachmentId, Vec<u8>)>,
 }
 
-/// Reads a `.cadara` archive, leaving out attachments whose bytes do not match their name.
+/// Reads a `.hinagata` archive, leaving out attachments whose bytes do not match their name.
 ///
 /// # Errors
 /// Returns [`LoadError`] when the archive can not be read.

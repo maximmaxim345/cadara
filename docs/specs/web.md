@@ -63,7 +63,7 @@ a menu with one line. It opens the Invite box instead (`ux-core.md` section
 ## Reading files
 
 The project's Web Worker reads STEP files. The page itself reads images and
-`.cadara` files, so it stands still for a moment on a large one and shows no
+`.hinagata` files, so it stands still for a moment on a large one and shows no
 `Cancel`. The picker leaves a file too large for a single buffer in the
 web app (more than 2,147,483,647 bytes) unread. If the file cannot be
 read in full, the import does not start.
@@ -250,7 +250,7 @@ the served app.
   Hinagata. Reload the page to open it." instead (`saved-format.md` section
   2). Reloading updates the served app, a bundle is replaced by hand.
 - A tester who switches between builds serves each one from its own
-  address or port, or exports the project as `.cadara` first and imports
+  address or port, or exports the project as `.hinagata` first and imports
   it in the other build.
 
 ## Browsers that can't run it
