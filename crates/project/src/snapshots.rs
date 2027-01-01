@@ -7,8 +7,9 @@
 //! A snapshot at key `k` holds the state after the entries a replay applied at or below `k`, and
 //! the [`Fingerprint`] of their keys in key order. A key always holds the same entry, and a
 //! session the same user and branch, so for one branch, viewer and set of modules with their
-//! replay hooks the state
-//! follows from those keys alone. A replay that applies entries at or below `k` with the same
+//! replay hooks the state follows from those keys alone. Only a faulty writer starts a session
+//! twice: another branch changes the keys applied, and another user drops the snapshots
+//! ([`Line::declare`]). A replay that applies entries at or below `k` with the same
 //! fingerprint therefore reaches the same state at `k`, and starts from the snapshot instead: a
 //! view through snapshots always equals a replay from the start.
 //!
@@ -41,7 +42,7 @@ use crate::branch::BranchId;
 use crate::module_data::ModuleRegistry;
 use crate::replay::{registered, Registered, State};
 use crate::user::{SessionId, UserId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 use std::sync::Arc;
 
@@ -118,12 +119,27 @@ struct Snapshot {
 pub struct Line {
     registered: Registered,
     kept: BTreeMap<Key, Snapshot>,
+    /// The user of each session the snapshots were taken with.
+    users: HashMap<SessionId, UserId>,
     /// The number of entries at or below the position of the last view before the tip, when it
     /// was viewed. Like [`Snapshot::index`] it can fall short later.
     view: Option<usize>,
 }
 
 impl Line {
+    /// Takes the user each of `sessions` declares for the replay about to start. Drops the
+    /// snapshots when one declared another user before, whose user state they hold.
+    pub fn declare(&mut self, sessions: &HashMap<SessionId, UserId>) {
+        let mut moved = false;
+        for (session, user) in sessions {
+            let before = self.users.insert(*session, *user);
+            moved |= before.is_some_and(|before| before != *user);
+        }
+        if moved {
+            self.kept.clear();
+        }
+    }
+
     /// Where a replay of the entries `keys`, applying those with a trail key in `marks`, starts:
     /// the number of entries the newest snapshot it can start from covers, its state and the
     /// trail up to it. Drops the snapshots at or below the last entry that the replay cannot

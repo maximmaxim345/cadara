@@ -468,6 +468,7 @@ impl Replay {
         let sources = Sources::default();
         let rules = LateRules::new(log, reg);
         let ctx = Apply::new(reg, viewer, &rules, &sources);
+        line.declare(&sessions);
         let (start, mut state, mut trail) = line.base(&keys, &marks);
         for (index, entry) in ordered.iter().enumerate().skip(start) {
             if let (Some(mark), LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
@@ -546,6 +547,12 @@ impl Replay {
             }),
             ..Apply::new(reg, viewer, &rules, &sources)
         };
+        let sessions: HashMap<SessionId, UserId> = history
+            .sessions
+            .keys()
+            .filter_map(|s| Some((*s, rules.user_of(*s)?)))
+            .collect();
+        line.declare(&sessions);
         let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
         for (index, key) in history.keys.iter().enumerate().skip(start) {
             if let Some(mark) = plan.marks[index] {
@@ -570,11 +577,6 @@ impl Replay {
             pass(&mut heads, rules.entry(key));
             ahead |= names_ahead(rules.entry(key));
         }
-        let sessions: HashMap<SessionId, UserId> = history
-            .sessions
-            .keys()
-            .filter_map(|s| Some((*s, rules.user_of(*s)?)))
-            .collect();
         let session_branch = history
             .sessions
             .keys()
@@ -880,6 +882,7 @@ impl Replay {
         let ctx = Apply::new(reg, viewer, &rules, &sources);
         // Appended entries sort after the others, so they lie where they sort.
         let entry_at = |order: &[usize], index: usize| &log[*order.get(index).unwrap_or(&index)];
+        line.declare(&self.sessions);
         let mut start = self.len;
         if std::mem::take(&mut self.changed) {
             (start, self.state, self.trail) = line.base(&self.plan.keys, &self.plan.marks);
