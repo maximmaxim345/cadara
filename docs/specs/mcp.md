@@ -92,7 +92,13 @@ assistant called something, and until then only the box lists it.
   and a press on it opens that request, like `Show` on its line in the menu or
   `Answer its request` in the box. Once the person opened one, cards open by
   themselves again. Nothing of this is saved.
-- `Edit` leads to a second question, with `Allow direct edits`.
+- `Edit` always means the original main branch, whichever branch is open. So
+  with `Edit` the question names that branch, with the others the open one, and
+  while another branch is open the line below says that the assistant does not
+  change that one. `Edit` leads to a second question, which names the main
+  branch again, with `Allow direct edits`. The list of projects names the
+  branch each one has open.
+- Where the window is too low for the card, its text scrolls beside the bar.
 - A press answers only what the card showed when it was drawn: this connection,
   this project and this access. The buttons stay grey for half a second after
   the card shows another request, another project or the second question, and
