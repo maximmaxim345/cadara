@@ -127,6 +127,25 @@ fn a_length_past_1_km_in_the_step_box_names_the_limit_and_keeps_the_number() {
     );
 }
 
+/// `To face` and the others put something else in the place of Depth.
+#[test]
+fn the_error_of_a_depth_goes_with_its_field() {
+    let refused = |part: &WorkspaceHarness| {
+        let error = "Depth: Enter a length of at most 1 km.";
+        part.dump().iter().any(|line| line.contains(error))
+    };
+    for extent in ["toface", "through", "tonext"] {
+        let mut part = extrude();
+        part.msg("value:5000000");
+        assert!(refused(&part));
+        part.msg(&format!("extent:{extent}"));
+        assert!(!refused(&part), "{extent}");
+        part.msg("extent:blind");
+        assert!(!refused(&part), "{extent} and back");
+        assert_eq!(depth(&part), "20");
+    }
+}
+
 #[test]
 fn a_refused_value_in_the_step_box_previews_the_number_from_before_typing() {
     let mut part = extrude();

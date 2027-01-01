@@ -432,6 +432,10 @@ impl PartWorkspace {
             hole::ExtentChoice::AwaitsEndFace(pending) => {
                 if pending {
                     self.dialog.end_face_pending = true;
+                    // No longer shown, unlike the numbers above them.
+                    for hidden in [Number::HoleDepth, Number::Depth, Number::TipAngle] {
+                        self.numbers.remove(&hidden);
+                    }
                 }
                 self.activate_field(cx, PickField::EndFace);
                 return;
@@ -1162,6 +1166,8 @@ impl PartWorkspace {
             ExtentChoice::AwaitsEndFace(pending) => {
                 if pending {
                     self.dialog.end_face_pending = true;
+                    // Depth and Taper no longer show.
+                    self.load_numbers();
                 }
                 self.activate_field(cx, PickField::EndFace);
                 return;
