@@ -165,7 +165,7 @@
       }
       // The line still goes once the app draws, so a slow connection only reads it early.
       setTimeout(function () {
-        if (!failed && !loading.hasAttribute("data-storage-blocked")) {
+        if (!failed) {
           loadingText.textContent = "Still loading. Check your connection or reload the page to try again.";
         }
       }, 120000);
