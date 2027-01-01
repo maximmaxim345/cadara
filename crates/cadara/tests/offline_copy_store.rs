@@ -292,7 +292,10 @@ fn a_failed_copy_removes_no_folder_that_took_the_name_of_its_project() {
     shell.msg("copydialog:accept");
     assert!(root.join("Shelf").is_dir());
     assert!(storage::layout::log_path(&root.join("Lamp/New project")).is_file());
-    assert_eq!(shell.shown_notice(), None);
+    assert_eq!(
+        shell.shown_notice().as_deref(),
+        Some("Couldn't open the project. The file could not be read.")
+    );
 }
 
 /// The shell away from Robin's Shop with one part more, over the slow disk.

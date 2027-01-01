@@ -21,8 +21,11 @@ pub struct Collection {
 }
 
 impl App {
-    /// The question about the project at `path` as just listed, `None` when its folder is gone.
-    pub(super) fn project_question(&self, path: &Path) -> Option<Project> {
+    /// The question about the project at `path` as it is now, `None` when its folder is gone.
+    pub(super) fn project_question(&mut self, path: &Path) -> Option<Project> {
+        // The listing keeps a card whose log is of the same second, so this one is read again.
+        self.home_listing.projects.retain(|card| card.path != path);
+        self.rescan();
         Some(Project {
             path: path.to_owned(),
             folder: self.project_folder(path)?,
@@ -31,7 +34,7 @@ impl App {
     }
 
     /// The question about the collection `name`, `None` when its folder is gone or now a project.
-    pub(super) fn collection_question(&self, name: &str) -> Option<Collection> {
+    pub(super) fn collection_question(name: &str) -> Option<Collection> {
         let path = storage::layout::projects_root().join(name);
         let holds_log = |dir: &Path| store().exists(&storage::layout::log_path(dir));
         let folder = store().folder_id(&path).ok()?;

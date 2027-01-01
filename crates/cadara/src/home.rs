@@ -826,7 +826,6 @@ impl App {
             HomeMessage::AskDeleteProject(path) => {
                 self.home.menu = None;
                 self.wait_for_saves();
-                self.rescan();
                 self.home.confirm_delete_project = self.project_question(&path);
                 if self.home.confirm_delete_project.is_none() {
                     self.delete_expired();
@@ -883,7 +882,7 @@ impl App {
             HomeMessage::AskDeleteCollection(name) => {
                 self.home.menu = None;
                 self.wait_for_saves();
-                self.home.confirm_delete_collection = self.collection_question(&name);
+                self.home.confirm_delete_collection = Self::collection_question(&name);
                 if self.home.confirm_delete_collection.is_none() {
                     self.delete_expired();
                 }
@@ -1339,7 +1338,6 @@ impl App {
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
     fn delete_project(&mut self, question: &delete::Project) {
         self.wait_for_saves();
-        self.rescan();
         if self.project_question(&question.path).as_ref() != Some(question) {
             self.delete_expired();
             return;
@@ -1486,7 +1484,7 @@ impl App {
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
     fn delete_collection(&mut self, question: &delete::Collection) {
         self.wait_for_saves();
-        if self.collection_question(&question.name).as_ref() != Some(question) {
+        if Self::collection_question(&question.name).as_ref() != Some(question) {
             self.delete_expired();
             return;
         }

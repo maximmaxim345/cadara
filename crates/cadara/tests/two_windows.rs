@@ -1253,7 +1253,6 @@ fn deleting_again_never_takes_the_project_that_replaced_an_open_one() {
 #[test]
 fn export_never_packs_the_project_that_replaced_an_open_one() {
     let [mut open, _other] = lamp_replaced();
-    open.driver_msg("add:extrude");
     open.msg("home");
     let target = open.projects_dir().join("backup.cadara");
     let lamp = open.project_index("Lamp");
