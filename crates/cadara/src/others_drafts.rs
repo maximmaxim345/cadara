@@ -407,12 +407,19 @@ impl App {
             }
             let id = draft_id(one.origin, one.slot);
             let hash = hash(one.json);
-            let known = read.remove(&id).filter(|(known, _)| *known == hash);
+            let before = read.remove(&id);
+            let was_accepted = (before.iter().filter_map(|(_, read)| read.as_ref()))
+                .any(|read| read.accepted.is_some());
+            let known = before.filter(|(known, _)| *known == hash);
             let known = known.unwrap_or_else(|| (hash, Read::of(one.json)));
             let (_, shown) = received.read.entry(id).insert_entry(known).into_mut();
             let Some(shown) = shown else {
                 continue;
             };
+            if was_accepted && shown.accepted.is_none() {
+                // The next draft came before the change of the last one.
+                received.hidden.remove(&id);
+            }
             let is_in = |key: LogKey| project.log().iter().rev().any(|entry| entry.key() == key);
             if shown.accepted.is_some_and(is_in) {
                 // The next draft can replace this one without an empty slot in between.

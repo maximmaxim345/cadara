@@ -322,6 +322,34 @@ fn hiding_ends_when_the_accepted_step_arrives_even_if_the_slot_stays_filled() {
 }
 
 #[test]
+fn hiding_ends_when_the_next_draft_comes_before_the_accepted_change() {
+    let (mut both, step) = with_a_draft_of_alex("drafts-hidden-early");
+    let part = shown_part(&both.alex);
+    both.shell.msg("hidedraft:0");
+    assert_eq!(dumped(&both.shell, HIDDEN), 1);
+    let last = both.alex.project().log().last().unwrap().key();
+    let on_its_way = LogKey {
+        lamport: last.lamport + 100,
+        ..last
+    };
+    let mut accepted = value(&both.alex, &step, Some(on_its_way));
+    accepted["draft"]["step"]["name"] = json!("Last");
+    both.guest
+        .peer_mut()
+        .set_unsaved(part.uuid(), &accepted)
+        .unwrap();
+    both.until("the accepted draft", |shell, _, _| {
+        dumped(shell, "draft 0 Alex: Adding Last hidden=true") == 1
+    });
+    let next = value(&both.alex, &coil(), None);
+    both.guest
+        .peer_mut()
+        .set_unsaved(part.uuid(), &next)
+        .unwrap();
+    both.until("the next draft", |shell, _, _| dumped(shell, LABEL) == 1);
+}
+
+#[test]
 fn an_accepted_edit_of_a_step_shows_only_until_its_change_is_there() {
     let (mut both, step) = with_a_draft_of_alex("drafts-edited");
     let part = shown_part(&both.alex);
