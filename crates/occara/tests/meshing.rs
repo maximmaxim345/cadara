@@ -222,8 +222,10 @@ fn a_shape_with_too_many_triangles_or_points_tells_so_and_gets_none() {
 
     let axis = Point::origin().plane_axis_with(&Direction::z());
     let disc = Shape::cylinder(&axis, 4e6, 10.0).unwrap();
-    assert_eq!(disc.triangulate_exact(0.01, 1e9), Ok(None));
-    assert!(!disc.triangulated(1.0));
+    for most in [0.0, 1e9, f64::MAX, f64::INFINITY] {
+        assert_eq!(disc.triangulate_exact(0.01, most), Ok(None));
+        assert!(!disc.triangulated(1.0), "made at most {most}");
+    }
 
     // The holes of a grille have more points together than the disc.
     let mut holes = Compound::builder();

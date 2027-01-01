@@ -354,7 +354,7 @@ impl Shape {
     /// about how many triangles it takes, and makes none when they are more than `most`. Large round
     /// faces get fewer, further apart where the surface curves less, once all together take a
     /// million, and so does a very large cone. `None` stands for more than any number, when the
-    /// outline of a flat face alone takes gigabytes.
+    /// outline of a flat face alone takes gigabytes, and none are made then whatever `most` is.
     ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.

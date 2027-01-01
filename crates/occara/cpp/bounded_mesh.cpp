@@ -511,6 +511,7 @@ protected:
     planned.guessed = guessed > planned.all / 2.0;
     if (largest(squares) > limits.squared) {
       planned.all = planned.at_once = RealLast();
+      return false;
     }
     if (planned.all > limits.most) {
       return false;

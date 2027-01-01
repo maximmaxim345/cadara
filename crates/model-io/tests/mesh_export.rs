@@ -4,8 +4,10 @@ mod common;
 
 use model_io::mesh_export::{
     obj, obj_with_suffix_limit, stl, three_mf, volume_error, Base, Body, Object, Refinement,
-    ShadedTriangles, Triangles,
+    ShadedTriangles, Triangles, TrianglesError,
 };
+use occara::geom::{Direction, Point};
+use occara::shape::Shape;
 use std::collections::HashMap;
 
 #[test]
@@ -446,5 +448,18 @@ fn three_mf_bodies_name_the_material_they_share() {
             r#" pid="6" pindex="0""#,
             "",
         ]
+    );
+}
+
+#[test]
+fn a_flat_face_too_large_to_mesh_fails_instead_of_taking_all_memory() {
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let disc = Shape::cylinder(&axis, 4e6, 10.0).unwrap();
+    assert_eq!(Triangles::planned(&disc, Refinement::Medium), Ok(None));
+    let refused = Some(TrianglesError::TooLarge);
+    assert_eq!(Triangles::of(&disc, Refinement::Medium).err(), refused);
+    assert_eq!(
+        ShadedTriangles::of(&disc, Refinement::Medium).err(),
+        refused
     );
 }

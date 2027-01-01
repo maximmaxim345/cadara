@@ -651,7 +651,7 @@ void Shape::triangulate_bounded(double deflection) const {
 
 PlannedMesh Shape::triangulate_exact(double deflection, double most) const {
   const PlannedMesh planned = mesh_exact(shape, mapped_parameters(deflection), most);
-  if (planned.all <= most) {
+  if (planned.all < RealLast() && planned.all <= most) {
     mark_left_out(shape, deflection);
   }
   return planned;

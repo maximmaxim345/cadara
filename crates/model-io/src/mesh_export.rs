@@ -32,13 +32,16 @@ pub enum TrianglesError {
     Copy(OperationError),
     #[error(transparent)]
     Mesh(#[from] MeshError),
+    #[error("A flat face has too many points around it to be made of triangles.")]
+    TooLarge,
 }
 
 /// A copy of `shape` with the triangles of a file. It has none yet, so finer ones from the viewport
 /// cannot win.
 fn meshed(shape: &Shape, refinement: Refinement) -> Result<Shape, TrianglesError> {
     let copy = shape.deep_copy().map_err(TrianglesError::Copy)?;
-    copy.triangulate_exact(refinement.deflection(), f64::INFINITY)?;
+    copy.triangulate_exact(refinement.deflection(), f64::INFINITY)?
+        .ok_or(TrianglesError::TooLarge)?;
     Ok(copy)
 }
 
@@ -53,7 +56,8 @@ impl Triangles {
     /// Meshes `shape`, sharing the vertices that faces have in common.
     ///
     /// # Errors
-    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape or
+    /// [`Self::planned`] gives no number.
     pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
         Ok(Self::of_with_volume(shape, refinement)?.0)
     }
@@ -216,7 +220,8 @@ impl ShadedTriangles {
     /// Meshes `shape` into the triangles of [`Triangles::of`].
     ///
     /// # Errors
-    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape or
+    /// [`Triangles::planned`] gives no number.
     pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
         Ok(Self::of_with_volume(shape, refinement)?.0)
     }
