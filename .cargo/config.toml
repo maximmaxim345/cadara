@@ -2,3 +2,10 @@
 # Redistributable to start it. opencascade-sys builds OpenCASCADE with the same runtime.
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The compiler of GitHub's Ubuntu 26.04 builds for processors with AVX2 and FMA unless told otherwise.
+# This keeps the C and C++ code of every crate, such as the bridge in occara and ring, running on
+# older ones. opencascade-sys sets it for OpenCASCADE itself.
+[env]
+CFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64"
+CXXFLAGS_x86_64_unknown_linux_gnu = "-march=x86-64"

@@ -22,6 +22,10 @@ const PREBUILT_ENV: &str = "CADARA_OCCT_PREBUILT";
 const PREBUILT_FILE: &str = ".cargo/occt-prebuilt";
 const PREBUILT_MANIFEST: &str = "cadara-occt.txt";
 const STATIC_MSVC_RUNTIME: &str = "MultiThreaded";
+/// The compiler of GitHub's Ubuntu 26.04 builds for processors with AVX2 and FMA unless told otherwise,
+/// and a program built so ends with an illegal instruction on others. `.cargo/config.toml` says the same
+/// for all other C and C++ code.
+const PLAIN_X86_64: &str = "-march=x86-64";
 
 #[cfg(feature = "debug")]
 const DEBUG_BUILD: bool = true;
@@ -78,6 +82,10 @@ impl OpenCascadeSource {
         let msvc_runtime = msvc_runtime();
         if let Some(runtime) = msvc_runtime {
             build_config.push_str(&format!("MSVC_RUNTIME={runtime}\n"));
+        }
+        let plain_x86_64 = env::var("TARGET").unwrap() == "x86_64-unknown-linux-gnu";
+        if plain_x86_64 {
+            build_config.push_str(&format!("COMPILER_FLAGS={PLAIN_X86_64}\n"));
         }
 
         if let Some(prebuilt) = self.prebuilt(&occt_version_lock_path, &build_config) {
@@ -194,6 +202,10 @@ impl OpenCascadeSource {
                     .define("CMAKE_POLICY_DEFAULT_CMP0091", "NEW")
                     .define("CMAKE_MSVC_RUNTIME_LIBRARY", runtime)
                     .static_crt(runtime == STATIC_MSVC_RUNTIME);
+            }
+
+            if plain_x86_64 {
+                config.cflag(PLAIN_X86_64).cxxflag(PLAIN_X86_64);
             }
 
             config.build();
