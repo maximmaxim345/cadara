@@ -197,8 +197,8 @@ void ArcCornerFillet::PerformTwoCorner(const int index) {
     if (right(taken(line, now_a, other, now_b, corner))) {
       continue;
     }
-    const std::array<occ::handle<Geom2d_Curve>, 2> lines{line, as_ellipse(line)};
-    const std::array<occ::handle<Geom2d_Curve>, 2> others{other, as_ellipse(other)};
+    const std::array<occ::handle<Geom2d_Curve>, 2> lines{occ::handle<Geom2d_Curve>(line), as_ellipse(line)};
+    const std::array<occ::handle<Geom2d_Curve>, 2> others{occ::handle<Geom2d_Curve>(other), as_ellipse(other)};
     const auto settle = [&](double end) {
       for (const auto [m, n] : {std::array{0, 0}, std::array{1, 0}, std::array{0, 1}, std::array{1, 1}}) {
         if (!right(taken(lines[m], End{end, now_a.starts}, others[n], End{on_b, now_b.starts}, corner))) {
