@@ -4,6 +4,7 @@
 
 use cadara_lib::harness::ShellHarness;
 use std::path::Path;
+use workspace_kit::document_order::{document_order, Group, Placed};
 
 /// The page of the example project, with none of its thumbnails rendered.
 fn example_page() -> ShellHarness {
@@ -11,6 +12,20 @@ fn example_page() -> ShellHarness {
     shell.resize(1440.0, 900.0);
     shell.msg("openproject:0");
     shell
+}
+
+/// The documents of the example project as its page lists them, main assembly, other assemblies
+/// and parts, with how many of them are assemblies.
+fn rows(shell: &ShellHarness) -> (Vec<String>, usize) {
+    let view = shell.page_view();
+    let placed = Placed::of(&view);
+    let mut rows: Vec<_> = view
+        .documents()
+        .map(|d| (placed.group(d.kind(), d.primary()), d.name().into_owned()))
+        .collect();
+    rows.sort_by(|a, b| document_order((a.0, &a.1), (b.0, &b.1)));
+    let assemblies = rows.iter().filter(|row| row.0 < Group::Part).count();
+    (rows.into_iter().map(|row| row.1).collect(), assemblies)
 }
 
 /// The documents of the next `count` thumbnails.
@@ -24,16 +39,19 @@ fn next(shell: &mut ShellHarness, count: usize) -> Vec<String> {
 fn a_project_page_gets_its_thumbnails_from_top_to_bottom() {
     let mut shell = example_page();
     shell.draw_scrolled(0.0);
-    assert_eq!(next(&mut shell, 3), ["Axle", "Balance", "Boom"]);
+    let (rows, _) = rows(&shell);
+    assert_eq!(next(&mut shell, 3), rows[..3]);
 }
 
 #[test]
 fn the_rows_scrolled_into_view_get_their_thumbnails_first() {
     let mut shell = example_page();
     shell.draw_scrolled(-1000.0);
+    let (rows, _) = rows(&shell);
     let first = next(&mut shell, 3);
+    let end = &rows[rows.len() / 2..];
     assert!(
-        first.iter().all(|name| name.as_str() > "Kingpin"),
+        first.iter().all(|name| end.contains(name)),
         "{first:?} are in view at the end of the page"
     );
 }
@@ -43,12 +61,22 @@ fn an_assembly_in_view_follows_the_parts_in_view_in_the_browser() {
     let mut shell = example_page();
     shell.build_parts_first();
     shell.draw_scrolled(0.0);
-    let first = next(&mut shell, 33);
+    let (rows, assemblies) = rows(&shell);
+    let first = next(&mut shell, rows.len());
+    assert_eq!(first.len(), rows.len());
+    assert_eq!(first[..3], rows[assemblies..][..3], "the parts in view");
+    let view = shell.page_view();
+    let name = |data| {
+        let document = view.open_document(view.owner_of(data)?)?;
+        Some(document.name().into_owned())
+    };
     let place = |name: &str| first.iter().position(|n| n == name).expect("it renders");
-    assert_eq!(first.len(), 33);
-    assert_eq!(first[..3], ["Axle", "Balance", "Boom"]);
-    assert!(place("Reflector") < place("Lantern"), "{first:?}");
-    assert!(place("Lantern") < place("Desk lamp"), "{first:?}");
+    for document in view.documents() {
+        for part in view.references(document.primary()) {
+            let part = name(part).expect("the project holds what it places");
+            assert!(place(&part) < place(&document.name()), "{first:?}");
+        }
+    }
 }
 
 #[test]
@@ -65,16 +93,18 @@ fn opening_a_project_while_its_card_is_made_shows_the_rows_first_in_the_browser(
     }
     shell.msg("openproject:0");
     shell.draw_scrolled(0.0);
-    assert_eq!(next(&mut shell, 3), ["Axle", "Balance", "Boom"]);
+    let (rows, assemblies) = rows(&shell);
+    assert_eq!(next(&mut shell, 3), rows[assemblies..][..3]);
 }
 
 #[test]
-fn the_documents_of_the_open_folder_render_before_the_others() {
+fn the_documents_of_the_open_folder_render_before_the_main_one_and_the_others() {
     let mut shell = example_page();
     shell.msg("newfolder:Small");
     shell.msg("newdoc:Small");
     shell.show_folder("Small");
-    assert_eq!(next(&mut shell, 2), ["Untitled 1", "Axle"]);
+    let (rows, _) = rows(&shell);
+    assert_eq!(next(&mut shell, 2), ["Untitled 1", &rows[0]]);
 }
 
 #[test]

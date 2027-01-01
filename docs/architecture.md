@@ -3331,6 +3331,11 @@ place of the page's start function. It is a crate of its own since
   listing holds the content of every document (`ProjectCard::contents`), also
   in `card.cache`, so `App::renew_thumbnails` finds the outdated thumbnail of a
   closed project without opening it, and only the render job replays the log.
+  The listing also holds the group of each document (`document_order.rs` in
+  `workspace-kit`), which tells the main assembly, and
+  `ProjectCard::main_document` picks the one a card shows. `App::on_card`
+  goes on to the next by standing only once those before are known to have no
+  thumbnail, and until then the card keeps the one it showed last.
   Raise `LOOK` in `thumbnails.rs` when thumbnails look different or another
   kind starts to have one. A job stays in the app until a render worker is
   free, and only then `App::next_job` picks one, so the rows that came into

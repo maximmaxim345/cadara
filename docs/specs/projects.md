@@ -67,7 +67,7 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
  Recent projects                                         
  ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
  │▣ 6 Cylinder ... │ │▣ Smartphone ... │ │▣ Drone Frame .. │   ▣ = thumbnail of the
- │ description     │ │ description     │ │ description     │       last edited doc
+ │ description     │ │ description     │ │ description     │       main document
  │      in Personal│ │      in Personal│ │   in Experiments│
  └─────────────────┘ └─────────────────┘ └─────────────────┘
  Collections                                   [ + New collection ]
@@ -78,8 +78,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
   `+ New project` card with the line "Holds parts and assemblies.", which
   starts the New project flow below for Personal. While there are no projects
   that card stands alone. Card: small
-  thumbnail (the most recently edited document that has one, or the outline
-  cube while none has, 72x48 px, top right), name,
+  thumbnail (that of the main document, see "The main document", 72x48 px, top
+  right), name,
   description (2 lines, ellipsis, no line without one), how many documents
   it holds, its tags bottom left (three, then how many more, such as `+2`, those
   the page is filtered by first),
@@ -175,6 +175,25 @@ their own, like the sample data Fusion 360 ships.
 Left out: more examples, a way to add the example again from inside the app,
 and marking it as an example in the UI.
 
+## The main document
+
+What a project is about, shown on its card and listed first on its page.
+
+- The main document is the assembly no other document of the project places,
+  on the branch that is open. A drawing of it does not count as placing it.
+- Of several it is the one that holds the most parts and assemblies, directly
+  or through others, each counted once however often it is placed. Then the
+  first by name, so an edit never picks another one.
+- Without such an assembly it is the part edited last, and a drawing only in
+  a project that holds nothing else.
+- Its thumbnail renders first of its project, after the rows and cards on
+  screen. The card shows it and no other: until it is ready the card keeps
+  its last thumbnail, or the outline when it had none. After a restart it
+  keeps that of the document edited last that has one.
+- Once a main document is known to have no thumbnail, because it can't be
+  built or is empty, the card shows the document edited last that has one.
+  It waits for a newer one in the same way.
+
 ## Collection page
 
 Layout as `collection.png`: left column of panels, right content area.
@@ -229,10 +248,11 @@ document explorer.
 
 - A tree list (Finder list view, VS Code explorer): folders first, then
   documents. Folders sort by name. The documents of a folder sort into
-  assemblies no other document places, other assemblies, parts, then drawings,
-  each by name. Only a change of what is placed where, a new name or a move
-  moves a row, never an edit or a finished thumbnail. Row 44 px for documents
-  (thumbnail 64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
+  the main one when it is an assembly, the others no other document places,
+  other assemblies, parts, then drawings, each by name. Only a change of what
+  is placed where, a new name or a move moves a row, never an edit or a
+  finished thumbnail. Row 44 px for documents (thumbnail 64x40 px,
+  `project.png`), 36 px for folders. Hairline separators, no boxes.
 - Folder row: disclosure chevron, folder glyph, name, item count. Click the
   chevron or double-click the row toggles it inline. A collapsed folder
   shows the pencil mark of a kept draft (`saved-format.md` section 7) when
@@ -534,7 +554,7 @@ Tab and F6 go from part to part in `ux-core.md` 6.5.
   The page of a project renders the missing and outdated ones of all its
   documents: first the rows in view from top to bottom, after scrolling those
   that came into view, then the other documents of the open folder, then those
-  of the rest of the project.
+  of the rest of the project, its main document first.
 - What the user waits for goes first: no thumbnail starts while the document on
   screen builds or has a draft open. In the browser, where one runs at a time,
   the parts of an assembly are built one by one before its thumbnail, so

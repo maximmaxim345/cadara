@@ -3018,6 +3018,18 @@ impl ShellHarness {
         (self.app.thumbnails.handle(&path, document.primary())).is_some()
     }
 
+    /// The project the Projects page shows.
+    ///
+    /// # Panics
+    /// Panics when the page shows no open project.
+    #[must_use]
+    pub fn page_view(&self) -> Arc<project::ProjectView> {
+        let path = self.app.home_view.project_path();
+        let path = path.expect("a project is shown");
+        let view = self.app.project_view_of(path);
+        Arc::clone(view.expect("the shown project is open"))
+    }
+
     /// How many tabs the tab bar holds.
     #[must_use]
     pub const fn tab_count(&self) -> usize {

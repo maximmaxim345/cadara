@@ -1,7 +1,7 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
-use crate::document_order::{self, Group};
+use crate::document_order::{Group, Placed};
 use crate::ui::lessons::LessonsState;
 use crate::words;
 use project_info::ProjectInfo;
@@ -34,8 +34,6 @@ pub struct DocumentEntry {
     pub kind: Option<project::ModuleId>,
     /// What lists show it among.
     pub group: Group,
-    /// How many parts and assemblies a main assembly holds, 0 for every other document.
-    pub holds: usize,
     pub name: String,
     /// Folder holding the document.
     pub folder: project::FolderPath,
@@ -109,11 +107,45 @@ pub struct ProjectCard {
 }
 
 impl ProjectCard {
-    /// The most recently edited document.
+    /// The assembly the project is about, which its page lists first.
     #[must_use]
-    pub fn last_edited(&self) -> Option<&DocumentEntry> {
-        self.documents.iter().max_by_key(|d| d.edited)
+    pub fn main_assembly(&self) -> Option<&DocumentEntry> {
+        let mut documents = self.documents.iter();
+        documents.find(|d| d.group == Group::MainAssembly)
     }
+
+    /// The document that stands for the project: its main assembly, without one the part edited
+    /// last, and a drawing only when it holds nothing else.
+    #[must_use]
+    pub fn main_document(&self) -> Option<&DocumentEntry> {
+        let last_edited = || self.documents.iter().min_by(|a, b| stands_first(a, b));
+        self.main_assembly().or_else(last_edited)
+    }
+
+    /// Every document, the main one first and then those that stand for the project when the ones
+    /// before have no thumbnail.
+    #[must_use]
+    pub fn by_standing(&self) -> Vec<&DocumentEntry> {
+        let main = self.main_document().map(|d| d.id);
+        let mut documents: Vec<_> = self.documents.iter().collect();
+        documents.sort_by(|a, b| {
+            let later = |d: &DocumentEntry| Some(d.id) != main;
+            later(a).cmp(&later(b)).then_with(|| stands_first(a, b))
+        });
+        documents
+    }
+}
+
+fn last_edited_first(a: &DocumentEntry, b: &DocumentEntry) -> std::cmp::Ordering {
+    (b.edited.cmp(&a.edited))
+        .then_with(|| name_order(&a.name, &b.name))
+        .then(a.id.cmp(&b.id))
+}
+
+/// Models from the one edited last on, then drawings.
+fn stands_first(a: &DocumentEntry, b: &DocumentEntry) -> std::cmp::Ordering {
+    let drawing = |d: &DocumentEntry| d.group == Group::Other;
+    (drawing(a).cmp(&drawing(b))).then_with(|| last_edited_first(a, b))
 }
 
 /// A collection card: a folder of the projects root.
@@ -992,20 +1024,14 @@ pub fn summarize(
     reg: &project::ModuleRegistry,
 ) -> (Vec<DocumentEntry>, Vec<project::Path>) {
     let edited = project.document_edit_times(view, reg);
-    let placed = document_order::Placed::of(view);
+    let placed = Placed::of(view);
     let mut documents: Vec<DocumentEntry> = view
         .documents()
-        .map(|d| (placed.group(d.kind(), d.primary()), d))
-        .map(|(group, d)| DocumentEntry {
+        .map(|d| DocumentEntry {
             id: d.id,
             primary: d.primary(),
             kind: d.kind(),
-            group,
-            holds: if group == Group::MainAssembly {
-                document_order::holds(view, d.primary())
-            } else {
-                0
-            },
+            group: placed.group(d.kind(), d.primary()),
             name: d.name().into_owned(),
             folder: d
                 .path()

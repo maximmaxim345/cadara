@@ -11,6 +11,8 @@ mod long_names;
 mod lost_parameter;
 #[path = "../lost_picks.rs"]
 mod lost_picks;
+#[path = "../main_assembly.rs"]
+mod main_assembly;
 #[path = "../make_printable.rs"]
 mod make_printable;
 #[path = "../material_dialog.rs"]
