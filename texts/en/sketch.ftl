@@ -449,3 +449,6 @@ sketch-delete-single-sides = Take control in its dialog first to delete single s
 # Notice after one side of a polygon was deleted, which took the whole polygon. Take control is a button in its dialog.
 # $polygon: the polygon, for example Polygon 1.
 sketch-deleted-whole = Deleted { $polygon } whole. Take control in its dialog first to delete single sides.
+
+# Notice when Extend in a sketch would break a constraint or the end would move back.
+sketch-extend-blocked = The constraints keep this end from reaching the next curve.

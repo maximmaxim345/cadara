@@ -1593,6 +1593,41 @@ impl Sketch {
         }
     }
 
+    /// Before Trim deletes a fillet's first arc, save the radius and the links to the
+    /// other arcs. Deletion drops every constraint on the arc before `hand_over` runs.
+    pub(super) fn before_trimming_arc(&self, arc: Uuid) -> Vec<SketchChange> {
+        let Some((_, fillet)) = self.fillets.iter().find(|(_, f)| {
+            f.shape == CornerShape::Fillet && f.corners.first().is_some_and(|c| c.curve == arc)
+        }) else {
+            return vec![];
+        };
+        let [_, next, ..] = fillet.corners.as_slice() else {
+            return vec![];
+        };
+        let owned = fillet
+            .corners
+            .iter()
+            .flat_map(|c| &c.constraints)
+            .collect::<HashSet<_>>();
+        let map = HashMap::from([(arc, next.curve)]);
+        self.constraints
+            .iter()
+            .filter_map(|(id, c)| {
+                if !owned.contains(id) {
+                    return None;
+                }
+                let constraint = remapped(c, &map)?;
+                if matches!(constraint, SketchConstraint::EqualRadius { a, b } if a == b) {
+                    return None;
+                }
+                Some(SketchChange::SetConstraint {
+                    id: *id,
+                    constraint,
+                })
+            })
+            .collect()
+    }
+
     /// Moves the size dimensions of fillet `id`'s dropped first corner `gone` onto its new first corner, keeping their ids.
     ///
     /// The new first corner's link to `gone` stays as a plain constraint, so a released arc keeps its radius.

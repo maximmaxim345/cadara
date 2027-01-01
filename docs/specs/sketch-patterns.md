@@ -92,7 +92,8 @@ Reconciling, pattern by pattern:
 1. Sources that no longer exist are dropped from `sources`. A pattern without
    sources, or whose axis, direction or center is gone, is removed. A notice
    names it when the user deleted something else (`sketch.md`, What an edit
-   takes along).
+   takes along). If reducing Count removes a line snapped to a copy, a
+   pattern that used that line goes in the same undo step. Accept names it.
 2. Copies the pattern no longer generates are removed, with the constraints,
    dimension labels and expressions that reference them (the same cascade as
    `DeleteEntity`).
@@ -171,9 +172,11 @@ the parameter values of a single instance.
 Pattern values take expressions: `Input` gains
 `SketchPattern { pattern: Uuid, value: PatternValue }` with `PatternValue`
 `Count`, `Spacing`, `SecondCount`, `SecondSpacing` and `Angle`, using the
-ranges and hints of the `Number` with the same name. Resolving one sets the
-value and reconciles, so a parameter changing a count adds or removes copies
-in the walk. `Step::solves_in_walk` includes live pattern inputs, and the
+ranges and hints of the `Number` with the same name. A parameter changing
+a count adds or removes copies in the walk. When both counts change,
+the limit of 500 applies to their new product, even when one new count
+would exceed it with the other direction's old count.
+`Step::solves_in_walk` includes live pattern inputs, and the
 values the walk resolved follow into the stored sketch on the next edit, like
 dimension values do.
 

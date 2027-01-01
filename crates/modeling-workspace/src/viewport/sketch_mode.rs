@@ -3,6 +3,7 @@
 use modeling_module::free_curve::{sampled, Chain};
 use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchEntity};
+use modeling_module::operation::sketch_edit::{self, Extension};
 use modeling_module::operation::sketch_rectangle::{Anchor, Rectangle};
 use modeling_module::operation::sketch_solve::move_to;
 use modeling_module::operation::sketch_text::SketchText;
@@ -957,6 +958,8 @@ impl ToolState {
 /// Transactions produced by one tool interaction.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolOutput {
+    /// Why a click on an editable curve made no change.
+    pub refusal: Option<&'static str>,
     pub changes: Vec<SketchChange>,
     /// The formulas typed for the dimensions among `changes`, by their ids.
     pub formulas: Vec<(Uuid, Expression)>,
@@ -1434,7 +1437,7 @@ fn draw(
                 inferred,
                 committed: true,
                 finished: closes,
-                formulas: Vec::new(),
+                ..ToolOutput::default()
             };
         }
         SketchTool::Rectangle => {
@@ -1475,7 +1478,7 @@ fn point(
         changes: placed.changes,
         inferred: placed.inferred,
         finished: false,
-        formulas: Vec::new(),
+        ..ToolOutput::default()
     };
 }
 
@@ -1639,7 +1642,7 @@ fn complete_position_only(
         inferred,
         committed: true,
         finished: false,
-        formulas: Vec::new(),
+        ..ToolOutput::default()
     };
 }
 
@@ -1858,12 +1861,8 @@ pub fn edit_preview(
                 })
         }
         SketchTool::Extend => extension(snap, sketch)
-            .and_then(|(endpoint, changes)| {
-                let to = match changes.first()? {
-                    SketchChange::MovePoint { pos, .. } => pos,
-                    SketchChange::AddPoint { point, .. } => &point.pos,
-                    _ => return None,
-                };
+            .and_then(|(endpoint, extension)| {
+                let to = &extension.target;
                 let from = point_pos(sketch, endpoint, &[])?;
                 let added = match sketch.entity(entity)? {
                     arc @ SketchEntity::EllipticalArc { end, .. } => {
@@ -1916,14 +1915,19 @@ fn trim_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
 
 /// Extends the end of the curve under the click nearest to it, up to the first curve it would hit.
 fn extend_click(snap: &Snap, sketch: &Sketch, out: &mut ToolOutput) {
-    if let Some((_, changes)) = extension(snap, sketch) {
-        out.changes.extend(changes);
-        out.committed = true;
+    if let Some((_, extension)) = extension(snap, sketch) {
+        match extension.changes(sketch) {
+            Ok(changes) => {
+                out.changes = changes;
+                out.committed = true;
+            }
+            Err(error) => out.refusal = Some(error.reason()),
+        }
     }
 }
 
 /// The end of the curve at `snap` an Extend click takes further, and the changes doing so.
-fn extension(snap: &Snap, sketch: &Sketch) -> Option<(Uuid, Vec<SketchChange>)> {
+fn extension(snap: &Snap, sketch: &Sketch) -> Option<(Uuid, Extension)> {
     let Snap::OnEntity(entity, at) = *snap else {
         return None;
     };
@@ -1933,13 +1937,8 @@ fn extension(snap: &Snap, sketch: &Sketch) -> Option<(Uuid, Vec<SketchChange>)> 
         .filter_map(|p| Some((p, dist2d(point_pos(sketch, p, &[])?, at))))
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(p, _)| p)?;
-    let changes = modeling_module::operation::sketch_edit::extend_changes(
-        sketch,
-        entity,
-        endpoint,
-        Uuid::new_v4,
-    )?;
-    Some((endpoint, changes))
+    let extension = sketch_edit::extension(sketch, entity, endpoint, Uuid::new_v4)?;
+    Some((endpoint, extension))
 }
 
 /// The glyph kind of an inferred constraint.

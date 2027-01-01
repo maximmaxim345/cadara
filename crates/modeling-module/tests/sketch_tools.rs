@@ -1,13 +1,15 @@
 // Expected values come from the platform's math library, independent of `sketch_solver::math`.
 #![allow(clippy::disallowed_methods)]
 
+mod common;
+
 use modeling_module::inputs::NoProject;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::sketch::{
     compute_regions, DimensionPlacement, Plane, Point2D, ResolvedFrame, Sketch, SketchChange,
     SketchConstraint, SketchEntity, SketchPlane, SketchPoint,
 };
-use modeling_module::operation::sketch_edit::{dropped, extend_changes};
+use modeling_module::operation::sketch_edit::{dropped, extend_changes, extension, ExtendError};
 use modeling_module::operation::sketch_solve::solve_sketch;
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
@@ -1246,4 +1248,223 @@ fn a_wholly_trimmed_line_hands_both_ends_on_with_their_marks() {
     assert!(sketch.is_driven(id(22)));
     assert_eq!(constraint(23), Some(on_line(4)));
     assert_eq!(sketch.snapped(id(23)), Some(id(4)));
+}
+
+#[test]
+fn trimming_a_construction_line_leaves_one_rectangle_region() {
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (20.0, 0.0)),
+            (3, (20.0, 10.0)),
+            (4, (0.0, 10.0)),
+            (5, (-20.0, 5.0)),
+            (6, (30.0, 5.0)),
+            (7, (-10.0, 0.0)),
+            (8, (-10.0, 10.0)),
+        ],
+        &[
+            (11, (1, 2)),
+            (12, (2, 3)),
+            (13, (3, 4)),
+            (14, (4, 1)),
+            (15, (5, 6)),
+            (16, (7, 8)),
+        ],
+    );
+    sketch.construction = vec![Uuid::from_u128(15), Uuid::from_u128(16)];
+    let changes = trimmed(&sketch, 15, (-5.0, 5.0));
+    let edited = common::dialog::sketch_edit(&sketch, changes, vec![]);
+    let ModelingOperation::Sketch(after) = edited.operation else {
+        panic!("the step stays a sketch");
+    };
+    let frame = ResolvedFrame::world(Plane::XY);
+    let regions = compute_regions(Uuid::nil(), &after, &frame, &NoProject).unwrap();
+    assert_eq!(regions.len(), 1);
+    assert_eq!(after.entities.len(), 7);
+    assert_eq!(after.construction.len(), 3);
+}
+
+#[test]
+fn both_pieces_of_a_trimmed_construction_spline_stay_dashed() {
+    use modeling_module::operation::sketch_spline::SplinePoint;
+
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (30.0, 0.0)),
+            (3, (10.0, -5.0)),
+            (4, (10.0, 5.0)),
+            (5, (20.0, -5.0)),
+            (6, (20.0, 5.0)),
+        ],
+        &[(12, (3, 4)), (13, (5, 6))],
+    );
+    sketch.entities.push((
+        id(11),
+        SketchEntity::Spline {
+            through: vec![SplinePoint::new(id(1)), SplinePoint::new(id(2))],
+            closed: false,
+        },
+    ));
+    sketch.construction.push(id(11));
+    let changes = trimmed(&sketch, 11, (15.0, 0.0));
+    let after = applied(sketch, changes);
+    assert_eq!(after.construction.len(), 2);
+    for piece in &after.construction {
+        assert!(after.spline_points(*piece).is_some());
+    }
+}
+
+fn dimensioned_line(fixed: bool) -> Sketch {
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (3, (20.0, -5.0)),
+            (4, (20.0, 5.0)),
+        ],
+        &[(11, (1, 2)), (12, (3, 4))],
+    );
+    sketch.constraints = vec![
+        (id(21), distance(1, 2, 10.0)),
+        (id(22), SketchConstraint::Horizontal { line: id(11) }),
+        (
+            id(23),
+            SketchConstraint::Fix {
+                geometry: id(if fixed { 11 } else { 1 }),
+            },
+        ),
+    ];
+    sketch
+}
+
+#[test]
+fn extend_preserves_a_driving_length_and_leaves_the_tip_alone() {
+    let id = Uuid::from_u128;
+    for fixed in [true, false] {
+        let sketch = dimensioned_line(fixed);
+        assert_eq!(solve_sketch(&sketch, None).status, SolveStatus::Converged);
+        let preview = extension(&sketch, id(11), id(2), Uuid::new_v4).unwrap();
+        assert!(preview.target.distance(Point2D::new(20.0, 0.0)) < 1e-7);
+        assert_eq!(preview.changes(&sketch), Err(ExtendError::Blocked));
+        assert!(extend_changes(&sketch, id(11), id(2), Uuid::new_v4).is_none());
+    }
+}
+
+#[test]
+fn extend_still_works_beside_a_contradiction() {
+    let id = Uuid::from_u128;
+    let mut sketch = dimensioned_line(true);
+    sketch.constraints = vec![
+        (id(21), distance(3, 4, 10.0)),
+        (id(22), distance(3, 4, 12.0)),
+    ];
+    assert_ne!(solve_sketch(&sketch, None).status, SolveStatus::Converged);
+    let changes = extend_changes(&sketch, id(11), id(2), Uuid::new_v4).unwrap();
+    let after = applied(sketch, changes);
+    assert!(position(&after, id(2)).distance(Point2D::new(20.0, 0.0)) < 1e-7);
+}
+
+#[test]
+fn an_arc_and_a_spline_reach_the_next_curve_through_the_solve() {
+    use modeling_module::operation::sketch_spline::SplinePoint;
+
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (3, (0.0, 10.0)),
+            (4, (-20.0, 5.0)),
+            (5, (0.0, 5.0)),
+            (6, (30.0, 0.0)),
+            (7, (35.0, 4.0)),
+            (8, (40.0, 0.0)),
+            (9, (60.0, -40.0)),
+            (10, (60.0, 40.0)),
+        ],
+        &[(22, (4, 5)), (23, (9, 10))],
+    );
+    sketch.entities.push((
+        id(21),
+        SketchEntity::Arc {
+            center: id(1),
+            start: id(2),
+            end: id(3),
+        },
+    ));
+    sketch.entities.push((
+        id(24),
+        SketchEntity::Spline {
+            through: [6, 7, 8].map(|n| SplinePoint::new(id(n))).to_vec(),
+            closed: false,
+        },
+    ));
+    for (curve, end) in [(21, 3), (24, 8)] {
+        let hit = extension(&sketch, id(curve), id(end), Uuid::new_v4).unwrap();
+        let target = hit.target;
+        let changes = hit.changes(&sketch).expect("nothing holds the end");
+        let step = common::dialog::sketch_edit(&sketch, changes, vec![]);
+        let ModelingOperation::Sketch(after) = step.operation else {
+            panic!("the step stays a sketch");
+        };
+        let reached = after
+            .points
+            .iter()
+            .any(|(_, p)| p.pos.distance(target) < 1e-7);
+        assert!(reached, "{curve} ends at {target:?}");
+    }
+}
+
+#[test]
+fn extend_takes_a_trimmed_end_back_past_the_curve_that_cut_it() {
+    use modeling_module::operation::sketch_edit::trim_changes;
+    let id = Uuid::from_u128;
+    let sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (30.0, 0.0)),
+            (3, (10.0, -5.0)),
+            (4, (10.0, 5.0)),
+            (5, (20.0, -5.0)),
+            (6, (20.0, 5.0)),
+        ],
+        &[(11, (1, 2)), (12, (3, 4)), (13, (5, 6))],
+    );
+    let edited = |sketch: &Sketch, changes| {
+        let step = common::dialog::sketch_edit(sketch, changes, vec![]);
+        let ModelingOperation::Sketch(after) = step.operation else {
+            panic!("the step stays a sketch");
+        };
+        after
+    };
+    let cut = trim_changes(&sketch, id(11), Point2D::new(15.0, 0.0), Uuid::new_v4).unwrap();
+    let trimmed = edited(&sketch, cut);
+    let Some(SketchEntity::Line { end, .. }) = trimmed.entity(id(11)) else {
+        panic!("the first piece is a line");
+    };
+    assert!(position(&trimmed, end).distance(Point2D::new(10.0, 0.0)) < 1e-7);
+    let changes = extend_changes(&trimmed, id(11), end, Uuid::new_v4).expect("it goes on");
+    let after = edited(&trimmed, changes);
+    for (point, x, y) in [(end, 20.0, 0.0), (id(3), 10.0, -5.0), (id(4), 10.0, 5.0)] {
+        assert!(position(&after, point).distance(Point2D::new(x, y)) < 1e-7);
+    }
+}
+
+#[test]
+fn extend_of_a_fixed_line_with_a_driven_length_reaches_the_hit() {
+    let id = Uuid::from_u128;
+    let mut sketch = dimensioned_line(true);
+    sketch.driven.push(id(21));
+    let changes = extend_changes(&sketch, id(11), id(2), Uuid::new_v4).unwrap();
+    let step = common::dialog::sketch_edit(&sketch, changes, vec![]);
+    let ModelingOperation::Sketch(after) = step.operation else {
+        panic!("the step stays a sketch");
+    };
+    assert!(position(&after, id(2)).distance(Point2D::new(20.0, 0.0)) < 1e-7);
+    assert_eq!(after.constraints, sketch.constraints);
+    assert_eq!(solve_sketch(&after, None).status, SolveStatus::Converged);
 }

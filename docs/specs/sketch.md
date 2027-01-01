@@ -304,8 +304,11 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
 centers lie on the same side of it. Otherwise, and always for equal circles,
-it touches from outside. The side is stored with the constraint and kept
-while the geometry moves. A line tangent to a circle or arc at a point they
+it touches from outside. Two equal arcs with their centers on the same side,
+one starting where the other ends, run on around one center. The side is stored with the constraint and kept
+while the geometry moves. A new Tangent uses that side even at a point
+held on both rims. Older sketches keep the side their stored positions
+chose at a shared point. A line tangent to a circle or arc at a point they
 share keeps the side of the radius there that it runs to.
 
 Of three lines for Symmetric the mirror is the one axis or construction
@@ -453,6 +456,12 @@ value, a parameter or the model under a projected edge can still leave
 constraints that contradict each other (the sketch no longer solves) or
 repeat each other (one follows from the others). The sketch then names
 the constraints that cause it, so nobody searches the whole sketch.
+
+If following a parameter or a projected edge would leave a drawn circle
+without a radius, or with a negative one, the sketch fails to solve. Its
+stored circles stay visible and their driven diameters keep measuring those
+circles. Deleting the parameter with its value keeps the error. A circle a
+saved sketch had lost that way before doesn't count.
 
 19. The conflicting constraints are the constraints whose removal alone
     makes the sketch solve without repeats, like SolidWorks' conflicting
@@ -934,6 +943,9 @@ Extrude flow B, tool first:
 └────────────────┴─────────────────┘
 ```
 
+- Picking the region between two nested circles leaves the inner disk out,
+  even where the gap is smaller than the distance from the drawn chords to
+  the rim. Picking both regions fills the disk too.
 - The bottom sheet opens through Operation so the direction, taper and
   choice of Add, Subtract or New body show together where space allows.
 - An extrude's depth is signed along the profile normal: outward for

@@ -2,6 +2,8 @@
 //! (`docs/specs/sketch-patterns.md`), and in sketches of patterns saved before that they stay
 //! where that build left them until the next edit (`docs/specs/saved-format.md` section 11).
 
+mod common;
+
 use modeling_module::expression::Parameter;
 use modeling_module::expression::{Expression, Units};
 use modeling_module::number::Input;
@@ -1281,4 +1283,56 @@ fn copies_of_copies_end_in_one_place_with_the_flag_before_or_after_a_change() {
         moved += usize::from(apart(&unsettled, &after) > 1e-6);
     }
     assert!(moved > 50, "only {moved} sketches needed the flag");
+}
+
+#[test]
+fn shortening_a_row_removes_the_mirror_whose_axis_was_snapped_to_the_last_copy() {
+    let mut three = row_along(X_AXIS, 50.0);
+    if let PatternKind::Linear { first, .. } = &mut three {
+        first.count = 3;
+    }
+    let tip = mixed_copy_id(id(FIRST), id(2), 2);
+    let sketch = made([
+        point(1, 0.0, 0.0),
+        point(2, 10.0, 0.0),
+        line(11, id(1), id(2)),
+        pattern(FIRST, vec![id(11)], three),
+        point(3, 110.0, 20.0),
+        line(12, tip, id(3)),
+        point(4, 90.0, 5.0),
+        SketchChange::AddEntity {
+            id: id(13),
+            entity: SketchEntity::Circle {
+                center: id(4),
+                radius: 3.0,
+            },
+        },
+        pattern(SECOND, vec![id(13)], PatternKind::Mirror { axis: id(12) }),
+    ]);
+    let copy = mixed_copy_id(id(SECOND), id(13), 1);
+    assert!(sketch.entity(copy).is_some());
+    let shorter = row(FIRST, vec![id(11)], 50.0);
+    let replayed = applied(sketch.clone(), [shorter.clone()]);
+    assert!(replayed.entity(id(12)).is_none());
+    assert!(
+        replayed.entity(copy).is_some(),
+        "old records replay as before"
+    );
+
+    let edited = common::dialog::sketch_edit(&sketch, vec![shorter], vec![]);
+    let ModelingOperation::Sketch(after) = edited.operation else {
+        panic!("the step stays a sketch");
+    };
+    assert!(after.entity(id(12)).is_none());
+    assert!(after.entity(copy).is_none());
+    assert!(after.pattern(id(SECOND)).is_none());
+    assert!(after.entity(id(13)).is_some());
+    assert!(after.point_position(copied_end()).is_some());
+    let notice = modeling_module::tool::sketch_delete::removed(
+        [&sketch, &after],
+        &[id(FIRST)],
+        "Linear pattern 1",
+        |_| unreachable!("the sketch has no constraints"),
+    );
+    assert!(notice.is_some_and(|text| text.contains("Mirror 1")));
 }

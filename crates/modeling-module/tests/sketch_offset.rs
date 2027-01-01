@@ -102,6 +102,39 @@ fn positive_distance_grows_a_rectangle_with_sharp_corners_whichever_way_it_runs(
 }
 
 #[test]
+fn a_positive_offset_grows_an_arc_even_when_its_chords_reverse_the_chain() {
+    for reverse in [false, true] {
+        let mut sketch = Sketch::default();
+        add_point(&mut sketch, 1, 10.0, 0.0);
+        add_point(&mut sketch, 2, -10.0, 0.0);
+        add_point(&mut sketch, 3, -7.0, 6.0);
+        add_point(&mut sketch, 4, 7.0, 6.0);
+        add_point(&mut sketch, 5, 0.0, 0.0);
+        sketch.apply_change(SketchChange::AddEntity {
+            id: id(11),
+            entity: SketchEntity::Arc {
+                center: id(5),
+                start: id(1),
+                end: id(2),
+            },
+        });
+        add_line(&mut sketch, 12, 2, 3);
+        add_line(&mut sketch, 13, 3, 4);
+        add_line(&mut sketch, 14, 1, 4);
+        // The first source sets the traversal direction.
+        let mut sources: Vec<_> = (11..15).map(id).collect();
+        if reverse {
+            sources.reverse();
+        }
+        offset(&mut sketch, sources, 0.1);
+        for end in [1, 2] {
+            let radius = copy_of(&sketch, end).distance(Point2D::new(0.0, 0.0));
+            assert!((radius - 10.1).abs() < 1e-9, "reverse {reverse}, {radius}");
+        }
+    }
+}
+
+#[test]
 fn deleting_a_side_of_a_closed_chain_keeps_the_copies_outside() {
     let mut sketch = rectangle(true);
     offset(&mut sketch, (11..15).map(id).collect(), 2.0);

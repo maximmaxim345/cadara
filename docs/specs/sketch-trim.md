@@ -13,7 +13,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   the start and holds each new end on the curve that cut it. A new end takes a
   point already there, but not one that moves with a pattern measured from the
   trimmed curve (`sketch-patterns.md` section 1).
-- Construction curves cut and get trimmed too.
+- Construction curves cut and get trimmed too. Both pieces of a split
+  construction curve stay dashed and form no regions.
 - Trimming a circle changes no other piece of the sketch, so bodies built
   on the regions beside the removed piece stay as they are.
 - What is left of a spline runs exactly where it ran. Points held on it and
@@ -45,6 +46,12 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   to the first curve it meets. A spline runs straight on from its nearer end to
   a new point there, and its old end stays one of its points. An arm that gets
   shorter loses its length dimension, as in Trim.
+- An end held on a curve, as Trim leaves it on the curve that cut it, lets go
+  of that curve when that keeps it from the hit.
+- If the constraints conflict or pull the end away from the hit, Extend
+  leaves the sketch and undo history alone and says why. A driven
+  measurement follows the new length. In a sketch that already fails to
+  solve the end goes to the curve, and the sketch keeps its error.
 - While Extend is armed the piece a click adds draws like a drawing
   preview (`sketch_mode::edit_preview`).
 

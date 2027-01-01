@@ -15,7 +15,7 @@ use modeling_module::{
             constraint_value, drive_dimension, set_dimension_value, solve_edit, DriveError,
             ValueError,
         },
-        sketch_edit::{extend_changes, trim_changes},
+        sketch_edit::{extension, trim_changes},
         sketch_rectangle::{dimensioned, Anchor, Dimensioned},
         sketch_solve::{defining_driven, solve_sketch, SolvedSketch},
         sketch_transform::TransformValues,
@@ -317,8 +317,10 @@ impl Editor<'_> {
                 entity, endpoint, ..
             } => {
                 let id = self.entity(entity)?;
-                let changes = extend_changes(self.shown, id, self.point(endpoint)?, next)
-                    .ok_or(Error::Invalid)?;
+                let changes = extension(self.shown, id, self.point(endpoint)?, next)
+                    .ok_or(Error::Invalid)?
+                    .changes(self.shown)
+                    .map_err(|e| problem(e.reason()))?;
                 Ok((id, changes))
             }
             Edit::Resize {

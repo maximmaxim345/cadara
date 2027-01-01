@@ -418,6 +418,18 @@ impl PatternKind {
             Self::Offset { .. } => vec![],
         }
     }
+
+    /// Whether the axis, directions or center of the pattern still exist.
+    #[must_use]
+    pub fn has_references(&self, sketch: &Sketch) -> bool {
+        match self {
+            Self::Circular { center, .. } => sketch.has_point(*center),
+            kind => kind
+                .references()
+                .iter()
+                .all(|line| sketch.entity(*line).is_some()),
+        }
+    }
 }
 
 /// The warning of a sketch holding an offset whose distance turned a copy around.
@@ -1277,14 +1289,7 @@ impl Sketch {
             }
         }
         patterns.retain(|(_, pattern)| {
-            !pattern.sources.is_empty()
-                && match &pattern.kind {
-                    PatternKind::Circular { center, .. } => self.has_point(*center),
-                    kind => kind
-                        .references()
-                        .iter()
-                        .all(|line| self.entity(*line).is_some()),
-                }
+            !pattern.sources.is_empty() && pattern.kind.has_references(self)
         });
         self.patterns = patterns;
     }

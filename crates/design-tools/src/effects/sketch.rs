@@ -216,6 +216,17 @@ impl Scope<'_> {
         allowed
     }
 
+    /// A line snapped to a removed copy can go with it. Only a pattern that had
+    /// its references before the command and has lost one since can go along.
+    fn lost_pattern(&self) -> Allowed {
+        let held =
+            self.sketch.patterns.iter().filter_map(|(id, pattern)| {
+                pattern.kind.has_references(self.sketch).then_some(*id)
+            });
+        self.remove(Item::Pattern, Target::OneOf(held.collect()))
+            .value(Value::MissingReference)
+    }
+
     /// Splitting a curve gives its pieces new points and hands on what held
     /// the whole curve.
     fn trim(&self) -> Vec<Allowed> {
@@ -236,6 +247,7 @@ impl Scope<'_> {
             self.remove(Item::Curve, Target::Any),
             self.remove(Item::Constraint, Target::Any),
             self.remove(Item::Polygon, Target::Any),
+            self.lost_pattern(),
         ]);
         allowed
     }

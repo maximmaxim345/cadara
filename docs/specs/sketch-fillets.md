@@ -173,6 +173,8 @@ or chamfer line and no stray point, like Fusion. When the first corner is droppe
 and others stay, its Radius or Distance dimensions move onto the next corner,
 keeping their ids, values and expressions, and that corner's Equal to the
 dropped one becomes a plain constraint, so a released arc keeps its radius.
+When Trim removes the first arc itself, the next arc takes its Radius and
+the remaining Equal links before the old arc goes.
 
 ## Changing a stored fillet
 

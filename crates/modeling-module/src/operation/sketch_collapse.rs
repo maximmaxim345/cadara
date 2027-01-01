@@ -1,6 +1,7 @@
 //! Curves and closed loops a solve shrinks to nothing.
 
 use super::sketch::{Point2D, Sketch, SketchConstraint, SketchEntity};
+use crate::profile::POINT_TOLERANCE;
 use sketch_solver::math;
 use std::collections::HashMap;
 use std::f64::consts::TAU;
@@ -131,6 +132,17 @@ impl Sketch {
     pub fn new_collapse(&self, before: &Self) -> Option<Collapse> {
         let had = before.collapses();
         self.collapses().into_iter().find(|c| !had.contains(c))
+    }
+
+    /// Whether the solved `radii` leave a circle the sketch draws too small to draw. Circles touching from outside solve with a negative radius too.
+    ///
+    /// Copies of an offset have a warning of their own.
+    pub(crate) fn loses_circle(&self, radii: impl IntoIterator<Item = (Uuid, f64)>) -> bool {
+        radii.into_iter().any(|(id, radius)| {
+            radius <= POINT_TOLERANCE
+                && matches!(self.entity(id), Some(SketchEntity::Circle { radius, .. }) if radius > POINT_TOLERANCE)
+                && self.pattern_copy(id).is_none()
+        })
     }
 
     /// The drawn lines joined end to end into closed loops without a branch, with no other curve on their ends.

@@ -248,6 +248,8 @@ pub enum Target {
 /// Content a command states itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
+    /// A pattern whose axis, direction or center is gone at the time of deletion.
+    MissingReference,
     /// The new state of a switch, or whether a formula is set.
     Flag(bool),
     Text(String),

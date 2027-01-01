@@ -125,6 +125,7 @@ impl Scope<'_> {
             self.remove(Item::Fillet, some(fillets.collect())),
             self.remove(Item::Polygon, some(polygons)).most(count),
             self.remove(Item::Pattern, some(named)),
+            self.lost_pattern(),
         ]);
         Some(allowed)
     }
@@ -157,6 +158,7 @@ impl Scope<'_> {
         let count = lost.len();
         let mut allowed = self.cleaned();
         allowed.push(self.remove(Item::Polygon, Target::OneOf(lost)).most(count));
+        allowed.push(self.lost_pattern());
         allowed
     }
 

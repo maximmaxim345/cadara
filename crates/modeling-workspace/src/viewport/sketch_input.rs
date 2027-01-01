@@ -895,6 +895,9 @@ pub(super) fn handle_left_release(
                         cursor,
                         sketch,
                     );
+                    if let Some(reason) = output.refusal {
+                        state.outbox.replace(ViewRequest::Refused(reason));
+                    }
                     if output.finished {
                         state.outbox.replace(ViewRequest::ToolDone);
                     }

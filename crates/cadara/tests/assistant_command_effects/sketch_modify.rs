@@ -4,7 +4,7 @@ use super::{
 };
 use modeling_module::{
     operation::{
-        sketch::{Sketch, SketchChange},
+        sketch::{Sketch, SketchChange, SketchEntity},
         sketch_polygon::SketchPolygon,
         ModelingChange, ModelingOperation,
     },
@@ -145,12 +145,13 @@ type Commands = (&'static str, fn(&mut Drawing<'_>));
 
 /// Each of them in a project of its own, as every command replays all that came before it.
 pub fn run(bench: &mut Bench) {
-    let drawings: [Commands; 7] = [
+    let drawings: [Commands; 8] = [
         ("Corners", corners),
         ("Moves", moves),
         ("Moved sources", moved_sources),
         ("Copies", copies),
         ("Patterns", patterns),
+        ("Shorter row", shorter_row),
         ("Texts", texts),
         ("Deletes", deletes),
     ];
@@ -427,4 +428,30 @@ fn deletes(d: &mut Drawing<'_>) {
     assert!(d.read().entity(spline).is_some(), "it goes on without it");
     d.run(json!({"action":"delete","geometry":[p[0],p[2]]}));
     assert!(d.read().entity(spline).is_none());
+}
+
+fn shorter_row(d: &mut Drawing<'_>) {
+    let p = d.points(&[[0., 0.], [10., 0.], [110., 20.], [90., 5.]]);
+    let line = d.line(p[0], p[1]);
+    let direction = modeling_module::operation::sketch::X_AXIS;
+    let layout = |count| json!({"kind":"linear","line":direction,"count":count,"spacing_mm":50});
+    let row = d.run(json!({"action":"pattern","curves":[line],"layout":layout(3)}));
+    let end = d.read().pattern(row).unwrap().copy_id(row, p[1], 2);
+    let axis = Uuid::new_v4();
+    d.write(SketchChange::AddEntity {
+        id: axis,
+        entity: SketchEntity::Line {
+            start: end,
+            end: p[2],
+        },
+    });
+    let circle = d.run(json!({"action":"circle","center":p[3],"radius_mm":2}));
+    let mirror = d.run(json!({"action":"pattern","curves":[circle],
+        "layout":{"kind":"mirror","line":axis}}));
+    d.run(json!({"action":"edit_pattern","pattern":row,"layout":layout(2)}));
+    assert_eq!(
+        d.bench.report["removed"]["patterns"]["ids"],
+        json!([mirror])
+    );
+    assert!(d.read().pattern(mirror).is_none());
 }
