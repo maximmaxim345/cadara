@@ -192,7 +192,7 @@ word.
 - `Access for Alex` starts on `View only` (5.2A), so editing is always
   granted on purpose. Beside the choice the box says what the chosen role
   permits (section 3) and repeats "Even viewers get every branch, the full
-  history and all available attachments. Ending access can’t take those back."
+  history and all available attachments. Ending access can't take those back."
 - `Decline` sends "Robin declined your request." and the guest's device
   receives no project data. The session stays open for others.
 - What a guest writes carries the name the host let them in under, and the
@@ -572,7 +572,7 @@ connected, with `Disconnect` and `Connect`.
   doesn't allow). The host passes on none of the refused edits. If the
   session or access has ended, the notice instead says, for example,
   "Robin ended the session. Your work is in Workshop (offline copy).
-  Check with the host before repeating changes that may have synced."
+  Some of it may have reached the host, so ask before you do it again."
   Two reasons read "because Robin's project could not take it": all guests together added as many files as one session takes
   (`sync.md` section 6), and the guest writes under another name than the one
   they were let in under. The second happens only to an app from before the

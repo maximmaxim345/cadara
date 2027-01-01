@@ -401,7 +401,7 @@ fn a_fillet_at_a_spline_says_why_not_at_the_bottom() {
     part.msg("sfillet");
     click(&mut part, at);
     let notice = part.notice().unwrap_or_default();
-    let says = "For a spline, use Fillet or Chamfer on the solid edge after extruding.";
+    let says = "This doesn't work with a spline. Extrude it, then use Fillet or Chamfer on the edge of the solid.";
     assert!(notice.starts_with(says), "{notice}");
     assert_eq!(splines(&part), [(4, false)]);
 }

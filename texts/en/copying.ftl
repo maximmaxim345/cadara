@@ -66,7 +66,7 @@ copying-gone = The document no longer exists.
 
 # Error when a document to copy has a name but no readable content.
 # $document: the name of the document, for example "Desk lamp".
-copying-lost-content = Hinagata couldn’t copy all the data in { $document }. The original project hasn’t changed.
+copying-lost-content = Hinagata couldn't copy all the data in { $document }. The original project hasn't changed.
 
 # Error when a STEP file, picture or font a document uses is not on this device, or is still being read.
 # $document: the name of the document, for example "Desk lamp".

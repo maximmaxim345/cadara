@@ -170,7 +170,7 @@ sketch-collapses-region = That would collapse the region inside { $curves }
 sketch-folds-back = That would fold { $curve } back past { $fillet }
 
 # Hint in a dialog of the sketch while Accept is off. Its relations and dimensions contradict each other.
-sketch-over-defined = This conflicts with the sketch’s constraints. Change or remove a conflicting constraint first.
+sketch-over-defined = This conflicts with the sketch's constraints. Change or remove a conflicting constraint first.
 
 # Error when trying to add a constraint to a sketch that already has conflicts.
 sketch-existing-conflict = Some sketch constraints conflict. Change or remove one first.
@@ -262,19 +262,19 @@ sketch-radius-fits-nowhere = No radius of this size fits a corner.
 sketch-chamfer-fits-nowhere = No chamfer of this size fits a corner.
 
 # Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
-sketch-no-spline-corner = For a spline, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
+sketch-no-spline-corner = This doesn't work with a spline. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
 # Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
-sketch-no-ellipse-corner = For an ellipse, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
+sketch-no-ellipse-corner = This doesn't work with an ellipse. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
 # Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
-sketch-no-elliptical-arc-corner = For an elliptical arc, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
+sketch-no-elliptical-arc-corner = This doesn't work with an elliptical arc. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
 # Notice after Fillet or Chamfer refused a sketch corner. The curve comes from an edge of the model.
-sketch-no-projected-corner = For a projected curve, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
+sketch-no-projected-corner = This doesn't work with a projected curve. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
 # Notice after Fillet or Chamfer refused a sketch corner. The curve is a letter of a text.
-sketch-no-text-corner = For text, use { tools-fillet } or { tools-chamfer } on the solid edge after extruding.
+sketch-no-text-corner = This doesn't work with text. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
 # Notice after a corner was refused, since another fillet or chamfer already made it. Take control is a button.
 # $fillet: the fillet or chamfer, for example Fillet 2.

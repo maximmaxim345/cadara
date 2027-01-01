@@ -177,7 +177,7 @@ project's files.
   Off, the app neither looks there nor can be found there.
 - An address the app can't use says so in the box: "Use a server address
   like wss://meet.example.com without a username or password." or "Use your
-  relay’s address, like turn:relay.example.com:3478 or turns:relay.example.com:5349.
+  relay's address, like turn:relay.example.com:3478 or turns:relay.example.com:5349.
   Enter the username and password separately." A browser takes only `wss://`.
   The desktop app also takes `ws://`,
   which is not encrypted, for an address that can only be local: this

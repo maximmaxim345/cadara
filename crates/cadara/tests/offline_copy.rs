@@ -110,7 +110,7 @@ fn work_that_never_arrived_before_the_end_moves_into_a_copy() {
     });
     let said = said(&joining.shell);
     assert!(said.contains("ended the session."), "{said}");
-    assert!(said.contains("Check with the host"), "{said}");
+    assert!(said.contains("ask before you do it again"), "{said}");
     assert_eq!(documents(&joining.shell), 1);
     let copy = joining.shell.personal_project_folder("Shop (offline copy)");
     assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
@@ -423,7 +423,7 @@ fn a_removed_editor_without_a_summary_keeps_offline_work_after_restart() {
     });
     let notice = said(&joining.shell);
     assert!(notice.contains("ended your access"), "{notice}");
-    assert!(notice.contains("may have synced"), "{notice}");
+    assert!(notice.contains("may have reached the host"), "{notice}");
     joining.shell.msg("save");
     joining.shell.restart();
     let index = joining.shell.project_index("Shop");
@@ -460,7 +460,7 @@ fn the_copy_notice_allows_for_a_lost_receipt_of_a_stored_edit() {
         said(shell).contains("Shop (offline copy)")
     });
     let notice = said(&joining.shell);
-    assert!(notice.contains("may have synced"), "{notice}");
+    assert!(notice.contains("may have reached the host"), "{notice}");
     assert!(!notice.contains("did not change"), "{notice}");
     let copy = joining.shell.personal_project_folder("Shop (offline copy)");
     assert_eq!(parts_on_disk(&copy, &joining.robin), 2);

@@ -271,7 +271,7 @@ What the user sees:
   never names a step of a closed draft.
 - On the web a build whose worker dies (a trap, out of memory) runs again
   on a new worker. A step the worker died in twice fails
-  (`Halt::Crashed`) with "Hinagata couldn’t build this step after two tries and left it out.
+  (`Halt::Crashed`) with "Hinagata couldn't build this step after two tries and left it out.
   Change a value in this step or an earlier one to try again."
 - A first build runs away from the page too (natively after 0.1 s, an empty
   model standing in), so a document whose saved

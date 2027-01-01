@@ -619,7 +619,7 @@ Rules:
   (`saved-format.md` section 11) says so under the row and can't be saved:
   "Renaming “d” would make a formula too long. Try a shorter name."
   Deleting a parameter whose value would do the same keeps it. No question
-  opens, and the notice "Couldn’t delete “d”. Replacing it with its value would
+  opens, and the notice "Couldn't delete “d”. Replacing it with its value would
   make a formula too long. Simplify the formulas that use it first." shows
   until its time is over or the next change.
   The same holds for an assembly, its overrides, the inline parts reading

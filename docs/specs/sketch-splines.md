@@ -127,7 +127,7 @@ button:
 
 | The user tries | They read |
 | --- | --- |
-| sketch Fillet or Chamfer at a spline's end | "For a spline, use Fillet or Chamfer on the solid edge after extruding." |
+| sketch Fillet or Chamfer at a spline's end | "This doesn't work with a spline. Extrude it, then use Fillet or Chamfer on the edge of the solid." |
 | one of its own points held on it | "This point already shapes the spline" |
 | Dimension on a spline | "A spline has no single size. Dimension its points." |
 | Rib along a spline, or along a chain with one | "A rib can't follow a spline or an ellipse yet. Draw its edge with lines and arcs." |

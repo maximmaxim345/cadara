@@ -152,7 +152,7 @@ fn rename_and_delete(tab: &mut WorkspaceHarness) {
     tab.msg("confirmdelparam");
     assert_eq!(
         tab.take_notices(),
-        ["Couldn’t delete “d”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first."]
+        ["Couldn't delete “d”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first."]
     );
 }
 

@@ -29,4 +29,4 @@ parameters-value-missing = Enter a value, like 10 mm.
 # Notice after deleting a parameter did nothing. Deleting one writes its value into each formula that
 # reads it, and here those would get longer than the app keeps.
 # $name: the name of the parameter, for example width.
-parameters-stays = Couldn’t delete “{ $name }”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first.
+parameters-stays = Couldn't delete “{ $name }”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first.

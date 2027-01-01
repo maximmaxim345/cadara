@@ -98,7 +98,7 @@ Either everything is copied or nothing is written, and the page says "Copying
 failed." with one of these reasons:
 
 - "The document no longer exists."
-- "Hinagata couldn’t copy all the data in Lamp. The original project hasn’t changed."
+- "Hinagata couldn't copy all the data in Lamp. The original project hasn't changed."
 - "A file Lamp uses is missing or still loading. Try again in a moment."
 - "Sketch 2 in Lamp holds changes that contradict each other. Fix the sketch
   first." This happens to a sketch two people changed at the same time.

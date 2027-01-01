@@ -49,7 +49,7 @@ drawing-cuts-nothing = The line cuts no part. Draw it across the model.
 drawing-paper-side = A length from 50 to 5000 mm.
 
 # Error below the scale typed for a view or a sheet.
-drawing-scale = Use whole numbers from 1 to 1000 on each side. Decimals convert to whole numbers, so 1:2.5 becomes 2:5.
+drawing-scale = Enter a scale like 3:4, with whole numbers from 1 to 1000. Decimals are converted, so 1:2.5 becomes 2:5.
 
 # Hint in the Note dialog of a note that lost its text, while Accept is off.
 drawing-note-empty = Type a text, or delete the note.

@@ -190,25 +190,25 @@ sessions-role-shared-branches-explained = { $name } can edit and merge into ever
 
 # Hint below the three buttons for what a guest may do, in the box that asks the host to let somebody
 # in. Each button is an access level.
-sessions-roles-all = Even viewers get every branch, the full history and all available attachments. Ending access can’t take those back.
+sessions-roles-all = Even viewers get every branch, the full history and all available attachments. Ending access can't take those back.
 
 # Notice after a session ends before the guest knows which edits arrived.
 # $host: who ended the session, for example Robin.
 # $name: the separate project, for example Shop (offline copy).
-sessions-copy-ended = { $host } ended the session. Your work is in { $name }. Check with the host before repeating changes that may have synced.
+sessions-copy-ended = { $host } ended the session. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
 
-# Notice when the host’s name is unknown.
+# Notice when the host's name is unknown.
 # $name: the separate project, for example Shop (offline copy).
-sessions-copy-ended-unnamed = The host ended the session. Your work is in { $name }. Check with the host before repeating changes that may have synced.
+sessions-copy-ended-unnamed = The host ended the session. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
 
 # Notice after access ends before the guest knows which edits arrived.
 # $host: who removed the guest, for example Robin.
 # $name: the separate project, for example Shop (offline copy).
-sessions-copy-removed = { $host } ended your access. Your work is in { $name }. Check with the host before repeating changes that may have synced.
+sessions-copy-removed = { $host } ended your access. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
 
-# Notice when the host’s name is unknown.
+# Notice when the host's name is unknown.
 # $name: the separate project, for example Shop (offline copy).
-sessions-copy-removed-unnamed = The host ended your access. Your work is in { $name }. Check with the host before repeating changes that may have synced.
+sessions-copy-removed-unnamed = The host ended your access. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
 
 ## What the user may do in the session of somebody else
 
@@ -279,7 +279,7 @@ sessions-host-service-hint = This address applies only to this session. Your sav
 sessions-service-address-error = Use a server address like wss://meet.example.com without a username or password.
 
 # Error in Connection settings for an invalid relay address. Keep the examples as typed.
-sessions-relay-address-error = Use your relay’s address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately.
+sessions-relay-address-error = Use your relay's address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately.
 
 # Error below a field for the address of the signaling service. ws:// and wss:// are typed as they
 # stand here. An address with ws:// is not encrypted.
@@ -569,7 +569,7 @@ sessions-relay-repair = Enter a valid relay address, or clear the address to rem
 sessions-connection-changed = Another tab changed these settings. This tab has paused new connections. Existing connections stay open. Reload to see the changes.
 
 # Error if checking or saving the settings failed in browser storage.
-sessions-connection-save-failed = Couldn’t check or save these settings. This tab has paused new connections. Existing connections stay open. Close older tabs and reload.
+sessions-connection-save-failed = Couldn't check or save these settings. This tab has paused new connections. Existing connections stay open. Close older tabs and reload.
 
 # Notice in the session boxes after the page forgot a relay password.
 sessions-relay-paused = Connections are paused. Enter your relay password or change the relay in { sessions-connection }.

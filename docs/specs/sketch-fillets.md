@@ -60,7 +60,7 @@ selection rules (sketch.md), the pattern dialog and its live preview
 
 Accept is disabled until a corner is picked, while a number is invalid,
 while the size does not fit, or while the preview leaves a sketch unsolved
-that solved before it ("This conflicts with the sketch’s constraints. Change
+that solved before it ("This conflicts with the sketch's constraints. Change
 or remove a conflicting constraint first."). A sketch that
 did not solve before the preview does not block Accept. Once a corner is
 picked the prompt says why, also while the dialog picks. The check solves

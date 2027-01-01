@@ -389,7 +389,7 @@ projects-retrying = Autosave failed, retrying. { $reason }
 
 # Error while the local user ID cannot be read or saved. View changes would be lost on close.
 # $reason: the cause, for example "Permission denied".
-projects-view-retrying = Hinagata can’t save your view settings yet. Keep the app open while it retries or you’ll lose changes to the camera, sections and visibility. { $reason }
+projects-view-retrying = Hinagata can't save your view settings yet. Keep the app open while it retries, or you'll lose changes to the camera, sections and hidden parts. { $reason }
 
 # Error when closing the window would try to save a separate copy.
 # $failure: the full error, for example "Autosave failed. The file could not be written."

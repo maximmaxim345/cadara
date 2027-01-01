@@ -355,14 +355,14 @@ fields-hint-chamfer-angle = Enter at least 1 deg and less than 180 deg, like 45 
 
 # Error about the field Opacity, when the typed value is out of the range or no number. The share is in
 # percent.
-fields-hint-opacity = Enter opacity from 0 to 100, like 50.
+fields-hint-opacity = Enter 0 to 100, like 50.
 
 # Error about the field Percent, when the typed value is out of the range or no number.
 fields-hint-percent = Enter a number above 0 and up to 100, like 50.
 
 # Error about the field for the angle of a shape turned around an axis or of a pattern around one, when
 # the typed value is 0, above 360 degrees or no number.
-fields-hint-angle = Enter a nonzero angle from -360 to 360 deg, like 90 deg.
+fields-hint-angle = Enter -360 to 360 deg, but not 0, like 90 deg.
 
 # Error about the field Second angle in the step Revolve, when the typed value is above 360 degrees or no
 # number.
@@ -573,7 +573,7 @@ fields-step-stopped = This step was stopped and left out. Change a value in this
 
 # Error at a step of the Design tree and in its dialog: the part of the app that works out shapes, the
 # modeling kernel, broke down over it.
-fields-step-crashed = Hinagata couldn’t build this step after two tries and left it out. Change a value in this step or an earlier one to try again.
+fields-step-crashed = Hinagata couldn't build this step after two tries and left it out. Change a value in this step or an earlier one to try again.
 
 # Error at a step of the Design tree and in its dialog: the app ended while it built this step, maybe
 # because of it. "Build again" is a button in a notice on the same page. To suppress a step is to turn

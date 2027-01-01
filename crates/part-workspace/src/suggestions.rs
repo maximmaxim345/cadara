@@ -1530,7 +1530,7 @@ fn sketch_candidates(
             }
             (SolveStatus::Converged, None) => "Solved".into(),
             (SolveStatus::TooLarge, _) => "Too large to solve".into(),
-            _ => "Over defined".into(),
+            _ => crate::sketch_dialog::CONFLICTING.into(),
         };
         let free = status == SolveStatus::Converged
             && matches!(state, Some(ConstraintState::UnderConstrained { .. }));

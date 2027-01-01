@@ -791,7 +791,7 @@ fn the_connection_settings_are_checked_and_kept() {
     shell.msg("boxtype:service:wss://meet.example.com");
     shell.msg("boxtype:relay:relay.example.com");
     shell.click_text("Save");
-    assert!(shell.shows_text("Use your relay’s address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately."));
+    assert!(shell.shows_text("Use your relay's address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately."));
     shell.msg("boxtype:relay:turn:relay.example.com:3478");
     shell.msg("boxtype:relayuser:me");
     shell.msg("boxtype:relaypassword:hidden words");

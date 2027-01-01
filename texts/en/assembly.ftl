@@ -86,7 +86,7 @@ assembly-name-read-by-instance = { $instance } reads the parameter “{ $name }�
 # Notice after deleting a parameter of the assembly did nothing. Deleting one writes its value into each
 # formula that reads it, and here those would get longer than the app keeps.
 # $name: the name of the parameter, for example width.
-assembly-parameter-stays = Couldn’t delete “{ $name }”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first.
+assembly-parameter-stays = Couldn't delete “{ $name }”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first.
 
 # Notice after deleting a parameter of the assembly did nothing. A sketch in a part made in the assembly
 # reads it, and the sizes in that sketch contradict each other, so there is no shape to keep.
