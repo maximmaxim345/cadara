@@ -631,3 +631,106 @@ fn a_material_a_merge_brought_stays_with_the_bodies_an_assistant_gave_it() {
     lamp.window.undo_batch(key).unwrap();
     assert_eq!(lamp.given()[&shade.1], [None; 0]);
 }
+
+/// A Part with copies around it, and one with a pipe along a spline. Both have their size checked
+/// with every edit.
+fn checked_steps(document: DocumentId) -> [Value; 2] {
+    let sketch = |name: &str, mut edit: Value| {
+        if edit["action"] != "create" {
+            edit["sketch"] = json!({"ref":"rail"});
+        }
+        json!({"op":"sketch_edit","document":document,"as":name,"edit":edit})
+    };
+    let at =
+        |name: &str, xy: [i32; 2]| sketch(name, json!({"action":"point","xy_mm":xy,"fixed":true}));
+    let named = |name: &str| json!({"ref":name});
+    let ring = json!({"action":"circular_pattern","name":"Fins","source":"body","step":CUBE,
+        "axis":"z","count":4,"angle_deg":360});
+    let pipe = json!({"action":"sweep","name":"Pipe","mode":"new_body","path_sketch":named("rail"),
+        "path":[named("curve")],"profile":{"kind":"round","diameter_mm":2,"wall_mm":0.4}});
+    [
+        json!([{"op":"part_edit","document":document,"edit":ring}]),
+        json!([
+            sketch("rail", json!({"action":"create","name":"Path","plane":"xy"})),
+            at("a", [0, 50]), at("b", [20, 52]), at("c", [40, 50]),
+            sketch("curve", json!({"action":"spline","through":[named("a"), named("b"), named("c")]})),
+            {"op":"part_edit","document":document,"edit":pipe}
+        ]),
+    ]
+}
+
+/// A material the library lists reaches a body with any step in its Part, also after a merge
+/// brought it. It is added again at most once.
+#[test]
+fn every_material_of_the_project_goes_on_a_part_whose_size_is_checked() {
+    let reg = modules::registry();
+    let put = |lamp: &mut Lamp, material| {
+        let (view, id) = (lamp.window.view(), library_id(&lamp.window.project));
+        let mut cb = ChangeBuilder::from(&view);
+        materials::plan_use(&view, id, material, &mut cb).unwrap();
+        lamp.window.project.apply_changes_in(cb, id, &reg).unwrap();
+    };
+    let [used, unused, merged] = ["Oak", "Glass", "Brass"].map(built_in);
+    for (role, steps) in [(Role::Main, 0), (Role::Main, 1), (Role::Own, 0)] {
+        let mut lamp = Lamp::new();
+        let project = &mut lamp.window.project;
+        let (main, idea) = (project.current_branch(), BranchId::new());
+        project.create_branch(idea, "Idea", &reg).unwrap();
+        put(&mut lamp, merged);
+        let project = &mut lamp.window.project;
+        let taken = project.heads();
+        project.switch_branch(main);
+        project.merge_branch_at(idea, main, taken).unwrap();
+        put(&mut lamp, unused);
+        put(&mut lamp, used);
+        lamp.give_by_hand(lamp.base.1, used);
+        let project = lamp.window.project.fork_replica(UserId::new());
+
+        // Who only looks tries them all, and the library is not theirs to write.
+        let shade = lamp.shade.0;
+        lamp.window = Window::with_role(project.fork_replica(UserId::new()), Role::View);
+        for material in [used, unused, merged] {
+            let edit = json!([{"op":"part_edit","document":shade,"edit":give(material)}]);
+            let tried = lamp.window.batch(shade.uuid(), &edit, true, Uuid::new_v4());
+            assert!(tried.is_ok(), "{material}: {tried:?}");
+        }
+
+        lamp.window = Window::with_role(project, role);
+        let steps = &checked_steps(shade)[steps];
+        lamp.window
+            .batch(shade.uuid(), steps, false, Uuid::new_v4())
+            .unwrap();
+        let (_, added) = lamp.one(frosted()).unwrap();
+        let added: Uuid = serde_json::from_value(added["object"].clone()).unwrap();
+        for (material, writes) in [
+            (used, 1),
+            (unused, 1),
+            // The library, the material and the body, and only the body from then on.
+            (merged, 3),
+            (added, 1),
+            (merged, 1),
+        ] {
+            let (key, _) = lamp
+                .one(give(material))
+                .unwrap_or_else(|error| panic!("{material}: {error}"));
+            let mut log = lamp.window.project.log().iter();
+            let entry = log.find(|entry| entry.key() == key).unwrap();
+            let project::LogPayload::Changes(changes) = entry.payload() else {
+                panic!("an edit is a change: {entry:?}");
+            };
+            assert_eq!(changes.len(), writes, "{material}: {changes:?}");
+        }
+        // History names each after what it did to the body.
+        let history = lamp.window.read("history", json!({})).unwrap();
+        let rows = history["result"]["items"].as_array().unwrap();
+        assert!(rows[..5].iter().all(|row| row["label"] == rows[0]["label"]));
+
+        // Changing one and using it is one batch too.
+        let duller = json!({"action":"edit_material","material":unused,"roughness":0.8});
+        let (key, _) = lamp.run(&[(shade, duller), (shade, give(unused))]).unwrap();
+        if role == Role::Main {
+            lamp.window.undo_batch(key).unwrap();
+            assert_eq!(lamp.given()[&lamp.shade.1], [Some(merged)]);
+        }
+    }
+}

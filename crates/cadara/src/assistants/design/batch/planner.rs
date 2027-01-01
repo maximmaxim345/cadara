@@ -1,6 +1,8 @@
 //! Resolve names and rebuild in order on a private copy. The caller checks and
 //! delivers the exact groups together, without replaying the editing commands.
-use super::super::{assembly_edit, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit};
+use super::super::{
+    assembly_edit, authors::is_batch, drawing_edit, inspection::GeometryKey, part_edit, sketch_edit,
+};
 use super::{
     dependents_by, edited, inspect, problem, unproven, AssemblyModule, Change, ChangeBuilder,
     DrawingModule, Error, ModelCache, ModelingModule, ModuleRegistry, Operation, Project,
@@ -9,7 +11,7 @@ use super::{
 use assembly_module::host_of;
 use design_tools::{
     commands::{part_edit::Edit, Place},
-    BranchLibrary, PlanError,
+    BranchLibrary, LibraryWrite, PlanError,
 };
 use materials::{LibraryChange, Material};
 use modeling_module::persistent_data::ModelingTransaction;
@@ -28,6 +30,8 @@ struct Step {
 }
 
 struct Trial<'a> {
+    /// The project the batch is for, with what its writer may do. `project` may do everything.
+    asked: &'a Project,
     original: Arc<ProjectView>,
     project: Project,
     registry: &'a ModuleRegistry,
@@ -273,7 +277,7 @@ impl Trial<'_> {
     }
 
     /// Adds the material the bodies get to the library again when only a merge brought it, as the
-    /// Material dialog does. One this batch put there needs no second time.
+    /// Material dialog does. One that this batch or an earlier one put there needs no second time.
     fn keep_material(&mut self, view: &ProjectView, op: &Operation) -> Vec<Change> {
         let library = BranchLibrary::of(&self.project);
         let mut cb = ChangeBuilder::from(view);
@@ -288,7 +292,14 @@ impl Trial<'_> {
             let mut listed = before.listed().filter(whole).map(|m| m.id);
             let material = material.id().filter(|id| listed.any(|other| other == *id));
             if let Some(material) = material.filter(|id| self.kept.insert(*id)) {
-                materials::plan_keep(&self.project, view, library.id(), material, &mut cb);
+                let adds = |change: &Change| {
+                    matches!(library.write(change),
+                        Some(LibraryWrite::Change(LibraryChange::Add(m))) if m.id == material)
+                };
+                // Nobody undoes a batch, and Revert leaves the materials it added.
+                if !self.asked.keeps_with(library.id(), is_batch, adds) {
+                    materials::plan_keep(self.asked, view, library.id(), material, &mut cb);
+                }
             }
         }
         cb.changes().cloned().collect()
@@ -333,7 +344,8 @@ impl Trial<'_> {
                 let part = writes.into_iter();
                 let part = part.map(|tx| Change::new_transaction::<ModelingModule>(data, tx));
                 Step {
-                    writes: kept.into_iter().chain(part).collect(),
+                    // The first one names the entry in History.
+                    writes: part.chain(kept).collect(),
                     id,
                     changed,
                     result,
@@ -455,6 +467,7 @@ pub fn plan_checked(
 ) -> Result<(Value, Vec<Vec<Change>>), Error> {
     let original = Arc::new(project.create_view(registry).map_err(|_| Error::Failed)?);
     let mut trial = Trial {
+        asked: project,
         original: original.clone(),
         project: project.fork_replica(project.user()),
         registry,

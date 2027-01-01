@@ -1,5 +1,6 @@
 //! Typed design operations on a disposable replica. No workspace, window or storage access.
 
+pub mod authors;
 pub mod batch;
 pub use design_tools::assembly_edit;
 pub use design_tools::drawing_edit;

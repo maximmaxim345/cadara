@@ -182,8 +182,8 @@ fn merged(b: &mut Bench, doc: DocumentId, block: Uuid) {
     b.project.switch_branch(main);
     b.project.merge_branch_at(idea, main, taken).unwrap();
     let (_, _, plan) = b.check("part_edit", doc, &edit);
-    assert!(
-        matches!(plan[..], [Change::EnsureData { .. }, _, _]),
-        "{plan:?}"
-    );
+    let library = plan
+        .iter()
+        .filter(|w| matches!(w, Change::EnsureData { .. }));
+    assert_eq!((plan.len(), library.count()), (3, 1), "{plan:?}");
 }

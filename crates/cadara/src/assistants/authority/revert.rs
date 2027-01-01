@@ -1,5 +1,9 @@
 //! One compensating session. History identity survives a save, unlike a grant or an undo stack.
-use super::super::design::{batch, extrusion};
+pub use super::super::design::authors::is_batch;
+use super::super::design::{
+    authors::{BATCH, TYPED},
+    batch, extrusion,
+};
 use super::{changes, Error, Target};
 use design_tools::BranchLibrary;
 use desktop_mcp::policy::{Operation, StepTarget};
@@ -20,11 +24,6 @@ use std::sync::{
 };
 use uuid::Uuid;
 
-// A new assistant session for each batch. The request names a past change
-// even after reopening. This marker grants no access and never selects a branch.
-const BATCH: [u8; 4] = *b"MCB1";
-// Distinguish the richer inverse even for a plan that only sets an extent.
-const TYPED: [u8; 4] = *b"MCT1";
 pub fn typed_author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
     let mut bytes = author(project, branch, request).uuid().into_bytes();
     bytes[..4].copy_from_slice(&TYPED);
@@ -35,13 +34,6 @@ pub fn author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
     let mut bytes = Uuid::new_v5(&namespace, request.as_bytes()).into_bytes();
     bytes[..4].copy_from_slice(&BATCH);
     UserId::from_uuid(Uuid::from_bytes(bytes))
-}
-
-pub fn is_batch(user: UserId) -> bool {
-    user.uuid().get_version_num() == 5
-        && [BATCH, TYPED]
-            .iter()
-            .any(|tag| user.uuid().as_bytes().starts_with(tag))
 }
 
 /// Whether Revert of the batch at `key` changes anything. A batch that writes only the material

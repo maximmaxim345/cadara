@@ -823,7 +823,8 @@ the project has, and `remove_material` leaves them without one on purpose, also
 a body cut off or copied from one that has a material. When only a merge brought
 the material, `set_material` also adds it to the project again as it is, so it
 stays with the bodies when that merge is undone. Revert puts back what a
-body had, also when it had no name or material of its own.
+body had, also when it had no name or material of its own. The material can be any the
+library lists, whoever put it there: a person, an earlier batch or a merge. View can try it.
 
 Four commands change the materials all documents of the branch share, through
 the draft the Material dialog edits. Each names a Part, or with `inline_part` a
