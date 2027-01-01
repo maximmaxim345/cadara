@@ -5,6 +5,7 @@
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
+use crate::hooks::FieldHooks;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
@@ -570,7 +571,8 @@ async fn items(
         let competing = field.competing(origin, current.as_ref());
         let pairs = field.unsettled(&competing);
         let mut keys: Vec<LogKey> = pairs.iter().map(|i| writes[*i].key).collect();
-        if keys.is_empty() {
+        let worked_out = |fields: FieldHooks| (fields.worked_out)(current_data, &target);
+        if keys.is_empty() || hooks.fields.is_some_and(worked_out) {
             continue;
         }
         keys.sort();

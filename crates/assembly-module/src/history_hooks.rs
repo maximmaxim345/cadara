@@ -423,6 +423,13 @@ impl FieldWrites for AssemblyModule {
         )
     }
 
+    fn is_worked_out(data: &Assembly, target: &Value) -> bool {
+        let number = target.get("input").and_then(read::<Number>);
+        let id = target.get("instance").and_then(read);
+        number.is_some_and(|number| Number::PLACEMENT.contains(&number))
+            && id.is_some_and(|id| data.hangs_on_joints(id))
+    }
+
     fn goes_along(target: &Value, args: &AssemblyTransaction) -> bool {
         let AssemblyTransaction::EditPattern { id, change } = args else {
             return false;

@@ -496,6 +496,18 @@ keeps the source frozen while the review is open (section 5).
   one item, for the angle the later turn put back to where its branch had it:
   "Main changed this, and a later change on Tall put it back. The result uses
   0 deg."
+- The place of a part that joints hold gives no item, since the result works
+  it out from the joints. This holds for each part that hangs on another one
+  by a joint, straight or through others. A grounded part, a part without a
+  joint and, of jointed parts that hang on nothing grounded, the one the
+  others hang on lie where somebody put them and still ask. So do the two
+  parts of a joint in a loop whose number is a formula, since their stored
+  places tell which way the loop folds. Deleting the joint later, also long
+  after the merge, opens the items of two places set apart before.
+  Known limit: which parts hang is told from the joints of the result without
+  building it, so a joint that fails counts as one that holds. Two places set
+  apart for its part then give no item and the later one holds, and where the
+  joint failed on a branch already, its failure is no item either.
 - A sketch has fields for its dimensions, its plane and the offset of that,
   the numbers of its patterns, the sides of a polygon, the diameter of a
   circle without a dimension and the direction of a dimension between two

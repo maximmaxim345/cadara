@@ -16,6 +16,7 @@ pub mod freedom;
 pub mod gears;
 pub mod held;
 mod history_hooks;
+mod hung;
 mod inline_part;
 pub mod interference;
 pub mod joint;

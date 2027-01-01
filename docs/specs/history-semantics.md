@@ -429,7 +429,10 @@ and the value the field shows now. The data, the field, the kind (a
 field write) and these keys identify it. Every peer holding the same
 entries derives the same items, in the same order. Competing writes to
 data that no longer exists open no item (section 15, point 9), and undoing the
-deletion brings the item back. Project wide data gets no items.
+deletion brings the item back. Project wide data gets no items. Nor does a
+field the shown data works out from others, whatever was stored in it: the
+place of a part that hangs on a joint (`branches.md` section 6). The writes
+stay, so the item opens once the joint is gone, also long after the merge.
 
 A later ordinary edit does not close an item, even one made after seeing
 both sides (1.2A). It changes the value, and the item shows the original
