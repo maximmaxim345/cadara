@@ -23,7 +23,7 @@ use crate::persistent_data::Step;
 use crate::profile::{ProfileRegion, RegionLookup};
 use crate::snap::{FaceNormal, SnapGeometry};
 use crate::step_error::{
-    AxisError, LostPick, PointError, ProjectionError, StepError, StepNote, StepWarning,
+    AxisError, LeftOut, LostPick, PointError, ProjectionError, StepError, StepNote, StepWarning,
 };
 use crate::topo::name::{GeometryKey, LidPart, TopoName, TopoRef};
 use crate::topo::registry::{LiveSubshape, Neighbors, Surroundings};
@@ -63,6 +63,8 @@ pub struct BuiltModel {
     pub notes: Vec<StepNote>,
     /// The picks steps found nothing for, which a new pick takes the place of.
     pub lost_picks: Vec<LostPick>,
+    /// What Import steps left out of their files.
+    pub left_out: Vec<LeftOut>,
     /// The side each To next extrude landed on, for its dialog.
     pub next_sides: Vec<NextSide>,
     /// Resolved world frame of every sketch step, for viewport display.

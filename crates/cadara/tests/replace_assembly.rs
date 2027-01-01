@@ -425,7 +425,7 @@ fn a_file_that_repairs_one_of_two_damaged_parts_names_the_other() {
     replace(&mut shell, &with_broken(&["Lid"]));
     assert_shows(
         &shell,
-        &["Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Lid. Move them closer to the origin or export the file again in the program it comes from."],
+        &["Bodies of the file were left out, as their geometry is broken or beyond 100,000 km: Lid. Move them closer to the origin or export the file again in the program it comes from."],
     );
     shell.click_text("Accept");
     shell.settle();

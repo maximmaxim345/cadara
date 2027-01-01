@@ -30,6 +30,12 @@
 #include <StepGeom_CartesianTransformationOperator3d.hxx>
 #include <StepGeom_Direction.hxx>
 #include <StepRepr_NextAssemblyUsageOccurrence.hxx>
+#include <StepRepr_ProductDefinitionShape.hxx>
+#include <StepRepr_ShapeRepresentationRelationship.hxx>
+#include <StepRepr_ShapeRepresentationRelationshipWithTransformation.hxx>
+#include <StepShape_ManifoldSolidBrep.hxx>
+#include <StepShape_ShapeDefinitionRepresentation.hxx>
+#include <StepShape_ShapeRepresentation.hxx>
 #include <TCollection_HAsciiString.hxx>
 #include <NCollection_DataMap.hxx>
 #include <NCollection_Sequence.hxx>
@@ -398,6 +404,82 @@ std::vector<std::string> missing_files(const std::vector<ExternalFile> &files,
   return missing;
 }
 
+using Entities = std::vector<Handle(Standard_Transient)>;
+
+// What leads from `entity` to the products whose shape it is in, through the representations that
+// hold it. Not to those that place such a product.
+Entities towards_products(const Handle(Standard_Transient) & entity, const Interface_Graph &graph) {
+  if (const auto shown = Handle(StepShape_ShapeDefinitionRepresentation)::DownCast(entity);
+      !shown.IsNull()) {
+    return {shown->Definition().PropertyDefinition()};
+  }
+  if (const auto shape = Handle(StepRepr_ProductDefinitionShape)::DownCast(entity);
+      !shape.IsNull()) {
+    return {shape->Definition().ProductDefinition()};
+  }
+  if (const auto equal = Handle(StepRepr_ShapeRepresentationRelationship)::DownCast(entity);
+      !equal.IsNull()) {
+    // One with a transformation places a part.
+    if (equal->IsKind(
+            STANDARD_TYPE(StepRepr_ShapeRepresentationRelationshipWithTransformation))) {
+      return {};
+    }
+    return {equal->Rep1(), equal->Rep2()};
+  }
+  Entities sharing;
+  if (entity->IsKind(STANDARD_TYPE(StepShape_ManifoldSolidBrep)) ||
+      entity->IsKind(STANDARD_TYPE(StepShape_ShapeRepresentation))) {
+    Interface_EntityIterator sharings = graph.Sharings(entity);
+    for (sharings.Start(); sharings.More(); sharings.Next()) {
+      sharing.push_back(sharings.Value());
+    }
+  }
+  return sharing;
+}
+
+using Shapes = NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>;
+
+// The shapes of the products with a solid the kernel could make nothing of. It leaves such a solid
+// out and goes on.
+Shapes without_a_solid(const Handle(XSControl_WorkSession) & session) {
+  const Handle(Transfer_TransientProcess) process =
+      session->TransferReader()->TransientProcess();
+  const Handle(Interface_InterfaceModel) model = session->Model();
+  // One walk from all of those solids, each entity once, without recursion: a file can chain any
+  // number of representations.
+  Entities open;
+  for (int i = 1; i <= model->NbEntities(); ++i) {
+    const auto solid = Handle(StepShape_ManifoldSolidBrep)::DownCast(model->Value(i));
+    if (solid.IsNull()) {
+      continue;
+    }
+    const TopoDS_Shape made = TransferBRep::ShapeResult(process, solid);
+    if (made.IsNull() || !TopExp_Explorer(made, TopAbs_SOLID).More()) {
+      open.push_back(solid);
+    }
+  }
+  Shapes shapes;
+  NCollection_Map<Handle(Standard_Transient)> seen;
+  while (!open.empty()) {
+    const Handle(Standard_Transient) entity = open.back();
+    open.pop_back();
+    if (entity.IsNull() || !seen.Add(entity)) {
+      continue;
+    }
+    if (const auto product = Handle(StepBasic_ProductDefinition)::DownCast(entity);
+        !product.IsNull()) {
+      const TopoDS_Shape shape = TransferBRep::ShapeResult(process, product);
+      if (!shape.IsNull()) {
+        shapes.Add(shape.Located(TopLoc_Location()));
+      }
+      continue;
+    }
+    const Entities next = towards_products(entity, process->Graph());
+    open.insert(open.end(), next.begin(), next.end());
+  }
+  return shapes;
+}
+
 // `solid` moved by `location`. A scale or a mirror goes into its geometry, since the modeling
 // algorithms expect locations that only move, unless the tree is `as_kernel` reads it.
 occara::shape::Shape moved(const TopoDS_Shape &solid, const TopLoc_Location &location,
@@ -526,7 +608,8 @@ occara::shape::Shape no_shape() {
 
 using Indices = NCollection_DataMap<TDF_Label, std::size_t>;
 
-StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices) {
+StepOccurrence collect(const TDF_Label &label, const Shapes &lacking, StepTree &tree,
+                       Indices &indices) {
   TDF_Label part = label;
   TopLoc_Location placement;
   StepColor color;
@@ -553,7 +636,7 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     NCollection_Sequence<TDF_Label> components;
     XCAFDoc_ShapeTool::GetComponents(part, components);
     for (int i = 1; i <= components.Length(); ++i) {
-      product.occurrences.push_back(collect(components.Value(i), tree, indices));
+      product.occurrences.push_back(collect(components.Value(i), lacking, tree, indices));
     }
   } else {
     const TopoDS_Shape shape = XCAFDoc_ShapeTool::GetShape(part);
@@ -573,6 +656,12 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
       }
       product.colors.push_back(own);
       product.solids.push_back(moved(solid.Current(), TopLoc_Location(), tree.as_kernel));
+    }
+    if (product.solids.empty() &&
+        lacking.Contains(shape.Located(TopLoc_Location()))) {
+      product.unmade = true;
+      product.colors.push_back(std::nullopt);
+      product.solids.push_back(no_shape());
     }
     for (TopExp_Explorer shell(shape, TopAbs_SHELL, TopAbs_SOLID); shell.More();
          shell.Next()) {
@@ -608,6 +697,12 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
   for (const StepOccurrence &inner : product.occurrences) {
     place(tree, inner, placed, color, whole, model);
   }
+  model.skipped += product.skipped;
+  if (product.unmade) {
+    // Saved projects count the solids of the file without it.
+    add_once(model.unmade, product.name);
+    return;
+  }
   for (std::size_t i = 0; i < product.solids.size(); ++i) {
     const TopoDS_Shape &own = product.solids[i].shape;
     occara::shape::Shape solid = no_shape();
@@ -622,7 +717,6 @@ void place(const StepTree &tree, const StepOccurrence &occurrence,
     model.names.push_back(product.name);
     model.colors.push_back(color ? color : product.colors[i]);
   }
-  model.skipped += product.skipped;
 }
 
 } // namespace
@@ -681,9 +775,10 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
     tree->missing_files = missing_files(external, session);
     NCollection_Sequence<TDF_Label> shapes;
     XCAFDoc_DocumentTool::ShapeTool(document->Main())->GetFreeShapes(shapes);
+    const Shapes lacking = without_a_solid(session);
     Indices indices;
     for (int i = 1; i <= shapes.Length(); ++i) {
-      tree->roots.push_back(collect(shapes.Value(i), *tree, indices));
+      tree->roots.push_back(collect(shapes.Value(i), lacking, *tree, indices));
     }
     app->Close(document);
     return tree;

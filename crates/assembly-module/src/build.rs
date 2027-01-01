@@ -1336,6 +1336,8 @@ fn select(target: &InstanceTarget, built: Arc<BuiltModel>) -> Result<Arc<BuiltMo
         gears,
         bodies: vec![body],
         unpreviewed_bodies: None,
+        // It places this body alone, which is whole.
+        left_out: Vec::new(),
         origins: built.origins.of_one(&built.bodies),
         ..(*built).clone()
     });
@@ -2542,6 +2544,7 @@ fn placed_model(
         warnings: Vec::new(),
         notes: Vec::new(),
         lost_picks: Vec::new(),
+        left_out: Vec::new(),
         next_sides: Vec::new(),
         sketch_frames: Vec::new(),
         sketches: Vec::new(),

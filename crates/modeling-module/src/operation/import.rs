@@ -140,6 +140,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
             },
         }],
         missing_files: Vec::new(),
+        unmade: Vec::new(),
         misplaced: Vec::new(),
         distorts: false,
     }
@@ -361,7 +362,7 @@ impl Outline {
             corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
-            damaged: Damage::of(&tree.flat.solids),
+            damaged: Damage::of(&tree.flat.solids, &tree.unmade),
             misplaced: tree.misplaced.clone(),
             format,
             bodies: usable(&tree.flat.solids).count(),
@@ -589,8 +590,9 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
     Ok(tree)
 }
 
-/// `names` as a list, where the empty one stands for the parts without a name.
-fn listed(names: &[String]) -> String {
+/// `names` of parts of a file as a list, where the empty one stands for the parts without a name.
+#[must_use]
+pub fn part_names(names: &[String]) -> String {
     let unnamed = words::import_unnamed_parts();
     let names = names.iter().map(|name| match name.as_str() {
         "" => unnamed,
@@ -610,9 +612,10 @@ pub struct Damage {
 }
 
 impl Damage {
-    /// The damage in `solids`, sorted by name.
-    pub(crate) fn of(solids: &Solids) -> Vec<Self> {
-        let mut parts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    /// The damage in `solids` and of the parts `unmade`, which have none among them, sorted by name.
+    pub(crate) fn of(solids: &Solids, unmade: &[String]) -> Vec<Self> {
+        let unmade = unmade.iter().map(|part| (part.as_str(), (1, 1)));
+        let mut parts: BTreeMap<&str, (usize, usize)> = unmade.collect();
         for solid in solids {
             let name = solid.name.as_deref().unwrap_or_default();
             let (missing, bodies) = parts.entry(name).or_default();
@@ -649,15 +652,21 @@ impl std::fmt::Display for Damage {
     }
 }
 
+/// `damaged` as a list.
+#[must_use]
+pub fn damaged_parts(damaged: &[Damage]) -> String {
+    let parts: Vec<_> = damaged.iter().map(ToString::to_string).collect();
+    parts.join(", ")
+}
+
 /// Says which bodies come in without a shape and which parts away from their place.
 pub(crate) fn damages(damaged: &[Damage], misplaced: &[String]) -> Vec<String> {
     let mut lines = Vec::new();
     if !damaged.is_empty() {
-        let damaged: Vec<_> = damaged.iter().map(ToString::to_string).collect();
-        lines.push(words::import_damaged_parts(damaged.join(", ")));
+        lines.push(words::import_damaged_parts(damaged_parts(damaged)));
     }
     if !misplaced.is_empty() {
-        lines.push(words::import_misplaced_parts(listed(misplaced)));
+        lines.push(words::import_misplaced_parts(part_names(misplaced)));
     }
     lines
 }

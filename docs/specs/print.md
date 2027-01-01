@@ -51,8 +51,8 @@ The line over the footer says what the button does with these choices
 - With more than one part the dialog has the `Parts` field of Export, with
   the same rules for which start picked ("Choosing parts" there). Clicks in
   the view and the Parts panel add and remove parts there too. What the file
-  will lack because a part fails or the model is rolled back is said over it
-  as in Export.
+  will lack because a step or a part fails, an imported file was damaged or
+  the model is rolled back is said over it as in Export.
 - Every body lies on its own and is one object in the file, except the ones
   under "Bodies that stay together". A placed part with three bodies, or a
   placed sub-assembly, comes out as its bodies side by side: printed as

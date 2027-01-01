@@ -907,6 +907,8 @@ impl PartWorkspace {
                 if let Some(dialog) = &self.export {
                     lines.extend(dialog.print_dump(&self.listed(cx)));
                 }
+                let gaps = self.export_gaps(cx).into_iter();
+                lines.extend(gaps.map(|gap| format!("debug dump export gap: {gap}")));
                 lines.extend(self.flat_pattern_dump(cx));
                 lines.extend(
                     self.analysis

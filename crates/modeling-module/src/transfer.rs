@@ -23,7 +23,7 @@ use crate::number::Number;
 use crate::occurrence::{CopyOf, Occurrence};
 use crate::operation::sketch::{ResolvedFrame, Sketch};
 use crate::operation::sweep::PathEnd;
-use crate::step_error::{LostPick, StepError, StepNote, StepWarning};
+use crate::step_error::{LeftOut, LostPick, StepError, StepNote, StepWarning};
 use crate::topo::name::{Fingerprint, TopoName};
 use crate::topo::registry::{LiveSubshape, NameRegistry};
 use nalgebra::Isometry3;
@@ -217,6 +217,7 @@ impl Writer {
             warnings: model.warnings.clone(),
             notes: model.notes.clone(),
             lost_picks: model.lost_picks.clone(),
+            left_out: model.left_out.clone(),
             next_sides: model.next_sides.clone(),
             sketch_frames: model.sketch_frames.clone(),
             sketches: model.sketches.clone(),
@@ -515,6 +516,7 @@ impl Reader {
             warnings: model.warnings,
             notes: model.notes,
             lost_picks: model.lost_picks,
+            left_out: model.left_out,
             next_sides: model.next_sides,
             sketch_frames: model.sketch_frames,
             sketches: model.sketches,
@@ -591,6 +593,7 @@ struct Model {
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
+    left_out: Vec<LeftOut>,
     next_sides: Vec<NextSide>,
     sketch_frames: Vec<(Uuid, ResolvedFrame)>,
     sketches: Vec<(Uuid, Sketch)>,
@@ -672,6 +675,7 @@ impl Model {
             && self.errors == built.errors
             && self.warnings == built.warnings
             && self.notes == built.notes
+            && self.left_out == built.left_out
             && self.next_sides == built.next_sides
             && bodies(&self.bodies, &built.bodies)
             && match (&self.unpreviewed_bodies, &built.unpreviewed_bodies) {

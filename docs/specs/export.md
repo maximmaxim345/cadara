@@ -92,6 +92,20 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   the model up to the marker, without an open step, and the dialog lists
   only the parts of it. A line at the top of the dialog says "The model is
   rolled back. Steps below the marker are not in the file."
+- When a step of a Part fails, lines at the top of the dialog name it before
+  anything is written: "Extrude 2 fails, so what it does will be missing from
+  the file." with why, at most three and then "And 2 more, see the marked steps
+  in Design." This holds for every format, also for a DXF of a face and for the
+  Flat pattern dialog. Sketches, datums and images are not named, as no file
+  holds them, and a DXF of a sketch lacks nothing.
+- Damaged parts of an imported STEP file (`attachments-and-step-import.md`, "A
+  damaged file") are named there too, unless the file holds only a face or a
+  sketch: "Damaged in gearbox.step, so missing from the exported file: Wheel,
+  Housing (1 of 3 bodies). Replace gearbox.step with a repaired file to get them." Parts that may
+  lie in the wrong place and parts in other files that did not come in get a
+  line each. An Assembly says it of every part it writes, also inside placed
+  assemblies, and a Drawing of what its views show, without the parts a view
+  leaves out.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
 - A file name typed in the save dialog without the ending of the format

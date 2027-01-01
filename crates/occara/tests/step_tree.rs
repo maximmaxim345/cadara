@@ -1,8 +1,8 @@
 //! The products of STEP files and where they place them. The files are written by the kernel and
 //! edited here, since it writes no mirror, no scale, no inches and no part of another file.
 
-use occara::geom::{Direction, Point};
-use occara::shape::{Compound, Shape};
+use occara::geom::{Direction, Point, Vector};
+use occara::shape::{Compound, Edge, Shape, Wire};
 use occara::step::{
     read_tree, read_tree_as_kernel, Content, Location, Occurrence, Product, ReadWatch,
     StepReadError, StepTree, TreeContent, TreeSolid, IDENTITY,
@@ -554,6 +554,91 @@ fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone(
         };
         assert_eq!(placed.len(), 3, "it is still placed");
     }
+}
+
+/// A cube of this edge length.
+fn cube(edge: f64) -> Shape {
+    let corners =
+        [(0.0, 0.0), (edge, 0.0), (edge, edge), (0.0, edge)].map(|(x, y)| Point::new(x, y, 0.0));
+    let side = |i: usize| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap();
+    let outline = Wire::new(&[&side(0), &side(1), &side(2), &side(3)]).unwrap();
+    let up = Vector::new(0.0, 0.0, edge);
+    outline.face().unwrap().extrude(&up).unwrap()
+}
+
+/// These parts at the origin of one assembly.
+fn parts(parts: &[(&str, Shape)]) -> Edited {
+    let parts = parts.iter().map(|(name, shape)| {
+        let content = Content::Part(shape.clone(), None);
+        let name = (*name).into();
+        (IDENTITY, Product { name, content })
+    });
+    Edited::new(&assembly("Rods", parts.collect()))
+}
+
+/// With its corners apart from its edges, the kernel makes no solid of the cube at all.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_the_kernel_makes_no_solid_of_is_damaged_too() {
+    wasm_libc::init();
+    let mut file = parts(&[
+        ("Left", rod(1.0)),
+        ("Middle", cube(7.5)),
+        ("Right", rod(3.0)),
+    ]);
+    assert!(file.read().unmade.is_empty());
+    file.text = file.text.replace("(7.5,", "(2E11,");
+    let tree = file.read();
+    assert_eq!(tree.unmade, ["Middle"]);
+    // Projects saved before it was named count the solids of the file without it.
+    assert_eq!(faces(&tree), [3, 3]);
+    let own = tree.products.iter().filter_map(|product| {
+        let TreeContent::Part { solids, .. } = &product.content else {
+            return None;
+        };
+        let faces = solids.iter().map(|solid| solid.shape.faces().count());
+        Some((product.name.as_deref()?, faces.collect::<Vec<_>>()))
+    });
+    let own: Vec<_> = own.collect();
+    assert_eq!(
+        own,
+        [("Left", vec![3]), ("Middle", vec![0]), ("Right", vec![3])]
+    );
+}
+
+/// The part shows a representation that leads to the one with its solids over many others. None of
+/// them may lie on the stack, and each solid may not walk them again.
+#[wasm_bindgen_test(unsupported = test)]
+fn many_broken_solids_behind_a_long_chain_of_representations_are_named() {
+    const MANY: usize = 20_000;
+    wasm_libc::init();
+    let mut file = parts(&[("Left", rod(1.0)), ("Cover", cube(7.5))]);
+    file.text = file.text.replace("(7.5,", "(2E11,");
+    let last = file.text.rfind("MANIFOLD_SOLID_BREP(").unwrap();
+    let solid = file.text[file.entity("MANIFOLD_SOLID_BREP", last)].to_owned();
+    empty_last_part(&mut file);
+    let last = file.text.rfind("= SHAPE_REPRESENTATION(").unwrap();
+    let line = file.text[..last].rfind('\n').unwrap() + 1;
+    let mut shown = file.text[line..last].trim().to_owned();
+    let representation = file.text[file.entity("SHAPE_REPRESENTATION", last)].to_owned();
+    let context = representation.rsplit_once(',').unwrap().1;
+    for _ in 0..MANY {
+        let equal = file.add(&representation);
+        file.add(&format!(
+            "SHAPE_REPRESENTATION_RELATIONSHIP('','',{shown},{equal})"
+        ));
+        shown = equal;
+    }
+    let solids: Vec<_> = (0..MANY).map(|_| file.add(&solid)).collect();
+    let solids = solids.join(",");
+    let equal = file.add(&format!(
+        "ADVANCED_BREP_SHAPE_REPRESENTATION('',({solids}),{context}"
+    ));
+    file.add(&format!(
+        "SHAPE_REPRESENTATION_RELATIONSHIP('','',{shown},{equal})"
+    ));
+    let tree = file.read();
+    assert_eq!(tree.unmade, ["Cover"]);
+    assert_eq!(faces(&tree), [3]);
 }
 
 /// The number is in the poles of the wavy face alone, which no vertex or edge of the disc shows.

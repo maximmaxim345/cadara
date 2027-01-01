@@ -273,7 +273,7 @@ fn a_new_file_with_the_part_still_damaged_is_refused_for_what_is_wrong_with_it()
     replace_with(&mut shell, &same);
     assert_shows(
         &shell,
-        &["rig_b.step can't be used. Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from."],
+        &["rig_b.step can't be used. Nothing can be imported, as the geometry is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from."],
     );
     shell.click_text("Accept");
     assert_eq!(import(&shell).1.file_name, "rig.step");
@@ -295,7 +295,7 @@ fn far_parts(parts: &[&str]) -> Product {
     }
 }
 
-const NOTHING: &str = "Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.";
+const NOTHING: &str = "Nothing can be imported, as the geometry is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.";
 
 #[test]
 fn a_new_file_that_leaves_nothing_is_refused() {

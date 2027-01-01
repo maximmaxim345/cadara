@@ -26,6 +26,8 @@ struct StepModel {
   std::vector<StepColor> colors;
   // Shells and faces outside any solid, which are not imported.
   std::size_t skipped = 0;
+  // Names of the parts the kernel made no solid of, which have none here, each once.
+  std::vector<std::string> unmade;
   // Names of the products at the origin of what places them, as the file doesn't say where they
   // lie, each once.
   std::vector<std::string> misplaced;
@@ -46,6 +48,9 @@ struct StepOccurrence {
 struct StepTreeProduct {
   std::string name;
   bool assembly = false;
+  // Whether the kernel made none of its solids. One without faces then stands for them, only here
+  // and not among the solids of the whole file.
+  bool unmade = false;
   // Solids of a part, where the part has them. One with a number that is none or too large to work
   // with has no faces.
   std::vector<occara::shape::Shape> solids;

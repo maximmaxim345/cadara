@@ -10,7 +10,8 @@ use crate::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchRegion};
 use crate::operation::{ModelingOperation, Operation};
 use crate::persistent_data::{ModelingTransaction, PersistentData, Step};
 use crate::step_error::{
-    InputError, ListPick, LostPick, ProfileError, StepError, StepNote, StepWarning, WalkError,
+    InputError, LeftOut, ListPick, LostPick, ProfileError, StepError, StepNote, StepWarning,
+    WalkError,
 };
 use crate::topo::name::{SubshapeKind, TopoRef};
 use crate::topo::registry::{FoundBy, NameRegistry, ShapeMap};
@@ -454,6 +455,7 @@ struct WalkState<'a> {
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
+    left_out: Vec<LeftOut>,
     next_sides: Vec<crate::built_model::NextSide>,
     /// Shared with the states the walk cache keeps of the steps after each sketch.
     sketch_outputs: HashMap<Uuid, Arc<SketchOutput>>,
@@ -518,6 +520,7 @@ impl<'a> WalkState<'a> {
             warnings: Vec::new(),
             notes: Vec::new(),
             lost_picks: Vec::new(),
+            left_out: Vec::new(),
             next_sides: Vec::new(),
             sketch_outputs: HashMap::new(),
             datum_frames: HashMap::new(),
@@ -656,6 +659,7 @@ impl<'a> WalkState<'a> {
             warnings: self.warnings,
             notes: self.notes,
             lost_picks: self.lost_picks,
+            left_out: self.left_out,
             next_sides: self.next_sides,
             sketch_frames: by_step(
                 self.sketch_outputs

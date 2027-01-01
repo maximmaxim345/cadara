@@ -134,7 +134,7 @@ pub fn compare(
     let mut not_compared = BTreeSet::new();
     let before = match all_solids(&old, import.part.as_ref()) {
         Ok(before) => {
-            not_compared.extend(Damage::of(&before).iter().map(ToString::to_string));
+            not_compared.extend(Damage::of(&before, &[]).iter().map(ToString::to_string));
             Some(before)
         }
         Err(error) if error.may_pass() => return Err(error),
