@@ -31,7 +31,8 @@
 // the distance of two corners and measures every pair of a vertex, an edge or a face whose boxes lie nearer than that.
 // This one begins with the reach and measures, in the kernel's order, only the pairs that can come so near. Where that
 // can't be told it asks the kernel's own search, so that both find the same shapes near each other. They differ only where
-// the kernel takes a corner for inside a solid whose box it lies outside of, which this search doesn't ask about.
+// the kernel takes a corner for inside a solid whose box it lies outside of, which this search doesn't ask about, and for
+// two straight edges, which this search measures itself.
 
 namespace occara::shape {
 
@@ -59,33 +60,37 @@ struct Piece {
 
 double clamped(double value) { return std::clamp(value, 0.0, 1.0); }
 
-// How far two lines with ends are apart at least.
-double apart(const Piece &a, const Piece &b) {
+// The nearest places of two lines with ends, one on each.
+std::pair<gp_XYZ, gp_XYZ> nearest(const Piece &a, const Piece &b) {
   const gp_XYZ along_a = a.to - a.from;
   const gp_XYZ along_b = b.to - b.from;
-  const gp_XYZ between = a.from - b.from;
+  const gp_XYZ between = b.from - a.from;
   const double aa = along_a.SquareModulus();
   const double bb = along_b.SquareModulus();
-  const double ab = along_a.Dot(along_b);
-  const double at_a = along_a.Dot(between);
-  const double at_b = along_b.Dot(between);
-  const double cross = aa * bb - ab * ab;
   double s = 0.0;
   double t = 0.0;
   if (aa <= gp::Resolution()) {
-    t = bb <= gp::Resolution() ? 0.0 : clamped(at_b / bb);
+    t = bb <= gp::Resolution() ? 0.0 : clamped(-between.Dot(along_b) / bb);
   } else if (bb <= gp::Resolution()) {
-    s = clamped(-at_a / aa);
+    s = clamped(between.Dot(along_a) / aa);
   } else {
-    s = cross > 0.0 ? clamped((ab * at_b - at_a * bb) / cross) : 0.0;
-    t = (ab * s + at_b) / bb;
+    // By cross products, as the usual difference of two dot products is nothing but rounding for nearly parallel lines.
+    const gp_XYZ across = along_a.Crossed(along_b);
+    const double square = across.SquareModulus();
+    s = square > 0.0 ? clamped(between.Crossed(along_b).Dot(across) / square) : 0.0;
+    t = (along_a * s - between).Dot(along_b) / bb;
     if (t < 0.0 || t > 1.0) {
       t = clamped(t);
-      s = clamped((ab * t - at_a) / aa);
+      s = clamped((between + along_b * t).Dot(along_a) / aa);
     }
   }
-  const double found = (between + along_a * s - along_b * t).Modulus();
-  return found - PARALLEL_ROUNDING * (std::sqrt(aa) + std::sqrt(bb));
+  return {a.from + along_a * s, b.from + along_b * t};
+}
+
+// How far two lines with ends are apart at least.
+double apart(const Piece &a, const Piece &b) {
+  const auto [on_a, on_b] = nearest(a, b);
+  return (on_a - on_b).Modulus() - PARALLEL_ROUNDING * ((a.to - a.from).Modulus() + (b.to - b.from).Modulus());
 }
 
 // A pole of a curve times its weight, and the weight.
@@ -577,6 +582,7 @@ struct Side {
 };
 
 class Search {
+  double reach;
   double farthest;
   double best;
   bool has_found = false;
@@ -613,26 +619,43 @@ class Search {
   }
 
 public:
-  explicit Search(double reach) : farthest(reach + BEYOND), best(farthest) {}
+  explicit Search(double reach) : reach(reach), farthest(reach + BEYOND), best(farthest) {}
 
   bool found() const { return has_found; }
   double value() const { return best; }
   const gp_Pnt &first() const { return on_a; }
   const gp_Pnt &second() const { return on_b; }
 
-  // Nothing nearer can follow.
-  bool touches() const { return has_found && best <= EQUAL; }
+  // Nothing that counts as nearer can follow.
+  bool touches() const { return has_found && best <= std::min(EQUAL, reach); }
 
-  void found_at(const gp_Pnt &a, const gp_Pnt &b, double distance) {
-    // Of places equally near the kernel takes the first.
-    if (!has_found || distance < best - EQUAL) {
+  // `best` always is the distance between `on_a` and `on_b`.
+  void found_at(const gp_Pnt &a, const gp_Pnt &b) {
+    const double distance = a.Distance(b);
+    // Of places equally near the kernel takes the first, but one beyond the reach must not stand for one within it.
+    if (distance < (has_found && best <= reach ? best - EQUAL : best)) {
       on_a = a;
       on_b = b;
+      best = distance;
+      has_found = true;
     }
-    has_found = true;
-    best = std::min(best, distance);
   }
 
+  // Measures two straight edges, `false` when one of them isn't. The kernel loses the place where nearly parallel lines
+  // cross to rounding, half of them where it is compiled with fused multiply-adds and nearly all where it isn't.
+  bool measured_lines(Side &a, size_t i, Side &b, size_t k) {
+    const auto &of_a = a.pieces_of(i);
+    const auto &of_b = b.pieces_of(k);
+    // Only a line is a single piece.
+    if (!of_a || !of_b || of_a->size() != 1 || of_b->size() != 1) {
+      return false;
+    }
+    const auto [at_a, at_b] = nearest(of_a->front(), of_b->front());
+    found_at(gp_Pnt(at_a), gp_Pnt(at_b));
+    return true;
+  }
+
+  // `skip` tells of a pair that needs no measuring by the kernel.
   template <typename Skip> void compare(const Parts &a, const Parts &b, const Skip &skip) {
     std::vector<Pair> pairs;
     for (size_t i = 0; i < a.boxes.size() && !touches(); i++) {
@@ -660,8 +683,14 @@ public:
       const BRepExtrema_DistanceSS measured(a.shapes(static_cast<int>(pair.a) + 1),
                                             b.shapes(static_cast<int>(pair.b) + 1), a.boxes[pair.a],
                                             b.boxes[pair.b], best, EQUAL);
-      if (measured.IsDone() && !measured.Seq1Value().IsEmpty() && measured.DistValue() < best + EQUAL) {
-        found_at(measured.Seq1Value().First().Point(), measured.Seq2Value().First().Point(), measured.DistValue());
+      if (!measured.IsDone()) {
+        continue;
+      }
+      // All of them, as the kernel's distance is the one of its nearest places and not of its first ones.
+      const auto &on_first = measured.Seq1Value();
+      const auto &on_second = measured.Seq2Value();
+      for (int i = 1; i <= std::min(on_first.Length(), on_second.Length()); i++) {
+        found_at(on_first.Value(i).Point(), on_second.Value(i).Point());
       }
     }
   }
@@ -704,7 +733,7 @@ public:
     compare(a.edges, b.vertices, none);
     compare(a.vertices, b.faces, none);
     compare(a.faces, b.vertices, none);
-    compare(a.edges, b.edges, [&](size_t i, size_t k) { return edges_apart(a, i, b, k); });
+    compare(a.edges, b.edges, [&](size_t i, size_t k) { return edges_apart(a, i, b, k) || measured_lines(a, i, b, k); });
     compare(a.edges, b.faces, [&](size_t i, size_t k) { return face_apart(a, i, b.faces, k); });
     compare(a.faces, b.edges, [&](size_t i, size_t k) { return face_apart(b, k, a.faces, i); });
     compare(a.faces, b.faces, none);

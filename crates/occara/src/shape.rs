@@ -632,12 +632,14 @@ impl Shape {
 
     /// The closest points of shapes at most `reach`, a small distance, apart. The value is infinite
     /// when they are farther apart, which between spline edges is told a hundred times sooner than
-    /// by [`Self::distance`].
+    /// by [`Self::distance`]. The value always is the distance between the two points, which may lie
+    /// up to 1e-7 farther apart than the nearest ones.
     ///
     /// Both find the same shapes near each other, except that the kernel now and then takes one of
-    /// two solids far apart for inside the other and this doesn't. Where shapes meet in several
-    /// places or a solid reaches into another, the points may be those of another place. Which one
-    /// [`Self::distance`] gives depends on the number of processors.
+    /// two solids far apart for inside the other or misses where nearly parallel lines cross, and
+    /// this doesn't. Where shapes meet in several places or a solid reaches into another, the points
+    /// may be those of another place. Which one [`Self::distance`] gives depends on the number of
+    /// processors.
     #[must_use]
     pub fn distance_within(&self, other: &Self, reach: f64) -> Option<Distance> {
         let mut out = [0.0; 7];

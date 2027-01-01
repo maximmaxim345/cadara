@@ -3,7 +3,8 @@
 use std::fmt::Write;
 
 use occara::geom::{Axis, Direction, PlaneAxis, Point, Transformation, Vector};
-use occara::shape::{AddableToWire, Edge, PlanarFace, Shape, ShapeType, Vertex, Wire};
+use occara::shape::{AddableToWire, Distance, Edge, PlanarFace, Shape, ShapeType, Vertex, Wire};
+use wasm_bindgen_test::*;
 
 const REACH: f64 = 1e-6;
 
@@ -602,8 +603,9 @@ fn a_line_across_a_spline_of_any_degree_and_weight_is_found() {
     );
 }
 
-/// Compares lines of 1 to 10 meters that cross at an angle rounding hardly tells.
-fn compare_long_lines(seed: u64, pairs: usize) -> Compared {
+/// Lines of 1 to 10 meters that cross at an angle rounding hardly tells must be found as far apart as they are laid. How
+/// many `distance` finds depends on how the kernel was compiled: about half with fused multiply-adds, next to none without.
+fn check_long_lines(seed: u64, pairs: usize) -> Compared {
     let mut random = Random(seed);
     let mut compared = Compared::default();
     for pair in 0..pairs {
@@ -621,16 +623,66 @@ fn compare_long_lines(seed: u64, pairs: usize) -> Compared {
         let first = moved(&line(0.0, 0.0, a, b), &turn);
         let second = moved(&line(angle, gap, c, d), &turn);
         let what = format!("seed {seed}, pair {pair}, {long} long at {angle}, {gap} apart");
-        compared.compare(&first, &second, &what);
+        let within = first.distance_within(&second, REACH).unwrap();
+        if gap > REACH {
+            assert_eq!(within.value, f64::INFINITY, "{what}");
+            compared.farther += 1;
+            continue;
+        }
+        // Places up to 1e-7 farther apart count as equally near.
+        assert!(
+            (-1e-10..1e-7).contains(&(within.value - gap)),
+            "{what}: {within:?}"
+        );
+        let off = (between_places(&within) - within.value).abs();
+        assert!(off < 1e-15, "{what}: {within:?} is {off} off");
+        for (shape, [x, y, z]) in [(&first, within.on_self), (&second, within.on_other)] {
+            let at = Shape::from_vertex(&Vertex::from_point(&Point::new(x, y, z)));
+            let off = shape.distance(&at).unwrap().value;
+            assert!(off < 1e-10, "{what}: {within:?} lies {off} off");
+        }
+        compared.near += 1;
     }
     compared
 }
 
-#[test]
+// On the web too, whose kernel has no fused multiply-adds.
+#[wasm_bindgen_test(unsupported = test)]
 fn long_lines_that_are_nearly_parallel_are_found_where_they_cross() {
     wasm_libc::init();
-    let compared = compare_long_lines(1, 400);
-    assert!(compared.near > 100 && compared.farther > 50, "{compared:?}");
+    for seed in 1..=5 {
+        let compared = check_long_lines(seed, 400);
+        assert!(
+            compared.near > 200 && compared.farther > 100,
+            "{compared:?}"
+        );
+    }
+}
+
+/// How far the two places a search gives lie from each other.
+fn between_places(found: &Distance) -> f64 {
+    let [x, y, z] = std::array::from_fn(|i| found.on_other[i] - found.on_self[i]);
+    x.hypot(y).hypot(z)
+}
+
+/// Edges of 2 meters whose ends lie nearly as near each other as their middles, where they are nearest.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_crossing_little_nearer_than_the_corners_is_found_at_its_own_place() {
+    wasm_libc::init();
+    for (aside, gap, reach) in [(5e-8, 0.0, 1e-8), (4e-7, 9.5e-7, 1e-6)] {
+        let edge = |y: f64, z: f64| {
+            let [from, to] = [-1.0, 1.0].map(|side| Point::new(side * 1e3, side * y, z));
+            Shape::from_edge(&Edge::line(&from, &to).unwrap())
+        };
+        let (straight, tilted) = (edge(0.0, 0.0), edge(aside, gap));
+        for (a, b) in [(&straight, &tilted), (&tilted, &straight)] {
+            let found = a.distance_within(b, reach).unwrap();
+            assert!((found.value - gap).abs() < 1e-12, "{gap}: {found:?}");
+            let off = (between_places(&found) - found.value).abs();
+            assert!(off < 1e-15, "{gap}: {found:?} is {off} off");
+            assert!(found.on_self[0].abs() < 1.0, "{gap}: {found:?}");
+        }
+    }
 }
 
 #[test]
