@@ -1,9 +1,12 @@
 //! Bodies laid flat side by side on the plate of a 3D printer.
 
+use crate::reach::{furthest, Lies, Tree};
+use crate::slices::at_once;
 use crate::together::{bounds, Bounds};
 use nalgebra::{Matrix3, Vector2, Vector3};
 use occara::shape::{MeshError, Shape, SurfaceType};
 use occara::step::Location;
+use std::sync::OnceLock;
 
 /// How far a point may lie off a plane and still touch it, in millimetres, well below a layer.
 const TOUCHES: f64 = 0.01;
@@ -24,6 +27,10 @@ const TALL: f64 = 2.0;
 const STRAIGHTENS: f64 = 0.01;
 /// How far inside the area a side spans the center of mass lies at least, as a share of its size.
 const STEADY: f64 = 0.01;
+/// From how many looks at all of a body's points sorting them first takes less time.
+const MANY: usize = 32;
+/// More than rounding turns a normal.
+const NOISE: f64 = 1e-9;
 /// Room between two bodies on the plate, in millimetres.
 pub const GAP: f64 = 5.0;
 /// How much more than the printer takes still fits, in millimetres.
@@ -57,6 +64,17 @@ pub struct Printable {
     flats: Vec<Option<Flat>>,
     bends: Vec<Bend>,
     center: Vector3<f64>,
+    reach: OnceLock<Reach>,
+}
+
+/// The points of a body, sorted to find the ones furthest along a direction.
+#[derive(Debug, Clone)]
+struct Reach {
+    vertices: Tree<3>,
+    /// A corner of each flat face.
+    corners: Tree<3>,
+    /// The face of each of `corners`.
+    faces: Vec<usize>,
 }
 
 /// Where a face lies and how it bends.
@@ -177,6 +195,7 @@ impl Printable {
             flats,
             bends,
             center,
+            reach: OnceLock::new(),
         })
     }
 
@@ -190,6 +209,7 @@ impl Printable {
             flats: Vec::new(),
             bends: Vec::new(),
             center: Vector3::zeros(),
+            reach: OnceLock::new(),
         };
         for body in bodies {
             let (corner, face) = (joined.vertices.len(), joined.flats.len());
@@ -245,6 +265,19 @@ impl Printable {
     /// equal ones the side that turns the body `placed` this way the least, then the back one.
     #[must_use]
     pub fn best_side(&self, placed: &Matrix3<f64>) -> Option<usize> {
+        at_once(self.best_side_in_slices(placed, async || {}))
+    }
+
+    /// Like [`Self::best_side`], awaiting what `pause` returns every few milliseconds at most.
+    #[allow(
+        clippy::future_not_send,
+        reason = "the thread that looks runs it to its end, and a page has only one"
+    )]
+    pub async fn best_side_in_slices(
+        &self,
+        placed: &Matrix3<f64>,
+        mut pause: impl AsyncFnMut(),
+    ) -> Option<usize> {
         let mut order: Vec<(usize, Flat)> = self
             .flats
             .iter()
@@ -264,6 +297,7 @@ impl Printable {
             if seen[face] {
                 continue;
             }
+            pause().await;
             if !self.lies_on(&flat) {
                 seen[face] = true;
                 left -= flat.area;
@@ -281,12 +315,17 @@ impl Printable {
                 sides.push((face, area));
             }
         }
-        sides.retain(|(face, area)| {
-            *area >= largest * (1.0 - EQUAL_AREA)
-                || *area >= largest * SMALL
-                    && self.flats[*face].is_some_and(|flat| self.is_low(&flat))
-        });
-        self.keep_least_overhang(&mut sides);
+        let mut kept = Vec::new();
+        for (face, area) in sides {
+            pause().await;
+            if area >= largest * (1.0 - EQUAL_AREA)
+                || area >= largest * SMALL
+                    && self.flats[face].is_some_and(|flat| self.is_low(&flat))
+            {
+                kept.push((face, area));
+            }
+        }
+        let sides = self.least_overhang(kept, pause).await;
         let largest = sides.iter().map(|(_, area)| *area).fold(0.0, f64::max);
         // Coarse, so noise in the last digits decides nothing. The faces are numbered differently
         // in each document, so they decide last.
@@ -302,12 +341,17 @@ impl Printable {
             .max_by_key(|face| order(*face))
     }
 
-    /// Keeps the `sides`, each a face with an area, on which about the least of the body hangs over.
+    /// The `sides`, each a face with an area, on which about the least of the body hangs over.
     /// Free faces like the flanks of a thread are left out: a printable thread is made to be
     /// printed upright, where half of them look down.
-    fn keep_least_overhang(&self, sides: &mut Vec<(usize, f64)>) {
+    #[allow(clippy::future_not_send, reason = "as in `best_side_in_slices`")]
+    async fn least_overhang(
+        &self,
+        mut sides: Vec<(usize, f64)>,
+        mut pause: impl AsyncFnMut(),
+    ) -> Vec<(usize, f64)> {
         if sides.len() < 2 {
-            return;
+            return sides;
         }
         // The middle of each triangle and its normal, as long as its area.
         let triangles: Vec<_> = (self.triangles.iter().zip(&self.faces))
@@ -322,24 +366,54 @@ impl Printable {
                 )
             })
             .collect();
-        let overhang = |flat: Flat| -> f64 {
-            (triangles.iter())
-                .filter(|(middle, along, area, free)| {
-                    !free
-                        && flat.normal.dot(along) > HANGS * area
-                        && flat.normal.dot(middle) < flat.offset - TOUCHES
-                })
-                .map(|(_, _, area, _)| area)
-                .sum()
-        };
-        let hanging: Vec<f64> = (sides.iter())
-            .map(|(face, _)| self.flats[*face].map_or(f64::INFINITY, overhang))
+        let can_hang: Vec<_> = (triangles.iter())
+            .filter(|(_, _, area, free)| !free && *area > 0.0)
             .collect();
+        // By where they look and where they are, so whole groups hang over or not.
+        let looks = can_hang.iter().map(|(middle, along, area, _)| {
+            let (look, at) = (along / *area, middle);
+            [look.x, look.y, look.z, at.x, at.y, at.z]
+        });
+        let size = self.bounds().map_or(1.0, |[min, max]| {
+            let sides = (0..3).map(|axis| max[axis] - min[axis]);
+            sides.fold(f64::MIN_POSITIVE, f64::max)
+        });
+        let scale = [1.0, 1.0, 1.0, size, size, size];
+        let weights = can_hang.iter().map(|(_, _, area, _)| *area).collect();
+        let looks = Tree::new(looks, scale, leaf(sides.len()), weights);
+        let overhang = |flat: Flat| -> f64 {
+            let (down, lowest) = (flat.normal.into(), flat.offset - TOUCHES);
+            let up = (-flat.normal).into();
+            looks.weigh(
+                |[x, y, z, min @ ..], [to_x, to_y, to_z, max @ ..]| {
+                    let look = [[*x, *y, *z], [*to_x, *to_y, *to_z]];
+                    let least = -furthest(&up, &look[0], &look[1]);
+                    let most = furthest(&down, &look[0], &look[1]);
+                    if most < HANGS - NOISE || -furthest(&up, min, max) >= lowest {
+                        Lies::Outside
+                    } else if least > HANGS + NOISE && furthest(&down, min, max) < lowest {
+                        Lies::Inside
+                    } else {
+                        Lies::Across
+                    }
+                },
+                |at| {
+                    let (middle, along, area, _) = can_hang[at];
+                    flat.normal.dot(along) > HANGS * area && flat.normal.dot(middle) < lowest
+                },
+            )
+        };
+        let mut hanging = Vec::with_capacity(sides.len());
+        for (face, _) in &sides {
+            pause().await;
+            hanging.push(self.flats[*face].map_or(f64::INFINITY, overhang));
+        }
         let surface: f64 = triangles.iter().map(|(_, _, area, _)| area).sum();
         let least = hanging.iter().copied().fold(f64::INFINITY, f64::min);
         let most = SAVES.mul_add(surface, least);
         let mut hanging = hanging.into_iter();
         sides.retain(|_| hanging.next().is_some_and(|hangs| hangs <= most));
+        sides
     }
 
     /// The body `placed` this way, turned to have `face` down and its footprint along the plate.
@@ -376,42 +450,59 @@ impl Printable {
 
     /// Whether nothing of the body lies past the plane of `flat`.
     fn lies_on(&self, flat: &Flat) -> bool {
-        self.vertices
-            .iter()
-            .all(|v| flat.normal.dot(v) < flat.offset + TOUCHES)
+        self.reach().vertices.furthest(&flat.normal.into()) < flat.offset + TOUCHES
+    }
+
+    fn reach(&self) -> &Reach {
+        self.reach.get_or_init(|| {
+            let flat = (0..self.flats.len()).filter(|face| self.flats[*face].is_some());
+            let faces: Vec<usize> = flat.collect();
+            let corner = |face: &usize| self.vertices[self.triangles_of(*face)[0][0]].into();
+            let sort =
+                |points: Vec<[f64; 3]>| Tree::new(points, [1.0; 3], leaf(faces.len()), Vec::new());
+            Reach {
+                vertices: sort(self.vertices.iter().map(|v| (*v).into()).collect()),
+                corners: sort(faces.iter().map(corner).collect()),
+                faces,
+            }
+        })
+    }
+
+    /// The triangles of `face`, which follow each other.
+    fn triangles_of(&self, face: usize) -> &[[usize; 3]] {
+        let start = self.faces.partition_point(|of| *of < face);
+        let end = self.faces.partition_point(|of| *of <= face);
+        &self.triangles[start..end]
     }
 
     /// The flat faces in the plane of `flat` that look the same way.
     fn side_of(&self, flat: &Flat) -> Vec<usize> {
-        let mut inside: Vec<bool> = self
-            .flats
-            .iter()
-            .map(|other| other.is_some_and(|other| other.normal.dot(&flat.normal) > 0.99))
+        let reach = self.reach();
+        let slack = 2.0 * TOUCHES;
+        let near = reach
+            .corners
+            .beyond(&flat.normal.into(), flat.offset - slack);
+        let mut side: Vec<usize> = (near.into_iter())
+            .map(|at| reach.faces[at])
+            .filter(|face| {
+                self.flats[*face].is_some_and(|other| other.normal.dot(&flat.normal) > 0.99)
+                    && self.triangles_of(*face).iter().flatten().all(|corner| {
+                        (flat.normal.dot(&self.vertices[*corner]) - flat.offset).abs() < TOUCHES
+                    })
+            })
             .collect();
-        for (triangle, face) in self.triangles.iter().zip(&self.faces) {
-            inside[*face] = inside[*face]
-                && triangle.iter().all(|corner| {
-                    (flat.normal.dot(&self.vertices[*corner]) - flat.offset).abs() < TOUCHES
-                });
-        }
-        (0..inside.len()).filter(|face| inside[*face]).collect()
+        side.sort_unstable();
+        side
     }
 
     /// The outline of what touches the plate with `normal` down, seen in the frame [`down`] gives.
     fn footprint(&self, normal: &Vector3<f64>) -> Vec<Vector2<f64>> {
         let turn = down(normal);
-        let lowest = self
-            .vertices
-            .iter()
-            .map(|v| normal.dot(v))
-            .fold(f64::NEG_INFINITY, f64::max);
-        hull(
-            self.vertices
-                .iter()
-                .filter(|v| normal.dot(v) > lowest - TOUCHES)
-                .map(|v| (turn * *v).xy())
-                .collect(),
-        )
+        let vertices = &self.reach().vertices;
+        let along = (*normal).into();
+        let touching = vertices.beyond(&along, vertices.furthest(&along) - TOUCHES);
+        let touching = touching.into_iter().map(|at| self.vertices[at]);
+        hull(touching.map(|v| (turn * v).xy()).collect())
     }
 
     /// Whether the center of mass lies over what touches the plate with `normal` down.
@@ -430,18 +521,27 @@ impl Printable {
     /// Whether the body on `flat` is at most [`TALL`] times as tall as its footprint is wide where
     /// that is narrowest.
     fn is_low(&self, flat: &Flat) -> bool {
-        let top = (self.vertices.iter())
-            .map(|v| flat.normal.dot(v))
-            .fold(f64::INFINITY, f64::min);
+        let top = -(self.reach().vertices).furthest(&(-flat.normal).into());
+        // Worked out once, since a page has no quick `mul_add`.
+        let least = (flat.offset - top - TOUCHES) / TALL;
+        let wide = |across: f64| across >= least;
+        if wide(0.0) {
+            return true;
+        }
         let footprint = self.footprint(&flat.normal);
-        let width = edges(&footprint)
-            .filter_map(|(a, b)| {
-                let along = (b - a).try_normalize(1e-9)?;
-                let across = footprint.iter().map(|p| along.perp(&(p - a)));
-                Some(across.fold(0.0, f64::max))
-            })
-            .fold(f64::INFINITY, f64::min);
-        flat.offset - top <= TALL.mul_add(width, TOUCHES)
+        let corners = footprint.len();
+        // The corner across from an edge is near the one across from the edge before.
+        let mut across = 0;
+        let mut edges = edges(&footprint);
+        edges.all(|(a, b)| {
+            let Some(along) = (b - a).try_normalize(1e-9) else {
+                return true;
+            };
+            let next = (across..across + corners).map(|at| at % corners);
+            let found = { next }.find(|at| wide(along.perp(&(footprint[*at] - a))));
+            across = found.unwrap_or(across);
+            found.is_some()
+        })
     }
 }
 
@@ -649,6 +749,15 @@ fn flat(
     })
 }
 
+/// The most points of a box in a [`Tree`] that is asked `times` times.
+const fn leaf(times: usize) -> usize {
+    if times < MANY {
+        usize::MAX
+    } else {
+        8
+    }
+}
+
 fn center_of_mass(vertices: &[Vector3<f64>], triangles: &[[usize; 3]]) -> Vector3<f64> {
     let Some(first) = vertices.first() else {
         return Vector3::zeros();
@@ -713,12 +822,12 @@ fn edges(outline: &[Vector2<f64>]) -> impl Iterator<Item = (Vector2<f64>, Vector
 /// The smallest turn around the vertical that lays `hull` along the plate, `None` when that saves
 /// next to nothing.
 fn straightened(hull: &[Vector2<f64>]) -> Option<Matrix3<f64>> {
+    let corners = hull.iter().map(|corner| (*corner).into());
+    let corners = Tree::new(corners, [1.0; 2], leaf(hull.len()), Vec::new());
     let around = |x: Vector2<f64>| {
         let y = Vector2::new(-x.y, x.x);
-        let span = |axis: Vector2<f64>| {
-            let along = hull.iter().map(|p| axis.dot(p));
-            along.clone().fold(f64::NEG_INFINITY, f64::max) - along.fold(f64::INFINITY, f64::min)
-        };
+        let span =
+            |axis: Vector2<f64>| corners.furthest(&axis.into()) + corners.furthest(&(-axis).into());
         span(x) * span(y)
     };
     let now = around(Vector2::x());

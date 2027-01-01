@@ -4,6 +4,9 @@ mod common;
 
 use common::{ball, block, cube, cylinder, init, prism};
 use model_io::print::{arrange, Direction, Printable, Printer, GAP};
+use model_io::slices::at_once;
+use modeling_module::expression::LengthUnit;
+use modeling_module::operation::import::FileFormat;
 use nalgebra::{Matrix3, Vector3};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -238,6 +241,83 @@ fn the_side_is_found_among_hundreds_of_faces() {
     assert!(drum.face_count() > 400);
     let (down, _) = best(&drum);
     assert!(down.y.abs() > 0.999, "{down}");
+}
+
+/// A ball of `around` by `up` flat faces, as an STL file has it.
+fn faceted_ball(around: u32, up: u32) -> Printable {
+    use std::fmt::Write as _;
+    let corner = |i: u32, j: u32| {
+        let turn = std::f64::consts::TAU * f64::from(i % around) / f64::from(around);
+        let tilt = std::f64::consts::PI * f64::from(up - j) / f64::from(up);
+        let across = 20.0 * tilt.sin();
+        [across * turn.cos(), across * turn.sin(), 20.0 * tilt.cos()].map(|v| v as f32)
+    };
+    let mut file = String::from("solid ball\n");
+    for (i, j) in (0..up).flat_map(|j| (0..around).map(move |i| (i, j))) {
+        let [a, b, c, d] = [
+            corner(i, j),
+            corner(i + 1, j),
+            corner(i + 1, j + 1),
+            corner(i, j + 1),
+        ];
+        let lower = (j > 0).then_some([a, b, c]);
+        let upper = (j + 1 < up).then_some([a, c, d]);
+        for corners in lower.into_iter().chain(upper) {
+            file += "facet normal 0 0 0\nouter loop\n";
+            for [x, y, z] in corners {
+                writeln!(file, "vertex {x:e} {y:e} {z:e}").unwrap();
+            }
+            file += "endloop\nendfacet\n";
+        }
+    }
+    file += "endsolid ball\n";
+    let format = FileFormat::Stl(LengthUnit::Millimeter);
+    let contents = format.contents(&project::Attachment::new(file.into_bytes()));
+    let read = contents.as_ref().as_ref().unwrap();
+    Printable::of(&read.flat.solids[0].shape).unwrap()
+}
+
+#[test]
+fn a_ball_of_many_flat_faces_lies_on_one_and_each_touches_where_nothing_reaches_past_it() {
+    init();
+    let corners: Vec<(f64, f64)> = (0..60)
+        .map(|i| {
+            let turn = std::f64::consts::TAU * f64::from(i) / 60.0;
+            let reach = if i % 7 == 0 { 18.0 } else { 20.0 };
+            (reach * turn.cos(), reach * turn.sin())
+        })
+        .collect();
+    let notched = Printable::of(&prism(&corners, 10.0)).unwrap();
+    let ball = faceted_ball(60, 30);
+    for body in [&ball, &notched] {
+        assert!(body.face_count() > 50);
+        let touching = (0..body.faces.len()).filter(|&at| {
+            let [a, b, c] = body.triangles[at].map(|corner| body.vertices[corner]);
+            let normal = (b - a).cross(&(c - a)).normalize();
+            let mut corners = body.vertices.iter();
+            let touches = corners.all(|v| normal.dot(&(v - a)) < 0.01);
+            let footing = body.footing(body.faces[at]).unwrap();
+            assert_eq!(footing.touches, touches, "face {}", body.faces[at]);
+            touches
+        });
+        assert!(touching.count() > 0);
+    }
+    assert!(!(0..notched.face_count()).all(|face| notched.footing(face).unwrap().touches));
+    let side = ball.best_side(&Matrix3::identity()).unwrap();
+    let footing = ball.footing(side).unwrap();
+    assert!(footing.touches && footing.stands, "{footing:?}");
+}
+
+#[test]
+fn a_look_for_the_side_that_pauses_often_finds_the_same() {
+    init();
+    let ball = faceted_ball(24, 12);
+    let placed = Matrix3::identity();
+    let mut pauses = 0;
+    let found = at_once(ball.best_side_in_slices(&placed, async || pauses += 1));
+    assert_eq!(found, ball.best_side(&placed));
+    // At least one for each face, of which none lies in the plane of another.
+    assert!(pauses > 200, "{pauses} pauses");
 }
 
 #[test]

@@ -608,7 +608,9 @@ The complete list found, since it is the part most likely to matter:
   (`ModelCache::built_now`, `ModelCache::shown_now`).
 - The picture of the 3D print dialog, drawn again when it is turned, zoomed or
   changed, and the turning of one body when a face is put down. On the web
-  also reading the bodies once per change of the model.
+  also reading the bodies once per change of the model, in slices of about
+  12 ms between which the page draws (`background::Slices`). Reading the
+  triangles of one body is one slice, however long it takes.
 - On the web: writing the solids of an export into the request of its worker
   (`crates/workspace-kit/src/export/remote.rs`), without their triangles, and
   the text of a DXF file, whose curves the dialog already read.
@@ -2956,7 +2958,9 @@ instances.
   Print is the same dialog with a `Print`
   (`export/print.rs`): it holds the bodies with the side each lies on, read
   from the triangles the view made (`Printable`, `crates/model-io/src/print.rs`,
-  which also picks sides and arranges the plate), lays the ones as one that
+  which also picks sides and arranges the plate, looking for the points
+  furthest along a direction in boxes, `reach.rs`, since a round body from an
+  STL file has thousands of flat faces), lays the ones as one that
   no straight pull takes apart (`crates/model-io/src/interlock.rs`), draws them in software on a
   canvas whose pixels know their face (`export/picture.rs`) and hands the
   file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
@@ -4001,7 +4005,8 @@ Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `build_with`). Natively an export meshes and writes on a thread of
 `background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
-and an opened 3D print dialog reads its bodies on another (`export/print.rs`).
+and an opened 3D print dialog reads its bodies on another (`export/print.rs`),
+on the web between the frames of the page.
 The changes History lists are read on a thread of it too, which only reads a
 copy of the project (`history_mode/reading.rs`).
 The click takes the model, whose shapes nothing changes once they are

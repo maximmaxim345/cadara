@@ -4,16 +4,21 @@ use super::dialog::hint_row;
 use super::picture::{Picture, Standing};
 use super::printer::{PrinterChoice, PrinterList, PrinterMessage};
 use super::ExportError;
-use model_io::interlock::{held, Snap, WORK};
+use crate::background::Slices;
+use model_io::interlock::{held_in_slices, Snap, WORK};
 use model_io::print::{arrange, Direction, Laid, Plate, Printable};
+#[cfg(not(target_arch = "wasm32"))]
+use model_io::slices::at_once;
 use modeling_module::persistent_data::Snapped;
 use nalgebra::Matrix3;
 use occara::shape::Shape;
 use occara::step::{compose, Content, Location, Product, IDENTITY};
 use project::ProjectView;
+use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 #[cfg(debug_driver)]
 use std::fmt::Write as _;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Weak};
@@ -90,8 +95,11 @@ struct Sides {
 }
 
 impl Sides {
-    fn of(body: Arc<Printable>, turned: &Matrix3<f64>) -> Self {
-        let best = body.best_side(turned);
+    async fn of(body: Arc<Printable>, turned: &Matrix3<f64>, slices: &Slices) -> Self {
+        slices.pause().await;
+        let pause = async || slices.pause().await;
+        let best = body.best_side_in_slices(turned, pause).await;
+        slices.pause().await;
         let laid = body.laid(turned, best);
         Self { body, best, laid }
     }
@@ -322,18 +330,17 @@ enum Laying {
 
 /// Where what was looked at lands, counted in [`LAYING`] until it is taken or its dialog closes.
 #[derive(Debug)]
-struct Landing<T>(mpsc::Receiver<T>);
-
-impl<T> Landing<T> {
-    fn new() -> (mpsc::Sender<T>, Self) {
-        LAYING.fetch_add(1, Ordering::SeqCst);
-        let (send, landing) = mpsc::channel();
-        (send, Self(landing))
-    }
+struct Landing<T> {
+    landed: mpsc::Receiver<T>,
+    /// Ends the work on the page, which nobody else would.
+    #[cfg(target_arch = "wasm32")]
+    work: iced::futures::future::AbortHandle,
 }
 
 impl<T> Drop for Landing<T> {
     fn drop(&mut self) {
+        #[cfg(target_arch = "wasm32")]
+        self.work.abort();
         LAYING.fetch_sub(1, Ordering::SeqCst);
     }
 }
@@ -425,26 +432,29 @@ fn modeled<'a>(product: &'a Product, at: &Location) -> Vec<Modeled<'a>> {
 }
 
 /// Reads each shape once however many bodies share it.
-fn lay(shapes: &[(Shape, Matrix3<f64>)]) -> Landed {
+async fn lay(shapes: &[(Shape, Matrix3<f64>)], slices: &Slices) -> Landed {
     type Known<'a> = Vec<(&'a Shape, Option<Arc<Printable>>)>;
     let mut known: HashMap<u64, Known<'_>> = HashMap::new();
-    shapes
-        .iter()
-        .map(|(shape, turned)| {
-            let same = known.entry(shape.identity_hash()).or_default();
-            let found = same.iter().find(|(other, _)| other.is_equal(shape));
-            let body = if let Some((_, body)) = found {
-                body.clone()
-            } else {
-                let read = Printable::of(shape)
-                    .inspect_err(|e| log::warn!("A body can't be laid on the plate: {e}"));
-                let body = read.ok().map(Arc::new);
-                same.push((shape, body.clone()));
-                body
-            }?;
-            Some(Sides::of(body, turned))
-        })
-        .collect()
+    let mut landed = Vec::with_capacity(shapes.len());
+    for (shape, turned) in shapes {
+        let same = known.entry(shape.identity_hash()).or_default();
+        let found = same.iter().find(|(other, _)| other.is_equal(shape));
+        let body = if let Some((_, body)) = found {
+            body.clone()
+        } else {
+            slices.pause().await;
+            let read = Printable::of(shape)
+                .inspect_err(|e| log::warn!("A body can't be laid on the plate: {e}"));
+            let body = read.ok().map(Arc::new);
+            same.push((shape, body.clone()));
+            body
+        };
+        landed.push(match body {
+            Some(body) => Some(Sides::of(body, turned, slices).await),
+            None => None,
+        });
+    }
+    landed
 }
 
 /// Bodies of one part.
@@ -463,56 +473,85 @@ type Found = (Vec<(Vec<usize>, Arc<Printable>)>, bool);
 
 /// The pieces of the bodies of each part and whether some could not be checked, looked for once
 /// however many placed parts share them.
-fn pieces(parts: &[Asked]) -> Vec<(Vec<Piece>, bool)> {
+#[allow(
+    clippy::future_not_send,
+    reason = "the thread that looks runs it to its end, and a page has only one"
+)]
+async fn pieces(parts: &[Asked], slices: &Slices) -> Vec<(Vec<Piece>, bool)> {
     let mut known: HashMap<Vec<*const Printable>, Found> = HashMap::new();
-    parts
-        .iter()
-        .map(|asked| {
-            let among = &asked.among;
-            let same = among.iter().map(|(_, body)| Arc::as_ptr(body)).collect();
-            let (found, unchecked) = known.entry(same).or_insert_with(|| {
+    let mut landed = Vec::with_capacity(parts.len());
+    for asked in parts {
+        let among = &asked.among;
+        let same = among.iter().map(|(_, body)| Arc::as_ptr(body)).collect();
+        let (found, unchecked) = match known.entry(same) {
+            Entry::Occupied(found) => found.into_mut(),
+            Entry::Vacant(new) => {
                 let bodies: Vec<&Printable> = among.iter().map(|(_, body)| body.as_ref()).collect();
-                let held = held(&bodies, &asked.snapped, WORK);
+                let pause = async || slices.pause().await;
+                let held = held_in_slices(&bodies, &asked.snapped, WORK, pause).await;
                 let joined = held.pieces.into_iter().map(|piece| {
                     let whole: Vec<_> = piece.iter().map(|at| bodies[*at]).collect();
                     (piece, Arc::new(Printable::joined(&whole)))
                 });
-                (joined.collect(), held.unchecked)
-            });
-            let pieces = found.iter().map(|(piece, whole)| Piece {
+                new.insert((joined.collect(), held.unchecked))
+            }
+        };
+        let mut pieces = Vec::with_capacity(found.len());
+        for (piece, whole) in found.iter() {
+            pieces.push(Piece {
                 bodies: piece.iter().map(|at| among[*at].0).collect(),
-                sides: Sides::of(Arc::clone(whole), &asked.turned),
+                sides: Sides::of(Arc::clone(whole), &asked.turned, slices).await,
             });
-            (pieces.collect(), *unchecked)
-        })
-        .collect()
+        }
+        landed.push((pieces, *unchecked));
+    }
+    landed
 }
 
+/// Runs `work` on a thread of its own.
 #[cfg(not(target_arch = "wasm32"))]
-fn start<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Landing<T> {
+fn start<T: Send + 'static, F: Future<Output = T>>(
+    work: impl FnOnce(Slices) -> F + Send + 'static,
+) -> Landing<T> {
     struct Wakes;
     impl Drop for Wakes {
         fn drop(&mut self) {
             crate::background::wake();
         }
     }
-    let (send, landing) = Landing::new();
+    LAYING.fetch_add(1, Ordering::SeqCst);
+    let (send, landed) = mpsc::channel();
     crate::background::spawn_kernel_work(move || {
         // Dropped after the sender, so what crashed is seen as well.
         let _wakes = Wakes;
         let send = send;
         // Nobody waits once the dialog closed.
-        let _ = send.send(work());
+        let _ = send.send(at_once(work(Slices::new())));
     });
-    landing
+    Landing { landed }
 }
 
-/// Here, since a page has no threads and the triangles are already made for the view.
+/// Runs `work` between the frames of the page, which has no threads, once it shows the dialog. The
+/// triangles are already made for the view.
 #[cfg(target_arch = "wasm32")]
-fn start<T>(work: impl FnOnce() -> T) -> Landing<T> {
-    let (send, landing) = Landing::new();
-    let _ = send.send(work());
-    landing
+fn start<T: 'static, F: Future<Output = T> + 'static>(
+    work: impl FnOnce(Slices) -> F + 'static,
+) -> Landing<T> {
+    LAYING.fetch_add(1, Ordering::SeqCst);
+    let (send, landed) = mpsc::channel();
+    let (work, handle) = iced::futures::future::abortable(async move {
+        crate::background::drawn().await;
+        // The dialog that waits drops this work when it closes.
+        let _ = send.send(work(Slices::new()).await);
+        crate::background::wake();
+    });
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = work.await;
+    });
+    Landing {
+        landed,
+        work: handle,
+    }
 }
 
 impl<Id: Clone + PartialEq> Print<Id> {
@@ -618,7 +657,9 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 .map(|(at, body)| (at, (body.shape.clone(), body.turned)))
                 .unzip();
             if !waiting.is_empty() {
-                self.laying = Some(Laying::Read(waiting, start(move || lay(&shapes))));
+                self.laying = Some(Laying::Read(waiting, {
+                    start(move |slices| async move { lay(&shapes, &slices).await })
+                }));
                 continue;
             }
             let mut asked = parts.among(&prints);
@@ -649,7 +690,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                         }
                     })
                     .collect();
-                let found = start(move || pieces(&work));
+                let found = start(move |slices| async move { pieces(&work, &slices).await });
                 self.laying = Some(Laying::Together(asked, found));
                 continue;
             }
@@ -669,7 +710,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
         match &self.laying {
             None => return,
             Some(Laying::Read(waiting, landing)) => {
-                let landed = match landing.0.try_recv() {
+                let landed = match landing.landed.try_recv() {
                     Ok(landed) => landed,
                     Err(e) if e == crashed => vec![None; waiting.len()],
                     Err(_) => return,
@@ -679,7 +720,7 @@ impl<Id: Clone + PartialEq> Print<Id> {
                 }
             }
             Some(Laying::Together(asked, landing)) => {
-                let landed = match landing.0.try_recv() {
+                let landed = match landing.landed.try_recv() {
                     Ok(landed) => landed,
                     Err(e) if e == crashed => vec![(Vec::new(), true); asked.len()],
                     Err(_) => return,
@@ -741,20 +782,11 @@ impl<Id: Clone + PartialEq> Print<Id> {
                     bodies.push(body);
                     continue;
                 };
-                if known.shape.is_equal(shape) {
+                if known.shape.is_equal(shape) && known.turned == turned {
                     body.before = known.before;
                     body.chosen = known.chosen;
                     body.apart = known.apart;
                     body.read = known.read;
-                    if let Read::Lies(sides) = &mut body.read {
-                        if known.turned != turned {
-                            sides.best = sides.body.best_side(&turned);
-                            sides.laid = {
-                                let face = body.chosen.map(|chosen| chosen.face);
-                                sides.body.laid(&turned, face.or(sides.best))
-                            };
-                        }
-                    }
                 } else {
                     let read = known.sides().map(|sides| Before {
                         body: Arc::clone(&sides.body),

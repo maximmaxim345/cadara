@@ -1308,3 +1308,39 @@ fn a_changed_model_prints_once_it_is_built() {
     shell.settle();
     assert!(opens(&shell) && shown(&shell).len() == before.len() + 1);
 }
+
+#[test]
+fn a_placed_part_turned_under_the_open_dialog_lies_flat_again_or_on_its_chosen_side() {
+    use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
+    let mut assembly = WorkspaceHarness::assembly();
+    let home = assembly.data();
+    assembly.create_tab(cadara_lib::workspaces::PART, "/Box");
+    add_box(&mut assembly, 0.0, [20.0, 10.0, 30.0]);
+    assembly.show_tab_of(home);
+    assembly.msg("insertsrc:1");
+    assembly.msg("accept");
+    let data = (assembly.view()).open_data_by_id::<assembly_module::AssemblyModule>(home);
+    let id = data.unwrap().persistent.instances()[0].id;
+    let turn = |assembly: &mut WorkspaceHarness, degrees| {
+        let change = InstanceChange::SetPlacement(modeling_module::placement::Placement {
+            rotation_deg: [degrees, 0.0, 0.0],
+            ..Default::default()
+        });
+        assembly.change_assembly(AssemblyTransaction::EditInstance { id, change });
+    };
+    let height = |assembly: &WorkspaceHarness| {
+        let size = size(assembly, "Box");
+        size.rsplit_once(' ').unwrap().1.to_owned()
+    };
+    assembly.msg("print");
+    assert_eq!(height(&assembly), "10");
+    turn(&mut assembly, 90.0);
+    assert_eq!(height(&assembly), "10");
+    let stands = (0..6).any(|face| {
+        assembly.msg(&format!("printface:0:{face}"));
+        height(&assembly) == "30"
+    });
+    assert!(stands, "no side of the box has it stand");
+    turn(&mut assembly, 45.0);
+    assert_eq!(height(&assembly), "30");
+}

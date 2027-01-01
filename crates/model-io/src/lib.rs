@@ -20,7 +20,9 @@ pub mod page;
 pub mod parts_table;
 pub mod path2;
 pub mod print;
+mod reach;
 pub mod sheet;
+pub mod slices;
 pub mod step_import;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod step_reader;
