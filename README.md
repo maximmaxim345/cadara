@@ -108,7 +108,7 @@ Hinagata's interface is designed with a focus on simplicity and efficiency while
 - Parameters and expressions in step values and sketch dimensions
 - Assemblies that place parts and other assemblies, join them with rigid, revolute, slider, cylindrical, planar and ball joints, link two joints to move together like gears, ground them, move the joints of a placed assembly for one placement alone and model parts inline
 - A [parts list](docs/specs/assembly.md#parts-list) that counts parts across nested assemblies and patterns, with a row for each variant and CSV export
-- [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly dimmed around it, built with that placement's parameter overrides
+- [Editing a placed part in place](docs/specs/edit-in-place.md) inside its assembly, the rest of the assembly see-through around it, built with that placement's parameter overrides
 - Section views and Measure
 - A material for each body, built in or your own, which colors it in the view and in STEP and 3MF files and gives its mass in Measure
 - [Drawings](docs/specs/drawings.md) that lay out views of parts and assemblies on a sheet, with side views in first or third angle, sections, dimensions, parts lists, notes and a title block, follow their changes and export as PDF and DXF

@@ -15,7 +15,7 @@ use iced::wgpu;
 ///   of [`scene::depth`] is its top left corner, so an image of the view's size lands at the
 ///   viewport's offset in the target.
 /// - Where the view shows no surface, depth stays at 1. Color stays as loaded unless
-///   the view asks for a studio backdrop. Even its shadow catcher leaves depth at 1.
+///   the view asks for a studio. Even its shadow catcher leaves depth at 1.
 /// - A surface computing its depth another way stays within what the overlays allow: tints and
 ///   the veil of sketch mode draw the same triangles again, and reference images draw triangles
 ///   that may lie on the surface, all with `LessEqual` and a constant depth bias of -2, two of
@@ -40,7 +40,19 @@ pub(super) trait Surface {
         viewport: iced::Rectangle<u32>,
     );
 
-    /// Draws into the pass the overlay layer draws in next, whose depth starts cleared to 1 and
-    /// whose viewport is set to the view.
-    fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>);
+    /// Draws `layer` into a pass whose depth starts cleared to 1 and whose viewport is set to the
+    /// view. The overlay layer draws next in the pass of the model.
+    fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, layer: Layer);
+}
+
+/// What a [`Surface`] draws in a pass. The scene's backdrop draws in a pass of its own between
+/// the ground and the model.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Layer {
+    /// The ground and the model, for a scene without a backdrop.
+    Whole = 0,
+    /// Only what lies behind everything, the studio of a view that asks for one.
+    Ground = 1,
+    /// Only the model.
+    Model = 2,
 }

@@ -70,6 +70,11 @@ fn pair(shell: &ShellHarness) -> Pair {
 /// suggestion bar's One part row, behind `More` where the row is short.
 fn enter(shell: &mut ShellHarness) {
     shell.workspace_msg("part:1");
+    edit_selected(shell);
+}
+
+/// Edits the selected instance in place.
+fn edit_selected(shell: &mut ShellHarness) {
     if !shell.shows_text("Edit in place") {
         shell.click_text("More");
     }
@@ -820,6 +825,36 @@ fn a_click_on_a_part_that_is_only_shown_says_why_it_picks_nothing() {
     shell.settle_drawn();
     shell.click_view(further);
     assert!(shell.shows_text(says), "again on the next visit");
+}
+
+#[test]
+fn a_part_in_front_takes_neither_the_pointer_nor_a_click_from_the_edited_one() {
+    let _serial = serial();
+    let mut shell = assembly();
+    let ids = pair(&shell);
+    // From below, the grounded plate lies in front of the part on it.
+    shell.workspace_msg("view:bottom");
+    shell.settle_drawn();
+    let both = on_screen(&shell, [34.0, 0.0, 8.0]);
+    shell.click_view(both);
+    edit_selected(&mut shell);
+    let in_front = shell.in_place().expect("the tab edits in place").instance;
+    assert_eq!(in_front, ids.first, "the assembly picks the part in front");
+    shell.msg("backtohost");
+    shell.settle();
+
+    enter(&mut shell);
+    shell.settle_drawn();
+    let in_place = shell.in_place().expect("the tab edits in place");
+    assert_eq!(in_place.instance, ids.second);
+    shell.view_pointer(iced::mouse::Event::CursorMoved { position: both }, both);
+    shell.settle_drawn();
+    let dump = shell.dump();
+    assert!(has(&dump, "debug dump hovered: Some(TopoName"), "{dump:#?}");
+    shell.click_view(both);
+    assert_eq!(only_shown(&shell), None);
+    let dump = shell.dump();
+    assert!(has(&dump, "selected: Face TopoName"), "{dump:#?}");
 }
 
 /// The notice after a click on a part that is only shown, by the name it says.

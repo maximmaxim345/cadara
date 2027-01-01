@@ -3,6 +3,10 @@ use iced::wgpu;
 use scene::clip::{Clip, MAX_CLIP_PLANES};
 use scene::{Projection, View};
 
+/// How far toward the camera lines are tested against the model, in stroke-width pixels, so
+/// faces meeting the edge do not cover its outer half.
+const DEPTH_OFFSET_PX: f32 = 3.0;
+
 /// The clip planes, unused ones keeping every point, then the cap style:
 /// x is 1 while a plane cuts, y is 1 when it is the sketch plane. Then the
 /// camera position with w 1, or for an orthographic camera the direction toward it with w 0.
@@ -85,6 +89,23 @@ pub(in crate::viewport) fn section_uniform(
     uniform[2 * MAX_CLIP_PLANES + 3] = in_scene(light, LIGHT);
     uniform[2 * MAX_CLIP_PLANES + 4] = in_scene(light, glam::Vec3::Z);
     uniform
+}
+
+/// The offset of the depth lines are tested at in a view `height` logical pixels high, relative
+/// and constant: `depth -= relative * (1 - depth) + constant`.
+pub(in crate::viewport) fn depth_offset(view: &View, height: f32) -> [f32; 2] {
+    let height = height.max(1.0);
+    match view.projection {
+        // Perspective depth moves by a fraction of the view distance,
+        // which keeps the offset a constant pixel size on screen.
+        Projection::Perspective { fov } => {
+            [DEPTH_OFFSET_PX * 2.0 * (fov / 2.0).tan() / height, 0.0]
+        }
+        Projection::Orthographic { height: world } => [
+            0.0,
+            DEPTH_OFFSET_PX * world / height / (view.far - view.near),
+        ],
+    }
 }
 
 /// Layout of the camera plus the section plane that clips model faces and edges.

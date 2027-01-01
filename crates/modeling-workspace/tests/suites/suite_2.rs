@@ -11,6 +11,8 @@ mod recall_view;
 mod round_edges;
 #[path = "../ruler.rs"]
 mod ruler;
+#[path = "../see_through_surroundings.rs"]
+mod see_through_surroundings;
 #[path = "../selection_handle.rs"]
 mod selection_handle;
 #[path = "../shaders.rs"]

@@ -308,8 +308,8 @@ nothing is selected, once the part has a body.
   stands out from the body's darker sides. Section caps stay white with ink
   hatching (open question 6).
 - An Assembly draws every instance's bodies in their source Part's
-  materials. A part edited in place keeps its own, and the parts dimmed
-  around it draw in a faded blue gray (`edit-in-place.md`).
+  materials. A part edited in place keeps its own, and the parts
+  around it draw see-through in a pale blue gray (`edit-in-place.md`).
 - Thumbnails show the bodies in their base colors and refresh like after
   any change (`projects.md`, Thumbnails). A library edit or delete also
   marks stale the thumbnail of every document whose bodies use the

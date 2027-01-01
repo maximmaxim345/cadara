@@ -7,7 +7,7 @@ the interfaces.
 
 Scope: editing a placed part with the Part's tools inside the Assembly
 tab, also one inside an assembly it places, the rest of the assembly
-dimmed around it, how the part's values and
+see-through around it, how the part's values and
 each placement's overrides show while editing, previews of every
 placement, and going back to the assembly.
 
@@ -129,8 +129,9 @@ under "Departures".
   where the placement sits in the assembly, with this placement's
   overrides in effect: with a draft open on an early step, only up to
   that step, as in the part's own tab. The rest of the assembly draws
-  dimmed around it, in blue gray whatever its materials are. Every other
-  placement of the same part draws dimmed too, with the draft's whole
+  see-through around it (section 2.1), in a pale blue gray whatever its
+  materials are. Every other placement of the same part draws that way
+  too, with the draft's whole
   result under its own overrides (section 3.1).
 - The edited placement is hidden from the assembly's own drawing while in
   place, so it never shows twice. This hide lives in the tab's session,
@@ -145,9 +146,10 @@ under "Departures".
   from 2 to 4, a face of the fourth copy exists only there. The source
   check of section 3.1 resolves the pick in the source too, and the
   dialog says what it found there before Accept (section 3.2).
-- Steps pick only on the edited part. The dimmed parts are there to see,
+- Steps pick only on the edited part, also where another part lies in front
+  of it (section 2.2). The other parts are there to see,
   and no step can pick, project or reference them, since a part
-  references nothing outside itself. A click that hits only a dimmed part
+  references nothing outside itself. A click that hits only another part
   does what a click on empty ground does: it clears the selection. A
   notice says why nothing was picked: "Leg 2 is only shown. A part can't use the
   faces of other parts, so type the size or use a parameter of the assembly.", a
@@ -175,6 +177,40 @@ under "Departures".
 - The Design tree shows the step errors of the edited placement's build.
   A step that fails only there says "Leg builds with its own values." in
   its status.
+
+### 2.1 Seeing the part through the others
+
+- The edited part always shows, also inside a closed housing, in its full
+  color with its own edges, handles, sketch and highlights over everything
+  around it.
+- Beside it the other parts draw in a pale blue gray, with their edges in a
+  thin gray blue. The ground grid shows through them.
+- Of a part in front of it only the edges show, as very faint lines across
+  it, under its own edges. So thirty parts in front veil it no more than one,
+  also where their edges lie over each other.
+- A reference image of the edited part covers the other parts as its opacity
+  says, and their edges cross it as faintly as they cross the part, whether
+  they lie in front of the image or behind it. So it can be traced, and the
+  others can still be told. While an image shows, the faint lines also cross
+  the part's own edges.
+- A part hidden by another one, like a gear in a closed gearbox, shows its
+  edges as the same faint lines, so its place can be told. What lies behind
+  the edited part stays hidden by it, however far the view is zoomed out.
+  The edges of a part that touches its face show there unbroken.
+- A section cuts the other parts like the edited one, without hatching them.
+- It is the same in the ray traced view, on the web and at any depth of
+  placed assemblies.
+- There is no setting for it. To see the other parts solid, go back to the
+  assembly, and to have one out of the way hide it there with its eye
+  (`assembly.md` section 5).
+
+### 2.2 What the pointer takes
+
+- A hover, a click, a box selection, a snap and the Project tool of a sketch
+  take the edited part alone, as if the others were not there. A part in
+  front never blocks them.
+- Only a click that hits nothing of the edited part looks at the others, to
+  say in a notice whose face it was (section 2).
 
 ## 3. Values and overrides
 
@@ -405,7 +441,7 @@ turned 90 degrees, joined to the top by a revolute joint and overriding
 `length / 10`. Each passes when the stated result holds.
 
 1. `Edit in place` on Leg 2: the view shows Leg 2 at its placement and
-   the rest dimmed, the title box reads `‹ Back to Table`, Leg, "Leg 2 in
+   the rest see-through, the title box reads `‹ Back to Table`, Leg, "Leg 2 in
    Table", and the Parameters row of `length` reads "Leg 2 (this one)
    uses 820 mm" and "Leg 1, Leg 3 and Leg 4: 680 mm".
 2. The same on Leg 1: the row of `length` reads "Leg 1 (this one), Leg 3
@@ -459,6 +495,11 @@ turned 90 degrees, joined to the top by a revolute joint and overriding
     and Ctrl/Cmd+Z on the project page brings back Leg, its four
     placements, the joint and the draft. The same deletion, the project
     closed and opened again: no kept draft of Leg remains.
+17. A gear in a closed housing edited in place: the gear shows in its color
+    through the housing, a click on it where the housing lies in front
+    selects its face, and the gears beside it show faint edges.
+18. The same with thirty parts around it: the gear keeps its color, and only
+    faint lines cross it.
 
 ## 8. Debug driver
 
@@ -474,7 +515,7 @@ edited part and whether a kept draft waits under the source.
 
 ## Left to the implementation
 
-How dimmed the dimmed parts draw, the order of the placements named in a
+The strengths of the see-through parts and their edges, the order of the placements named in a
 Parameters row after the edited one, and when each placement's preview
 rebuilds while a value is typed.
 
@@ -506,11 +547,7 @@ overrides.
 - `Edit in place` comes before `Open` in the suggestion bar's One part row.
   It was last at first, where most windows hid it behind `More`, and testers
   opened the part alone in its tab instead.
-- A part inside a placed assembly is not edited in place from the assembly
-  around it, through any depth: a tab holds one assembly to go back to, and
-  the surroundings, the builds of each placement and the drafts are worked
-  out for one level.
-- Measure picks only on the edited part, not on the dimmed parts around
+- Measure picks only on the edited part, not on the parts around
   it, and Interference checks only the edited part's own bodies. To
   measure or check between the part and the assembly, do it in the
   Assembly tab.

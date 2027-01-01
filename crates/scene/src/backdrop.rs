@@ -8,8 +8,8 @@ use crate::Geometry;
 
 /// The surface of the assembly around a part edited in place.
 ///
-/// It draws dimmed around the scene's own geometry, depth tested against it and clipped by the
-/// same planes, never picked and never in the scene's materials.
+/// It draws around the scene's own geometry, which shows also where the backdrop lies in front, and
+/// is clipped by the same planes, never picked and never in the scene's materials.
 #[derive(Debug, Clone)]
 pub struct Backdrop {
     pub geometry: Arc<Geometry>,

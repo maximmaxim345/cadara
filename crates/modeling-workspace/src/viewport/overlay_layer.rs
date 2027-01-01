@@ -99,6 +99,9 @@ impl ColorVertex {
     }
 }
 
+/// Draws lines of the surface stage among the overlays.
+type DrawLines<'a> = &'a dyn Fn(&mut wgpu::RenderPass<'_>);
+
 /// The overlay layer's pipelines and the buffers of the frame it draws.
 #[derive(Debug)]
 pub(super) struct OverlayLayer {
@@ -676,8 +679,13 @@ impl OverlayLayer {
     }
 
     /// Draws every overlay into the pass the surface drew in, whose depth holds the surface's.
+    /// Calls `faint_lines` once to draw what crosses the model, below its edges, or above a
+    /// reference image, which would hide it.
     #[allow(clippy::too_many_lines)]
-    pub(super) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+    pub(super) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, faint_lines: DrawLines<'_>) {
+        if !self.images.shown() {
+            faint_lines(render_pass);
+        }
         let sketch = self.sketch.value();
         // An empty model produces zero-size buffers whose slices panic.
         let mesh_drawable = self.edges.as_ref().is_some_and(ModelEdges::drawable);
@@ -770,7 +778,7 @@ impl OverlayLayer {
         render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
 
         if sketch.overlay.is_none() {
-            self.draw_images(render_pass);
+            self.draw_images(render_pass, faint_lines);
             self.draw_ghosts(render_pass);
         }
         self.draw_others(render_pass);
@@ -916,7 +924,7 @@ impl OverlayLayer {
 
         // Sketch overlay: dim the model, shade regions, draw the sketch.
         if let Some(overlay) = &sketch.overlay {
-            self.draw_overlay(render_pass, overlay, mesh_drawable);
+            self.draw_overlay(render_pass, overlay, mesh_drawable, faint_lines);
         }
         if let Some(rings) = &self.loose_ends {
             self.strokes.draw(
@@ -943,9 +951,14 @@ impl OverlayLayer {
         }
     }
 
-    /// Draws the reference images, and an outline for each one without a texture.
-    fn draw_images(&self, render_pass: &mut wgpu::RenderPass<'_>) {
-        self.images.draw(render_pass, &self.camera_bind_group);
+    /// Draws the reference images, and an outline for each one without a texture. Over an image it
+    /// draws `faint_lines`.
+    fn draw_images(&self, render_pass: &mut wgpu::RenderPass<'_>, faint_lines: DrawLines<'_>) {
+        if self.images.shown() {
+            self.images.draw(render_pass, &self.camera_bind_group);
+            faint_lines(render_pass);
+            render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+        }
         if let Some((buffer, count)) = &self.images.outlines {
             draw_lines(
                 render_pass,
@@ -1019,6 +1032,7 @@ impl OverlayLayer {
         render_pass: &mut wgpu::RenderPass<'_>,
         overlay: &OverlayBuffers,
         mesh_drawable: bool,
+        faint_lines: DrawLines<'_>,
     ) {
         if mesh_drawable {
             // Depth-tested so only the visible surface darkens, hidden faces never stack.
@@ -1040,7 +1054,7 @@ impl OverlayLayer {
             }
             render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
         }
-        self.draw_images(render_pass);
+        self.draw_images(render_pass, faint_lines);
         render_pass.set_pipeline(&self.translucent_pipeline);
         if overlay.region_index_count > 0 {
             render_pass.set_vertex_buffer(0, overlay.region_vertex.slice(..));

@@ -1357,7 +1357,7 @@ instance places in place, like `Edit in place` in its row menu
 (`docs/specs/edit-in-place.md`), and does nothing where that is greyed.
 `msg partinplace:<path>` edits a part inside a placed Assembly, named like
 in `msg inside:<path>` (`msg partinplace:1/0`).
-The tab shows the part's workspace with the assembly drawn dimmed around
+The tab shows the part's workspace with the assembly drawn see-through around
 it from a second plugin chain (`ViewportPipeline::set_host`). The part's
 own chain draws, picks and sketches in the part's coordinates, with the
 instance's overrides, the assembly lying around it moved by the inverse of

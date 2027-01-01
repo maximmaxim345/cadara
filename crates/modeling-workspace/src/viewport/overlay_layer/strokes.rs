@@ -1,12 +1,9 @@
 //! Lines some logical pixels wide, expanded to screen-space quads in the vertex shader. Lines one
 //! physical pixel wide draw in `overlay.wgsl`.
 
-use crate::viewport::camera::Projection;
+use crate::viewport::rendering::gpu::depth_offset;
 use iced::wgpu::{self, util::DeviceExt};
 
-/// How far toward the camera strokes are tested against the model, in stroke-width pixels, so
-/// faces meeting the stroked edge do not cover its outer half.
-const DEPTH_OFFSET_PX: f32 = 3.0;
 /// The dash and the dot of a chain line, in parts of the length after which they repeat.
 const CHAIN: [(f32, f32); 2] = [(0.0, 0.54), (0.73, 0.81)];
 
@@ -366,21 +363,9 @@ impl StrokeRenderer {
 
     /// Uploads the viewport size and the depth offset for this camera.
     pub fn update(&self, queue: &wgpu::Queue, view: &scene::View, bounds: iced::Rectangle) {
-        let height = bounds.height.max(1.0);
-        let depth_offset = match view.projection {
-            // Perspective depth moves by a fraction of the view distance,
-            // which keeps the offset a constant pixel size on screen.
-            Projection::Perspective { fov } => {
-                [DEPTH_OFFSET_PX * 2.0 * (fov / 2.0).tan() / height, 0.0]
-            }
-            Projection::Orthographic { height: world } => [
-                0.0,
-                DEPTH_OFFSET_PX * world / height / (view.far - view.near),
-            ],
-        };
         let uniform = StrokeUniform {
-            viewport: [bounds.width.max(1.0), height],
-            depth_offset,
+            viewport: [bounds.width.max(1.0), bounds.height.max(1.0)],
+            depth_offset: depth_offset(view, bounds.height),
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&[uniform]));
     }
