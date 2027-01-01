@@ -999,7 +999,8 @@ fn a_settled_item_shows_before_the_changes_are_read_again() {
     let dump = shell.history_dump();
     assert!(!has(&dump, "Offset 20 to 30 mm"), "{dump:?}");
     shell.msg("historyhold:off");
-    shell.settle_view();
+    // Also waits for the thread that reads the changes, which the view does not.
+    shell.settle();
     assert!(!shell.shows_text(button), "{:?}", shell.texts());
     let dump = shell.history_dump();
     assert!(has(&dump, "Offset 20 to 30 mm"), "{dump:?}");
