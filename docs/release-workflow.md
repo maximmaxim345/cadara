@@ -18,6 +18,11 @@ with the passphrase goes into the folder, the key itself becomes the secret
 a release fails. When the script stops halfway, run it again with the same
 folder.
 
+The key of 1 January 2027 was made without the script. Its copy lies in the
+owner's password manager and not on a stick, and it has no passphrase, so
+the script does not take it. When the secret is gone, store that copy as
+`FLATPAK_SIGNING_KEY` in the environment `release` again.
+
 The key has no end date. An installed app learns of a new key only through
 an update signed with one it knows already, so a key that ended would cut
 off everybody who missed that update.
