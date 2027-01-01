@@ -74,6 +74,13 @@ pub fn add(root: &Path, reg: &project::ModuleRegistry) -> Result<PathBuf, AddExa
     Ok(path)
 }
 
+/// Where the first launch puts the example, which is no work of the user's own.
+#[must_use]
+pub fn first_path() -> PathBuf {
+    let root = storage::layout::projects_root();
+    storage::layout::collection_dir(&root, storage::layout::PERSONAL).join(PROJECT)
+}
+
 /// The project of `listing` that holds the lamp, the most recently opened one of several.
 #[must_use]
 pub fn lamp_in(listing: &library::Listing) -> Option<&Path> {

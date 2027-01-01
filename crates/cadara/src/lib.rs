@@ -11,6 +11,7 @@ mod arrivals;
 mod assistants;
 mod branch_dialog;
 mod branch_switch;
+mod browser_storage;
 mod build_notice;
 mod builds;
 mod card_facts;
@@ -250,6 +251,7 @@ struct App {
     /// The branch row History scrolled into view last.
     shown_row: Option<history_mode::ShownRow>,
     lessons: lessons::Lessons,
+    browser_storage: browser_storage::BrowserStorage,
     /// What tells a screen reader the page.
     #[cfg(target_os = "linux")]
     reader: reader::Reader,
@@ -344,6 +346,14 @@ enum Message {
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(debug_driver)]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
+    #[cfg(debug_driver)]
+    ExportAllTo(std::path::PathBuf),
+    /// Has the browser storage look as in a browser that did this to it.
+    #[cfg(debug_driver)]
+    BrowserStorage(browser_storage::Pretend),
+    /// The file of every project, what it lacks and how many projects could not be read.
+    #[cfg(target_arch = "wasm32")]
+    AllArchived(Result<Vec<u8>, String>, browser_storage::Lacks),
     /// Name and bytes of the `.cadara` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
@@ -597,6 +607,7 @@ impl App {
             copy_dialog: None,
             shown_row: None,
             lessons: lessons::Lessons::new(library_state.lessons),
+            browser_storage: browser_storage::BrowserStorage::new(library_state.backup_answered),
             #[cfg(target_os = "linux")]
             reader: reader::Reader::default(),
             goals: goals::Goals::default(),
@@ -855,6 +866,19 @@ impl App {
             Message::ExportProjectTo(path, target) => {
                 let folder = self.project_folder(&path);
                 self.export_project_to(&path, folder, &target);
+            }
+            #[cfg(debug_driver)]
+            Message::ExportAllTo(target) => self.export_all_to(&target),
+            #[cfg(debug_driver)]
+            Message::BrowserStorage(pretend) => self.pretend_storage(pretend),
+            #[cfg(target_arch = "wasm32")]
+            Message::AllArchived(archived, lacks) => {
+                let offer = |bytes: &[u8]| {
+                    workspace_kit::ui::download::offer(&browser_storage::file_name(), bytes)
+                };
+                self.finish_export_all(archived, lacks, |bytes| {
+                    offer(bytes).map(|()| true).map_err(|e| e.to_string())
+                });
             }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(path, place, Some((name, bytes))) => {

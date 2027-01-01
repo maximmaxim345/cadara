@@ -157,6 +157,42 @@ pub fn archive_project<'a>(
     Ok(zip.finish()?.into_inner())
 }
 
+/// One zip file of the `.cadara` archives of several projects, each at its path in it.
+pub struct AllArchives(zip::ZipWriter<std::io::Cursor<Vec<u8>>>);
+
+impl AllArchives {
+    #[must_use]
+    pub fn new() -> Self {
+        Self(zip::ZipWriter::new(std::io::Cursor::new(Vec::new())))
+    }
+
+    /// Adds `archive` at `path`.
+    ///
+    /// # Errors
+    /// Returns [`SaveError`] when writing it fails.
+    pub fn add(&mut self, path: &str, archive: &[u8]) -> Result<(), SaveError> {
+        // The archives are deflated already.
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        self.0.start_file(path, stored)?;
+        Ok(self.0.write_all(archive)?)
+    }
+
+    /// The bytes of the zip file.
+    ///
+    /// # Errors
+    /// Returns [`SaveError`] when writing its end fails.
+    pub fn finish(self) -> Result<Vec<u8>, SaveError> {
+        Ok(self.0.finish()?.into_inner())
+    }
+}
+
+impl Default for AllArchives {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Contents of a `.cadara` archive.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Unarchived {

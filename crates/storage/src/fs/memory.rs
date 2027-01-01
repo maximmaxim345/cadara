@@ -64,6 +64,17 @@ impl MemoryFs {
         self.nodes.get(path)
     }
 
+    /// The files called `name` in any folder.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    #[must_use]
+    pub fn files_named(&self, name: &str) -> Vec<PathBuf> {
+        let named = |(path, node): &(&PathBuf, &Node)| {
+            matches!(node, Node::File { .. }) && path.file_name() == Some(name.as_ref())
+        };
+        let files = self.nodes.iter().filter(named);
+        files.map(|(path, _)| path.clone()).collect()
+    }
+
     #[must_use]
     pub fn exists(&self, path: &Path) -> bool {
         self.nodes.contains_key(path)

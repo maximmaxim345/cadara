@@ -1365,6 +1365,14 @@ impl App {
                 let (index, target) = arg.split_once(':')?;
                 Message::ExportProjectTo(self.debug_project(index)?, target.into())
             }
+            "dismissbackupnote" => Message::Home(HomeMessage::DismissBackupNote),
+            "exportall" => Message::ExportAllTo(arg.into()),
+            "browserstorage" => Message::BrowserStorage(match arg {
+                "maygo" => crate::browser_storage::Pretend::MayBeDeleted,
+                "lost" => crate::browser_storage::Pretend::Lost,
+                "back" => crate::browser_storage::Pretend::Back,
+                _ => return None,
+            }),
             "copyproject" => Message::SaveACopy(self.debug_project(arg)?),
             "newdocmenu" => Message::Home(HomeMessage::OpenMenu(
                 crate::home::MenuTarget::NewDocument(debug_folder(arg)?),

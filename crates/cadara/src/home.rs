@@ -442,6 +442,10 @@ pub enum HomeMessage {
     TapUndo,
     /// The button of the notice on the project page.
     PressNotice,
+    /// Puts the projects of every collection into one file.
+    ExportAll,
+    /// Closes the note that the browser may delete the projects.
+    DismissBackupNote,
 }
 
 impl HomeMessage {
@@ -1015,6 +1019,8 @@ impl App {
             }
             HomeMessage::TapUndo => self.undo_for_page_tap(),
             HomeMessage::PressNotice => self.press_page_notice(),
+            HomeMessage::ExportAll => return self.export_all(),
+            HomeMessage::DismissBackupNote => self.note_backup_answered(),
         }
         iced::Task::none()
     }
@@ -2147,7 +2153,11 @@ impl App {
                 .push(phone.then(settings_button))
                 .spacing(8)
         });
-        let heading = column![icara::display_heading(words::projects_recent())]
+        let note = (self.backup_note())
+            .map(|note| iced::widget::container(note).padding(iced::padding::bottom(12)));
+        let heading = column![]
+            .push(note)
+            .push(icara::display_heading(words::projects_recent()))
             .push(pills)
             .spacing(8);
         // Tab goes through the parts by their number, and no side panel shows on this page.

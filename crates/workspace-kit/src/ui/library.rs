@@ -375,6 +375,10 @@ pub struct LibraryState {
     pub export_format: crate::export::Format,
     #[serde(default)]
     pub lessons: LessonsState,
+    /// Seconds since the epoch when the user last dismissed the note that the browser may delete
+    /// the projects, or exported all of them.
+    #[serde(default)]
+    pub backup_answered: Option<u64>,
     /// Fields this build does not know, kept so a newer build finds them again.
     #[serde(flatten)]
     pub unknown: serde_json::Map<String, serde_json::Value>,
@@ -558,6 +562,7 @@ fn decode_state(bytes: &[u8]) -> (LibraryState, bool) {
         export_format: field(&mut fields, "export_format", &mut lossy),
         new_document_length: field(&mut fields, "new_document_length", &mut lossy),
         lessons: field(&mut fields, "lessons", &mut lossy),
+        backup_answered: field(&mut fields, "backup_answered", &mut lossy),
         unknown: fields,
     };
     (state, lossy)

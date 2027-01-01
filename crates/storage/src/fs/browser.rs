@@ -12,11 +12,11 @@ pub use connection::save_connection;
 
 use super::{
     Blob, Change, Changed, Entry, FolderChange, GuardedWriteError, MemoryFs, Node, Revision,
-    Rewrite, Rewritten,
+    Rewrite, Rewritten, WriteTrouble,
 };
 use crate::unused::{id_at, is_old, is_saved, names, SweepError, Swept, FRESH, KEPT_UNUSED};
 use project::AttachmentId;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,10 +26,34 @@ use web_sys::{IdbDatabase, IdbRequest, IdbTransactionMode};
 use web_time::{Duration, Instant};
 
 const DATABASE: &str = "cadara";
+const VERSION: u32 = 2;
 const STORE: &str = "files";
 const BLOBS: &str = "blobs";
 const FIRST_RETRY_WAIT: Duration = Duration::from_millis(250);
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(5);
+/// Failed tries to open the closed database again before the user hears of it.
+const QUIET_TRIES: u32 = 3;
+/// How long one try may take before the user hears of it, since `WebKit` may never answer.
+const OPEN_PATIENCE: Duration = Duration::from_secs(5);
+/// What `WebKit` says of every request once its storage process ended.
+const SERVER_LOST: &str = "Indexed Database server lost";
+
+/// How the tab reaches the database once [`load`] opened it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Connection {
+    Open,
+    /// The browser closed it, and it is opened again with the next retry.
+    Closed {
+        /// Tries that failed.
+        tries: u32,
+    },
+    Opening {
+        since: Instant,
+        tries: u32,
+    },
+    /// Not opened again: what this tab holds back would not fit what storage holds now.
+    Gone,
+}
 
 struct UnreadableConnection {
     path: PathBuf,
@@ -41,11 +65,17 @@ struct State {
     /// Names the tab, so what it asked storage for reports to it.
     tab: u32,
     fs: MemoryFs,
+    /// Stays when the connection is lost, so the mirror takes further changes to export.
     db: Option<IdbDatabase>,
+    connection: Connection,
+    /// The user heard that the connection is lost.
+    told_lost: bool,
+    /// The browser did not grant lasting storage.
+    may_be_deleted: bool,
     /// Settings that couldn't enter the mirror. Treating them as absent would enable defaults.
     unreadable_connection: Option<UnreadableConnection>,
     /// Message for the file error banner not shown yet.
-    failure: Option<String>,
+    failure: Option<WriteTrouble>,
     /// A failed write was scheduled again and its recovery has not been reported.
     recovering: bool,
     /// Paths whose last write failed, written again once `next_retry` passes.
@@ -139,6 +169,9 @@ impl State {
             tab,
             fs: MemoryFs::default(),
             db: None,
+            connection: Connection::Open,
+            told_lost: false,
+            may_be_deleted: false,
             unreadable_connection: None,
             failure: None,
             recovering: false,
@@ -232,8 +265,8 @@ impl Default for OtherTab {
     }
 }
 
-/// Closes the connection to `IndexedDB` of the current tab, so every later write fails, as a
-/// full or revoked storage makes it.
+/// Closes the connection to `IndexedDB` of the current tab without an event, so every write fails
+/// until [`Store::poll_writes`](super::Store::poll_writes) opens it again.
 #[cfg(debug_assertions)]
 #[doc(hidden)]
 pub fn close_storage() {
@@ -321,11 +354,15 @@ pub(super) async fn finish(request: &IdbRequest) -> Result<JsValue, JsValue> {
 async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<UnreadableConnection>), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     if let Ok(promise) = window.navigator().storage().persist() {
-        // Handles a refusal without waiting for the answer.
-        drop(wasm_bindgen_futures::JsFuture::from(promise));
+        // Firefox asks the user first, which the app does not wait for.
+        wasm_bindgen_futures::spawn_local(async move {
+            let granted = wasm_bindgen_futures::JsFuture::from(promise).await;
+            let refused = granted.is_ok_and(|granted| granted.as_bool() == Some(false));
+            in_tab(tab, |state| state.may_be_deleted = refused);
+        });
     }
     let factory = window.indexed_db()?.ok_or("IndexedDB is unavailable")?;
-    let request = factory.open_with_u32(DATABASE, 2)?;
+    let request = factory.open_with_u32(DATABASE, VERSION)?;
     let upgrading = request.clone();
     let upgrade = wasm_bindgen::closure::Closure::once_into_js(move || {
         if let Some(db) = upgrading
@@ -359,18 +396,7 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<UnreadableConne
         let _ = loading.remove_attribute("data-storage-blocked");
     }
     let db: IdbDatabase = opened?.dyn_into()?;
-    let closing = db.clone();
-    let close = wasm_bindgen::closure::Closure::once_into_js(move || {
-        closing.close();
-        in_tab(tab, |state| {
-            state.db = None;
-            state.failure = Some(
-                "Browser storage was upgraded in another tab. Reload this tab to keep saving."
-                    .into(),
-            );
-        });
-    });
-    db.set_onversionchange(Some(close.unchecked_ref()));
+    watch(&db, tab);
     let store = db
         .transaction_with_str_and_mode(STORE, IdbTransactionMode::Readonly)?
         .object_store(STORE)?;
@@ -407,6 +433,126 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<UnreadableConne
     Ok((db, fs, unreadable))
 }
 
+/// Has `tab` learn when its connection `db` ends.
+fn watch(db: &IdbDatabase, tab: u32) {
+    let closing = db.clone();
+    // Another tab upgrades or deletes the database.
+    let give_way = wasm_bindgen::closure::Closure::once_into_js(move || {
+        closing.close();
+        in_tab(tab, lose);
+    });
+    db.set_onversionchange(Some(give_way.unchecked_ref()));
+    let closed = wasm_bindgen::closure::Closure::once_into_js(move || {
+        in_tab(tab, |state| {
+            log::error!("the browser closed the connection to its storage");
+            if state.connection == Connection::Open {
+                state.connection = Connection::Closed { tries: 0 };
+                state.next_retry.get_or_insert_with(Instant::now);
+            }
+        });
+    });
+    db.set_onclose(Some(closed.unchecked_ref()));
+}
+
+/// Gives up on the connection for good.
+fn lose(state: &mut State) {
+    state.connection = Connection::Gone;
+    state.next_retry = None;
+    tell_lost(state);
+}
+
+fn tell_lost(state: &mut State) {
+    if !std::mem::replace(&mut state.told_lost, true) {
+        state.failure = Some(WriteTrouble::Lost);
+    }
+}
+
+/// Opens the database again. The writes held back then go on as after any failure, where the
+/// guarded ones still compare what they replace with what storage holds.
+fn open_again(state: &mut State, tries: u32) {
+    let tab = state.tab;
+    let since = Instant::now();
+    state.connection = Connection::Opening { since, tries };
+    let logs = state.fs.files_named(crate::layout::PROJECT_LOG);
+    let logs: Vec<_> = (logs.into_iter())
+        .map(|log| {
+            let held = state.fs.read(&log).ok();
+            let id = held.and_then(|held| project::format::project_id(&held));
+            (log, id)
+        })
+        .collect();
+    wasm_bindgen_futures::spawn_local(async move {
+        let opened = reconnect(&logs).await;
+        in_tab(tab, |state| match opened {
+            Ok(Some(db)) => {
+                watch(&db, tab);
+                state.db = Some(db);
+                state.connection = Connection::Open;
+                state.told_lost = false;
+                state.failure = None;
+                state.recovering = true;
+                state.retry_wait = FIRST_RETRY_WAIT;
+                state.next_retry = Some(Instant::now());
+            }
+            Ok(None) => {
+                log::error!("browser storage no longer holds the projects of this tab");
+                lose(state);
+            }
+            Err(e) => {
+                let e = describe(&e);
+                log::error!("opening browser storage again failed: {e}");
+                let tries = tries + 1;
+                state.connection = Connection::Closed { tries };
+                state.retry_wait = (state.retry_wait * 2).min(MAX_RETRY_WAIT);
+                state.next_retry = Some(Instant::now() + state.retry_wait);
+                if tries >= QUIET_TRIES {
+                    tell_lost(state);
+                }
+            }
+        });
+    });
+}
+
+/// A new connection to the database, `None` when it is gone or holds none of the projects whose
+/// `logs` this tab knows with their ids, as after the user deleted the website's data: what the tab
+/// holds back would then make projects with most of their files missing. Another tab may have put
+/// the example in the place of the one this tab knows by then.
+async fn reconnect(logs: &[(PathBuf, Option<uuid::Uuid>)]) -> Result<Option<IdbDatabase>, JsValue> {
+    let window = web_sys::window().ok_or("no window")?;
+    let factory = window.indexed_db()?.ok_or("IndexedDB is unavailable")?;
+    let request = factory.open_with_u32(DATABASE, VERSION)?;
+    let missing = Rc::new(Cell::new(false));
+    let (noting, making) = (missing.clone(), request.clone());
+    let made = wasm_bindgen::closure::Closure::once_into_js(move || {
+        noting.set(true);
+        if let Some(making) = making.transaction() {
+            let _ = making.abort();
+        }
+    });
+    request.set_onupgradeneeded(Some(made.unchecked_ref()));
+    let opened = finish(&request).await;
+    if missing.get() {
+        return Ok(None);
+    }
+    let db: IdbDatabase = opened?.dyn_into()?;
+    if logs.is_empty() {
+        return Ok(Some(db));
+    }
+    for (log, id) in logs {
+        let stored = db
+            .transaction_with_str(STORE)?
+            .object_store(STORE)?
+            .get(&key(log))?;
+        finish(&stored).await?;
+        let stored = file_of(&stored)?;
+        if stored.is_some_and(|stored| project::format::project_id(&stored) == *id) {
+            return Ok(Some(db));
+        }
+    }
+    db.close();
+    Ok(None)
+}
+
 /// Loads the stored files, noting a failure for the banner when browser storage is unavailable.
 async fn load() {
     let tab = STATE.with_borrow(|state| state.tab);
@@ -419,10 +565,10 @@ async fn load() {
         }
         Err(e) => {
             log::error!("opening browser storage failed: {}", describe(&e));
-            state.failure = Some(format!(
+            state.failure = Some(WriteTrouble::Retrying(format!(
                 "Browser storage is unavailable, so projects can't be saved. {}",
                 describe(&e)
-            ));
+            )));
         }
     });
     find_aside();
@@ -512,6 +658,7 @@ const fn retry_succeeded(state: &mut State) {
 fn recovered(state: &State) -> bool {
     state.recovering
         && state.db.is_some()
+        && state.connection == Connection::Open
         && state.next_retry.is_none()
         && state.retries_in_flight == 0
         && state.retry.is_empty()
@@ -526,9 +673,20 @@ fn recovered(state: &State) -> bool {
 
 fn schedule_retry(state: &mut State, error: &str, retry: bool) {
     state.recovering = true;
-    state.failure = Some(format!(
-        "Saving to browser storage failed, retrying. {error}"
-    ));
+    if state.connection == Connection::Open && error.contains(SERVER_LOST) {
+        state.connection = Connection::Closed { tries: 0 };
+    }
+    match state.connection {
+        // The next retry opens it first, and only a failure of that is told.
+        Connection::Closed { .. } | Connection::Opening { .. } => {}
+        // What failed waits in the mirror for the export the user is told to make.
+        Connection::Gone => return,
+        Connection::Open => {
+            state.failure = Some(WriteTrouble::Retrying(format!(
+                "Saving to browser storage failed, retrying. {error}"
+            )));
+        }
+    }
     if state.next_retry.is_none() {
         if retry {
             state.retry_wait = (state.retry_wait * 2).min(MAX_RETRY_WAIT);
@@ -570,6 +728,7 @@ fn busy() -> bool {
     STATE.with_borrow(|state| {
         state.writes_in_flight > 0
             || state.next_retry.is_some()
+            || state.connection != Connection::Open
             || state.failure.is_some()
             || recovered(state)
             || !state.changed.is_empty()
@@ -579,23 +738,22 @@ fn busy() -> bool {
 
 /// Writes failed paths again when due, then reports new failures or a recovery.
 #[must_use]
-fn poll_writes() -> Option<Result<(), String>> {
+fn poll_writes() -> Option<Result<(), WriteTrouble>> {
     STATE.with_borrow_mut(|state| {
         if state.next_retry.is_some_and(|at| Instant::now() >= at) {
             state.next_retry = None;
-            folders::retry(state);
-            for path in std::mem::take(&mut state.retry) {
-                if state.rewrites.contains_key(&path) {
-                    settle(state, path, true);
-                } else {
-                    let change = current_change(&state.fs, path);
-                    persist(state, &[change], true);
-                }
+            if state.connection == Connection::Open && is_closed(state) {
+                state.connection = Connection::Closed { tries: 0 };
             }
-            for (path, value) in std::mem::take(&mut state.blob_retry) {
-                put_blob(state, path, value, true);
+            match state.connection {
+                Connection::Open => write_again(state),
+                Connection::Closed { tries } => open_again(state, tries),
+                Connection::Opening { .. } | Connection::Gone => {}
             }
-            start_waiting_guarded(state);
+        }
+        if matches!(state.connection, Connection::Opening { since, .. } if since.elapsed() > OPEN_PATIENCE)
+        {
+            tell_lost(state);
         }
         if let Some(failure) = state.failure.take() {
             return Some(Err(failure));
@@ -606,6 +764,29 @@ fn poll_writes() -> Option<Result<(), String>> {
             Ok(())
         })
     })
+}
+
+/// Whether the browser closed the connection, also without telling.
+fn is_closed(state: &State) -> bool {
+    let refuses = |db: &IdbDatabase| db.transaction_with_str(STORE).is_err();
+    state.db.as_ref().is_some_and(refuses)
+}
+
+/// Issues every write again that failed.
+fn write_again(state: &mut State) {
+    folders::retry(state);
+    for path in std::mem::take(&mut state.retry) {
+        if state.rewrites.contains_key(&path) {
+            settle(state, path, true);
+        } else {
+            let change = current_change(&state.fs, path);
+            persist(state, &[change], true);
+        }
+    }
+    for (path, value) in std::mem::take(&mut state.blob_retry) {
+        put_blob(state, path, value, true);
+    }
+    start_waiting_guarded(state);
 }
 
 /// # Errors
@@ -2067,8 +2248,12 @@ impl super::Store for BrowserStore {
         Box::pin(async move { read_stored(&path).await })
     }
 
-    fn poll_writes(&self) -> Option<Result<(), String>> {
+    fn poll_writes(&self) -> Option<Result<(), WriteTrouble>> {
         poll_writes()
+    }
+
+    fn may_be_deleted(&self) -> bool {
+        STATE.with_borrow(|state| state.may_be_deleted)
     }
 
     fn busy(&self) -> bool {

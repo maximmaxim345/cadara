@@ -84,6 +84,48 @@ The words of that question are the browser's own. Browsers ask only once
 the page took a press, which Export is, and those on a phone often leave
 without asking. `export.md` describes the notice.
 
+## Storage the browser may delete
+
+- At its start the app asks the browser for lasting storage
+  (`navigator.storage.persist`). A browser that declines may delete the
+  projects when space runs low or when the user stays away for long, and
+  says nothing then.
+- After a no the Projects page says so above its projects: "This browser may
+  delete your projects when space runs low or when you don't visit for a
+  while. Export them to keep a backup." with `Export all projects` and a
+  button that closes it. It does not show while the example is the only
+  project, in a browser that granted it or gave no answer, or on the desktop.
+- Closed or answered with an export, it stays away for at least a week, and
+  after that until a project was written since. When that was is
+  in the library state (`saved-format.md` section 9).
+- `Export all projects` downloads `Hinagata projects <date>.zip`, which holds
+  a `.cadara` file for each project in a folder for each collection. Import
+  takes the `.cadara` files, not the zip file.
+- A project whose latest changes could not be saved goes along with them, and
+  one that fails takes nothing from the others. A message says when a project
+  is not in the file, when one that can't be opened went along as it is
+  stored without its attached files, when attached files are missing, and when
+  steps or sketches that are not finished stayed out.
+- The note goes away in every tab once one of them answers it.
+
+## A lost connection to the storage
+
+- A browser can end the app's connection to its storage while the page is
+  open. Safari does when its storage process ends, and every browser when the
+  user deletes the data of the website.
+- The app then opens the storage again by itself. When that works, what
+  waited is stored as after any failed write, so a log another tab saved
+  meanwhile is joined and not overwritten.
+- When the storage came back without the projects this tab knows, also when
+  another tab put a new example project there, or another tab upgraded it, nothing is
+  written any more, since what waits would only make pieces of projects.
+  After that, after 3 failed tries or after 5 seconds without an answer every page says "This
+  tab lost its connection to the browser's storage, so your latest changes
+  aren't saved. Export your projects first, then reload this tab." with
+  `Export all projects` below. The tab keeps everything in
+  memory until then. Where the storage was not gone the app goes on trying,
+  and the message goes away once a try works.
+
 ## Upgrades and other tabs
 
 - The page asks the server whether its program files are still the newest each

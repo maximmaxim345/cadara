@@ -2737,7 +2737,9 @@ instances.
   state back from their logs (`Project::hold_user_state`, `private.rs` of
   `project`) and only the views show it.
 - **File banner.** `project_io.rs` holds the one banner of file errors and
-  notices (`ErrorOn` says where a message shows) and `page_message.rs` ends
+  notices (`ErrorOn` says where a message shows), `browser_storage.rs` tells
+  of a browser that may delete the projects or lost them and exports all of
+  them, and `page_message.rs` ends
   its messages: those of a page once another page shows, and brings back
   one that lasts after a later message took its place.
 - **Listing.** `scan` in `ui/library.rs` lists every visible folder of the
@@ -2829,6 +2831,10 @@ instances.
     a browser flush can succeed before the transaction lands. Nothing in
     the app awaits a write. `busy` also stays true until `take_changed` gave what
     the write found.
+  - A store that can lose its connection opens it again itself, and reports
+    `WriteTrouble::Lost` once that fails or what it finds no longer holds
+    what the window knows. `busy` stays true then, and nothing is written.
+  - `may_be_deleted` says whether the browser may delete what is stored.
   - What `set_aside` keeps is there for other windows when it returns, at the
     place storage has the project at, and follows it once a move of that
     landed. `Autosave::leave` calls it while `unsettled` says
