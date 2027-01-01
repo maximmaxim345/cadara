@@ -339,9 +339,9 @@ else
     unsigned 1.6.0
     expect "signs with it" sign 1.6.0 "$(packed 1.5.0)"
     serve "$(packed 1.6.0)"
-    update > "$scratch/said" 2>&1 || true
-    holds "an installed app stays as it is" test "$(installed)" = 1.5.0
-    holds "and says that there is nothing to update" grep -q "Nothing to update" "$scratch/said"
+    # Flatpak calls it "Nothing to update" or "Nothing to do", depending on its version.
+    expect "an installed app finds no update, without an error" update
+    holds "and stays as it is" test "$(installed)" = 1.5.0
     expect "removing the app" flatpak uninstall --user --noninteractive "$id"
     expect "and its source" flatpak remote-delete --user hinagata
     expect "and opening the link again" flatpak install --user --noninteractive --no-deps --from "$FLATPAK_URL/hinagata.flatpakref"
