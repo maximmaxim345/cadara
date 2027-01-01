@@ -477,6 +477,12 @@ keeps the source frozen while the review is open (section 5).
     changes made to it on Tall have no effect." All changes one branch made on
     one deleted view or sheet are one item, also another place for the sheet.
     The numbers an export saves for a parts list are no change.
+  - A view one branch turned to Iso while the other added a side view or a
+    section to it, as an Iso view has neither (`drawings.md`). The first of
+    the two changes stays. "Front was turned to Iso on Main. An Iso view has
+    no side views or sections, so the one added on Tall is gone." Or: "A side
+    view or section was added to Front on Tall. An Iso view has none, so
+    turning it to Iso on Main has no effect."
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.
@@ -530,7 +536,8 @@ keeps the source frozen while the review is open (section 5).
   Choosing the model of a view brings the exploded view, the parts left out and
   the numbers of the parts list that its branch set for it. Another paper moves
   everything on its sheet, so a view the other branch dragged gives an item for
-  its position.
+  its position. Iso can't be chosen for a view that has a side view or a
+  section in the result.
 - A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
   Spacing or Angle, its name and each copy it leaves out as fields. An
   exploded view has its Steps, Trail lines and name. Its steps are one

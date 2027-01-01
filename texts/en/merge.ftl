@@ -89,6 +89,23 @@ merge-dimensions-deleted = { $count ->
 # $other: the branch it was changed on, for example Tall.
 merge-changes-deleted = { $deleted } was deleted on { $branch }, so the changes made to it on { $other } have no effect.
 
+# Sentence below the name of a view of a drawing, before a merge. One branch turned the view to Iso, a
+# look at the model from above one corner. The other branch added side views or sections to it.
+# $view: the name of the view, for example Front.
+# $branch: the branch it was turned on, for example Main.
+# $other: the branch the views were added on, for example Tall.
+# $count (number): how many views are gone, at least 1, for example 2.
+merge-iso-views-gone = { $count ->
+    [one] { $view } was turned to Iso on { $branch }. An Iso view has no side views or sections, so the one added on { $other } is gone.
+   *[other] { $view } was turned to Iso on { $branch }. An Iso view has no side views or sections, so the { $count } added on { $other } are gone.
+}
+
+# Sentence in place of the one before when the added views stay and the turn does not count.
+# $view: the name of the view, for example Front.
+# $branch: the branch a view was added on, for example Tall.
+# $other: the branch it was turned on, for example Main.
+merge-iso-refused = A side view or section was added to { $view } on { $branch }. An Iso view has none, so turning it to Iso on { $other } has no effect.
+
 ## The model visible behind the dialog
 
 # Label on the model before applying the proposed merge.

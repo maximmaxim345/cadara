@@ -2,7 +2,7 @@
 
 use crate::check::{Check, Progress};
 use crate::states::{Branches, States};
-use crate::{brings, lost, places, sources, Item, Review};
+use crate::{brings, iso, lost, places, sources, Item, Review};
 use model_cache::ModelCache;
 use project::{
     AcceptMergeError, ChooseError, DataId, MergeProposal, Merged, ModuleRegistry, Project,
@@ -238,6 +238,7 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
     items.extend(sources::placements(states, reg));
     items.extend(sources::views(states, reg));
     items.extend(sources::drawn_on_deleted(states, reg));
+    items.extend(iso::turned_and_added(states, reg));
     let (numbered, mut folders) = lost::reported(states, reg);
     items.extend(numbered);
     items.extend(places::documents(states));

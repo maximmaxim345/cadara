@@ -53,7 +53,7 @@ fn emptied<'s>(
     })
 }
 
-const fn item(data: DataId, object: Option<Value>, name: Option<String>, text: String) -> Item {
+pub const fn item(data: DataId, object: Option<Value>, name: Option<String>, text: String) -> Item {
     Item {
         data: Some(data),
         object,
@@ -82,7 +82,7 @@ pub fn placements(states: &States, reg: &ModuleRegistry) -> Vec<Item> {
     items.collect()
 }
 
-fn drawing(view: &ProjectView, data: DataId) -> Option<&Drawing> {
+pub fn drawing(view: &ProjectView, data: DataId) -> Option<&Drawing> {
     Some(view.open_data_by_id::<DrawingModule>(data)?.persistent)
 }
 
@@ -287,6 +287,13 @@ pub fn drawn_on_deleted(states: &States, reg: &ModuleRegistry) -> Vec<Item> {
     items.collect()
 }
 
+/// The changes of drawings in `entries`.
+pub fn drawing_changes<'a>(entries: &[&'a LogEntry]) -> Vec<(DataId, &'a DrawingTransaction)> {
+    let all = entries.iter().flat_map(|entry| changes(entry));
+    all.filter_map(Change::transaction::<DrawingModule>)
+        .collect()
+}
+
 /// What `entries` of the branch `has` changed on something that `lacks` deleted, by the outermost
 /// thing deleted.
 fn on_deleted(
@@ -295,10 +302,7 @@ fn on_deleted(
     lacks: &ProjectView,
     entries: &[&LogEntry],
 ) -> BTreeMap<(DataId, Drawn), OnDeleted> {
-    let all = entries.iter().flat_map(|entry| changes(entry));
-    let all: Vec<_> = all
-        .filter_map(Change::transaction::<DrawingModule>)
-        .collect();
+    let all = drawing_changes(entries);
     let added = |(data, args): &(DataId, &DrawingTransaction)| {
         let data = *data;
         let added = Drawn::added(args).into_iter();

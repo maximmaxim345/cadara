@@ -9,6 +9,7 @@ use crate::{
     Dimension, DimensionChange, Drawing, DrawingModule, DrawingTransaction, Note, NoteChange,
     PartsTable, PartsTableChange, Sheet, SheetChange, Shows, View, ViewChange,
 };
+use module::DataSection;
 use project::{DataId, FieldWrite, FieldWrites};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -230,8 +231,13 @@ impl FieldWrites for DrawingModule {
 
     fn write_field(data: &Drawing, target: &Value, value: &Value) -> Option<DrawingTransaction> {
         let args = read(value)?;
-        let of_field = self::target(&args).as_ref() == Some(target);
-        (of_field && holds(data, &args).is_some()).then_some(args)
+        if self::target(&args).as_ref() != Some(target) {
+            return None;
+        }
+        // A drawing leaves out a change it can't hold, such as Iso for a view with a side view.
+        let mut written = data.clone();
+        written.apply(args.clone());
+        (holds(&written, &args)? == args).then_some(args)
     }
 
     fn field_value(data: &Drawing, _: &Value, written: &Value) -> Option<Value> {

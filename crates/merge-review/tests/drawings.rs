@@ -911,6 +911,94 @@ fn notes_that_read_alike_are_named_with_their_sheets() {
     assert_eq!(items.collect::<Vec<_>>(), names);
 }
 
+/// Front as the only view of a drawing, on both branches.
+fn front() -> (Workshop, DataId) {
+    let (mut shop, part) = placing(Placed::Part);
+    let drawing = new_drawing(&mut shop);
+    let front = base(1, part, Direction::Front);
+    add(&mut shop, drawing, SHEET, [front]);
+    shop.bring_to_tall();
+    (shop, drawing)
+}
+
+/// The items of a review in which Main turned Front to Iso and Tall added `added` to it, as the row
+/// and its sentence.
+fn turned_and_added(iso_first: bool, added: &[DrawingTransaction]) -> Vec<(String, String)> {
+    let (mut shop, drawing) = front();
+    let iso = [on_view(1, ViewChange::SetDirection(Direction::Iso))];
+    if iso_first {
+        draw(&mut shop, drawing, iso.clone());
+    }
+    shop.on_tall(|shop| draw(shop, drawing, added.iter().cloned()));
+    if !iso_first {
+        draw(&mut shop, drawing, iso);
+    }
+    let session = shop.session();
+    let shown = shown(&session, drawing);
+    let kept = usize::from(!iso_first) * added.len();
+    let sheet = shown.sheet(SHEET).unwrap();
+    assert_eq!(sheet.views().len() + sheet.dimensions().len(), 1 + kept);
+    let items = session.review().items();
+    items
+        .map(|item| (item.name.clone().unwrap(), item.text.clone()))
+        .collect()
+}
+
+#[test]
+fn a_view_added_to_one_the_other_branch_turned_to_iso_is_listed() {
+    let new = |view: View| DrawingTransaction::AddView { sheet: SHEET, view };
+    let gone = |what: &str| {
+        let said = format!(
+            "Front was turned to Iso on Main. An Iso view has no side views or sections, so the \
+             {what} gone."
+        );
+        [("Front".to_owned(), said)]
+    };
+    let refused = [row(
+        "Front",
+        "A side view or section was added to Front on Tall. An Iso view has none, so turning it \
+         to Iso on Main has no effect.",
+    )];
+    let one = "one added on Tall is";
+    for (added, what) in [
+        (vec![new(side(2, 1)), dimension(9, 2)], one),
+        (vec![new(section(3, 1))], one),
+        // The side of a side goes with it.
+        (
+            vec![new(side(2, 1)), new(side(3, 2))],
+            "2 added on Tall are",
+        ),
+    ] {
+        assert_eq!(turned_and_added(true, &added), gone(what));
+        assert_eq!(turned_and_added(false, &added), refused);
+    }
+}
+
+#[test]
+fn a_direction_both_branches_turned_is_listed_once_beside_a_new_side_view() {
+    let turned = |direction| on_view(1, ViewChange::SetDirection(direction));
+    let (mut shop, drawing) = front();
+    let new = DrawingTransaction::AddView {
+        sheet: SHEET,
+        view: side(2, 1),
+    };
+    shop.on_tall(|shop| draw(shop, drawing, [turned(Direction::Top), new]));
+    draw(&mut shop, drawing, [turned(Direction::Iso)]);
+    let item = only(shop.session().review());
+    assert_eq!(field(&item).label, "Direction");
+
+    // One that turned back before the merge took nothing away that is still there.
+    let (mut shop, drawing) = front();
+    draw(&mut shop, drawing, [turned(Direction::Iso)]);
+    draw(&mut shop, drawing, [turned(Direction::Front)]);
+    let new = DrawingTransaction::AddView {
+        sheet: SHEET,
+        view: side(2, 1),
+    };
+    shop.on_tall(|shop| draw(shop, drawing, [new]));
+    assert_eq!(listed(&shop), []);
+}
+
 #[test]
 fn what_a_branch_took_back_itself_and_a_plain_deletion_are_not_listed() {
     let id = Uuid::from_u128;
@@ -1058,4 +1146,29 @@ fn a_chosen_model_brings_the_numbers_a_parts_list_was_added_with() {
         *shown(&session, drawing).parts_table(list.id).unwrap(),
         list
     );
+}
+
+/// What the item of the field `label` says.
+fn says(session: &Session, label: &str) -> String {
+    let mut items = session.review().items();
+    let of_field =
+        |item: &&Item| matches!(&item.about, About::Field(about) if about.label == label);
+    items.find(of_field).unwrap().text.clone()
+}
+
+#[test]
+fn iso_is_no_choice_for_a_view_with_a_side_view() {
+    let turned = |direction| on_view(1, ViewChange::SetDirection(direction));
+    let (mut shop, drawing) = front();
+    let view = side(2, 1);
+    let new = DrawingTransaction::AddView { sheet: SHEET, view };
+    shop.on_tall(|shop| draw(shop, drawing, [turned(Direction::Top), new]));
+    draw(&mut shop, drawing, [turned(Direction::Iso)]);
+    let mut session = shop.session();
+    let refused = choose(&mut session, &shop, "Direction", "Iso");
+    assert_eq!(refused, Err(ChooseError::Value));
+    assert_eq!(session.review().left(), 1);
+    assert!(says(&session, "Direction").ends_with("The result uses Top."));
+    choose(&mut session, &shop, "Direction", "Top").unwrap();
+    assert_eq!(session.review().left(), 0);
 }
