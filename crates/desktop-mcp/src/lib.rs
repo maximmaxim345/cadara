@@ -8,4 +8,5 @@
 //! Only the window knows about projects, modeling or storage.
 
 pub mod policy;
+pub mod setup;
 pub mod transport;
