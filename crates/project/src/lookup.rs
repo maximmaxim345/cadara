@@ -7,7 +7,7 @@ use crate::oplog::{Change, LogEntry, LogPayload};
 use crate::receive::changes;
 use crate::rules::target;
 use crate::user::{SessionId, UserId};
-use crate::{BranchId, DataId, ModuleId, ModuleRegistry, Project};
+use crate::{Access, BranchId, DataId, ModuleId, ModuleRegistry, Project, WriteRefusal};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -140,6 +140,18 @@ impl Project {
         reg: &ModuleRegistry,
     ) -> bool {
         self.any_shared(changes.into_iter().flat_map(written), reg)
+    }
+
+    /// Why this project takes none of `changes` on its own branch: they write what every branch
+    /// shares, which the host refuses from someone who can only edit theirs.
+    pub(crate) fn shared_refusal<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = &'a Change>,
+        reg: &ModuleRegistry,
+    ) -> Option<WriteRefusal> {
+        self.index_log();
+        let own = matches!(self.private.access, Access::OwnBranch(_));
+        (own && self.writes_shared(changes, reg)).then_some(WriteRefusal::SharedByBranches)
     }
 
     /// Whether an undo or redo of `session` in `scope` can take back or bring back a change that

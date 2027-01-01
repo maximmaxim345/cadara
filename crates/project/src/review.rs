@@ -777,6 +777,13 @@ impl Project {
         // An earlier choice can take the field away.
         (fields.value)(held, &item.target, value).ok_or(ChooseError::Stale)?;
         let args = (fields.write)(held, &item.target, value).ok_or(ChooseError::Value)?;
+        let written = Change::Transaction {
+            id: item.data,
+            args: args.clone(),
+        };
+        if let Some(refusal) = self.shared_refusal([&written], reg) {
+            return Err(refusal.into());
+        }
         let of_value = |(_, alternative): &(LogKey, Value)| alternative == value;
         let along = item.alternatives.iter().position(of_value);
         let along = along.map_or(&[][..], |at| item.along[at].0.as_slice());

@@ -623,7 +623,9 @@ keeps the source frozen while the review is open (section 5).
   takes it back, wherever the review was open (section 8). Undoing it
   brings the item back, and Redo settles it again. A material belongs to
   no document, so Undo in the tab the review is open in takes that choice
-  back, and the notice names its document.
+  back, and the notice names its document. Every branch shares the
+  materials, so someone who can only edit their own branch can't choose
+  there: the item says why and stays open for somebody else.
 - An item no merge brought reads "Two changes made apart set this: 720 mm,
   900 mm. Main has 900 mm now."
 - An ordinary edit of that field changes the model and never settles the

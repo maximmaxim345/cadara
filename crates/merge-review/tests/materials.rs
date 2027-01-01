@@ -14,7 +14,10 @@ use modeling_module::body::BodyId;
 use modeling_module::persistent_data::{ModelingTransaction, SetBodyMaterial};
 use modeling_module::ModelingModule;
 use peers::EXTRUDE;
-use project::{BranchId, ChangeBuilder, DataId, Project, ProjectView};
+use project::{
+    Access, BranchId, ChangeBuilder, ChooseError, DataId, MergeBranchError, Project, ProjectView,
+    WriteRefusal,
+};
 use uuid::Uuid;
 use workshop::{field, only, Workshop};
 
@@ -475,4 +478,67 @@ fn undo_of_the_tab_takes_back_a_choice_for_a_material() {
         shop.peer.project.undo();
         assert_eq!(weighs(&shop, &shop.peer.project), chosen, "late: {late}");
     }
+}
+
+#[test]
+fn someone_who_may_only_edit_their_branch_chooses_nothing_for_a_material() {
+    let own = |shop: &mut Workshop| shop.peer.project.set_access(Access::OwnBranch(shop.tall));
+    let shared = WriteRefusal::SharedByBranches;
+    let conflict = || {
+        let density = |value| MaterialChange::SetDensity(Some(value));
+        let mut shop = both_edited(density(1250.0), density(1300.0));
+        shop.peer.project.open_branch(shop.tall);
+        shop
+    };
+    let chosen = |review: &merge_review::Review| {
+        let item = only(review);
+        let field = field(&item);
+        let other = 1 - field.used_input.unwrap();
+        (field.item.clone(), field.inputs[other].value.clone())
+    };
+
+    // An item left open.
+    let mut shop = conflict();
+    let session = shop.review_of(BranchId::main());
+    shop.accept(&session).unwrap();
+    own(&mut shop);
+    let left = review_left(&shop.peer.project, &shop.reg).unwrap();
+    let (item, value) = chosen(&left);
+    let (view, part) = (shop.view(), shop.peer.part);
+    let entries = shop.peer.project.log().len();
+    let project = &mut shop.peer.project;
+    let settled = merge_review::settle(project, &view, &shop.reg, &item, &value, part);
+    assert_eq!(settled, Err(ChooseError::Refused(shared)));
+    assert_eq!(project.log().len(), entries);
+    let still = review_left(&shop.peer.project, &shop.reg).unwrap();
+    assert_eq!(still, left, "it stays open for somebody else");
+
+    // In the review of a merge, and one opened while they could still edit everything.
+    let mut shop = conflict();
+    let mut before = shop.review_of(BranchId::main());
+    let (item, value) = chosen(before.review());
+    before
+        .choose(&shop.reg, &item, Some(value.clone()))
+        .unwrap();
+    own(&mut shop);
+    let mut session = shop.review_of(BranchId::main());
+    let refused = session.choose(&shop.reg, &item, Some(value));
+    assert_eq!(refused, Err(ChooseError::Refused(shared)));
+    let entries = shop.peer.project.log().len();
+    let refused = MergeBranchError::Refused(shared);
+    assert_eq!(shop.accept(&before), Err(refused.into()));
+    assert_eq!(shop.peer.project.log().len(), entries);
+    shop.accept(&session).unwrap();
+
+    // The material of a body is their own branch's.
+    let mut shop = Workshop::new();
+    let steel = built_in("Steel");
+    shop.on(BranchId::main(), |shop| shop.give(built_in("PLA")));
+    shop.on(shop.tall, |shop| shop.give(steel));
+    own(&mut shop);
+    let mut session = shop.review_of(BranchId::main());
+    let (item, value) = choice(session.review(), steel);
+    session.choose(&shop.reg, &item, Some(value)).unwrap();
+    shop.accept(&session).unwrap();
+    assert_eq!(shop.weighed(&shop.peer.project).unwrap().0, "Steel");
 }
