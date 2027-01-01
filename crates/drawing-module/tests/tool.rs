@@ -919,6 +919,27 @@ fn a_tolerance_has_no_digits_that_no_drawing_writes() {
 }
 
 #[test]
+fn the_unit_of_another_sheet_cannot_hide_a_difference_between_limits() {
+    let mut inches = edited(&drawn(), |tool| {
+        let other = tool.new_sheet(OTHER, None, Some([80.0, 8.0, 50.0]))?;
+        tool.add_sheet(other, front(98, data_id(1)))
+    });
+    inches.apply(DrawingTransaction::SetLength(LengthUnit::Inches));
+    let change = |drawing: &Drawing| {
+        let opened = SheetChoice::of(drawing, drawing.sheet(OTHER).unwrap());
+        let now = SheetChoice {
+            length: LengthUnit::Millimeters,
+            ..opened
+        };
+        DrawingTool::new(drawing).set_sheet(OTHER, &opened, &now)
+    };
+    let narrow = toleranced(&inches, limits(0.001_001 * 25.4, 0.001 * 25.4)).unwrap();
+    assert_eq!(change(&narrow), Err(Refusal::DeviationDigits));
+    let wider = toleranced(&inches, limits(0.001_010 * 25.4, 0.001 * 25.4)).unwrap();
+    assert_eq!(count(change(&wider)), 1);
+}
+
+#[test]
 fn an_own_text_stands_around_the_number_or_in_its_place() {
     let drawing = drawn();
     let text = |drawing: Drawing| drawing.dimension(LENGTH).unwrap().text.clone();

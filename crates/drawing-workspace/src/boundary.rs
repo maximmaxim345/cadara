@@ -459,13 +459,18 @@ impl DrawingWorkspace {
             }
         }
         let mut drawing = self.preview(&read);
-        let wanted: Vec<_> = if (self.export.as_ref()).is_some_and(ExportDialog::holds_all) {
+        let mut wanted: Vec<_> = if (self.export.as_ref()).is_some_and(ExportDialog::holds_all) {
             (drawing.sheets().iter())
                 .flat_map(|sheet| wanted(&drawing, sheet))
                 .collect()
         } else {
             (self.sheet_of(&drawing)).map_or_default(|sheet| wanted(&drawing, sheet))
         };
+        wanted.extend(
+            self.export
+                .as_ref()
+                .and_then(|dialog| dialog.extra_lines(&drawing)),
+        );
         self.lines.catch_up(&self.cache, cx.view, &wanted);
         // A new view is placed by its size, which may have come just now.
         if self.dialog.as_ref().is_some_and(Dialog::is_new_view) {

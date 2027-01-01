@@ -526,6 +526,7 @@ impl DrawingWorkspace {
         }
         self.blocker(cx).is_none()
             && self.name_refused(cx).is_none()
+            && self.unit_refused(cx).is_none()
             && self.written_refused(cx).is_none()
             && !self.dialog.as_ref().is_some_and(Dialog::refuses)
     }
@@ -578,9 +579,10 @@ impl DrawingWorkspace {
             }
             Dialog::Sheet(dialog) => {
                 let refused = self.name_refused(cx).map(Refusal::text);
+                let limits = self.unit_refused(cx).map(icara::StatusLine::error);
                 let misplaced = self.misplaced(cx, None).map(icara::StatusLine::warning);
                 let lines = refused.map(icara::StatusLine::error).into_iter();
-                let lines: Vec<_> = lines.chain(misplaced).collect();
+                let lines: Vec<_> = lines.chain(limits).chain(misplaced).collect();
                 let below = (!lines.is_empty()).then(|| icara::status_block(lines));
                 (dialog.id, self.sheet_body(cx, dialog), below)
             }

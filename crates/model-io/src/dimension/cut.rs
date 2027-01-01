@@ -28,7 +28,7 @@ const BULGE: f64 = 0.05;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pick {
     /// What is measured while it is the only pick: the item, or the two ends of the line where the
-    /// cut through a flat face falls into several.
+    /// cut through a flat face falls into several. Empty if an end cannot be followed.
     pub alone: Vec<ItemRef>,
     /// What is measured from it to another pick.
     pub beside: ItemRef,
@@ -277,6 +277,8 @@ enum Shows {
     /// there.
     Line {
         ends: [P; 2],
+        /// Nothing interrupts it, though a line of another body may cover a part of it.
+        single: bool,
         passes: Vec<(Shape, Vector3<f64>, P)>,
     },
     /// Only all of the face can be measured.
@@ -370,13 +372,29 @@ impl CutFace {
         let Place::Line(ends) = place_of(model, looking, item)? else {
             return None;
         };
+        let Seen::Cut { depth, .. } = looking.seen else {
+            return None;
+        };
+        let near = DRAWN * looking.factor;
+        let single = face.edges().all(|edge| {
+            let mut crossed = crossings(&edge, &place, looking, depth.get()).into_iter();
+            crossed.all(|at| {
+                let at = looking.place(at);
+                ends.iter().any(|end| length(sub(at, *end)) < near)
+            })
+        });
         let of_edge = |edge: Edge| {
             let passes = passes(&edge, &place, looking).into_iter();
             let on_paper = |(way, at)| (Shape::from_edge(&edge), way, looking.place(at));
             passes.map(on_paper).collect::<Vec<_>>()
         };
         let passes = face.edges().flat_map(of_edge).collect();
-        Some((place, Shows::Line { ends, passes }))
+        let line = Shows::Line {
+            ends,
+            single,
+            passes,
+        };
+        Some((place, line))
     }
 
     /// What the line `drawn` where a section cuts it picks other than all of it.
@@ -390,7 +408,7 @@ impl CutFace {
         let Self { item, place, shows } = self;
         let near = DRAWN * looking.factor;
         match shows {
-            Shows::Whole => None,
+            Shows::Whole | Shows::Line { single: true, .. } => None,
             Shows::Sides(ways) => {
                 let side = ways.iter().find_map(|way| {
                     let side = ItemRef {
@@ -409,13 +427,16 @@ impl CutFace {
                     beside: side?,
                 })
             }
-            Shows::Line { ends, passes } => {
-                let is_end = |end: &P| ends.iter().any(|at| length(sub(*at, *end)) < near);
-                if drawn.iter().all(is_end) {
+            Shows::Line { ends, passes, .. } => {
+                let whole = |[a, b]: [P; 2]| {
+                    length(sub(ends[0], a)) < near && length(sub(ends[1], b)) < near
+                };
+                if whole(drawn) || whole([drawn[1], drawn[0]]) {
                     return None;
                 }
-                let (part, _) = placed(model, looking, item)?;
-                let mut on_edge = |end: P| {
+                let part = placed(model, looking, item).map(|(part, _)| part);
+                let on_edge = |end: P| {
+                    let part = part?;
                     let is_there = |at: P| length(sub(at, end)) < near;
                     let mut there = passes.iter().filter(|(_, _, at)| is_there(*at));
                     there.find_map(|(edge, way, _)| {
@@ -428,8 +449,14 @@ impl CutFace {
                         matches!(place, Place::Point(at) if is_there(at)).then_some(item)
                     })
                 };
+                // A missing end must not fall back to the full span of the face.
+                // Its line can still measure a distance or an angle to a second pick.
+                let alone = match drawn.map(on_edge) {
+                    [Some(a), Some(b)] => vec![a, b],
+                    _ => Vec::new(),
+                };
                 Some(Pick {
-                    alone: vec![on_edge(drawn[0])?, on_edge(drawn[1])?],
+                    alone,
                     beside: item.clone(),
                 })
             }

@@ -3,6 +3,7 @@
 
 use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, scale_field, segments, Dialog, Dropped, List, Steps};
+use crate::dimension_text::with_unit;
 use crate::panels::{note, paper_name};
 use crate::place::fine;
 use crate::{says, Cx, DrawingWorkspace, Message, ViewCx};
@@ -211,6 +212,25 @@ impl DrawingWorkspace {
         renamed
             .then(|| self.tool(cx).rename_sheet(dialog.id, &now.name).err())
             .flatten()
+    }
+
+    /// Which dimension would lose the difference between its limits.
+    pub(crate) fn unit_refused(&self, cx: &ViewCx<'_>) -> Option<String> {
+        let Some(Dialog::Sheet(dialog)) = &self.dialog else {
+            return None;
+        };
+        let Steps { now, opened, .. } = &dialog.choices;
+        if now.paper.length == opened.paper.length {
+            return None;
+        }
+        let drawing = Self::drawing(cx.view, self.data);
+        let (sheet, at) = drawing.equal_limits(now.paper.length)?;
+        let words = self.dimensions.words(sheet.dimensions()[at].id);
+        let label = words.map_or_else(
+            || (at + 1).to_string(),
+            |words| with_unit(words, drawing.length()),
+        );
+        Some(says::drawing_equal_limits(label, &sheet.name))
     }
 
     pub(crate) fn sheet_body<'a>(

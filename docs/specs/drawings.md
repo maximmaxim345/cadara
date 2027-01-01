@@ -399,6 +399,10 @@ view, with what lies behind the cut drawn as usual.
   it is on the same one, as in a double click.
 - A second pick that measures nothing with the first, such as a spline, is refused
   with the reason, and the first one stays picked.
+- Where a section cuts a face in several pieces and an end of the picked piece cannot
+  be followed, the dialog asks for a second edge. The piece alone has no length
+  dimension. It never gives the distance across the gaps. A cut line in one piece
+  measures its whole length, also where another body covers a part of it.
 
 | Picked | Measures |
 |---|---|
@@ -441,6 +445,9 @@ view, with what lies behind the cut drawn as usual.
     number on the same line: `20 ±0.1`, `20 +0.2/-0.1`, `20 H7`, each with as many digits
     as it was typed with, up to 4 or in inches up to 6, in inches at least as many as
     the number. More digits are refused. Limits as far above as below read `±` as well.
+    If a change of unit would write two different limits alike, the Sheet dialog names
+    the dimension and its sheet and asks to keep the unit or edit the limits. A drawing
+    already saved that way shows enough extra digits to tell the limits apart.
     A fit is only its code, without the limits it stands for, and goes with a length or
     a diameter. A tolerance belongs to what it was given for: a length or a diameter, a
     radius, or an angle. When the dimension then measures another of the three, the
@@ -648,6 +655,7 @@ they are made of, with a number for each that stands at the part in the view too
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
   the trails of an exploded view. Tangent edges, center marks, center lines, hatching, the lines of
   sections and dimensions are left out, since a cutter would follow them.
+  A hidden edge under a tangent on the sheet remains a hidden edge in the file.
 - The dialog says what it writes ("Bracket drawing.pdf, A4, 297 x 210 mm.", for
   several sheets "Bracket drawing.pdf, 3 sheets, A4, 297 x 210 mm.", without the
   size when they differ) and

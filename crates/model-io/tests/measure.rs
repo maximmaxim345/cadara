@@ -550,14 +550,17 @@ fn height_at(y: f64) -> f64 {
 }
 
 #[test]
-fn nearly_parallel_face_measures_at_its_centroid() {
+fn nearly_parallel_faces_measure_between_their_centroids() {
     let triangle = [(0.0, 0.0), (10.0, 0.0), (0.0, 1000.0)];
     let measured = measure(&[
         face_at_height(&common::cube(10.0), 10.0),
         tilted_face(0.004, &triangle),
     ]);
+    let half = 0.002_f64.to_radians();
+    let y = 1000.0 / 3.0;
+    let expected = height_at(y).mul_add(half.cos(), -(y - 5.0) * half.sin());
     assert!(
-        close(value(&measured, plane_distance), height_at(1000.0 / 3.0)),
+        close(value(&measured, plane_distance), expected),
         "{measured:?}"
     );
 }
@@ -917,4 +920,45 @@ fn only_a_question_between_many_faces_is_large() {
     ];
     assert!(small.iter().all(|question| !question.large()));
     assert!(large.iter().all(Question::large));
+}
+
+#[test]
+fn nearly_parallel_planes_agree_in_both_pick_orders() {
+    let square = [(0., 1000.), (10., 1000.), (10., 1010.), (0., 1010.)];
+    let a = face_at_height(&common::cube(10.), 10.);
+    let b = tilted_face(0.004, &square);
+    let half = 0.002_f64.to_radians();
+    let expected = height_at(1005.0).mul_add(half.cos(), -1000.0 * half.sin());
+    for picks in [[a.clone(), b.clone()], [b, a]] {
+        assert!(close(value(&measure(&picks), plane_distance), expected));
+    }
+
+    let mut above = ResolvedFrame::world(Plane::XY);
+    above.origin = nalgebra::Point3::new(1000., 0., 10.);
+    let tilt = 2. * half;
+    let gap = half.cos().mul_add(10.0, -1000.0 * half.sin());
+    for sign in [1., -1.] {
+        above.normal = sign * Vector3::new(-tilt.sin(), 0., tilt.cos());
+        let a = plane(Plane::XY, 0.);
+        let b = Target::Plane(above.clone());
+        for picks in [[a.clone(), b.clone()], [b, a]] {
+            let measured = measure(&picks);
+            let [x, y, z] = components(&measured);
+            assert!(
+                matches!(measured.quantities.first(), Some(Quantity::Distance(d)) if close(*d, gap))
+            );
+            assert!(close(x, gap * half.sin()) && close(y, 0.) && close(z, gap * half.cos()));
+            let (start, end) = measured.line.unwrap();
+            for (pick, at) in picks.iter().zip([start, end]) {
+                let Target::Plane(frame) = pick else {
+                    unreachable!()
+                };
+                let offset = Vector3::from(at) - frame.origin.coords;
+                assert!(frame.normal.dot(&offset).abs() < 1e-8);
+            }
+            let delta = (Vector3::from(start) - Vector3::from(end)).abs();
+            assert!(close(delta.norm(), gap));
+            assert!((delta - Vector3::new(x, y, z)).norm() < 1e-8);
+        }
+    }
 }

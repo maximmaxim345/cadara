@@ -1211,6 +1211,10 @@ fn decimals_someone_chose_stay_and_tell_what_they_round_away() {
     assert_eq!(inches, ("0.4860 ±0.000039".into(), Some("0.486024".into())));
     dimension.decimals = None;
     assert_eq!(read(&dimension, mm), ("12.345 ±0.001".into(), None));
+    // A number never showed more than six, unlike its tolerance in inches.
+    dimension.decimals = Some(9);
+    let (inches, _) = read(&dimension, LengthUnit::Inches);
+    assert_eq!(inches, "0.486024 ±0.000039370");
 }
 
 #[test]
@@ -1277,6 +1281,7 @@ fn click(model: &BuiltModel, looking: &Looking, ends: [[f64; 2]; 2]) -> Pick {
             let outline = &flat.outline()[0];
             let [from, to] = [outline[0], outline[outline.len() - 1]];
             ends.iter().all(|at| {
+                let at = at.map(|v| v * looking.factor);
                 let whole = (to[0] - from[0]).hypot(to[1] - from[1]);
                 let parts = [from, to].map(|end| (at[0] - end[0]).hypot(at[1] - end[1]));
                 (parts[0] + parts[1] - whole).abs() < 1e-6
@@ -1351,6 +1356,9 @@ fn a_click_on_one_piece_of_a_face_a_hole_splits_reads_that_piece() {
     let whole = click(&model, &cut_open(5.0), [[-20.0, 0.0], [20.0, 0.0]]);
     assert_eq!(whole.alone, std::slice::from_ref(&whole.beside));
     assert!(whole.beside.cut.is_none());
+    // Another body that lies on it covers a part of the line, but doesn't split it.
+    let covered = click(&model, &cut_open(5.0), [[-20.0, 0.0], [4.0, 0.0]]);
+    assert_eq!(covered.alone, whole.alone);
 }
 
 /// A rod of 20 mm upright on the origin, drilled 6 mm wide along its axis moved by `off`.
@@ -1640,4 +1648,74 @@ fn a_dimension_on_what_a_section_takes_away_says_so() {
     let trust = |looking: &Looking| looking.measure(&model, &measures, MM).trust;
     assert_eq!(trust(&cut_open(0.0)), Trust::Lost(Unmeasured::CutAway));
     assert_eq!(trust(&cut_open(-16.0)), Trust::Sure, "it lies behind");
+}
+
+#[test]
+fn a_section_split_four_times_by_one_spline_never_reads_across_the_gaps() {
+    use modeling_module::operation::sketch_spline::SplinePoint;
+
+    let mut part = PersistentData::default();
+    let mut sketch = Sketch::default();
+    let point = Uuid::from_u128;
+    for (i, y) in [-2., 0., 2., 0., -2., 0., 2., 0., -2., 15., 15.]
+        .into_iter()
+        .enumerate()
+    {
+        let x = match i {
+            9 => 40.,
+            10 => 0.,
+            _ => 5. * f64::from(u32::try_from(i).unwrap()),
+        };
+        let pos = Point2D::new(x, y);
+        sketch
+            .points
+            .push((point(i as u128 + 1), SketchPoint { pos, fixed: false }));
+    }
+    let through = (1..=9).map(|id| SplinePoint::new(point(id))).collect();
+    sketch.entities.push((
+        point(101),
+        SketchEntity::Spline {
+            through,
+            closed: false,
+        },
+    ));
+    for (a, b) in [(9, 10), (10, 11), (11, 1)] {
+        sketch.entities.push((
+            point(100 + a),
+            SketchEntity::Line {
+                start: point(a),
+                end: point(b),
+            },
+        ));
+    }
+    add(&mut part, 1, ModelingOperation::Sketch(sketch));
+    extrude(&mut part, 2, 1, 8., ExtrudeMode::Add);
+    let model = built(&part);
+    for factor in [1., 0.5] {
+        let mut cut = cut_open(0.);
+        cut.factor = factor;
+        for [start, end] in [[0., 5.], [15., 25.], [35., 40.]] {
+            let pick = click(&model, &cut, [[start, 8.], [end, 8.]]);
+            assert!(pick.alone.is_empty(), "a fragment read the whole face");
+            let bottom = click(&model, &cut, [[start, 0.], [end, 0.]]);
+            assert_eq!(
+                reads(&model, &cut, &[pick.beside, bottom.beside]),
+                (Trust::Sure, "8".into())
+            );
+        }
+    }
+}
+
+#[test]
+fn an_existing_drawing_never_prints_the_same_limit_twice_after_conversion() {
+    let model = plate(Some(3));
+    let tolerance = limits(0.001_001 * 25.4, 0.001 * 25.4);
+    let (words, _) = read(
+        &model,
+        (Kind::Aligned, &[bottom(&model)]),
+        LengthUnit::Millimeters,
+        Some(tolerance),
+        None,
+    );
+    assert_eq!(words, "40 +0.0254254/+0.0254");
 }

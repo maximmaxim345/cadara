@@ -420,6 +420,14 @@ drawing-more-gaps = { $count ->
    *[other] And { $count } more in what the views show.
 }
 
+# Label of what is picked in Dimension, where the ends of a section line cannot be followed.
+drawing-cut-piece = Part of a section line
+
+# Error when changing the unit of a drawing would make two tolerance limits read alike.
+# $dimension: the dimension as written on the sheet, or its position in the list, for example 3.
+# $sheet: the name of the sheet, for example Sheet 2.
+drawing-equal-limits = Both limits of dimension { $dimension } on { $sheet } would read the same. Keep the current unit or edit the limits.
+
 ## A drawing in the review of a merge
 
 # Name of a view or a note where the drawing has several sheets, to find it.

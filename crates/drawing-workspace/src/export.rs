@@ -18,7 +18,6 @@ use model_io::sheet::{label_below, seen, CutMark, Frame};
 use model_io::view::ViewDrawing;
 use std::borrow::Cow;
 use uuid::Uuid;
-use view_lines::LineKind;
 use workspace::Read;
 use workspace_kit::export::files::stamped;
 use workspace_kit::export::first_lines;
@@ -154,6 +153,25 @@ impl ExportDialog {
     /// The view the file holds at full size.
     fn alone(&self) -> Option<Uuid> {
         self.view.filter(|_| self.format == Format::Dxf)
+    }
+
+    // A tangent can cover a hidden edge. Leave it out before resolving visibility.
+    fn subject(&self, drawing: &Drawing, view: &View) -> Option<Subject> {
+        let mut subject = Subject::of(drawing, view)?;
+        if self.alone() == Some(view.id) {
+            subject.smooth = false;
+        }
+        Some(subject)
+    }
+
+    /// The extra projection a full-size DXF needs while the sheet still shows tangents.
+    pub(crate) fn extra_lines(&self, drawing: &Drawing) -> Option<(Uuid, Subject)> {
+        let id = self.alone()?;
+        let (_, view) = drawing.view(id)?;
+        if !view.smooth {
+            return None;
+        }
+        Some((id, self.subject(drawing, view)?))
     }
 }
 
@@ -342,7 +360,7 @@ impl DrawingWorkspace {
                 continue;
             }
             let name = view_name(drawing, view);
-            let Some(subject) = Subject::of(drawing, view) else {
+            let Some(subject) = dialog.subject(drawing, view) else {
                 continue;
             };
             let why = |trouble: Trouble| {
@@ -467,12 +485,7 @@ impl DrawingWorkspace {
         let mut made = Vec::new();
         for page in pages {
             if let (Some(_), [(view, shown)]) = (dialog.alone(), page.views.as_slice()) {
-                // Edges between smooth faces are none a cutter should follow.
-                let sharp: Vec<_> = (shown.iter())
-                    .filter(|line| line.kind != LineKind::Smooth)
-                    .cloned()
-                    .collect();
-                return Ok(ViewDrawing::of(&sharp).dxf(view.hidden)?.into_bytes());
+                return Ok(ViewDrawing::of(shown).dxf(view.hidden)?.into_bytes());
             }
             let size_of = |view: &View| self.lines.size_on_paper(drawing, view);
             made.push(page_of(
@@ -599,7 +612,7 @@ impl DrawingWorkspace {
             format!("{width} x {height} mm")
         };
         if let (Some(_), [(view, _)]) = (dialog.alone(), page.views.as_slice()) {
-            let subject = Subject::of(Self::drawing(cx.view, self.data), view);
+            let subject = dialog.subject(Self::drawing(cx.view, self.data), view);
             let size = subject.and_then(|subject| self.lines.size_of(&subject, Scale::FULL));
             return format!("{} at full size", across(size.unwrap_or_default()));
         }

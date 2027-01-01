@@ -45,7 +45,7 @@ pub const DECIMALS: [(&str, Option<u8>); 6] = [
 pub struct Choice {
     /// The view the items were picked in.
     view: Option<Uuid>,
-    /// One or two, none before the first pick.
+    /// One or two, none before the first pick or for a fragment without named ends.
     items: Vec<ItemRef>,
     /// What the only pick so far measures beside a second one. A cut through a round face is then
     /// measured from its side, and one alone as a circle.
@@ -67,8 +67,8 @@ impl Choice {
     /// How many lines were clicked for what it measures.
     const fn picks(&self) -> usize {
         match (self.items.is_empty(), &self.first) {
-            (true, _) => 0,
-            (false, Some(_)) => 1,
+            (_, Some(_)) => 1,
+            (true, None) => 0,
             (false, None) => 2,
         }
     }
@@ -122,7 +122,7 @@ impl DimensionDialog {
 
     /// Nothing is picked for a new dimension, so nothing is lost with the dialog.
     pub const fn idle(&self) -> bool {
-        self.new && self.choices.now.items.is_empty()
+        self.new && self.choices.now.picks() == 0
     }
 
     /// The view it measures, `None` before the first pick.
@@ -154,7 +154,7 @@ impl DimensionDialog {
 
     /// Drops what was picked for a new dimension, `false` without any.
     pub fn drop_picks(&mut self) -> bool {
-        let drops = self.new && !self.choices.now.items.is_empty();
+        let drops = self.new && self.choices.now.picks() > 0;
         if drops {
             self.pick_again();
         }
@@ -361,6 +361,9 @@ impl DrawingWorkspace {
 
     /// Why no dimension of the view `id` measures `items`, `None` when one does.
     fn refusal(&self, drawing: &Drawing, id: Uuid, choice: &Choice) -> Option<String> {
+        if choice.items.is_empty() {
+            return Some(UNMEASURABLE.into());
+        }
         let shown = self.shown_in(drawing, id).and_then(|(model, looking)| {
             let flats = looking.items(&model, &choice.items)?;
             Some((looking, flats))
@@ -612,7 +615,16 @@ impl DrawingWorkspace {
                 _ => names.concat(),
             }
         });
-        let names = names.or_else(|| (!choice.items.is_empty()).then(|| "Not found".into()));
+        let names = names.or_else(|| {
+            if choice.items.is_empty() {
+                choice
+                    .first
+                    .as_ref()
+                    .map(|_| says::drawing_cut_piece().into())
+            } else {
+                Some("Not found".into())
+            }
+        });
         let mut field = icara::selection_field("Measures", names, "Pick an edge")
             .active(choice.picking)
             .on_activate(send(DimensionMessage::PickAgain));

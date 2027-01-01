@@ -105,7 +105,9 @@ impl Written {
             }
             Some(Tolerance::Limits { upper, lower }) => {
                 written.off = Off::Limits;
-                (written.upper, written.lower) = (typed(*upper), typed(*lower));
+                [written.upper, written.lower] = writing
+                    .limits(upper.get(), lower.get(), angle)
+                    .map(|text| text.trim_end_matches('°').to_owned());
             }
             Some(Tolerance::Fit(code)) => {
                 written.off = Off::Fit;
