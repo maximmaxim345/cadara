@@ -22,13 +22,130 @@ struct Head {
     tag: NameTag,
 }
 
+/// What [`TopoName::names`] iterates over.
+struct Names<'a> {
+    first: Option<&'a TopoName>,
+    /// The names still to come, the parents of the last one at the end.
+    left: Vec<std::slice::Iter<'a, TopoName>>,
+}
+
+impl<'a> Iterator for Names<'a> {
+    type Item = &'a TopoName;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let name = self.first.take().or_else(|| loop {
+            if let Some(name) = self.left.last_mut()?.next() {
+                break Some(name);
+            }
+            self.left.pop();
+        })?;
+        if !name.parents.is_empty() {
+            self.left.push(name.parents.iter());
+        }
+        Some(name)
+    }
+}
+
+/// Two names whose parents are being matched.
+struct Matching<'a> {
+    name: &'a TopoName,
+    other: &'a TopoName,
+    /// The parent of `name` being matched.
+    at: usize,
+    /// The parent of `other` tried for it.
+    tried: usize,
+    /// Which parents of `other` match one before it.
+    taken: Vec<bool>,
+}
+
+impl<'a> Matching<'a> {
+    /// The next two parents to match once the last two did or did not, `Err` with whether `name`
+    /// matches when none are left.
+    fn next(&mut self, matched: bool) -> Result<(&'a TopoName, &'a TopoName), bool> {
+        if matched {
+            self.taken[self.tried] = true;
+            self.at += 1;
+            self.tried = 0;
+        } else if self.name.tag.orders_parents() {
+            return Err(false);
+        } else {
+            self.tried += 1;
+        }
+        self.pair()
+    }
+
+    /// The parent being matched with the first free one of `other` from `tried` on.
+    fn pair(&mut self) -> Result<(&'a TopoName, &'a TopoName), bool> {
+        let parent = self.name.parents.get(self.at).ok_or(true)?;
+        let free = self.taken[self.tried..].iter().position(|taken| !taken);
+        self.tried += free.ok_or(false)?;
+        Ok((parent, &self.other.parents[self.tried]))
+    }
+}
+
 impl TopoName {
+    /// This name and all it was made from, each before its parents, without recursing.
+    pub fn names(&self) -> impl Iterator<Item = &Self> {
+        Names {
+            first: Some(self),
+            left: Vec::new(),
+        }
+    }
+
+    /// Whether this name matches `other` by `own`, and each of its parents another one of `other`,
+    /// in any order unless [`NameTag::orders_parents`].
+    ///
+    /// `own` gives the two names whose parents have to match, as many on both, or `None` when the
+    /// names don't match whatever their parents are. Like [`Self::rebuilt`] it does not recurse.
+    pub(super) fn matches_by<'a>(
+        &'a self,
+        other: &'a Self,
+        own: impl Fn(&'a Self, &'a Self) -> Option<(&'a Self, &'a Self)>,
+    ) -> bool {
+        let mut open: Vec<Matching> = Vec::new();
+        let mut pair = (self, other);
+        loop {
+            let mut matched = match own(pair.0, pair.1) {
+                None => false,
+                Some((name, _)) if name.parents.is_empty() => true,
+                Some((name, other)) => {
+                    let mut parents = Matching {
+                        name,
+                        other,
+                        at: 0,
+                        tried: 0,
+                        taken: vec![false; other.parents.len()],
+                    };
+                    match parents.pair() {
+                        Ok(first) => {
+                            open.push(parents);
+                            pair = first;
+                            continue;
+                        }
+                        Err(matched) => matched,
+                    }
+                }
+            };
+            pair = loop {
+                let Some(around) = open.last_mut() else {
+                    return matched;
+                };
+                match around.next(matched) {
+                    Ok(next) => break next,
+                    Err(all) => matched = all,
+                }
+                open.pop();
+            };
+        }
+    }
+
     /// This name made anew from the names it comes from on. `stands_for` gives the name that
     /// counts in place of one, and `make` the new name from that and its new parents.
     ///
     /// It does not recurse, since a build does this to every name, and a browser has too little
     /// stack for the deepest ones.
-    pub(super) fn rebuilt(
+    #[must_use]
+    pub fn rebuilt(
         &self,
         stands_for: impl Fn(&Self) -> &Self,
         make: impl Fn(&Self, Vec<Self>) -> Self,
@@ -38,25 +155,27 @@ impl TopoName {
             let parents = Vec::with_capacity(name.parents.len());
             (name, name.parents.iter(), parents)
         };
-        // Each name being made with its parents still to make and those made.
-        let mut open = vec![entered(self)];
+        // A name being made with its parents still to make and those made, and the names around it.
+        let mut current = entered(self);
+        let mut around = Vec::new();
         loop {
-            let (_, left, _) = open.last_mut().expect("the last one returns");
-            if let Some(parent) = left.next() {
-                open.push(entered(parent));
+            if let Some(parent) = current.1.next() {
+                around.push(std::mem::replace(&mut current, entered(parent)));
                 continue;
             }
-            let (name, _, parents) = open.pop().expect("it was there above");
+            let (name, _, parents) = current;
             let done = make(name, parents);
-            match open.last_mut() {
-                Some((.., parents)) => parents.push(done),
-                None => return done,
-            }
+            let Some(outer) = around.pop() else {
+                return done;
+            };
+            current = outer;
+            current.2.push(done);
         }
     }
 
     /// This name with another `tag` and other `parents`.
-    pub(super) const fn with(&self, tag: NameTag, parents: Vec<Self>) -> Self {
+    #[must_use]
+    pub const fn with(&self, tag: NameTag, parents: Vec<Self>) -> Self {
         Self {
             step: self.step,
             kind: self.kind,

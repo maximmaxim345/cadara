@@ -277,40 +277,31 @@ fn each_once<'a>(
 
 /// The holes `name` counts, each by its step and its number among the centers.
 fn centers(name: &TopoName) -> BTreeSet<(Uuid, u32)> {
-    let mut found: BTreeSet<_> = name.parents.iter().flat_map(centers).collect();
-    if let NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } = name.tag {
-        found.insert((name.step, center));
-    }
-    found
+    name.holes().into_iter().collect()
 }
 
 /// `name` with the holes in it numbered as `numbers` says and all parents sorted.
 fn renumbered(name: &TopoName, numbers: &Renumbered) -> TopoName {
-    let number = |center: u32| {
-        let new = numbers.get(&(name.step, center)).copied();
-        new.unwrap_or(center)
+    let renumber = |name: &TopoName, mut parents: Vec<TopoName>| {
+        let number = |center: u32| {
+            let new = numbers.get(&(name.step, center)).copied();
+            new.unwrap_or(center)
+        };
+        let tag = match name.tag {
+            NameTag::HoleWall { center, section } => NameTag::HoleWall {
+                center: number(center),
+                section,
+            },
+            NameTag::HoleFloor { center, section } => NameTag::HoleFloor {
+                center: number(center),
+                section,
+            },
+            _ => name.tag.clone(),
+        };
+        parents.sort_unstable();
+        name.with(tag, parents)
     };
-    let tag = match name.tag {
-        NameTag::HoleWall { center, section } => NameTag::HoleWall {
-            center: number(center),
-            section,
-        },
-        NameTag::HoleFloor { center, section } => NameTag::HoleFloor {
-            center: number(center),
-            section,
-        },
-        _ => name.tag.clone(),
-    };
-    let mut parents: Vec<_> = (name.parents.iter())
-        .map(|parent| renumbered(parent, numbers))
-        .collect();
-    parents.sort_unstable();
-    TopoName {
-        step: name.step,
-        kind: name.kind,
-        tag,
-        parents,
-    }
+    name.rebuilt(|name| name, renumber)
 }
 
 /// Where `at`, on what measured `then` in one model, lies on its counterpart `live` in the other. A

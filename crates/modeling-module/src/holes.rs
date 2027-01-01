@@ -44,21 +44,28 @@ impl HoleKey {
 /// stays the same: which of its walls it is and its place among the centers. The first sketch
 /// point goes to `point`, and only the walls on it lose their place.
 fn strip(name: &mut TopoName, model: &BuiltModel, point: &mut Option<Uuid>) {
-    let placed = (name.tag == NameTag::Inserted)
-        .then(|| model.occurrences.iter().find(|o| o.id == name.step))
-        .flatten();
-    let model = placed.map_or(model, |o| &o.source);
-    if let NameTag::HoleWall { center, section } = &mut name.tag {
-        *section = hole_section::BORE;
-        let points = model.holes.points.get(&name.step);
-        if let Some(own) = points.and_then(|p| p.get(*center as usize)) {
-            if point.get_or_insert(*own) == own {
-                *center = 0;
+    // The names still to come with the model each is of, the parents of the last one at the end.
+    let mut left = vec![(std::slice::from_mut(name).iter_mut(), model)];
+    while let Some((names, model)) = left.last_mut() {
+        let model = *model;
+        let Some(name) = names.next() else {
+            left.pop();
+            continue;
+        };
+        let placed = (name.tag == NameTag::Inserted)
+            .then(|| model.occurrences.iter().find(|o| o.id == name.step))
+            .flatten();
+        let model = placed.map_or(model, |o| &o.source);
+        if let NameTag::HoleWall { center, section } = &mut name.tag {
+            *section = hole_section::BORE;
+            let points = model.holes.points.get(&name.step);
+            if let Some(own) = points.and_then(|p| p.get(*center as usize)) {
+                if point.get_or_insert(*own) == own {
+                    *center = 0;
+                }
             }
         }
-    }
-    for parent in &mut name.parents {
-        strip(parent, model, point);
+        left.push((name.parents.iter_mut(), model));
     }
 }
 
@@ -389,33 +396,36 @@ impl Wall {
 /// of a Hole, which circle of an extruded sketch, which face of an imported body or of several
 /// between the same faces.
 fn family(name: &TopoName) -> TopoName {
-    if let (NameTag::PatternInstance { .. }, Some(source)) = (&name.tag, name.parents.first()) {
-        return family(source);
-    }
-    let tag = match &name.tag {
-        NameTag::HoleWall { section, .. } => NameTag::HoleWall {
-            center: 0,
-            section: *section,
-        },
-        NameTag::ExtrudeSide { .. } => NameTag::ExtrudeSide {
-            boundary: CurveFragmentKey {
-                entity: Uuid::nil(),
-                start: FragmentStart::Own,
+    let unlike = |name: &TopoName, parents: Vec<TopoName>| {
+        let tag = match &name.tag {
+            NameTag::HoleWall { section, .. } => NameTag::HoleWall {
+                center: 0,
+                section: *section,
             },
-        },
-        NameTag::Imported { body, .. } => NameTag::Imported {
-            body: *body,
-            index: 0,
-        },
-        NameTag::FaceAmong { .. } => NameTag::FaceAmong { index: 0 },
-        tag => tag.clone(),
+            NameTag::ExtrudeSide { .. } => NameTag::ExtrudeSide {
+                boundary: CurveFragmentKey {
+                    entity: Uuid::nil(),
+                    start: FragmentStart::Own,
+                },
+            },
+            NameTag::Imported { body, .. } => NameTag::Imported {
+                body: *body,
+                index: 0,
+            },
+            NameTag::FaceAmong { .. } => NameTag::FaceAmong { index: 0 },
+            tag => tag.clone(),
+        };
+        name.with(tag, parents)
     };
-    TopoName {
-        step: name.step,
-        kind: name.kind,
-        tag,
-        parents: name.parents.iter().map(family).collect(),
+    name.rebuilt(copied, unlike)
+}
+
+/// The name `name` is a copy of in a pattern, `name` itself for any other.
+fn copied(mut name: &TopoName) -> &TopoName {
+    while let (NameTag::PatternInstance { .. }, Some(source)) = (&name.tag, name.parents.first()) {
+        name = source;
     }
+    name
 }
 
 /// Which copy of each pattern `name` lies in, the last pattern first, then which center of its
@@ -464,7 +474,7 @@ fn name_like_drilled(found: &mut [(Wall, Vec<usize>)]) {
 
 /// Whether `is` holds for `name` or one of the names it is made from.
 fn any_name(name: &TopoName, is: &impl Fn(&TopoName) -> bool) -> bool {
-    is(name) || name.parents.iter().any(|parent| any_name(parent, is))
+    name.names().any(is)
 }
 
 impl Walls {

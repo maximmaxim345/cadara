@@ -332,18 +332,20 @@ impl<'a> Links<'a> {
     // A named edge can inherit a face of the feature. Joint snaps on
     // subassemblies name the inner placements in the topology itself.
     fn uses(&self, name: &TopoName, source: Option<DataId>, later: &Later) -> bool {
-        let parent_source = if name.tag == NameTag::Inserted {
-            source.and_then(|owner| self.source(owner, name.step))
-        } else if source.map_or_else(
-            || later.added_steps.iter().any(|(_, id)| *id == name.step),
-            |part| later.added_steps.contains(&(part, name.step)),
-        ) {
-            return true;
-        } else {
-            source
-        };
-        name.parents
-            .iter()
-            .any(|parent| self.uses(parent, parent_source, later))
+        let mut left = vec![(name, source)];
+        while let Some((name, source)) = left.pop() {
+            let parent_source = if name.tag == NameTag::Inserted {
+                source.and_then(|owner| self.source(owner, name.step))
+            } else if source.map_or_else(
+                || later.added_steps.iter().any(|(_, id)| *id == name.step),
+                |part| later.added_steps.contains(&(part, name.step)),
+            ) {
+                return true;
+            } else {
+                source
+            };
+            left.extend(name.parents.iter().map(|parent| (parent, parent_source)));
+        }
+        false
     }
 }

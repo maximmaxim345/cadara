@@ -51,11 +51,39 @@ fn use_it(name: &TopoName) {
     assert!(name.untwins_to(&copy) && name.alike_but_pieces(&copy));
     assert!(!name.holds_twin() && name.hole().is_none() && name.holes().is_empty());
     assert!(name.copies().is_empty() && name.heap_size() > 0);
+    assert!(!name.holds_order_index() && !name.numbered_by_split());
 }
 
 #[wasm_bindgen_test(unsupported = test)]
 fn the_deepest_name_that_is_read_needs_no_more_stack() {
     use_it(&tower(MAX_READ));
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn deep_names_match_by_all_they_were_made_from() {
+    let edge = |parents| TopoName {
+        step: Uuid::from_u128(7),
+        kind: SubshapeKind::Edge,
+        tag: NameTag::EdgeBetween { index: 0 },
+        parents,
+    };
+    // All three are alike down to the first face.
+    let on = |first: u128| {
+        let mut names = tower(MAX_READ - 1);
+        let mut name = &mut names;
+        while !name.parents.is_empty() {
+            name = &mut name.parents[0];
+        }
+        name.step = Uuid::from_u128(first);
+        names
+    };
+    let (a, b, c) = (on(1 << 64), on(2 << 64), on(3 << 64));
+    let found = edge(vec![a.clone().twin(1), b.clone()]);
+    assert!(found.untwins_to(&edge(vec![b.clone(), a.clone()])));
+    assert!(!found.untwins_to(&edge(vec![b.clone(), b.clone()])));
+    assert!(!found.untwins_to(&edge(vec![c.clone(), a.clone()])));
+    assert!(found.alike_but_order(&edge(vec![b.clone().twin(3), a.clone()])));
+    assert!(!found.alike_but_order(&edge(vec![a, c])));
 }
 
 #[wasm_bindgen_test(unsupported = test)]
@@ -181,4 +209,7 @@ fn a_project_of_deep_steps_opens_again() {
     let sent = sent.apply(None, &reg);
     let there = sent.open_data_by_id::<ModelingModule>(part).unwrap();
     assert!(*there.persistent == *data.persistent);
+
+    // There is no such face, which a build finds out by looking for it under all its names.
+    assert_eq!(there.persistent.build().errors.len(), 4);
 }

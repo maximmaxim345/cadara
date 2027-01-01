@@ -31,16 +31,20 @@ impl SplitPieces {
         if self.0.is_empty() {
             return None;
         }
-        let mut current = name.clone();
-        for parent in &mut current.parents {
-            if let Some(now) = self.current_name(parent) {
-                *parent = now;
-            }
-        }
+        let current = name.rebuilt(
+            |name| name,
+            |name, parents| self.with_current(name.with(name.tag.clone(), parents)),
+        );
+        (current != *name).then_some(current)
+    }
+
+    /// [`Self::current_name`] of `current`, whose parents are current.
+    fn with_current(&self, mut current: TopoName) -> TopoName {
+        let step = current.step;
         match current.tag {
             NameTag::SplitOff { side, index: None } => {
                 let only = current.parents.last().and_then(|known_by| {
-                    let mut holders = self.holders(name.step, side, known_by);
+                    let mut holders = self.holders(step, side, known_by);
                     let piece = holders.next()?;
                     holders.next().is_none().then(|| piece.known_by.clone())
                 });
@@ -51,7 +55,7 @@ impl SplitPieces {
             NameTag::SplitCut { side, index: None } => {
                 let found = current.parents.split_last().and_then(|(known_by, whole)| {
                     let whole = whole.first().map(TopoName::untwined);
-                    let mut holders = self.holders(name.step, side, known_by);
+                    let mut holders = self.holders(step, side, known_by);
                     holders
                         .find(|piece| piece.whole.as_ref().map(TopoName::untwined) == whole)
                         .map(|piece| piece.known_by.clone())
@@ -65,7 +69,7 @@ impl SplitPieces {
             }
             _ => {}
         }
-        (current != *name).then_some(current)
+        current
     }
 
     fn holders<'a>(
