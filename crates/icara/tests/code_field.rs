@@ -352,4 +352,15 @@ fn the_canvas_clipboard_keeps_a_selection_on_failure_and_takes_a_whole_code() {
         .ends_with(", over wss://meet.example"));
     drop(field);
     assert!(!page::active());
+
+    // The first group read out and typed, then the whole invitation pasted over it.
+    let mut field = Field::holding("4K7P");
+    field.clicks(3);
+    field.command("a");
+    let invitation = "4K7P-WQ2M, signaling service wss://meet.example";
+    field.moves(Point::ORIGIN);
+    assert!(page::paste(invitation.into()));
+    field.moves(Point::ORIGIN);
+    assert_eq!(field.value, "4K7PWQ2M");
+    assert_eq!(field.typed.last().unwrap(), invitation);
 }

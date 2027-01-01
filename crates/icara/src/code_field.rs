@@ -60,10 +60,11 @@ impl CodeSigns {
     }
 
     /// What an edit means that turned `old` into `raw` and left the caret at byte `caret`, as a
-    /// text to [`read`](Self::read), and how many signs lie before the caret then.
-    fn edited(&self, old: &str, raw: &str, caret: usize) -> (String, usize) {
+    /// text to [`read`](Self::read), and how many signs lie before the caret then. The selection
+    /// it replaced began at byte `start` of `old`.
+    fn edited(&self, old: &str, start: usize, raw: &str, caret: usize) -> (String, usize) {
         let (before, after) = raw.split_at(raw.floor_char_boundary(caret));
-        let kept = old.len().saturating_sub(after.len());
+        let kept = old.len().saturating_sub(after.len()).min(start);
         let same = old.bytes().zip(before.bytes()).take(kept);
         let same = same.take_while(|(old, new)| old == new).count();
         let whole = self.count();
@@ -337,6 +338,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CodeField<
             .children()
             .next()
             .expect("the text input is laid out");
+        let start = input(tree).map_or(0, |input| selection(input, &self.value).start);
         let mut messages = Vec::new();
         let mut inner = Shell::new(&mut messages);
         if shell.is_event_captured() {
@@ -357,7 +359,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CodeField<
             Inner::Submit => self.on_submit.clone(),
             Inner::Typed(raw) => {
                 let at = input(tree).map_or(raw.len(), |input| selection(input, &raw).end);
-                let (text, signs) = self.signs.edited(&self.value, &raw, at);
+                let (text, signs) = self.signs.edited(&self.value, start, &raw, at);
                 caret.set(Some(signs));
                 (self.on_input)(text)
             }
