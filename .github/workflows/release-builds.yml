@@ -10,6 +10,7 @@ on:
       - .github/workflows/release-builds.yml
       - .github/workflows/native-build.yml
       - packaging/**
+      - ci/release-flatpak.sh
       - ci/release-installer-test.sh
       - ci/release-package.sh
       - ci/release-smoke.sh

@@ -244,10 +244,11 @@ impl PrinterChoice {
         printer
     }
 
-    /// The program that opens printed files, `None` for the system's.
+    /// The program that opens printed files, `None` for the system's. A Flatpak can't start one
+    /// chosen in another install of the app.
     #[must_use]
     pub fn slicer(&self) -> Option<&Path> {
-        self.slicer.as_deref()
+        (self.slicer.as_deref()).filter(|_| !storage::sandbox::flatpak())
     }
 
     fn typed(&self) -> Option<(Direction, f64)> {
@@ -304,7 +305,9 @@ impl PrinterChoice {
             rows = rows.push(field);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        let rows = {
+        let rows = if storage::sandbox::flatpak() {
+            rows
+        } else {
             let system = choice(
                 words::printer_system(),
                 Some(words::printer_system_hint()),

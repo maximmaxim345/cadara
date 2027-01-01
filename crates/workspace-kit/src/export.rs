@@ -455,7 +455,8 @@ fn write_print(
 fn temporary_folder() -> std::io::Result<std::path::PathBuf> {
     static FOLDER: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     let folder = FOLDER.get_or_init(|| {
-        std::env::temp_dir().join(format!("cadara-prints-{}", uuid::Uuid::new_v4()))
+        let name = format!("cadara-prints-{}", uuid::Uuid::new_v4());
+        storage::sandbox::temporary_folder().join(name)
     });
     let mut new = std::fs::DirBuilder::new();
     #[cfg(unix)]

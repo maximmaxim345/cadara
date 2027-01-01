@@ -148,6 +148,8 @@ pub fn known(slicer: Option<&Path>) -> Result<Opener, SlicerError> {
         return Ok(Opener::Slicer);
     }
     let found = match on_system() {
+        // Nobody in the sandbox knows the programs. The desktop does and asks the user.
+        System::Asked if storage::sandbox::flatpak() => Opener::Slicer,
         System::Asked => ask_system(),
         #[cfg(debug_driver)]
         System::StandIn(Some(_)) => Opener::Slicer,

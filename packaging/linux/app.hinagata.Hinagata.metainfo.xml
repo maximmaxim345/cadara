@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What a software center shows. ci/release-flatpak.sh puts in the version and its date. -->
+<component type="desktop-application">
+  <id>app.hinagata.Hinagata</id>
+  <name>Hinagata</name>
+  <summary>Design 3D parts and assemblies to print or build</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <developer id="app.hinagata">
+    <name>Maxim Raznatovski</name>
+  </developer>
+  <description>
+    <p>Hinagata is free, open source CAD for parts you want to print or build. Draw a sketch, turn it into a solid and change any dimension later.</p>
+    <ul>
+      <li>Sketches with constraints and dimensions, and parts whose steps stay editable</li>
+      <li>Assemblies with joints, and drawings with dimensions</li>
+      <li>A history of every change, and branches to try an idea beside the original</li>
+      <li>Live sessions to model a project together</li>
+      <li>STEP, STL, 3MF, OBJ and DXF export</li>
+    </ul>
+    <p>Projects are saved in the folder CADara of your home folder. No account is needed.</p>
+  </description>
+  <launchable type="desktop-id">app.hinagata.Hinagata.desktop</launchable>
+  <url type="homepage">https://hinagata.app/</url>
+  <url type="bugtracker">https://github.com/maximmaxim345/hinagata/issues</url>
+  <url type="vcs-browser">https://github.com/maximmaxim345/hinagata</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>An assembly cut open with a section</caption>
+      <image>https://raw.githubusercontent.com/maximmaxim345/hinagata/v@VERSION@/docs/screenshots/desktop.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>An assembly with its parts list</caption>
+      <image>https://raw.githubusercontent.com/maximmaxim345/hinagata/v@VERSION@/docs/screenshots/assembly-parts-list.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">intense</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <url>https://github.com/maximmaxim345/hinagata/releases/tag/v@VERSION@</url>
+    </release>
+  </releases>
+</component>

@@ -30,6 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The Flatpak starts only when its runtime has a glibc at least as new as this system's.
           - os: ubuntu-latest
             display: xvfb-run -a -s "-screen 0 1920x1080x24"
           - os: macos-latest
@@ -50,9 +51,11 @@ jobs:
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-nextest
-      - name: Install a virtual display and software rendering
+      - name: Install Flatpak, a virtual display and software rendering
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak appstream-compose xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
       - name: Look for prebuilt OpenCASCADE
         id: occt
         shell: bash
@@ -142,6 +145,26 @@ jobs:
         env:
           SETUP: ${{ steps.installer.outputs.archive }}
         run: ci/release-installer-test.sh "$SETUP" "$RUNNER_TEMP/installer"
+      - name: Make the Flatpak
+        id: flatpak
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.package.outcome == 'success' }}
+        env:
+          VERSION: ${{ inputs.version || '0.0.0' }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          ci/release-flatpak.sh pack "$VERSION" "$(git show -s --format=%cs HEAD)" "$ARCHIVE" "$RUNNER_TEMP/flatpak"
+          tar -cf "$RUNNER_TEMP/flatpak-unsigned.tar" -C "$RUNNER_TEMP/flatpak" unsigned
+      - name: Start the app from the Flatpak
+        if: ${{ !cancelled() && steps.flatpak.outcome == 'success' }}
+        run: ${{ matrix.display }} ci/release-flatpak.sh start "$RUNNER_TEMP/flatpak/unsigned" "$RUNNER_TEMP/flatpak-start"
+      - name: Upload the unsigned Flatpak
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flatpak-unsigned
+          path: ${{ runner.temp }}/flatpak-unsigned.tar
+          if-no-files-found: error
+          retention-days: ${{ inputs.version != '' && 30 || 3 }}
       - name: Upload the screenshot and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,6 +175,7 @@ jobs:
             ${{ runner.temp }}/driver/app.log
             ${{ runner.temp }}/start/app.log
             ${{ runner.temp }}/installer/*.log
+            ${{ runner.temp }}/flatpak-start/start/app.log
           if-no-files-found: ignore
           retention-days: 14
       - name: Upload the packages
