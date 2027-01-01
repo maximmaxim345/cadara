@@ -482,7 +482,9 @@ after a switch goes along with it as further transactions of the same entry:
 the `Spacing` or `Angle` typed for the new type of a pattern and the copies
 it left out since, or the end radius of a fillet that changes along its
 edges. So does a number typed after any other setting that brought it, such
-as the depth of an extent, when the step does not hold that number.
+as the depth of an extent, when the step does not hold that number. In a
+drawing so does what came with the model of a view, where a choice made
+before for one of those fields can stay (`branches.md` section 6).
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved

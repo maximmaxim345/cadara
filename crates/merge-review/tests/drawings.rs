@@ -1172,3 +1172,68 @@ fn iso_is_no_choice_for_a_view_with_a_side_view() {
     choose(&mut session, &shop, "Direction", "Top").unwrap();
     assert_eq!(session.review().left(), 0);
 }
+
+/// Main shows the table Apart. Tall shows the frame, exploded and then assembled again.
+fn assembled_on_tall() -> (Workshop, DataId, DataId) {
+    let (mut shop, drawing, frame) = chosen_after_the_other_model(Some(WIDE));
+    let assembled = on_view(1, ViewChange::SetExplosion(None));
+    shop.on_tall(|shop| draw(shop, drawing, [assembled]));
+    (shop, drawing, frame)
+}
+
+#[test]
+fn a_chosen_exploded_view_stays_when_a_model_is_chosen_after_it() {
+    let front = Uuid::from_u128(1);
+    let held = |drawing: &Drawing| (drawing.seen(front).unwrap().0, drawing.explosion(front));
+    for (model, first) in [("Table", true), ("Table", false), ("Frame", true)] {
+        let (mut shop, drawing, frame) = assembled_on_tall();
+        let source = if model == "Table" { shop.table } else { frame };
+        let mut session = shop.session();
+        let picks = [("Exploded view", "Assembled"), ("Model", model)];
+        let [one, two] = if first { picks } else { [picks[1], picks[0]] };
+        choose(&mut session, &shop, one.0, one.1).unwrap();
+        choose(&mut session, &shop, two.0, two.1).unwrap();
+        session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        assert_eq!(
+            held(&merged(&shop, drawing)),
+            (source, None),
+            "{model} {first}"
+        );
+    }
+
+    // Chosen after the merge, each as a change of its own.
+    let (mut shop, drawing, _) = assembled_on_tall();
+    let session = shop.session();
+    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    let table = json!(on_view(1, ViewChange::SetSource(shop.table)));
+    for (field, value) in [
+        (
+            "explosion",
+            json!(on_view(1, ViewChange::SetExplosion(None))),
+        ),
+        ("source", table),
+    ] {
+        let main = project::BranchId::main();
+        let items = shop.peer.project.review_items(&shop.reg, main).unwrap();
+        let item = items.iter().find(|item| item.target["field"] == field);
+        let chosen = shop.peer.project.choose(&shop.reg, item.unwrap(), &value);
+        chosen.unwrap();
+    }
+    assert_eq!(held(&merged(&shop, drawing)), (shop.table, None));
+}
+
+#[test]
+fn an_exploded_view_chosen_for_the_other_model_gives_way_and_says_so() {
+    let front = Uuid::from_u128(1);
+    let (shop, drawing, _) = chosen_after_the_other_model(Some(WIDE));
+    let mut session = shop.session();
+    choose(&mut session, &shop, "Exploded view", "Wide").unwrap();
+    assert_eq!(shown(&session, drawing).explosion(front), Some(WIDE));
+    choose(&mut session, &shop, "Model", "Table").unwrap();
+    assert_eq!(shown(&session, drawing).explosion(front), Some(APART));
+    let said = says(&session, "Exploded view");
+    assert!(
+        said.contains("You chose") && said.ends_with("the result uses Apart."),
+        "{said}"
+    );
+}

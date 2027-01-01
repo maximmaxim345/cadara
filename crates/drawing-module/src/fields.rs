@@ -271,12 +271,13 @@ impl FieldWrites for DrawingModule {
         _: &Value,
         value: &Value,
         along: &[DrawingTransaction],
+        chosen: &[FieldWrite],
     ) -> Vec<DrawingTransaction> {
         match read(value) {
             Some(DrawingTransaction::EditView {
                 id,
                 change: ViewChange::SetSource(source),
-            }) => with_model(data, id, source, along),
+            }) => with_model(data, id, source, along, chosen),
             _ => Vec::new(),
         }
     }
@@ -288,6 +289,7 @@ fn with_model(
     view: Uuid,
     source: DataId,
     along: &[DrawingTransaction],
+    chosen: &[FieldWrite],
 ) -> Vec<DrawingTransaction> {
     let mut rest = Vec::new();
     for args in along {
@@ -304,6 +306,21 @@ fn with_model(
             rest.extend(changes.into_iter().map(edit));
         }
     }
+    let of_field = |args: &DrawingTransaction| {
+        let field = target(args);
+        rest.iter().any(|other| target(other) == field)
+    };
+    // What somebody chose stays, but an exploded view belongs to one model only.
+    let chosen = chosen.iter().filter_map(|write| read(&write.value));
+    let chosen = chosen.filter(|args| match args {
+        DrawingTransaction::EditView {
+            change: ViewChange::SetExplosion(Some(_)),
+            ..
+        } => rest.contains(args),
+        _ => of_field(args),
+    });
+    let chosen: Vec<_> = chosen.collect();
+    rest.extend(chosen);
     if data.seen(view).is_none_or(|(held, _)| held != source) {
         return rest;
     }

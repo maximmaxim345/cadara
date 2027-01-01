@@ -534,10 +534,11 @@ keeps the source frozen while the review is open (section 5).
   · Scale" with "2:1" and "1:2", or "Dimension in Front · Tolerance" with
   "±0.1 mm" and "H7". The names carry the sheet where the drawing has several.
   Choosing the model of a view brings the exploded view, the parts left out and
-  the numbers of the parts list that its branch set for it. Another paper moves
-  everything on its sheet, so a view the other branch dragged gives an item for
-  its position. Iso can't be chosen for a view that has a side view or a
-  section in the result.
+  the numbers of the parts list that its branch set for it. What was chosen for
+  one of them before stays, except an exploded view of the other model: "You
+  chose Wide, but the result uses Apart." Another paper moves everything on its
+  sheet, so a view the other branch dragged gives an item for its position. Iso
+  can't be chosen for a view that has a side view or a section in the result.
 - A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
   Spacing or Angle, its name and each copy it leaves out as fields. An
   exploded view has its Steps, Trail lines and name. Its steps are one

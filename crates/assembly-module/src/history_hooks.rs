@@ -444,6 +444,7 @@ impl FieldWrites for AssemblyModule {
         target: &Value,
         value: &Value,
         along: &[AssemblyTransaction],
+        _: &[FieldWrite],
     ) -> Vec<AssemblyTransaction> {
         let switched = || {
             let of_type = target.get("field")? == "kind";
