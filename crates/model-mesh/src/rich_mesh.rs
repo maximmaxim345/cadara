@@ -172,7 +172,10 @@ impl GhostMesh {
         let mut indices: Vec<u32> = Vec::new();
         let mut edges = Vec::new();
         for shape in shapes {
-            let Ok(mapped) = shape.mesh_mapped(VIEW_DEFLECTION) else {
+            let mapped = shape
+                .triangulate_bounded(VIEW_DEFLECTION)
+                .and_then(|()| shape.mesh_mapped(VIEW_DEFLECTION));
+            let Ok(mapped) = mapped else {
                 continue;
             };
             let offset = vertices.len() as u32;
@@ -537,10 +540,10 @@ pub fn triangulate(built: &BuiltModel) {
     if !built.occurrences.is_empty() {
         return;
     }
-    let _ = built.shape.triangulate(VIEW_DEFLECTION);
+    let _ = built.shape.triangulate_bounded(VIEW_DEFLECTION);
     if let Some(preview) = &built.preview {
         for shape in preview.added.iter().chain(&preview.removed) {
-            let _ = shape.triangulate(VIEW_DEFLECTION);
+            let _ = shape.triangulate_bounded(VIEW_DEFLECTION);
         }
     }
 }
@@ -1169,6 +1172,7 @@ impl SourceMesh {
     #[allow(clippy::too_many_lines)]
     pub(crate) fn of(built: &BuiltModel) -> Self {
         // A shape the kernel can't mesh draws nothing, its failure logged.
+        let _ = built.shape.triangulate_bounded(VIEW_DEFLECTION);
         let mapped = built.shape.mesh_mapped_with_normals(VIEW_DEFLECTION).ok();
         let mapped = mapped.as_ref();
         let nodes = mapped.map_or(&[][..], MappedMesh::vertices).to_vec();

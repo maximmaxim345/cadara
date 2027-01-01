@@ -95,33 +95,61 @@ fn named(parts: Vec<Product>, stamp: Option<&str>, choices: Choices) -> Vec<(Str
         .collect()
 }
 
-/// The contents of `files`, all made before the first is written.
-fn contents<'a>(
-    files: &'a [(String, Product)],
+/// `error` with the part it is about.
+fn about(product: &Product, error: ExportError) -> ExportError {
+    match error {
+        ExportError::Stopped => error,
+        error => ExportError::Part {
+            part: product.name.clone(),
+            source: Box::new(error),
+        },
+    }
+}
+
+/// Fails when one of `files` takes too much memory, before the first is made.
+fn check(
+    files: &[(String, Product)],
     choices: Choices,
     progress: &Progress,
-) -> Result<Vec<(&'a str, Vec<u8>)>, ExportError> {
-    files
-        .iter()
-        .map(|(name, product)| {
-            let bytes = super::bytes(product, choices, progress).map_err(|e| match e {
-                ExportError::Stopped => e,
-                e => ExportError::Part {
-                    part: product.name.clone(),
-                    source: Box::new(e),
-                },
-            })?;
-            Ok((name.as_str(), bytes))
-        })
-        .collect()
+) -> Result<(), ExportError> {
+    files.iter().try_for_each(|(_, product)| {
+        super::check(product, choices, progress).map_err(|e| about(product, e))
+    })
 }
+
+/// The file of a `product` that passed [`check`].
+fn content(
+    product: &Product,
+    choices: Choices,
+    progress: &Progress,
+) -> Result<Vec<u8>, ExportError> {
+    super::rounded_bytes(product, choices, progress).map_err(|e| about(product, e))
+}
+
+/// The most bytes a zip may have before another file goes into it. It lies in memory whole, of
+/// which a browser gives at most 4 GB, and takes twice as much while it grows.
+const MOST_IN_ZIP: usize = 750_000_000;
 
 /// A zip file holding one file per part, their names ending in `stamp`.
 ///
 /// # Errors
-/// Returns [`ExportError`] when a part can not be written in the format of `choices` or
-/// `progress` was stopped.
+/// Returns [`ExportError`] when a part can not be written in the format of `choices`, the zip gets
+/// too large for the memory or `progress` was stopped.
 pub fn archive(
+    parts: Vec<Product>,
+    stamp: Option<&str>,
+    choices: Choices,
+    progress: &Progress,
+) -> Result<Vec<u8>, ExportError> {
+    archive_within(MOST_IN_ZIP, parts, stamp, choices, progress)
+}
+
+/// [`archive`] that takes no further file once it has more than `most` bytes.
+///
+/// # Errors
+/// Returns what [`archive`] does.
+pub fn archive_within(
+    most: usize,
     parts: Vec<Product>,
     stamp: Option<&str>,
     choices: Choices,
@@ -129,9 +157,15 @@ pub fn archive(
 ) -> Result<Vec<u8>, ExportError> {
     use std::io::Write;
     let files = named(parts, stamp, choices);
+    check(&files, choices, progress)?;
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, bytes) in contents(&files, choices, progress)? {
-        zip.start_file(name, zip::write::SimpleFileOptions::default())?;
+    // One at a time, since all of them can take more memory than there is.
+    for (name, product) in &files {
+        if zip.get_ref().is_some_and(|zip| zip.get_ref().len() > most) {
+            return Err(ExportError::ZipTooLarge);
+        }
+        let bytes = content(product, choices, progress)?;
+        zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default())?;
         zip.write_all(&bytes)?;
     }
     Ok(zip.finish()?.into_inner())
@@ -215,16 +249,8 @@ impl Place {
         Ok(place)
     }
 
-    /// What a second name of an export must not lead to. A file that is written into, as its
-    /// folder takes no `staged` one, counts under all its paths.
-    fn destination(&self, staged: Option<&std::path::Path>) -> Destination {
-        #[cfg(unix)]
-        if let (None, Some(old)) = (staged, &self.old) {
-            use std::os::unix::fs::MetadataExt;
-            return Destination::Open(old.dev(), old.ino());
-        }
-        #[cfg(not(unix))]
-        let _ = staged;
+    /// What a second name of an export must not lead to.
+    fn destination(&self) -> Destination {
         // A missing file is found through its parent, since a link may use another path to the
         // same folder. As for part names, allow for case-insensitive file systems.
         let path = match (&self.old, self.path.parent(), self.path.file_name()) {
@@ -237,6 +263,20 @@ impl Place {
             _ => self.path.clone(),
         };
         Destination::Path(path)
+    }
+
+    /// The file there, which counts under all its paths once it is written into, as its folder
+    /// takes no staged one.
+    #[cfg(unix)]
+    fn open(&self) -> Option<Destination> {
+        use std::os::unix::fs::MetadataExt;
+        let old = self.old.as_ref()?;
+        Some(Destination::Open(old.dev(), old.ino()))
+    }
+
+    #[cfg(not(unix))]
+    const fn open(&self) -> Option<Destination> {
+        None
     }
 
     /// Whether a pipe or a device is there, which takes the bytes itself.
@@ -328,7 +368,8 @@ pub(super) fn replace(
 /// came to the folder meanwhile stays, and the part gets a numbered name.
 ///
 /// Every file is written beside its place first, like a single one, so an export that fails on
-/// the way, like on a full disk, leaves the folder as it was.
+/// the way, like on a full disk, leaves the folder as it was. It is written there before the next
+/// is made, since all of them can take more memory than there is.
 ///
 /// # Errors
 /// Returns [`ExportError`] when a part can not be written in the format of `choices`, the folder
@@ -357,7 +398,7 @@ pub fn write_each(
         }));
     }
     progress.asked();
-    let contents = contents(&files, choices, progress)?;
+    check(&files, choices, progress)?;
     let places = files
         .iter()
         .map(|(name, _)| {
@@ -371,33 +412,44 @@ pub fn write_each(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut staged = Staged::new(progress);
-    let ready = places
-        .iter()
-        .zip(&contents)
-        .map(|(place, (_, bytes))| place.stage(&mut staged, bytes))
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut destinations = std::collections::HashMap::new();
+    let mut lead_to = |destination, name| {
+        destinations
+            .insert(destination, name)
+            .map_or(Ok(()), |first| {
+                Err(ExportError::SameFile {
+                    first: String::clone(first),
+                    second: String::clone(name),
+                })
+            })
+    };
+    // New files have names of their own already.
     if !agreed.is_empty() {
-        let mut destinations = std::collections::HashMap::new();
-        for ((place, ready), (name, _)) in places.iter().zip(&ready).zip(&files) {
-            if let Some(first) = destinations.insert(place.destination(ready.as_deref()), name) {
-                return Err(ExportError::SameFile {
-                    first: first.clone(),
-                    second: name.clone(),
-                });
-            }
+        for (place, (name, _)) in places.iter().zip(&files) {
+            lead_to(place.destination(), name)?;
         }
+    }
+    let mut staged = Staged::new(progress);
+    let mut ready = Vec::with_capacity(files.len());
+    for (place, (name, product)) in places.into_iter().zip(&files) {
+        let mut bytes = staged.between(|| content(product, choices, progress))?;
+        let beside = place.stage(&mut staged, &bytes)?;
+        if beside.is_some() {
+            bytes = Vec::new();
+        } else if let Some(open) = place.open() {
+            lead_to(open, name)?;
+        }
+        ready.push((place, beside, bytes));
     }
     progress.place_files()?;
     let mut written = Vec::with_capacity(files.len());
-    let made = places.into_iter().zip(ready).zip(&contents);
-    for (at, ((mut place, ready), (name, bytes))) in made.enumerate() {
-        let mut name = (*name).to_owned();
+    for (at, ((mut place, beside, bytes), (name, _))) in ready.into_iter().zip(&files).enumerate() {
+        let mut name = name.clone();
         if !agreed.contains(&name) {
             name = free_name(folder, &name);
             place.path = folder.join(&name);
         }
-        if let Err(source) = place.take(ready, bytes) {
+        if let Err(source) = place.take(beside, &bytes) {
             return Err(if at == 0 {
                 source.into()
             } else {

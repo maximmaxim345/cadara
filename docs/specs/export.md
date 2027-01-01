@@ -163,6 +163,33 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   come back for that, since it would cover other work.
 - The files hold the model as it was when Export was pressed, whatever is
   edited, undone or deleted meanwhile.
+- A 3MF, STL or OBJ file follows the surface within 0.1 mm at `Low`, 0.01 mm
+  at `Medium` and 0.002 mm at `High`. The kernel keeps to that loosely: on
+  round faces of two arcs, like a ring, some triangles lie a third further
+  away, on a cone cut by planes half as far again, and on strongly curved
+  splines a few times as far. An export never gets coarser than the chosen
+  quality. Where the kernel would take more than about a gigabyte for the round
+  faces of a body it meshes at the same time, like a ball with more than
+  280,000 triangles, the largest get rows of points instead, further apart where the
+  surface curves less, which takes fewer triangles and far less memory
+  (`Shape::triangulate_exact`, `crates/occara/cpp/bounded_mesh.cpp`). A body
+  below that keeps the triangles it had.
+- Before any triangle is made the export counts about how many it takes and
+  how much memory. The memory goes to large faces while they are made, and the
+  kernel makes several at the same time. More than about 1.3 GB for the 16
+  largest faces of a body, or 10 million triangles in one file, would take
+  more memory than many computers have. A part of many small round faces may
+  have more than 2 million. An export above either makes no file and says so in the
+  dialog, with every choice kept: "Export failed. High quality would take
+  about 3.1 million triangles, too many to export. Choose Medium quality in
+  Export, where it takes about 0.6 million." Where the outlines of the faces
+  alone count as too much, as on a disc wider than 58 m at `High`, it says
+  "High quality is too fine for a part this large." It also says that, and
+  names no number, when the outline of a narrow curved strip takes the
+  memory, like of a slice cut across a large tube at an angle, and when most
+  triangles lie on such strips, like a thin hoop cut from a ball, where the
+  count is a guess. When no lower quality helps it says "Export fewer parts
+  at once or choose STEP.", for a single part "Choose STEP." (`size.rs`).
 - `Stop` ends the export and says "The export of Lamp.stl stopped. No file
   was written." ("Nothing was downloaded." on the web). On the desktop the
   body being meshed or the STEP file being written ends in the background,
@@ -202,8 +229,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   is a pipe or a device. Such a file can end up incomplete when writing it
   fails.
 - An app that is killed or crashes while it writes can leave its temporary
-  file, `.cadara-export-` and numbers, beside the place. Nothing removes it
-  later.
+  file, `.cadara-export-` and numbers, beside the place. An export of one
+  file per part can leave the files it finished so far. Nothing removes them
+  later. An app that is closed as usual removes them before it ends.
 - Where a browser starts no worker the page makes the files itself and
   stands still until the download starts. A DXF file the page always makes
   itself, since that takes no time once the dialog shows its outline or has
@@ -262,6 +290,8 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   accent encoded in another way.
 - Every file keeps its part where the document has it, an instance where the
   Assembly places it, so the files opened together line up.
+- A part that would take too many triangles, which the error names, is
+  refused before the first file is made.
 
 On the desktop:
 
@@ -278,7 +308,8 @@ On the desktop:
   files are never touched: when one of these names turns up while the export
   is made, that file stays and the part gets the next free number.
 - Every file is made and written under a temporary name before the first
-  takes its place, and what is there is replaced as a single file is. A part
+  takes its place, and what is there is replaced as a single file is. Each is
+  written before the next is made, so only one at a time takes memory. A part
   that can't be meshed or a file that may not be written, which the error
   names, a full disk or Cancel leaves the folder as it was. When a file can't take
   its place after others did, such as one another program holds open, the
@@ -291,6 +322,9 @@ On the web:
   with 3 STL files"). A page starting several downloads makes the browser
   ask for permission, some keep only the first without a word, and phones
   open a zip in their file app.
+- The browser holds the whole zip in memory. Once it is larger than 750 MB
+  the export ends with "All files together are too large for the browser.
+  Export fewer parts at once or choose a lower quality."
 
 ## What a 3MF keeps together
 

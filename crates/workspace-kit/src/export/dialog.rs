@@ -602,8 +602,8 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             body = body.push(outline_rows(outline, unit));
         }
         if !matches!(choices.format, Format::Step | Format::Dxf) {
-            let quality = |label, refinement| icara::RowChoice {
-                label,
+            let quality = |refinement| icara::RowChoice {
+                label: quality_name(refinement),
                 detail: None,
                 active: choices.refinement == refinement,
                 on_press: choose(Choices {
@@ -614,9 +614,9 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
             body = body.push(icara::choice_row(
                 "Quality",
                 [
-                    quality("Low", Refinement::Low),
-                    quality("Medium", Refinement::Medium),
-                    quality("High", Refinement::High),
+                    quality(Refinement::Low),
+                    quality(Refinement::Medium),
+                    quality(Refinement::High),
                 ],
             ));
         }
@@ -1084,6 +1084,15 @@ impl Output {
         }
         let bodies = products.iter().map(|product| product.parts().len()).sum();
         (bodies, "body")
+    }
+}
+
+/// What the dialog calls `quality`.
+pub(super) const fn quality_name(quality: Refinement) -> &'static str {
+    match quality {
+        Refinement::Low => "Low",
+        Refinement::Medium => "Medium",
+        Refinement::High => "High",
     }
 }
 

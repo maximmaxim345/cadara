@@ -830,6 +830,34 @@ fn each_placement_costs_a_full_mesh_and_must_fit_the_file_coordinates() {
 }
 
 #[test]
+fn a_ball_with_more_triangles_than_the_view_shows_is_too_large_for_a_file() {
+    use occara::geom::{Direction, Point};
+    use occara::shape::{Edge, Wire};
+    use occara::step::{Content, Product};
+    use workspace_kit::export::{mesh_bytes, ExportError, Format};
+
+    let export = |radius: f64| {
+        let [bottom, side, top] =
+            [(0., -radius), (radius, 0.), (0., radius)].map(|(x, z)| Point::new(x, 0., z));
+        let arc = Edge::arc_of_circle(&bottom, &side, &top).unwrap();
+        let line = Edge::line(&top, &bottom).unwrap();
+        let half = Wire::new(&[&arc, &line]).unwrap().face().unwrap();
+        let axis = Point::origin().axis_with(&Direction::z());
+        let turned = half.revolve_op(&axis, 2. * std::f64::consts::PI);
+        let shape = turned.shape().unwrap();
+        // Like the cache, which shows a large ball with fewer triangles than a file has.
+        shape.triangulate_bounded(0.01).unwrap();
+        let ball = Product {
+            name: "Ball".into(),
+            content: Content::Part(shape, None),
+        };
+        mesh_bytes(&ball, Format::Stl, 4, 1_000_000)
+    };
+    assert!(export(100.).is_ok());
+    assert!(matches!(export(2000.), Err(ExportError::TooLarge)));
+}
+
+#[test]
 fn an_empty_assembly_consumes_approval_without_leaving_a_file() {
     let mut w = Window::new();
     let view = w.project.create_view(&w.reg).unwrap();

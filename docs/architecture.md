@@ -494,7 +494,9 @@ Step by step, with the code that does it:
    through `MeshCache::mesh` (`crates/model-mesh/src/mesh_cache.rs`). Natively that work
    runs on a thread (`background::spawner`, set in `tabs.rs`) on a shape the
    model cache already triangulated on the build thread before publishing it
-   (`ModelCache::build_data`, `rich_mesh::triangulate`). On the web there is no spawner: the worker's
+   (`ModelCache::build_data`, `rich_mesh::triangulate`), with a bound on the
+   triangles of very large round shapes (`Shape::triangulate_bounded`,
+   `docs/specs/background-rebuild.md`). On the web there is no spawner: the worker's
    cache triangulates a part the same way. A part asked for itself comes with its mesh as bytes
    (`Derived`, `rich_mesh::mesh_with`), which the page only decodes (`rich_mesh::mesh_of`).
    Of a part an assembly shows the page reads the mesh off its shape as its message lands
@@ -2936,7 +2938,9 @@ instances.
   no straight pull takes apart (`crates/model-io/src/interlock.rs`), draws them in software on a
   canvas whose pixels know their face (`export/picture.rs`) and hands the
   file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
-  and writes them into a folder, or into one zip on the web. The STL, 3MF and
+  and writes them into a folder, or into one zip on the web, each before the
+  next is made, so only one lies in memory. `export/size.rs`
+  refuses one with too many triangles before any is made. The STL, 3MF and
   OBJ writers are in
   `crates/model-io/src/mesh_export.rs`. `export/objects.rs` groups the bodies
   of a part into the objects of a 3MF, by the boxes

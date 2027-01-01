@@ -1,6 +1,6 @@
 //! Triangle mesh export of solids as binary STL, 3MF and OBJ, in millimetres.
 
-use occara::shape::{MappedMesh, MeshError, OperationError, Shape};
+use occara::shape::{MappedMesh, MeshError, OperationError, PlannedTriangles, Shape};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
@@ -32,6 +32,17 @@ pub enum TrianglesError {
     Copy(OperationError),
     #[error(transparent)]
     Mesh(#[from] MeshError),
+    #[error("A flat face has too many points around it to be made of triangles.")]
+    TooLarge,
+}
+
+/// A copy of `shape` with the triangles of a file. It has none yet, so finer ones from the viewport
+/// cannot win.
+fn meshed(shape: &Shape, refinement: Refinement) -> Result<Shape, TrianglesError> {
+    let copy = shape.deep_copy().map_err(TrianglesError::Copy)?;
+    copy.triangulate_exact(refinement.deflection(), f64::INFINITY)?
+        .ok_or(TrianglesError::TooLarge)?;
+    Ok(copy)
 }
 
 /// An indexed triangle mesh, triangles wound counterclockwise seen from outside.
@@ -45,7 +56,8 @@ impl Triangles {
     /// Meshes `shape`, sharing the vertices that faces have in common.
     ///
     /// # Errors
-    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape or
+    /// [`Self::planned`] gives no number.
     pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
         Ok(Self::of_with_volume(shape, refinement)?.0)
     }
@@ -76,12 +88,20 @@ impl Triangles {
     }
 
     fn mesh(shape: &Shape, refinement: Refinement) -> Result<MappedMesh, TrianglesError> {
-        // A copy has no triangulation yet, so a finer one from the viewport cannot win.
-        shape
-            .deep_copy()
-            .map_err(TrianglesError::Copy)?
-            .mesh_mapped(refinement.deflection())
-            .map_err(TrianglesError::Mesh)
+        Ok(meshed(shape, refinement)?.mesh_mapped(refinement.deflection())?)
+    }
+
+    /// About how many triangles [`Self::of`] makes of `shape`, without making them. `None` when
+    /// they take so much memory that their number does not tell.
+    ///
+    /// # Errors
+    /// Returns [`TrianglesError`] when the kernel can't copy or measure the shape.
+    pub fn planned(
+        shape: &Shape,
+        refinement: Refinement,
+    ) -> Result<Option<PlannedTriangles>, TrianglesError> {
+        let copy = shape.deep_copy().map_err(TrianglesError::Copy)?;
+        Ok(copy.triangulate_exact(refinement.deflection(), 0.0)?)
     }
 
     /// The triangles of `mesh` with one vertex per place, calling `keep` with the vertices in
@@ -200,7 +220,8 @@ impl ShadedTriangles {
     /// Meshes `shape` into the triangles of [`Triangles::of`].
     ///
     /// # Errors
-    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape or
+    /// [`Triangles::planned`] gives no number.
     pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
         Ok(Self::of_with_volume(shape, refinement)?.0)
     }
@@ -213,10 +234,8 @@ impl ShadedTriangles {
         shape: &Shape,
         refinement: Refinement,
     ) -> Result<(Self, f64), TrianglesError> {
-        let mapped = shape
-            .deep_copy()
-            .map_err(TrianglesError::Copy)?
-            .mesh_mapped_with_normals(refinement.deflection())?;
+        let mapped =
+            meshed(shape, refinement)?.mesh_mapped_with_normals(refinement.deflection())?;
         let mut kept = Vec::new();
         let mesh = Triangles::welded(&mapped, |corners| kept.push(corners));
         let mut normals = Vec::new();

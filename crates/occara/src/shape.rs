@@ -338,6 +338,42 @@ impl Shape {
         Ok(())
     }
 
+    /// [`Self::triangulate`] for showing the shape, whose faces and edges stay within `deflection`
+    /// until a very large one takes too many triangles. Such a face or edge is meshed coarser, however
+    /// the shape then counts as meshed at `deflection`. A shape that stays below the bounds gets the
+    /// triangles of [`Self::triangulate`].
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn triangulate_bounded(&self, deflection: f64) -> Result<(), MeshError> {
+        ffi::Shape_triangulate_bounded(&self.0, deflection).map_err(KernelError::from)?;
+        Ok(())
+    }
+
+    /// [`Self::triangulate`] for a file, which stays within `deflection` whatever that takes. Returns
+    /// about how many triangles it takes, and makes none when they are more than `most`. Large round
+    /// faces get fewer, further apart where the surface curves less, once the kernel would take more
+    /// than a gigabyte for them. `None` stands for more than any number, when the
+    /// outline of a flat face alone takes gigabytes, and none are made then whatever `most` is.
+    ///
+    /// # Errors
+    /// Returns [`MeshError`] when the kernel can't triangulate the shape.
+    pub fn triangulate_exact(
+        &self,
+        deflection: f64,
+        most: f64,
+    ) -> Result<Option<PlannedTriangles>, MeshError> {
+        let (mut all, mut gigabytes) = (0.0, 0.0);
+        let guessed =
+            ffi::Shape_triangulate_exact(&self.0, deflection, most, &mut all, &mut gigabytes)
+                .map_err(KernelError::from)?;
+        Ok((all < f64::MAX).then_some(PlannedTriangles {
+            all,
+            gigabytes,
+            guessed,
+        }))
+    }
+
     /// Whether [`Shape::mesh_mapped`] at `deflection` only reads the shape.
     #[must_use]
     pub fn triangulated(&self, deflection: f64) -> bool {
@@ -1143,6 +1179,17 @@ pub struct Measures {
     pub area: f64,
     pub volume: f64,
     pub center: [f64; 3],
+}
+
+/// About how many triangles [`Shape::triangulate_exact`] takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlannedTriangles {
+    pub all: f64,
+    /// The memory the largest faces take, which are meshed at the same time.
+    pub gigabytes: f64,
+    /// Whether most of them lie on faces that are narrow strips of their surface, so that `all`
+    /// can be far off.
+    pub guessed: bool,
 }
 
 /// The minimum distance between two shapes and where it is reached.

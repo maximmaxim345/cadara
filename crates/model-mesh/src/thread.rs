@@ -91,6 +91,7 @@ fn edges_of_cut_threads(built: &BuiltModel) -> HashSet<u64> {
 
 /// The helix of `thread` on the walls of `cut`, the material a hole takes away.
 pub fn cut_lines(cut: &Shape, thread: &WallThread) -> Vec<Vec<Exact>> {
+    let _ = cut.triangulate_bounded(VIEW_DEFLECTION);
     let Ok(mapped) = cut.mesh_mapped(VIEW_DEFLECTION) else {
         return Vec::new();
     };

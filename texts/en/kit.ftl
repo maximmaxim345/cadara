@@ -550,6 +550,37 @@ kit-draw-circumscribed-polygon = Circumscribed polygon
 # $why: the reason in the words of the system, for example "No space left on device (os error 28)".
 kit-save-failed = Writing the file failed: { $why }
 
+# Error in the Export dialog, before a file is made. The model is written as triangles, whose number
+# depends on the chosen quality. The sentence after it says what to do instead.
+# $quality: the chosen quality as the dialog names it, for example "High".
+# $count: how many million triangles, for example "35" or "2.4".
+kit-export-too-many = { $quality } quality would take about { $count } million triangles, too many to export.
+
+# Error in the Export dialog, before a file is made, when a part is very large and its surface would be
+# followed so closely that no memory is large enough. The sentence after it says what to do instead.
+# $quality: the chosen quality as the dialog names it, for example "High".
+kit-export-too-fine = { $quality } quality is too fine for a part this large.
+
+# Sentence after one of the two errors before this one, which says what to do instead. "Export" is the
+# dialog of that name, which the reader may have to open first. "It" is the file.
+# $quality: a lower quality as the dialog names it, for example "Medium".
+# $count: how many million triangles that takes, for example "7" or "0.4".
+kit-export-lower = Choose { $quality } quality in Export, where it takes about { $count } million.
+
+# Sentence like the one before this one, when the number of triangles is not known well enough to name it.
+# $quality: a lower quality as the dialog names it, for example "Medium".
+kit-export-lower-quality = Choose { $quality } quality in Export.
+
+# Sentence after the error that an export takes too many triangles, which says what to do instead when
+# no lower quality helps. STEP is a file format that keeps the exact shape without triangles.
+kit-export-fewer = Export fewer parts at once or choose STEP.
+
+# Sentence in the same place when only one part is exported.
+kit-export-step = Choose STEP.
+
+# Error in the Export dialog in a browser, which packs the files of several parts into one zip file.
+kit-export-zip-too-large = All files together are too large for the browser. Export fewer parts at once or choose a lower quality.
+
 # Notice in the dialog of a step that was open when the app last ended by itself while it computed the
 # preview, the picture of what the step will make. "It" is the preview.
 kit-preview-held = The preview did not finish last time, so it starts off. Change a value to turn it back on.

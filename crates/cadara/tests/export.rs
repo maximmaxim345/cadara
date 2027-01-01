@@ -6,6 +6,7 @@ use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis
 use assembly_module::AssemblyModule;
 use materials::{built_in_named, library_id, plan_use, srgb8, srgb_hex};
 use model_cache::ModelCache;
+use model_io::mesh_export::{Refinement, Triangles};
 use modeling_module::expression::{LengthUnit, ParameterOverrides};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::import::FileFormat;
@@ -18,10 +19,13 @@ use modeling_module::persistent_data::{Create, ModelingTransaction, SetBodyMater
 use modeling_module::placement::Placement;
 use modeling_module::snap::SnapGeometry;
 use modeling_module::ModelingModule;
+use occara::geom::{Direction, Point, Transformation, Vector};
+use occara::shape::{Compound, Edge, Shape, Wire};
+use occara::step::{Content, Product};
 use project::{Attachment, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
-use workspace_kit::export::files::{archive, stems, write_each, Written};
+use workspace_kit::export::files::{archive, archive_within, stems, write_each, Written};
 use workspace_kit::export::{
     assembly_product, remote, write, Choices, ExportError, Files, Format, Progress,
 };
@@ -1124,6 +1128,30 @@ fn a_zip_holds_a_file_per_part_under_its_name() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+#[test]
+fn a_zip_that_outgrows_the_memory_ends_with_what_to_do_instead() {
+    let choices = Choices {
+        format: Format::Stl,
+        ..Choices::default()
+    };
+    let zipped = |most| {
+        let progress = Progress::default();
+        archive_within(
+            most,
+            parts(&["Base", "Lid", "Pin"]),
+            None,
+            choices,
+            &progress,
+        )
+    };
+    let whole = zipped(usize::MAX).unwrap();
+    assert!(zipped(whole.len()).unwrap() == whole);
+    let error = zipped(whole.len() / 4).unwrap_err().to_string();
+    let says = "All files together are too large for the browser. \
+                Export fewer parts at once or choose a lower quality.";
+    assert_eq!(error, says);
+}
+
 /// The model of a 3MF package.
 fn three_mf_model(package: Vec<u8>) -> String {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).unwrap();
@@ -1253,4 +1281,159 @@ fn an_export_run_by_another_instance_makes_the_same_files() {
     let stamp = Some("2026-12-01 09-30");
     let made = remote::serve(&remote::request(&lids, true, stamp, choices).unwrap()).unwrap();
     assert!(made == archive(lids, stamp, choices, &Progress::default()).unwrap());
+}
+
+fn product(shape: Shape) -> Product {
+    Product {
+        name: "Disc".into(),
+        content: Content::Part(shape, None),
+    }
+}
+
+/// A disc of `radius`, with a fillet of a tenth of that around its top when it is `rounded`.
+fn disc(radius: f64, rounded: bool) -> Shape {
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let disc = Shape::cylinder(&axis, radius, radius / 5.0).unwrap();
+    let top =
+        |edge: &Edge| !edge.is_line() && edge.endpoints().is_some_and(|(p, _)| p.point().z() > 0.0);
+    if rounded {
+        let mut fillet = disc.fillet().unwrap();
+        let edge = disc.edges().find(top).unwrap();
+        fillet.add(radius / 10.0, &edge).unwrap();
+        fillet.build().unwrap()
+    } else {
+        disc
+    }
+}
+
+fn ball(radius: f64) -> Shape {
+    let [bottom, middle, top] =
+        [(0.0, -radius), (radius, 0.0), (0.0, radius)].map(|(x, z)| Point::new(x, 0.0, z));
+    let arc = Edge::arc_of_circle(&bottom, &middle, &top).unwrap();
+    let line = Edge::line(&top, &bottom).unwrap();
+    let half = Wire::new(&[&arc, &line]).unwrap().face().unwrap();
+    let axis = Point::origin().axis_with(&Direction::z());
+    let turned = half.revolve_op(&axis, 2.0 * std::f64::consts::PI);
+    turned.shape().unwrap()
+}
+
+#[test]
+fn an_export_with_too_many_triangles_says_what_to_choose_and_writes_no_file() {
+    let folder = folder("too-many");
+    let path = folder.join("disc.stl");
+    let exported = |shape: &Shape, refinement, format| {
+        let choices = Choices {
+            format,
+            refinement,
+            ..Choices::default()
+        };
+        write(
+            &product(shape.clone()),
+            choices,
+            &path,
+            &Progress::default(),
+        )
+        .map_err(|e| e.to_string())
+    };
+    let many = "High quality would take about 3.1 million triangles, too many to export. \
+                Choose Medium quality in Export, where it takes about 0.6 million.";
+    for format in [Format::Stl, Format::ThreeMf, Format::Obj] {
+        let refused = exported(&disc(4e3, true), Refinement::High, format);
+        assert_eq!(refused, Err(many.into()));
+    }
+    let fine = "Medium quality is too fine for a part this large. \
+                Choose Low quality in Export, where it takes about 0.1 million.";
+    let refused = exported(&disc(1e6, false), Refinement::Medium, Format::Stl);
+    assert_eq!(refused, Err(fine.into()));
+    let hopeless = "Low quality is too fine for a part this large. \
+                    Choose STEP.";
+    let refused = exported(&disc(1e8, false), Refinement::Low, Format::Stl);
+    assert_eq!(refused, Err(hopeless.into()));
+    let round = "High quality would take about 2.0 million triangles, too many to export. \
+                 Choose Medium quality in Export, where it takes about 0.4 million.";
+    let refused = exported(&ball(400.0), Refinement::High, Format::Stl);
+    assert_eq!(refused, Err(round.into()));
+    assert!(names_in(&folder).is_empty());
+    assert!(exported(&disc(1e8, false), Refinement::Low, Format::Step).is_ok());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_late_part_with_too_many_triangles_is_refused_before_any_part_is_made() {
+    let folder = folder("late-too-many");
+    let choices = Choices {
+        format: Format::Stl,
+        refinement: Refinement::High,
+        ..Choices::default()
+    };
+    let all = || {
+        let mut all = parts(&["Base", "Lid"]);
+        all.push(product(disc(4e3, true)));
+        all
+    };
+    let progress = Progress::default();
+    let zipped = archive(all(), None, choices, &progress).map(|_| ());
+    let written = write_each(all(), None, choices, &folder, &[], &progress).map(|_| ());
+    for refused in [zipped, written] {
+        let error = refused.unwrap_err().to_string();
+        let start = "Disc: High quality would take about 3.1 million triangles";
+        assert!(error.starts_with(start), "{error}");
+    }
+    let progress = format!("{progress:?}");
+    assert!(progress.contains("made: 0"), "{progress}");
+    assert!(names_in(&folder).is_empty());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_file_per_part_leaves_the_memory_before_the_next_is_made() {
+    let folder = folder("one-at-a-time");
+    // No STEP file squeezes a part to nothing, so the second part fails once it is made.
+    let nowhere = [[0.0; 4]; 3];
+    let broken = Product {
+        name: "Broken".into(),
+        content: Content::Assembly(vec![(nowhere, parts(&["Lid"]).remove(0))]),
+    };
+    let export = |progress: &Progress| {
+        let mut all = parts(&["Base"]);
+        all.push(broken.clone());
+        let choices = Choices::default();
+        let written = write_each(all, None, choices, &folder, &[], progress);
+        written.unwrap_err()
+    };
+    let error = export(&Progress::default()).to_string();
+    assert!(error.starts_with("Broken: "), "{error}");
+    assert!(names_in(&folder).is_empty(), "Base went with the export");
+
+    let progress = Progress::default();
+    let taken = progress.staged(&folder, 0);
+    std::fs::create_dir(&taken).unwrap();
+    let error = export(&progress);
+    assert!(matches!(error, ExportError::Write(_)), "{error}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_part_of_many_small_round_faces_exports_with_more_triangles_than_one_large_face_may_take() {
+    let folder = folder("many-small");
+    let mut buttons = Compound::builder();
+    let one = disc(2.0, true);
+    let each = Triangles::planned(&one, Refinement::High).unwrap().unwrap();
+    let (mut planned, mut aside) = (0.0, 0.0);
+    while planned < 1.6e6 {
+        let by = Transformation::translation(&Vector::new(aside, 0.0, 0.0));
+        buttons.add(&one.moved_op(&by).shape().unwrap());
+        planned += each.all;
+        aside += 5.0;
+    }
+    let buttons = product(buttons.build());
+    let path = folder.join("buttons.stl");
+    let choices = Choices {
+        format: Format::Stl,
+        refinement: Refinement::High,
+        ..Choices::default()
+    };
+    write(&buttons, choices, &path, &Progress::default()).unwrap();
+    assert!(path.metadata().unwrap().len() > 60_000_000);
+    std::fs::remove_dir_all(&folder).unwrap();
 }

@@ -18,7 +18,7 @@ const ENDS_WITHIN: Duration = Duration::from_secs(2);
 /// The exports whose work runs, a stopped one until it noticed.
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
-/// How many exports have files beside their places.
+/// How many exports write files or put them in their places.
 #[cfg(not(target_arch = "wasm32"))]
 static UNFINISHED: AtomicUsize = AtomicUsize::new(0);
 
@@ -42,19 +42,33 @@ impl Drop for Unfinished {
     }
 }
 
+/// The files beside their places, of all exports.
+#[cfg(not(target_arch = "wasm32"))]
+static BESIDE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
 /// Whether an export runs, which lands with a wake of the app.
 #[must_use]
 pub fn running() -> bool {
     RUNNING.load(Ordering::SeqCst) > 0
 }
 
-/// Waits until no export has unfinished files on the disk, at most two seconds.
+/// Waits until no export works on its files, at most two seconds, and removes the ones a stopped
+/// export left beside their places, since the body it still meshes can take minutes.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn finish_files() {
     let start = std::time::Instant::now();
     while UNFINISHED.load(Ordering::SeqCst) > 0 && start.elapsed() < ENDS_WITHIN {
         std::thread::sleep(Duration::from_millis(1));
     }
+    for file in lock_beside().drain(..) {
+        // One that took its place has nothing to remove.
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn lock_beside() -> MutexGuard<'static, Vec<PathBuf>> {
+    BESIDE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// The files an export makes, as its dialog and notices name them.
@@ -262,8 +276,29 @@ impl<'a> Staged<'a> {
     pub fn create(&mut self, folder: &Path) -> std::io::Result<std::fs::File> {
         let path = self.progress.staged(folder, self.files.len());
         let file = std::fs::File::create(&path)?;
+        lock_beside().push(path.clone());
         self.files.push(path);
         Ok(file)
+    }
+
+    /// What `work` gives, which touches no file, so the end of the app doesn't wait for it.
+    pub fn between<T>(
+        &self,
+        work: impl FnOnce() -> Result<T, ExportError>,
+    ) -> Result<T, ExportError> {
+        struct Back;
+        impl Drop for Back {
+            fn drop(&mut self) {
+                UNFINISHED.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        UNFINISHED.fetch_sub(1, Ordering::SeqCst);
+        let back = Back;
+        let made = work();
+        drop(back);
+        // An app that ends meanwhile stopped the export and removes the files so far.
+        self.progress.go_on()?;
+        made
     }
 
     /// Writes `bytes` to the `file` created last, giving back where it lies until it takes its
@@ -287,6 +322,7 @@ impl Drop for Staged<'_> {
             // One that took its place has nothing to remove.
             let _ = std::fs::remove_file(file);
         }
+        lock_beside().retain(|file| !self.files.contains(file));
     }
 }
 

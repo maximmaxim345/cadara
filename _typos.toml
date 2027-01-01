@@ -4,6 +4,10 @@ BRepBuilderAPI_LineThroughIdenticPoints = "BRepBuilderAPI_LineThroughIdenticPoin
 Reparametrize = "Reparametrize"
 flate2 = "flate2"
 UsefullLength = "UsefullLength"
+BRepMesh_EdgeDiscret = "BRepMesh_EdgeDiscret"
+BRepMesh_FaceDiscret = "BRepMesh_FaceDiscret"
+SetEdgeDiscret = "SetEdgeDiscret"
+SetFaceDiscret = "SetFaceDiscret"
 
 [default.extend-words]
 loca = "loca"
