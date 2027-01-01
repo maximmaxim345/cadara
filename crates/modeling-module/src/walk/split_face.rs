@@ -143,15 +143,24 @@ impl WalkState<'_> {
             });
             add(message, now);
         }
-        if !picked.halved.is_empty() {
-            let message = self.left_out(&picked.left, words);
-            let now = self.stored_anew(picks, |pick| {
-                let (_, piece) = picked.halved.iter().find(|(halved, _)| halved == pick)?;
-                Some(vec![piece.clone()])
-            });
-            add(message, now);
+        if let Some(now) = self.kept_pieces(picks, picked) {
+            add(self.left_out(&picked.left, words), now);
         }
         warnings
+    }
+
+    /// The picks Looks right stores when a step took only part of a split face.
+    pub(super) fn kept_pieces(
+        &self,
+        picks: &[TopoRef],
+        picked: &PickedFaces,
+    ) -> Option<Vec<TopoRef>> {
+        (!picked.halved.is_empty()).then(|| {
+            self.stored_anew(picks, |pick| {
+                let (_, piece) = picked.halved.iter().find(|(halved, _)| halved == pick)?;
+                Some(vec![piece.clone()])
+            })
+        })
     }
 
     /// The sentences naming the `left` pieces by the parts they lie on.

@@ -1952,3 +1952,49 @@ fn a_split_after_the_step_says_nothing_about_its_pick() {
     pd.apply(ModelingTransaction::MarkPieces { step_id, marks });
     assert_eq!(messages(&pd), [""; 0]);
 }
+
+#[test]
+fn deleting_a_later_split_refreshes_the_cached_piece_warning() {
+    use modeling_module::inputs::NoProject;
+    use modeling_module::persistent_data::{Reorder, WalkCache};
+
+    let mut pd = PersistentData::default();
+    let sketch = rect_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), (10.0, 4.0));
+    add(&mut pd, 1, ModelingOperation::Sketch(sketch));
+    pd.apply(ModelingTransaction::Create(Create {
+        id: id(2),
+        before: None,
+        name: "Bar".into(),
+        operation: extrude(1, 4.0, ExtrudeMode::NewBody),
+        part_number: Some(1),
+        folder: None,
+        joins_touching: true,
+    }));
+    datum(&mut pd, Plane::YZ, 3.0);
+    let bar = pd.build().bodies[0].id.clone();
+    split(&mut pd, vec![bar.clone()], SplitTool::Datum(id(DATUM)));
+    pick(&mut pd, scaled(bar));
+    pd.apply(ModelingTransaction::Reorder(Reorder {
+        id: id(SPLIT),
+        before: None,
+        folder: None,
+    }));
+    let mut deleted = pd.clone();
+    deleted.apply(ModelingTransaction::Delete(Delete {
+        id: id(SPLIT),
+        name: String::new(),
+    }));
+    assert_eq!(messages(&pd), [""; 0]);
+    assert_eq!(messages(&deleted), [REJOINED]);
+    assert!(
+        !warned(&deleted)[0].accept.is_empty(),
+        "Looks right keeps the bar"
+    );
+    let cache = WalkCache::default();
+    for part in [&pd, &deleted, &pd] {
+        let fresh = part.build();
+        let cached = part.build_cached(&NoProject, &cache.walk());
+        assert_eq!(cached.warnings, fresh.warnings);
+        assert_eq!(cached.errors, fresh.errors);
+    }
+}

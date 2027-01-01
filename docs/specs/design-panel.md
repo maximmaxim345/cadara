@@ -260,6 +260,9 @@ Reorder drag:
   notice above the suggestion bar says why ("Extrude 1 uses Sketch 1, so it
   must stay after it.") and goes away after its time like every notice
   (`history::notice_time`). The rows stay where they are.
+- An Extrude of faces uses the steps that made those faces. The sketch
+  offered when the dialog opened can move past it or be deleted freely
+  unless the Extrude also uses it through another pick.
 - Dropping below the cursor is allowed, the step becomes rolled back.
 - Esc during a drag cancels it. One undo entry per successful drop.
 
@@ -273,7 +276,9 @@ Delete:
   and will show errors." A long warning scrolls above the buttons.
 - A step that acts on the body without naming it (a Subtract, a Hole, a
   Shell, a Fillet of the whole body) depends on the deletion when every step
-  before it that makes a body goes or depends on it.
+  before it that makes a body goes or depends on it. An Import counts as
+  a body for both deleting and moving steps. A cut must stay below its
+  only Import, even when the cut uses a sketch on a world plane.
 - A Lid depends on the step that opened its rim, though it only picks the
   face around the opening: a Shell, else a Subtract drawn inside the rim, else
   a Hole. A Subtract or a Hole counts only on an Extrude of one outline, as

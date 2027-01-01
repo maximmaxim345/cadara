@@ -536,9 +536,8 @@ impl WalkState<'_> {
         let proven = indices
             .iter()
             .any(|&index| self.copies_proven_cut(self.snapshots[index].0));
-        if !copies.placed.is_empty() {
-            self.copy_changes(step, p, changes, (proven, checked), &copies);
-        }
+        let altered = self.copy_changes(step, p, changes, (proven, checked), &copies)
+            || copies.placed.len() < copies.count;
         if self.errors.len() > fresh.errors.len() {
             if copies.placed.len() < copies.count {
                 // Without the copies cut with the whole tool.
@@ -556,10 +555,54 @@ impl WalkState<'_> {
             return;
         }
         self.warn_covered(step, &openings, &points, &placements);
+        // Copies that change nothing copy nothing extra either.
+        if altered {
+            self.warn_of_unpicked_steps(step, &fresh, &indices, (first, last));
+        }
+    }
+
+    /// The difference between the two snapshots includes the material changed in between. `fresh` is the walk before
+    /// the copies, which can change the faces that tell what is left.
+    fn warn_of_unpicked_steps(
+        &mut self,
+        step: Uuid,
+        fresh: &Self,
+        picked: &[usize],
+        (first, last): (usize, usize),
+    ) {
+        // A handle drag rebuilds every frame, so the check waits for its release.
+        if self.handle_drag && self.preview_step == Some(step) {
+            return;
+        }
+        let between: Vec<usize> = (first + 1..last)
+            .filter(|index| !picked.contains(index) && self.changes_material(*index))
+            .collect();
+        for index in fresh.left_changes(&between, last) {
+            let id = self.snapshots[index].0;
+            let name = self.called.step(id);
+            self.warnings.push(StepWarning {
+                step,
+                message: super::words::steps_pattern_includes(&name),
+                accept: vec![],
+                pick_again: Some(PatternError::MissingSource.into()),
+                only_here: true,
+            });
+        }
+    }
+
+    /// Whether the step of the snapshot at `index` built and added or removed material.
+    fn changes_material(&self, index: usize) -> bool {
+        let (id, after) = &self.snapshots[index];
+        // A Split changes the solids, but neither adds nor removes material.
+        !after.is_same(&self.snapshots[index - 1].1)
+            && self.errors.iter().all(|error| error.step != *id)
+            && self.steps.iter().any(|step| {
+                step.id == *id && !matches!(step.operation, ModelingOperation::Split(_))
+            })
     }
 
     /// Applies the copies of `changes` to the body, `proven` when each has to prove its cut and `checked` when the
-    /// body has to lose all of it.
+    /// body has to lose all of it. Whether any changed something.
     fn copy_changes(
         &mut self,
         step: Uuid,
@@ -567,7 +610,10 @@ impl WalkState<'_> {
         changes: Changes,
         (proven, checked): (bool, bool),
         copies: &Copies,
-    ) {
+    ) -> bool {
+        if copies.placed.is_empty() {
+            return false;
+        }
         // A saved pattern named its faces after the plain cuts.
         let keeps_names = !self.joins_touching && self.preview_step != Some(step);
         let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
@@ -575,7 +621,7 @@ impl WalkState<'_> {
             walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven, checked), copies);
             walk
         });
-        self.copy_deltas(
+        let altered = self.copy_deltas(
             step,
             p,
             &PatternDeltas::new(changes.sides, proven, checked),
@@ -584,6 +630,7 @@ impl WalkState<'_> {
         if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
             *self = plain;
         }
+        altered
     }
 
     /// Whether the body of this walk is as sound as the one of `other` and fills the same space, or only `other` failed.
@@ -604,14 +651,20 @@ impl WalkState<'_> {
             && (!walled(&solids) || walled(&wanted))
     }
 
-    /// Applies the `copies` of `deltas` to the body.
-    fn copy_deltas(&mut self, step: Uuid, p: &Pattern, deltas: &PatternDeltas, copies: &Copies) {
+    /// Applies the `copies` of `deltas` to the body. Whether any changed something.
+    fn copy_deltas(
+        &mut self,
+        step: Uuid,
+        p: &Pattern,
+        deltas: &PatternDeltas,
+        copies: &Copies,
+    ) -> bool {
         let mut short_cuts = ShortCuts::default();
         let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
         if body_is_empty(&deltas.add) && !deltas.on_spline {
             let Some(short) = self.cut_pattern_copies(step, &copies.placed, deltas, &mut landed)
             else {
-                return;
+                return false;
             };
             short_cuts = short;
         } else {
@@ -623,7 +676,7 @@ impl WalkState<'_> {
                     // Without the copies that worked, as when one boolean cuts all.
                     let errors = std::mem::replace(self, fresh).errors;
                     self.errors = errors;
-                    return;
+                    return false;
                 };
                 short_cuts.add(placement.number.to_string(), fit.cuts);
                 if !fit.touches {
@@ -647,6 +700,12 @@ impl WalkState<'_> {
             );
         }
         self.warn_of_no_cuts(step, &nothing);
+        // A copy that cuts nothing can still add something.
+        let idle = if body_is_empty(&deltas.add) {
+            landed.len() + nothing.len()
+        } else {
+            landed.len()
+        };
         if !loose_joins.is_empty() {
             let verb = if plural(&loose_joins) {
                 "don't"
@@ -655,6 +714,7 @@ impl WalkState<'_> {
             };
             self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"), false);
         }
+        idle < copies.placed.len()
     }
 
     /// Cuts `copy` out of the body, by treating what lies ever farther apart as touching where the kernel goes wrong

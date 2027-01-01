@@ -682,3 +682,61 @@ fn a_hole_through_slanted_walls_moves_beside_rounded_edges() {
         solid.volume() + 9.0 * PI * (50.0 - 2.0 * 17.0 / 5.0),
     );
 }
+
+#[test]
+fn offset_warns_about_a_strip_left_behind_only_for_a_pick_before_the_slot() {
+    use common::split::{self, assert_silent, cut, only_warning, tops, CUT, PICKING};
+    use module::DataSection;
+
+    let mut pd = split::block();
+    let faces = tops(&pd.build());
+    add(
+        &mut pd,
+        PICKING,
+        ModelingOperation::OffsetFace(OffsetFace { faces, offset: 1.0 }),
+    );
+    cut(&mut pd, CUT, (30.0, 32.0), Some(8.0));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let strip = tops(&built);
+    assert_eq!(strip.len(), 1);
+    assert!(near(strip[0].fingerprint.centroid[0], 36.0));
+    assert!(built
+        .shape
+        .faces()
+        .any(|f| near(f.centroid().unwrap().z(), 16.0)));
+    let warning = only_warning(&built, OffsetFaceError::MissingFace);
+    assert!(warning.message.contains("piece"));
+    assert!(!warning.accept.is_empty());
+    warning.accept.into_iter().for_each(|tx| pd.apply(tx));
+    assert_silent(&pd.build());
+
+    let mut pd = split::block();
+    cut(&mut pd, CUT, (30.0, 32.0), Some(8.0));
+    let faces = vec![tops(&pd.build()).remove(0)];
+    add(
+        &mut pd,
+        PICKING,
+        ModelingOperation::OffsetFace(OffsetFace { faces, offset: 1.0 }),
+    );
+    assert_silent(&pd.build());
+}
+
+#[test]
+fn offset_keeps_the_failure_when_no_piece_fits_the_pick() {
+    use common::split::{self, cut, tops, CUT, PICKING};
+
+    let mut pd = split::block();
+    let faces = tops(&pd.build());
+    add(
+        &mut pd,
+        PICKING,
+        ModelingOperation::OffsetFace(OffsetFace { faces, offset: 1.0 }),
+    );
+    cut(&mut pd, CUT, (5.0, 20.0), Some(8.0));
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].error, OffsetFaceError::MissingFace.into());
+    assert!(built.warnings.is_empty());
+    assert_eq!(tops(&built).len(), 2);
+}

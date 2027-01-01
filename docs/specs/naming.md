@@ -376,12 +376,19 @@ that piece. So a Split still cuts along the whole plane of its face, a Gear
 stands on the middle of that piece, or keeps the center of its round edge, a
 Lid lies on that piece of the rim and Convert to sheet reads its walls from
 it. When the piece doesn't do for the step, its error says why. Fillet,
-Chamfer, Shell, Extrude on faces, Draft, Delete face, Offset face, Thicken,
-Flange and the edges of Convert to sheet take every piece. A joint snap takes
-one piece of each pick, the first of its edge, face and corner that touch each
-other, and is lost when none do (`joint-alignment.md` section 1).
+Chamfer, Shell, Extrude on faces, Draft, Delete face, Thicken, Flange and the
+edges of Convert to sheet take every piece. Offset face takes the pieces the
+name resolves to and warns about pieces left out (section 13). A joint snap
+takes one piece of each pick, the first of its edge, face and corner that touch
+each other, and is lost when none do (`joint-alignment.md` section 1).
 Two picks lying on one edge, the halves of a side drawn whole again, are
 both found.
+
+A Hole numbers its walls by the order of its centers. If a picked wall
+changes and exactly one wall at another center of that Hole still matches
+the pick, in the same section of the hole, the step keeps the wall its
+number names and warns. Pick again chooses the intended wall. Looks right
+stores the wall the step used. Moving a center alone gives no warning.
 
 A circle that is only read for its center or axis outlives its rounding. The
 face of a fillet or chamfer has the edge it took as its one parent, so when

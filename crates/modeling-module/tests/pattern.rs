@@ -5,6 +5,7 @@ use modeling_module::number::Number;
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::move_face::{MoveFace, MoveFaceKind};
 use modeling_module::operation::pattern::PatternChange;
 use modeling_module::operation::pattern::{
     Axis, AxisRef, Pattern, PatternSource, SecondDirection, WorldAxis,
@@ -1349,4 +1350,234 @@ fn a_pattern_of_a_hole_that_cuts_nothing_names_the_hole() {
             hole.name, pattern.name
         )
     );
+}
+
+fn hole_at_y(y: f64) -> ModelingOperation {
+    ModelingOperation::Hole(Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(0.5, y)],
+        kind: HoleKind::Simple { diameter: 0.2 },
+        extent: ExtrudeExtent::ThroughAll,
+        drill: None,
+        ..Hole::default()
+    })
+}
+
+#[test]
+fn a_pattern_names_the_unpicked_cut_between_its_sources() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, LOST_HOLE, failing_hole());
+    add(&mut pd, 503, ModelingOperation::Sketch(Sketch::default()));
+    add(&mut pd, 502, hole_at_y(0.8));
+    add(&mut pd, PATTERN, row_of_three(&[502, HOLE]));
+    let built = pd.build();
+    assert_eq!(built.errors.len(), 1);
+    assert_eq!(built.errors[0].step, Uuid::from_u128(LOST_HOLE));
+    assert!(
+        built
+            .warnings
+            .iter()
+            .all(|w| w.step != Uuid::from_u128(PATTERN)),
+        "{:?}",
+        built.warnings
+    );
+    assert!((built.shape.volume() - (0.6 - 6.0 * hole_volume())).abs() < 1e-6);
+    pd.apply(ModelingTransaction::Suppress {
+        step_id: Uuid::from_u128(LOST_HOLE),
+        suppressed: true,
+    });
+
+    common::split::create(&mut pd, 501, Some(502), hole_at_y(0.2));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // Keep all nine bores, including the two unpicked copies, on replay.
+    assert!((built.shape.volume() - (0.6 - 9.0 * hole_volume())).abs() < 1e-6);
+    let Some(warning) = built
+        .warnings
+        .iter()
+        .find(|w| w.message.contains("Step 501"))
+    else {
+        panic!("expected the extra cut, got {:?}", built.warnings);
+    };
+    assert_eq!(warning.step, Uuid::from_u128(PATTERN));
+    assert_eq!(warning.pick_again, Some(PatternError::MissingSource.into()));
+
+    let ModelingOperation::Pattern(all) = row_of_three(&[HOLE, 501, 502]) else {
+        unreachable!("a row is a pattern")
+    };
+    pd.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(PATTERN),
+        change: ModelingChange::Pattern(PatternChange::Set(all)),
+    });
+    let picked = pd.build();
+    assert!(picked.errors.is_empty(), "{:?}", picked.errors);
+    assert!(picked.warnings.is_empty(), "{:?}", picked.warnings);
+    assert!((picked.shape.volume() - built.shape.volume()).abs() < 1e-6);
+}
+
+/// A hole, then a post on the plate and a cut of `cut` along x through it, then another hole.
+fn plate_with_a_cut_post(cut: (f64, f64)) -> PersistentData {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    let top = || SketchPlane::World(Plane::XY).with_offset(0.2);
+    let square = |(from, to)| [(from, 0.1), (to, 0.1), (to, 0.3), (from, 0.3)];
+    let post = rectangle_sketch(top(), 310, square((0.1, 0.3)));
+    add(&mut pd, 510, ModelingOperation::Sketch(post));
+    add(&mut pd, 511, extrude_of(510, 0.3));
+    let cut = rectangle_sketch(top(), 340, square(cut));
+    add(&mut pd, 520, ModelingOperation::Sketch(cut));
+    let mut away = extrude_of(520, 0.3);
+    let ModelingOperation::Extrude(extrude) = &mut away else {
+        unreachable!("it is an extrude")
+    };
+    extrude.picked_mode = Some(ExtrudeMode::Subtract);
+    add(&mut pd, 521, away);
+    add(&mut pd, 502, hole_at_y(0.8));
+    pd
+}
+
+#[test]
+fn a_pattern_leaves_out_steps_that_undo_each_other() {
+    let bored = 0.6 - 6.0 * hole_volume();
+    // The cut takes the whole post away, picked or not, or half of it.
+    let gone = (0.0, 0.4);
+    for (cut, sources, volume, named) in [
+        (gone, &[HOLE, 502][..], bored, &[][..]),
+        (gone, &[HOLE, 502, 521][..], bored, &[][..]),
+        (
+            (0.2, 0.4),
+            &[HOLE, 502][..],
+            bored + 0.018,
+            &["Step 511"][..],
+        ),
+    ] {
+        let mut pd = plate_with_a_cut_post(cut);
+        add(&mut pd, PATTERN, row_of_three(sources));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!((built.shape.volume() - volume).abs() < 1e-6);
+        let told: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(told.len(), named.len(), "{told:?}");
+        assert!(told
+            .iter()
+            .zip(named)
+            .all(|(told, name)| told.contains(name)));
+    }
+
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, 501, hole_at_y(0.2));
+    let over = [(0.3, 0.05), (0.7, 0.05), (0.7, 0.35), (0.3, 0.35)];
+    let plug = rectangle_sketch(SketchPlane::World(Plane::XY), 310, over);
+    add(&mut pd, 510, ModelingOperation::Sketch(plug));
+    add(&mut pd, 511, extrude_of(510, 0.2));
+    add(&mut pd, 502, hole_at_y(0.8));
+    add(&mut pd, PATTERN, row_of_three(&[HOLE, 502]));
+    let filled = pd.build();
+    assert!(filled.errors.is_empty(), "{:?}", filled.errors);
+    assert!(filled.warnings.is_empty(), "{:?}", filled.warnings);
+    assert!((filled.shape.volume() - bored).abs() < 1e-6);
+}
+
+#[test]
+fn a_pattern_names_an_unpicked_hole_that_other_holes_run_into() {
+    let holes = || {
+        let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+        add(&mut pd, 501, hole_at_y(0.2));
+        add(&mut pd, 502, hole_at_y(0.8));
+        pd
+    };
+    // Its copies lie over half of it.
+    let mut close = holes();
+    let ModelingOperation::Pattern(Pattern::Linear { source, .. }) = row_of_three(&[HOLE, 502])
+    else {
+        unreachable!("a row is a pattern")
+    };
+    let row = Pattern::Linear {
+        source,
+        direction: Axis::world(WorldAxis::X),
+        count: 3,
+        spacing: 0.1,
+        second: None,
+    };
+    add(&mut close, PATTERN, ModelingOperation::Pattern(row));
+    // A hole drilled after the picked ones cuts through its wall.
+    let mut later = holes();
+    let ModelingOperation::Hole(mut beside) = hole_at_y(0.2) else {
+        unreachable!("it is a hole")
+    };
+    beside.centers = vec![Point2D::new(0.6, 0.2)];
+    add(&mut later, 503, ModelingOperation::Hole(beside));
+    add(&mut later, PATTERN, row_of_three(&[HOLE, 502]));
+
+    for pd in [close, later] {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let messages = built.warnings.iter().map(|w| w.message.as_str());
+        let told: Vec<&str> = messages.filter(|m| m.contains("also copies")).collect();
+        let [told] = told.as_slice() else {
+            panic!("one step is not picked: {told:?}")
+        };
+        assert!(told.contains("Step 501"), "{told}");
+    }
+}
+
+/// Moves the face of `pd` at `x` by `distance` along x.
+fn end_moved(pd: &PersistentData, x: f64, distance: f64) -> ModelingOperation {
+    let built = pd.build();
+    let end = built.shape.faces().find(|face| {
+        let center = face.centroid().expect("a flat face has a center");
+        (center.x() - x).abs() < 1e-6
+    });
+    let end = Shape::from_face(&end.expect("the plate ends at x"));
+    let picked = built.names.reference(&end, &built.shape);
+    ModelingOperation::MoveFace(MoveFace {
+        faces: vec![picked.expect("the face has a name")],
+        axis: Some(Axis::world(WorldAxis::X)),
+        kind: MoveFaceKind::Along,
+        distance,
+        angle: 0.0,
+    })
+}
+
+#[test]
+fn a_pattern_names_an_unpicked_moved_face_until_it_moves_back() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    let out = end_moved(&pd, 3.0, 0.4);
+    add(&mut pd, 501, out);
+    let back = end_moved(&pd, 3.4, -0.4);
+    for (moved_back, named) in [(false, &["Step 501"][..]), (true, &[][..])] {
+        let mut pd = pd.clone();
+        if moved_back {
+            add(&mut pd, 503, back.clone());
+        }
+        add(&mut pd, 502, hole_at_y(0.8));
+        add(&mut pd, PATTERN, row_of_three(&[HOLE, 502]));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let messages = built.warnings.iter().map(|w| w.message.as_str());
+        let told: Vec<&str> = messages.filter(|m| m.contains("also copies")).collect();
+        assert_eq!(told.len(), named.len(), "{told:?}");
+        assert!(told
+            .iter()
+            .zip(named)
+            .all(|(told, name)| told.contains(name)));
+    }
+}
+
+#[test]
+fn a_mirror_preview_that_adds_nothing_does_not_warn_about_an_extra_hole() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+    add(&mut pd, 501, hole_at_y(0.2));
+    add(&mut pd, 502, hole_at_y(0.8));
+    let session = common::drafting(ModelingOperation::Pattern(Pattern::Mirror {
+        source: PatternSource::Features(vec![Uuid::from_u128(HOLE), Uuid::from_u128(502)]),
+        plane: SketchPlane::World(Plane::YZ).with_offset(0.5),
+    }));
+    let built = pd.build_session(&session);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let told: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        told,
+        ["Instance 2 cuts nothing, as the body has no material there."]
+    );
+    assert!((built.shape.volume() - (0.2 - 3.0 * hole_volume())).abs() < 1e-6);
 }

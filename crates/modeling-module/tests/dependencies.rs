@@ -480,3 +480,34 @@ fn a_lid_depends_on_the_hole_that_opened_its_rim_and_on_no_notch() {
     assert!(pd.dependents(&[SCREW]).is_empty());
     assert_eq!(pd.dependents(&[OPENING]), [LID]);
 }
+
+#[test]
+fn a_cut_needs_its_import_unless_another_body_stays() {
+    let (files, mut pd) = common::plates::imported(&common::plates::block([0.0; 3], [3.0; 3]));
+    let import = pd.steps()[0].id;
+    let [sketch, other, cut] = [2, 3, 4].map(Uuid::from_u128);
+    add(
+        &mut pd,
+        sketch,
+        ModelingOperation::Sketch(common::square_sketch(0.5, 100)),
+    );
+    let mut alone = pd.clone();
+    add(&mut alone, cut, extrude(sketch, ExtrudeMode::Subtract));
+    let built = alone.build_with(&files);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!((built.shape.volume() - 26.0).abs() < 1e-6);
+    assert_eq!(alone.dependents(&[import]), [cut]);
+    assert_eq!(alone.order_blocker(0..1, 3), Some((2, 0)));
+    assert_eq!(alone.order_blocker(0..1, 2), None);
+
+    let mut joined = pd.clone();
+    add(&mut joined, other, extrude(sketch, ExtrudeMode::Add));
+    add(&mut joined, cut, extrude(sketch, ExtrudeMode::Subtract));
+    assert_eq!(joined.dependents(&[import]), [cut]);
+
+    add(&mut pd, other, extrude(sketch, ExtrudeMode::NewBody));
+    add(&mut pd, cut, extrude(sketch, ExtrudeMode::Subtract));
+    assert!(pd.dependents(&[import]).is_empty());
+    assert_eq!(pd.dependents(&[import, other]), [cut]);
+    assert_eq!(pd.order_blocker(0..1, 4), None);
+}

@@ -112,12 +112,25 @@ pub fn take_from_others(
     let Some(place) = place_of(fillet, input).filter(|_| !fillet.more_sets.is_empty()) else {
         return;
     };
+    // A notch leaves both halves under one name. A stored pick may also have
+    // an older fingerprint than a fresh click on the very same half.
+    let same = |a: &TopoRef, b: &TopoRef| {
+        a == b
+            || a.name == b.name
+                && model.is_some_and(|model| {
+                    model
+                        .names
+                        .resolve_single(a)
+                        .zip(model.names.resolve_single(b))
+                        .is_some_and(|(a, b)| a.is_same(b))
+                })
+    };
     let held = before.edges_of_set(place).unwrap_or_default();
     let added: Vec<TopoRef> = fillet
         .edges_of_set(place)
         .unwrap_or_default()
         .iter()
-        .filter(|edge| held.iter().all(|h| h.name != edge.name))
+        .filter(|edge| !held.iter().any(|h| same(h, edge)))
         .cloned()
         .collect();
     if added.is_empty() {
@@ -125,9 +138,7 @@ pub fn take_from_others(
     }
     let others: Vec<TopoRef> = fillet.picks_beside(place).cloned().collect();
     let chained = model.map_or_else(Vec::new, |m| m.edges_rounded_with(&added, &others));
-    let taken = |edge: &TopoRef| {
-        added.iter().any(|a| a.name == edge.name) || chained.iter().any(|c| c.name == edge.name)
-    };
+    let taken = |edge: &TopoRef| chained.contains(edge) || added.iter().any(|a| same(a, edge));
     if place != 0 {
         if let FilletTarget::Edges(edges) = &mut fillet.target {
             edges.retain(|e| !taken(e));

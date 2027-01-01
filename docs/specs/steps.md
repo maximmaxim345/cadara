@@ -601,7 +601,8 @@ what is inside, like "More options: edges, bottom".
   condition. A body with a spline side skips them: there they never built what
   the others could not and could run for minutes. A Thickness handle drag leaves
   them out until its release, so a cone shows the shell's error while the handle
-  is held.
+  is held. Dragging a handle of a later step still gives the cone its sharp
+  joins, even when the Shell has to rebuild during the drag.
 - "This body can't be hollowed from the opened faces, not with a thinner wall
   either. Open other faces." says that a tenth of the thickness failed as well,
   as on a loft from a rectangle to a circle opened at the circle, where its
@@ -1139,6 +1140,16 @@ in whole millimeters or twentieths of an inch.
   "Both counts make over 10000 instances. Enter a smaller count.", and "Enter
   counts that make 10000 instances or less together." on the step. A Pattern of a Pattern can still
   ask for more in total, which Stop ends (`pending-nodes.md`).
+- Pattern copies the change to the body from before the first picked step
+  through the last one in the Design tree. It names each unpicked step in
+  between that also changes the material: "Pattern also copies Hole 2. Pick
+  it too, or use separate patterns to leave it out." A sketch, a failed step
+  or a Split in between gives no such warning, nor does a step whose change
+  a later one took back, such as a boss that was cut away again. To tell,
+  Pattern looks at a few points beside the faces a step made, which takes
+  little time on a large body. So a step that left no face of its own gives
+  no warning either, such as a hole drilled before a wider one on the same
+  spot. The warning waits for the release of a dragged handle.
 - A Pattern whose picked step failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the step is what
   needs the repair. When another picked step still gives something to

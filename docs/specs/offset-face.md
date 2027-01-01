@@ -35,6 +35,11 @@ handles (`ux-core.md`).
    Stopping to pick shows the preview, what the step adds in green and what
    it takes in red.
 6. Faces of several bodies can go in one step.
+7. If an earlier cut divides a picked face and the offset moves only part
+   of it, the step warns about the piece left in place. Pick again lets
+   the user add it. Looks right keeps just what moved. A pick made after
+   the cut stays on its piece without warning. If the pick fits no piece,
+   the step still fails and asks for the faces again.
 
 ## What the step makes
 

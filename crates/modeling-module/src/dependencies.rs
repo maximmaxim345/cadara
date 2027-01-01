@@ -101,6 +101,30 @@ pub fn patterned_reaches(steps: &[Step]) -> HashSet<Uuid> {
     found
 }
 
+/// For each step picking pieces, the steps named by their faces that still follow it.
+/// A cut moved past the pick does not mean the piece has rejoined its body.
+pub fn later_marks(steps: &[Step]) -> HashMap<Uuid, Vec<Uuid>> {
+    let mut marked = HashMap::new();
+    let Some(first) = steps.iter().position(|step| !step.piece_marks.is_empty()) else {
+        return marked;
+    };
+    let mut later = HashSet::new();
+    for step in steps[first..].iter().rev() {
+        let ids: Vec<_> = step
+            .piece_marks
+            .iter()
+            .flat_map(|mark| &mark.faces)
+            .map(|face| face.step)
+            .filter(|id| later.contains(id))
+            .collect();
+        if !ids.is_empty() {
+            marked.insert(step.id, ids);
+        }
+        later.insert(step.id);
+    }
+    marked
+}
+
 impl ModelingOperation {
     /// Steps this operation references directly, possibly with repeats.
     #[must_use]
@@ -244,7 +268,7 @@ impl ModelingOperation {
                 }
             }
             Self::Extrude(extrude) => {
-                refs.steps.push(extrude.sketch_id);
+                refs.steps = self.consumed_sketches();
                 extent_refs(&extrude.extent, &mut refs);
                 for face in &extrude.faces {
                     topo_refs(face, &mut refs);
@@ -1111,7 +1135,7 @@ impl ModelingOperation {
             Self::Coil(coil) => Some(coil.mode),
             Self::Gear(gear) => Some(gear.mode()),
             Self::Thicken(thicken) => Some(thicken.mode),
-            Self::Lid(_) => Some(ExtrudeMode::NewBody),
+            Self::Lid(_) | Self::Import(_) => Some(ExtrudeMode::NewBody),
             Self::ContourFlange(flange) => Some(flange.mode),
             Self::Sketch(_)
             | Self::Fillet(_)
@@ -1122,7 +1146,6 @@ impl ModelingOperation {
             | Self::Pattern(_)
             | Self::Move(_)
             | Self::ReferenceImage(_)
-            | Self::Import(_)
             | Self::Combine(_)
             | Self::Split(_)
             | Self::Rib(_)
@@ -1138,31 +1161,26 @@ impl ModelingOperation {
     }
 }
 
+const fn adds_material(step: &Step) -> bool {
+    matches!(
+        step.operation.material_mode(),
+        Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
+    )
+}
+
 /// Whether a step before `step` in `steps` puts material into the own body.
 pub fn body_before(steps: &[Step], step: Uuid) -> bool {
-    steps.iter().take_while(|s| s.id != step).any(|s| {
-        matches!(s.operation, ModelingOperation::Import(_))
-            || matches!(
-                s.operation.material_mode(),
-                Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
-            )
-    })
+    steps.iter().take_while(|s| s.id != step).any(adds_material)
 }
 
 /// Whether the step at `index` creates a body: the first one adding material,
-/// a New body step, a Split, or a pattern of bodies or of steps adding material.
+/// an Import, a New body step, a Split, or a pattern of bodies or of steps adding material.
 fn creates_body(steps: &[Step], index: usize) -> bool {
-    let adds = |step: &Step| {
-        matches!(
-            step.operation.material_mode(),
-            Some(ExtrudeMode::Add | ExtrudeMode::NewBody)
-        )
-    };
     if let ModelingOperation::Pattern(pattern) = &steps[index].operation {
         return match pattern.source() {
             PatternSource::Features(sources) => steps
                 .iter()
-                .any(|step| sources.contains(&step.id) && adds(step)),
+                .any(|step| sources.contains(&step.id) && adds_material(step)),
             PatternSource::Bodies { bodies, .. } => !bodies.is_empty(),
         };
     }
@@ -1171,7 +1189,7 @@ fn creates_body(steps: &[Step], index: usize) -> bool {
     }
     match steps[index].operation.material_mode() {
         Some(ExtrudeMode::NewBody) => true,
-        Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds),
+        Some(ExtrudeMode::Add) => !steps[..index].iter().any(adds_material),
         Some(ExtrudeMode::Subtract) | None => false,
     }
 }

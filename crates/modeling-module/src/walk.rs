@@ -28,6 +28,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use uuid::Uuid;
 
+texts::area!(words, "steps");
+
 mod cache;
 mod chain_ends;
 mod chamfer_sides;
@@ -64,6 +66,7 @@ pub use drill::{
 pub use flange::sheet_thickness;
 mod import;
 mod join;
+mod left_changes;
 mod lid;
 mod line_contact;
 mod loft;
@@ -231,8 +234,6 @@ impl PersistentData {
         let recorder = cache::Recorder::new(sources);
         let mut state = WalkState::new(&recorder, steps);
         state.preview_step = plan.preview;
-        state.handle_drag = plan.handle_drag;
-        state.dragged = plan.dragged;
         state.called = Names::new(GivenNames::of(self, steps));
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
@@ -244,6 +245,7 @@ impl PersistentData {
             .collect();
         let mut later_picks = crate::dependencies::later_picks(steps);
         let patterned = crate::dependencies::patterned_reaches(steps);
+        let mut later_marks = crate::dependencies::later_marks(steps);
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps
@@ -257,9 +259,11 @@ impl PersistentData {
                 cache::Planned {
                     step: resolved,
                     role: *role,
-                    previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
+                    previewed: (plan.preview == Some(step.id))
+                        .then_some(plan.dragged == Some(step.id)),
                     later_picks: later_picks.remove(&step.id).unwrap_or_default(),
                     patterned: patterned.contains(&step.id),
+                    later_marks: later_marks.remove(&step.id).unwrap_or_default(),
                     walked,
                 }
             })
@@ -272,6 +276,7 @@ impl PersistentData {
             .names
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
         for planned in &planned[taken..] {
+            state.handle_drag = plan.dragged == Some(planned.step.0.id);
             state.later_picks.clone_from(&planned.later_picks);
             state.patterned = planned.patterned;
             state.coarse_reach.set(false);
@@ -281,7 +286,7 @@ impl PersistentData {
             let before = state.message_counts();
             match planned.role {
                 Role::Apply => {
-                    state.apply(planned.step, planned.walked);
+                    state.apply(planned);
                     state.note_names(planned.step.0.id, before);
                     // The next walk tries again what the clock or a stop ended, so it and what follows isn't kept.
                     let ended = state.ended_early;
@@ -293,7 +298,7 @@ impl PersistentData {
                 Role::Trial => {
                     // Builds the hidden draft aside so its failure still reaches the dialog.
                     let mut trial = state.clone();
-                    trial.apply(planned.step, planned.walked);
+                    trial.apply(planned);
                     state.errors = trial.errors;
                     state.warnings = trial.warnings;
                     state.notes = trial.notes;
@@ -351,7 +356,6 @@ impl PersistentData {
                 .map(|step| (step, Role::Apply))
                 .collect(),
             preview: None,
-            handle_drag: false,
             dragged: None,
         };
         self.walk(&self.steps, &plan, sources, before.hidden_parts, cache)
@@ -389,7 +393,6 @@ struct Plan<'s> {
     steps: Vec<(&'s Step, Role)>,
     /// The draft step shown as a preview.
     preview: Option<Uuid>,
-    handle_drag: bool,
     /// The draft step whose handle is dragged, shown or not.
     dragged: Option<Uuid>,
 }
@@ -412,7 +415,6 @@ impl<'s> Plan<'s> {
         Self {
             steps: planned,
             preview: None,
-            handle_drag: false,
             dragged: None,
         }
     }
@@ -442,7 +444,6 @@ impl<'s> Plan<'s> {
         Self {
             steps: planned,
             preview: draft.preview.then_some(draft.step.id),
-            handle_drag,
             dragged: handle_drag.then_some(draft.step.id),
         }
     }
@@ -509,12 +510,10 @@ struct WalkState<'a> {
     preview_step: Option<Uuid>,
     /// [`Step::joins_touching`] of the step being applied.
     joins_touching: bool,
-    /// Whether a drag handle of the draft is being dragged, which skips the preview's body difference.
+    /// Whether this step's own handle is being dragged, even with its preview off.
+    /// Earlier steps build in full since the walk keeps their results after release.
     handle_drag: bool,
     last_fuse: LastFuse,
-    /// The draft step whose handle is dragged, also while its preview is off. A fillet or chamfer before it builds as without
-    /// the drag, since the cache keeps it for after the release.
-    dragged: Option<Uuid>,
     preview: ToolPreview,
     preview_model: PreviewModel,
     /// The bodies of [`PreviewModel::Made`], which the Parts panel lists while the draft is open.
@@ -572,7 +571,6 @@ impl<'a> WalkState<'a> {
             joins_touching: false,
             handle_drag: false,
             last_fuse: LastFuse::Plain,
-            dragged: None,
             preview: ToolPreview::default(),
             preview_model: PreviewModel::None,
             preview_bodies: None,
@@ -1156,12 +1154,16 @@ impl<'a> WalkState<'a> {
         };
         let (mut by_neighbors, mut by_position) = (Vec::new(), Vec::new());
         let (mut edges, mut faces) = (Vec::new(), Vec::new());
+        let mut walls = Vec::new();
         for r in step.operation.topo_references() {
             if step.operation.takes_axis() && self.names.rounded_rim(r).is_some() {
                 continue;
             }
             let by = self.names.found_by(r);
             if by == FoundBy::Name {
+                if self.names.changed_hole_wall(r) {
+                    walls.push(r);
+                }
                 continue;
             }
             match (cut(r), by) {
@@ -1172,6 +1174,7 @@ impl<'a> WalkState<'a> {
             }
         }
         for (found, message) in [
+            (walls, words::steps_hole_wall()),
             (
                 by_neighbors,
                 "A pick was repaired from its neighbors, check it.",
@@ -1229,7 +1232,7 @@ impl<'a> WalkState<'a> {
     /// `step` with each picked piece of a cut body under the id it has now, by its mark. Warns
     /// about each field holding one that has another id now, or that may be another piece than the
     /// one picked. Looks right stores the pieces the step takes now, with their marks.
-    fn take_pieces<'s>(&mut self, step: &'s Step) -> Cow<'s, Step> {
+    fn take_pieces<'s>(&mut self, step: &'s Step, later: &[Uuid]) -> Cow<'s, Step> {
         let fields = step.operation.body_fields();
         if fields.iter().all(|(ids, _)| ids.is_empty()) {
             return Cow::Borrowed(step);
@@ -1250,8 +1253,6 @@ impl<'a> WalkState<'a> {
             })
             .collect();
         let taken = |id: &BodyId| led.get(id).and_then(|(_, taken)| taken.clone());
-        let from_here = self.steps.iter().skip_while(|s| s.id != step.id);
-        let later: HashSet<Uuid> = from_here.skip(1).map(|s| s.id).collect();
         let mut warnings = Vec::new();
         for (ids, pick_again) in &fields {
             let now: Vec<BodyId> = ids.iter().filter_map(taken).collect();
@@ -1405,14 +1406,16 @@ impl<'a> WalkState<'a> {
         }
     }
 
-    /// Applies `step`, failing it with `error` but still walking a failed sketch so it stays visible.
-    fn apply(&mut self, resolved: &(Cow<'_, Step>, Option<InputError>), walked: WalkedStep) {
+    /// Applies the planned step, still walking a failed sketch so it stays visible.
+    fn apply(&mut self, planned: &cache::Planned<'_, '_>) {
+        let resolved = planned.step;
+        let walked = planned.walked;
         let step = &resolved.0;
         if !self.check(resolved) {
             self.snapshots.push((step.id, self.body.clone()));
             return;
         }
-        let step = &self.take_pieces(step);
+        let step = &self.take_pieces(step, &planned.later_marks);
         self.ended_early |= self.sources.ended();
         if let Some(halt) = self.sources.halted(walked) {
             self.fail(step.id, halt);

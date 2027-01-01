@@ -635,3 +635,36 @@ fn both_edges_of_a_cut_bend_are_rounded() {
     let per_mm = (1.0 - FRAC_PI_4) * (6.0 * 6.0 - 2.0 * 2.0);
     assert_removes(&cut, &rounded, 50.0 * per_mm, "both bend edges");
 }
+
+#[test]
+fn taking_one_half_into_a_fillet_set_leaves_the_other_half_alone() {
+    use modeling_module::tool::fillet::{self, FilletInput};
+    let (cut, _, halves) = halves();
+    let model = cut.build();
+    assert_eq!(halves[0].name, halves[1].name);
+    let id = Uuid::from_u128(70);
+    let input = FilletInput::SetEdges(id);
+    for ready in [Some(&model), None] {
+        let mut sets = Fillet::new(RADIUS, FilletTarget::Edges(halves[..1].to_vec()));
+        sets.more_sets.push(RadiusSet {
+            id,
+            radius: 2.0,
+            edges: Vec::new(),
+            end: None,
+        });
+        let before = sets.clone();
+        fillet::take_edges(&mut sets, input, halves[1..].to_vec());
+        fillet::take_from_others(&mut sets, &before, input, ready);
+        assert_eq!(sets.edges_of_set(0), Some(&halves[..1]));
+        assert_eq!(sets.edges_of_set(1), Some(&halves[1..]));
+        let mut pd = cut.clone();
+        add(&mut pd, EDGE_STEP, ModelingOperation::Fillet(sets.clone()));
+        assert_removes(&cut, &pd, 25.0 * PER_MM * 1.25, "two radii");
+
+        // Adding the other half to the same set must still transfer that half.
+        let before = sets.clone();
+        fillet::take_edges(&mut sets, input, halves.clone());
+        fillet::take_from_others(&mut sets, &before, input, ready);
+        assert_eq!(sets.edges_of_set(0), Some(&halves[..0]));
+    }
+}
