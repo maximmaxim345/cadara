@@ -16,6 +16,9 @@
 #include <IMeshData_Wire.hxx>
 #include <OSD_Parallel.hxx>
 #include <Poly_PolygonOnTriangulation.hxx>
+#include <Poly_TriangulationParameters.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -36,7 +39,7 @@ namespace {
 // The curved faces of a shape share so many triangles, about twice what the largest saved example takes.
 // Meshing one face of them takes up to a gigabyte for a few seconds.
 constexpr double MOST_TRIANGLES = 300'000;
-// A full circle takes as many at a deflection of 0.01 mm when its radius is 6.3 m. A flat face takes time
+// A full circle takes as many at a deflection of 0.01 mm when its radius is 25 m. A flat face takes time
 // with the square of the points around it.
 constexpr double MOST_EDGE_POINTS = 5'000;
 
@@ -320,13 +323,22 @@ double fair_share(std::vector<double> amounts, double most) {
   return RealLast();
 }
 
+// The faces a run meshes other than the kernel would.
+struct Bounded {
+  // Those at an edge with a larger deflection, which may hold their triangles from an earlier run.
+  Faces at_edges;
+  std::vector<TopoDS_Face> meshed;
+};
+
 class BoundedFaces : public BRepMesh_FaceDiscret {
   occ::handle<ChosenAlgoFactory> algos;
+  Bounded &bounded;
 
-  explicit BoundedFaces(const occ::handle<ChosenAlgoFactory> &algos) : BRepMesh_FaceDiscret(algos), algos(algos) {}
+  BoundedFaces(const occ::handle<ChosenAlgoFactory> &algos, Bounded &bounded)
+      : BRepMesh_FaceDiscret(algos), algos(algos), bounded(bounded) {}
 
 public:
-  BoundedFaces() : BoundedFaces(new ChosenAlgoFactory) {}
+  explicit BoundedFaces(Bounded &bounded) : BoundedFaces(new ChosenAlgoFactory, bounded) {}
 
 protected:
   bool performInternal(const occ::handle<IMeshData_Model> &model, const IMeshTools_Parameters &parameters,
@@ -361,11 +373,20 @@ protected:
         face->SetDeflection(bends_of(face, parameters.Angle).coarsened(parameters.Deflection, row_share));
       }
     }
+    for (int i = 0; i < model->FacesNb(); ++i) {
+      const IMeshData::IFaceHandle &face = model->GetFace(i);
+      const bool other = algos->in_rows.count(face.get()) + bounded.at_edges.count(face.get()) != 0;
+      if (other && !face->IsSet(IMeshData_Reused)) {
+        bounded.meshed.push_back(face->GetFace());
+      }
+    }
     return BRepMesh_FaceDiscret::performInternal(model, parameters, range);
   }
 };
 
 class BoundedEdges : public BRepMesh_EdgeDiscret {
+  Bounded &bounded;
+
   // Whether the face of `curve` holds points of `edge` made at `deflection`.
   static bool holds(const IMeshData::IEdgeHandle &edge, const IMeshData::IPCurveHandle &curve, double deflection) {
     TopLoc_Location location;
@@ -379,18 +400,18 @@ class BoundedEdges : public BRepMesh_EdgeDiscret {
            BRepMesh_Deflection::IsConsistent(points->Deflection(), deflection, false);
   }
 
-  // Puts fewer points on `edge` when it got too many.
-  static void coarsen(const IMeshData::IEdgeHandle &edge, const IMeshTools_Parameters &parameters) {
+  // Puts fewer points on `edge` when it got too many, and says whether it did.
+  static bool coarsen(const IMeshData::IEdgeHandle &edge, const IMeshTools_Parameters &parameters) {
     const double points = edge->GetCurve()->ParametersNb();
     if (points <= MOST_EDGE_POINTS || edge->IsFree() || edge->IsSet(IMeshData_Failure)) {
-      return;
+      return false;
     }
     const double deflection = parameters.Deflection * std::pow(points / MOST_EDGE_POINTS, 2);
     occ::handle<IMeshTools_CurveTessellator> coarser;
     for (int i = 0; i < edge->PCurvesNb(); ++i) {
       const IMeshData::IPCurveHandle &curve = edge->GetPCurve(i);
       if (holds(edge, curve, parameters.Deflection)) {
-        return;
+        return false;
       }
       if (coarser.IsNull() && holds(edge, curve, deflection)) {
         // The kernel wanted finer ones and would mesh every face at the edge again.
@@ -406,7 +427,11 @@ class BoundedEdges : public BRepMesh_EdgeDiscret {
     }
     Tessellate3d(edge, coarser, true);
     Tessellate2d(edge, true);
+    return true;
   }
+
+public:
+  explicit BoundedEdges(Bounded &bounded) : bounded(bounded) {}
 
 protected:
   bool performInternal(const occ::handle<IMeshData_Model> &model, const IMeshTools_Parameters &parameters,
@@ -414,17 +439,24 @@ protected:
     if (!BRepMesh_EdgeDiscret::performInternal(model, parameters, range)) {
       return false;
     }
+    std::vector<char> coarser(model->EdgesNb());
     OSD_Parallel::For(
         0, model->EdgesNb(),
         [&](int i) {
           const IMeshData::IEdgeHandle &edge = model->GetEdge(i);
           try {
-            coarsen(edge, parameters);
+            coarser[i] = coarsen(edge, parameters);
           } catch (const Standard_Failure &) {
             edge->SetStatus(IMeshData_Failure);
           }
         },
         !parameters.InParallel);
+    for (int i = 0; i < model->EdgesNb(); ++i) {
+      const IMeshData::IEdgeHandle &edge = model->GetEdge(i);
+      for (int j = 0; coarser[i] && j < edge->PCurvesNb(); ++j) {
+        bounded.at_edges.insert(edge->GetPCurve(j)->GetFace());
+      }
+    }
     return true;
   }
 };
@@ -432,10 +464,32 @@ protected:
 
 void mesh_bounded(const TopoDS_Shape &shape, const IMeshTools_Parameters &parameters) {
   const occ::handle<BRepMesh_Context> context = new BRepMesh_Context(parameters.MeshAlgo);
-  context->SetEdgeDiscret(new BoundedEdges);
-  context->SetFaceDiscret(new BoundedFaces);
+  Bounded bounded;
+  context->SetEdgeDiscret(new BoundedEdges(bounded));
+  context->SetFaceDiscret(new BoundedFaces(bounded));
   BRepMesh_IncrementalMesh mesher;
   mesher.ChangeParameters() = parameters;
   mesher.SetShape(shape);
   mesher.Perform(context);
+  // Left without the angle the kernel keeps to, which a copy of the face and its bytes carry along.
+  const occ::handle<Poly_TriangulationParameters> made = new Poly_TriangulationParameters(parameters.Deflection);
+  for (const TopoDS_Face &face : bounded.meshed) {
+    TopLoc_Location location;
+    const occ::handle<Poly_Triangulation> &mesh = BRep_Tool::Triangulation(face, location);
+    if (!mesh.IsNull()) {
+      mesh->Parameters(made);
+    }
+  }
+}
+
+bool holds_bounded(const TopoDS_Shape &shape) {
+  for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next()) {
+    TopLoc_Location location;
+    const occ::handle<Poly_Triangulation> &mesh = BRep_Tool::Triangulation(TopoDS::Face(it.Current()), location);
+    // A face the kernel can't mesh has no triangles and no angle either.
+    if (!mesh.IsNull() && mesh->NbTriangles() > 0 && !mesh->Parameters().IsNull() && !mesh->Parameters()->HasAngle()) {
+      return true;
+    }
+  }
+  return false;
 }

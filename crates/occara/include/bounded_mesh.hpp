@@ -9,3 +9,6 @@
 // rows of points instead, each way as far apart as the face curves that way. When the rows take too many as
 // well, these faces get a larger deflection. An edge with too many points gets a larger one too.
 void mesh_bounded(const TopoDS_Shape &shape, const IMeshTools_Parameters &parameters);
+
+// Whether `mesh_bounded` meshed a face that `shape` holds other than the kernel does, in any run.
+bool holds_bounded(const TopoDS_Shape &shape);

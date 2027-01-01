@@ -204,6 +204,36 @@ fn a_shape_of_a_usual_size_takes_the_same_triangles_with_bounds() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn a_shape_says_whether_a_bound_changed_its_triangles() {
+    wasm_libc::init();
+    let other = |shape: &Shape| shape.triangulate_bounded(0.01).unwrap();
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let drill = Shape::cylinder(&axis, 5.0, 1e5).unwrap();
+
+    let usual = rounded(500.0);
+    assert!(!other(&usual));
+    assert!(!other(&usual), "nor when it is asked again");
+    assert!(!other(&coil_turn()), "nor for a face that is left out");
+
+    // A curved face in rows, and only flat ones and a cylinder with fewer points on their edges.
+    let disc = Shape::cylinder(&axis, 30_000.0, 10.0).unwrap();
+    for large in [rounded(20_000.0), disc.deep_copy().unwrap()] {
+        assert!(other(&large));
+        assert!(other(&large), "also when an earlier call meshed it");
+        let read = Shape::read_binary(&large.write_binary().unwrap()).unwrap();
+        assert!(read.triangulated(0.01));
+        assert!(other(&read), "also as bytes");
+        assert!(
+            other(&large.subtract(&drill).unwrap()),
+            "also in the next body"
+        );
+    }
+
+    disc.triangulate(0.01).unwrap();
+    assert!(!other(&disc), "triangles made without a bound stay");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn a_fillet_around_a_very_large_rim_stays_within_the_bounds() {
     wasm_libc::init();
     let (rim, radius) = (18_000.0, 2_000.0);

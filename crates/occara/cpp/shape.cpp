@@ -642,10 +642,11 @@ void Shape::triangulate(double deflection) const {
   }
 }
 
-void Shape::triangulate_bounded(double deflection) const {
+bool Shape::triangulate_bounded(double deflection) const {
   if (!holds_triangulation(shape, deflection)) {
     mesh_faces(shape, deflection, true);
   }
+  return holds_bounded(shape);
 }
 
 bool Shape::triangulated(double deflection) const {
