@@ -206,12 +206,14 @@ impl Rasterizer {
         }
     }
 
+    /// Takes the scene of this frame, which draws with `depth`.
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         scene: &scene::Scene,
         frame: &Frame,
+        depth: &wgpu::TextureView,
     ) {
         let aspect = frame.aspect();
         let camera = CameraUniform {
@@ -257,7 +259,7 @@ impl Rasterizer {
         if let Some(backdrop) = &scene.backdrop {
             let mut surroundings =
                 (self.surroundings.take()).unwrap_or_else(|| Surroundings::new(device, self));
-            surroundings.update(device, queue, backdrop, &scene.view, frame);
+            surroundings.update(device, queue, backdrop, &scene.view, frame, depth);
             self.surroundings = Some(surroundings);
         } else if let Some(surroundings) = &mut self.surroundings {
             surroundings.release();
@@ -297,7 +299,19 @@ impl Rasterizer {
         }
     }
 
-    /// Draws the lines of the scene's backdrop the model does not hide over it, against its depth.
+    /// Finds where the model, which has drawn by now, does not hide the lines of the scene's
+    /// backdrop, in a pass of its own.
+    pub(super) fn find_backdrop_lines(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        viewport: iced::Rectangle<u32>,
+    ) {
+        if let Some(surroundings) = self.surroundings() {
+            surroundings.find_hidden(encoder, viewport, self);
+        }
+    }
+
+    /// Draws the lines found over the model.
     pub(super) fn draw_backdrop_lines(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some(surroundings) = self.surroundings() {
             surroundings.draw_hidden(pass, self);

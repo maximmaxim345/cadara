@@ -2,16 +2,21 @@
 //!
 //! Its faces and their lines draw in a pass before the part, which the part then draws over with
 //! a depth of its own. The lines of what the faces hide and of what lies in front of the part
-//! show faintly over both.
+//! show faintly over both ([`hidden_lines`]).
 
 use glam::{DAffine3, Vec3};
 use iced::wgpu::{self, util::DeviceExt, DepthStencilState};
 use scene::{Geometry, Projection};
 
+mod hidden_lines;
+
 use super::mesh_buffers::MeshBuffers;
 use super::{Rasterizer, BODY_LAYOUT, NORMAL_LAYOUT};
 use crate::viewport::rendering::gpu::depth_offset;
 use crate::viewport::rendering::{vertex_bytes, Frame, Vertex};
+use hidden_lines::HiddenLines;
+
+const LABEL: &str = texts::untranslated("surrounding lines");
 
 pub(in crate::viewport::rendering) const SHADER: &str = concat!(
     include_str!("../../shader.wgsl"),
@@ -20,11 +25,19 @@ pub(in crate::viewport::rendering) const SHADER: &str = concat!(
 
 /// The lines on the nearest faces.
 const LINE_COLOR: [f32; 4] = [0.33, 0.37, 0.47, 0.5];
-/// The lines of everything in front of the part or beside it.
-const HIDDEN_LINE_COLOR: [f32; 4] = [0.33, 0.37, 0.47, 0.2];
 /// How far the coarse curves lie off the edges, as a share of the size of the surroundings. With all
 /// of them in view that is about half a logical pixel.
 const COARSE: f32 = 6e-4;
+
+const LINE_LIST: wgpu::PrimitiveState = wgpu::PrimitiveState {
+    topology: wgpu::PrimitiveTopology::LineList,
+    strip_index_format: None,
+    front_face: wgpu::FrontFace::Ccw,
+    cull_mode: None,
+    unclipped_depth: false,
+    polygon_mode: wgpu::PolygonMode::Fill,
+    conservative: false,
+};
 
 #[derive(Debug)]
 pub(super) struct Surroundings {
@@ -33,8 +46,9 @@ pub(super) struct Surroundings {
     /// Draws both sides, for bodies a section opens.
     cut_faces: wgpu::RenderPipeline,
     line: wgpu::RenderPipeline,
-    lines: LineStyle,
-    hidden_lines: LineStyle,
+    line_uniform: wgpu::Buffer,
+    line_bind_group: wgpu::BindGroup,
+    hidden_lines: HiddenLines,
     model: Option<Model>,
 }
 
@@ -66,19 +80,13 @@ struct Lines {
     count: u32,
 }
 
-#[derive(Debug)]
-struct LineStyle {
-    color: [f32; 4],
-    uniform: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
-}
-
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 struct LineUniform {
     color: [f32; 4],
     depth_offset: [f32; 2],
-    padding: [f32; 2],
+    slack: f32,
+    padding: f32,
 }
 
 impl Surroundings {
@@ -88,7 +96,7 @@ impl Surroundings {
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
         });
         let line_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("surrounding lines"),
+            label: Some(LABEL),
             entries: &[wgpu::BindGroupLayoutEntry {
                 binding: 0,
                 visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -101,7 +109,7 @@ impl Surroundings {
             }],
         });
         let line_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("surrounding lines"),
+            label: Some(LABEL),
             bind_group_layouts: &[&rasterizer.camera_layout, &line_layout],
             push_constant_ranges: &[],
         });
@@ -119,7 +127,7 @@ impl Surroundings {
                         cull_mode,
                         ..Default::default()
                     },
-                    depth: (wgpu::CompareFunction::Less, true),
+                    depth: Some((wgpu::CompareFunction::Less, true)),
                     blend: None,
                 },
             )
@@ -128,30 +136,42 @@ impl Surroundings {
             device,
             rasterizer.format,
             &Stage {
-                label: "surrounding lines",
+                label: LABEL,
                 layout: &line_pipeline_layout,
                 shader: &shader,
                 entries: ["vs_line", "fs_line"],
                 buffers: &[Vertex::desc()],
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::LineList,
-                    ..Default::default()
-                },
-                depth: (wgpu::CompareFunction::LessEqual, false),
+                primitive: LINE_LIST,
+                depth: Some((wgpu::CompareFunction::LessEqual, false)),
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             },
         );
+        let line_uniform = uniform_buffer(device);
+        let line_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(LABEL),
+            layout: &line_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: line_uniform.as_entire_binding(),
+            }],
+        });
         Self {
             faces: faces(Some(wgpu::Face::Back)),
             cut_faces: faces(None),
             line,
-            lines: LineStyle::new(device, &line_layout, LINE_COLOR),
-            hidden_lines: LineStyle::new(device, &line_layout, HIDDEN_LINE_COLOR),
+            line_uniform,
+            line_bind_group,
+            hidden_lines: HiddenLines::new(
+                device,
+                &rasterizer.camera_layout,
+                &shader,
+                rasterizer.format,
+            ),
             model: None,
         }
     }
 
-    /// Takes what lies around the part in this frame.
+    /// Takes what lies around the part in this frame, which draws with `depth`.
     pub(super) fn update(
         &mut self,
         device: &wgpu::Device,
@@ -159,6 +179,7 @@ impl Surroundings {
         backdrop: &scene::Backdrop,
         view: &scene::View,
         frame: &Frame,
+        depth: &wgpu::TextureView,
     ) {
         let shown = self.model.as_ref().is_some_and(|model| {
             model.faces.id == backdrop.geometry.id() && model.moved == backdrop.transform
@@ -170,24 +191,25 @@ impl Surroundings {
                 moved: backdrop.transform,
             });
         }
+        let mut off = 0.0;
         if let Some(edges) = self.model.as_mut().and_then(|model| model.edges.as_mut()) {
             edges.fit(view, frame.bounds.height);
+            if edges.distant {
+                off = edges.tolerance;
+            }
         }
-        for style in [&self.lines, &self.hidden_lines] {
-            let [r, g, b, alpha] = style.color;
-            let uniform = LineUniform {
-                // Lines are one physical pixel wide, so a finer screen draws them stronger.
-                color: [r, g, b, 1.0 - (1.0 - alpha).powf(frame.scale_factor)],
-                depth_offset: depth_offset(view, frame.bounds.height),
-                padding: [0.0; 2],
-            };
-            queue.write_buffer(&style.uniform, 0, bytemuck::cast_slice(&[uniform]));
+        LineUniform {
+            depth_offset: depth_offset(view, frame.bounds.height),
+            ..LineUniform::new(LINE_COLOR, frame)
         }
+        .write(queue, &self.line_uniform);
+        self.hidden_lines.update(device, queue, frame, depth, off);
     }
 
     /// Drops the surroundings, which a part shown on its own has none of.
     pub(super) fn release(&mut self) {
         self.model = None;
+        self.hidden_lines.release();
     }
 
     /// Whether anything lies around the part.
@@ -206,30 +228,30 @@ impl Surroundings {
             &self.faces
         });
         model.faces.draw(pass);
-        self.draw_lines(pass, model, &self.lines);
-    }
-
-    /// Draws the lines the part does not hide faintly over the part and the faces, against the
-    /// depth of the part.
-    pub(super) fn draw_hidden(&self, pass: &mut wgpu::RenderPass<'_>, rasterizer: &Rasterizer) {
-        if let Some(model) = &self.model {
-            pass.set_bind_group(0, &rasterizer.camera_bind_group, &[]);
-            self.draw_lines(pass, model, &self.hidden_lines);
+        if let Some(edges) = &model.edges {
+            pass.set_pipeline(&self.line);
+            pass.set_bind_group(1, &self.line_bind_group, &[]);
+            edges.shown().draw(pass);
         }
     }
 
-    /// Draws every line the pass's depth does not hide.
-    fn draw_lines(&self, pass: &mut wgpu::RenderPass<'_>, model: &Model, style: &LineStyle) {
-        if let Some(edges) = &model.edges {
-            pass.set_pipeline(&self.line);
-            pass.set_bind_group(1, &style.bind_group, &[]);
-            let lines = if edges.distant {
-                &edges.coarse
-            } else {
-                &edges.fine
-            };
-            pass.set_vertex_buffer(0, lines.vertices.slice(..));
-            pass.draw(0..lines.count, 0..1);
+    /// Finds where the part, which has drawn by now, does not hide the lines, in a pass of its own.
+    pub(super) fn find_hidden(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        viewport: iced::Rectangle<u32>,
+        rasterizer: &Rasterizer,
+    ) {
+        if let Some(edges) = self.model.as_ref().and_then(|model| model.edges.as_ref()) {
+            let camera = &rasterizer.camera_bind_group;
+            (self.hidden_lines).find(encoder, viewport, camera, edges.shown());
+        }
+    }
+
+    /// Draws the lines found faintly over the part and the faces.
+    pub(super) fn draw_hidden(&self, pass: &mut wgpu::RenderPass<'_>, rasterizer: &Rasterizer) {
+        if let Some(edges) = self.model.as_ref().and_then(|model| model.edges.as_ref()) {
+            (self.hidden_lines).draw(pass, &rasterizer.camera_bind_group, edges.shown());
         }
     }
 }
@@ -282,6 +304,15 @@ impl Edges {
         };
         self.distant = world_height / height.max(1.0) > self.tolerance;
     }
+
+    /// The lines for the view.
+    const fn shown(&self) -> &Lines {
+        if self.distant {
+            &self.coarse
+        } else {
+            &self.fine
+        }
+    }
 }
 
 impl Lines {
@@ -289,12 +320,17 @@ impl Lines {
     fn new(device: &wgpu::Device, ends: &[Vec3]) -> Self {
         Self {
             vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("surrounding lines"),
+                label: Some(LABEL),
                 contents: vertex_bytes(ends),
                 usage: wgpu::BufferUsages::VERTEX,
             }),
             count: u32::try_from(ends.len()).expect("the lines fit in a draw call"),
         }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.draw(0..self.count, 0..1);
     }
 }
 
@@ -321,28 +357,30 @@ fn coarsen(points: &[Vec3], tolerance: f32, ends: &mut Vec<Vec3>) {
     }
 }
 
-impl LineStyle {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, color: [f32; 4]) -> Self {
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("surrounding lines"),
-            size: size_of::<LineUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("surrounding lines"),
-            layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
+impl LineUniform {
+    fn new([r, g, b, alpha]: [f32; 4], frame: &Frame) -> Self {
         Self {
-            color,
-            uniform,
-            bind_group,
+            // Lines are one physical pixel wide, so a finer screen draws them stronger.
+            color: [r, g, b, 1.0 - (1.0 - alpha).powf(frame.scale_factor)],
+            depth_offset: [0.0; 2],
+            slack: 0.0,
+            padding: 0.0,
         }
     }
+
+    fn write(self, queue: &wgpu::Queue, buffer: &wgpu::Buffer) {
+        queue.write_buffer(buffer, 0, bytemuck::cast_slice(&[self]));
+    }
+}
+
+/// A buffer for one [`LineUniform`].
+fn uniform_buffer(device: &wgpu::Device) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(LABEL),
+        size: size_of::<LineUniform>() as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 /// What one pipeline draws and how.
@@ -354,8 +392,8 @@ struct Stage<'a> {
     entries: [&'a str; 2],
     buffers: &'a [wgpu::VertexBufferLayout<'a>],
     primitive: wgpu::PrimitiveState,
-    /// How depth is tested, and whether it is written.
-    depth: (wgpu::CompareFunction, bool),
+    /// How depth is tested, and whether it is written, in a pass that has one.
+    depth: Option<(wgpu::CompareFunction, bool)>,
     blend: Option<wgpu::BlendState>,
 }
 
@@ -365,7 +403,6 @@ fn pipeline(
     stage: &Stage<'_>,
 ) -> wgpu::RenderPipeline {
     let [vertex, fragment] = stage.entries;
-    let (depth_compare, depth_write_enabled) = stage.depth;
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(stage.label),
         layout: Some(stage.layout),
@@ -386,12 +423,14 @@ fn pipeline(
             })],
         }),
         primitive: stage.primitive,
-        depth_stencil: Some(DepthStencilState {
-            format: wgpu::TextureFormat::Depth32Float,
-            depth_write_enabled,
-            depth_compare,
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
+        depth_stencil: (stage.depth).map(|(depth_compare, depth_write_enabled)| {
+            DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled,
+                depth_compare,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }
         }),
         multisample: wgpu::MultisampleState::default(),
         multiview: None,

@@ -112,6 +112,14 @@ fn apart(a: Rgba<u8>, b: Rgba<u8>) -> u8 {
     (0..3).map(|i| a[i].abs_diff(b[i])).max().unwrap_or(0)
 }
 
+/// How far two pictures lie apart in `columns` of row 104, where they do most.
+fn strongest(columns: std::ops::Range<u32>, a: &RgbaImage, b: &RgbaImage) -> u8 {
+    columns
+        .map(|x| apart(*a.get_pixel(x, 104), *b.get_pixel(x, 104)))
+        .max()
+        .expect("there are pixels")
+}
+
 const BESIDE: f32 = 14.0;
 /// On the plate and on one moved by 6 mm.
 const BOTH: f32 = 8.5;
@@ -153,6 +161,8 @@ fn many_parts_in_a_row_are_no_denser_than_one() {
                 "{many:?} behind twelve, {one:?} behind one"
             );
         }
+        // Their ends at x 6 mm, one over the other.
+        assert_eq!(strongest(134..139, &many, &one), 0);
     }
 }
 
@@ -163,6 +173,95 @@ fn a_part_behind_the_edited_one_leaves_it_as_it_is() {
         let before = drawn(&mut gpu, &in_place(Some(plates(&[[6.0, 0.0, -5.0]]))));
         assert_eq!(at(&before, BOTH, 1.0), at(&alone, BOTH, 1.0));
         assert!(apart(at(&before, BESIDE, 1.0), at(&alone, BESIDE, 1.0)) > 20);
+    }
+}
+
+#[test]
+fn a_part_right_behind_the_edited_one_stays_hidden_from_far_away() {
+    for mut gpu in renderers() {
+        // The part is 2 mm thick, a pixel is 1 mm, and the end of the other at x 6 mm lies in
+        // the middle of the part.
+        let mut far = |around| {
+            let mut view = in_place(around);
+            view.scene.view.eye.x = 5.0;
+            view.scene.view.projection = Projection::Orthographic { height: 144.0 };
+            drawn(&mut gpu, &view)
+        };
+        let alone = far(None);
+        let before = far(Some(plates(&[[6.0, 0.0, -2.1]])));
+        for x in 158..164 {
+            assert_eq!(
+                before.get_pixel(x, 80),
+                alone.get_pixel(x, 80),
+                "column {x}"
+            );
+        }
+        assert_ne!(before.get_pixel(168, 80), alone.get_pixel(168, 80));
+    }
+}
+
+#[test]
+fn the_edges_of_a_part_standing_on_the_edited_one_show_unbroken() {
+    // The end and the side of the upper plate, where they stand on the face of the lower one.
+    let edges = [
+        [Vec3::new(4.0, 2.0, 2.0), Vec3::new(9.5, 2.0, 2.0)],
+        [Vec3::new(4.0, 2.0, 2.0), Vec3::new(4.0, 5.5, 2.0)],
+    ];
+    for mut gpu in renderers() {
+        let view = gpu.target.view;
+        let mut broken = Vec::new();
+        for step in 0..24_u16 {
+            // Around the corner of the upper plate, from steep to flat, and from near to where the
+            // lower one is some 15 pixels long.
+            let turn = f32::from(step);
+            let camera = Camera {
+                yaw: 0.35 + 0.045 * turn,
+                pitch: -0.2 - 0.045 * f32::from(step * 7 % 24),
+                ..Camera::default()
+            };
+            let away = [30.0, 70.0, 150.0][usize::from(step % 3)];
+            let mut seen = |around| {
+                let mut shown = in_place(around);
+                let mut camera = camera.clone();
+                camera.projection = if step % 2 == 0 {
+                    Projection::Perspective { fov: 0.6 }
+                } else {
+                    Projection::Orthographic { height: away * 0.6 }
+                };
+                camera.pos = Vec3::new(5.0, 3.0, 2.0) - camera.front() * away;
+                (camera.near, camera.far) = (away * 0.01, away * 100.0);
+                shown.scene.view = camera.view();
+                (drawn(&mut gpu, &shown), shown.scene.view)
+            };
+            let (alone, looking) = seen(None);
+            let (standing, _) = seen(Some(plates(&[[4.0, 2.0, 2.0]])));
+            for [from, to] in edges {
+                let missing = (1..40_u16)
+                    .filter(|&k| {
+                        let on = looking
+                            .on_image(
+                                from.lerp(to, f32::from(k) / 40.0),
+                                glam::UVec2::new(view.width, view.height),
+                            )
+                            .expect("it lies in the view")
+                            .pixel;
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let (x, y) = (on.x as u32 + view.x, on.y as u32 + view.y);
+                        (x - 1..=x + 1).all(|x| {
+                            (y - 1..=y + 1)
+                                .all(|y| standing.get_pixel(x, y) == alone.get_pixel(x, y))
+                        })
+                    })
+                    .count();
+                if missing > 0 {
+                    broken.push((step, away, missing));
+                }
+            }
+        }
+        assert!(
+            broken.is_empty(),
+            "step, distance and how many of 39 points miss: {broken:?}"
+        );
     }
 }
 
@@ -215,12 +314,6 @@ fn the_edges_of_the_others_cross_an_opaque_reference_image_as_faintly_as_the_par
         let around = || Some(plates(&[[6.0, 0.0, 5.0]]));
         let (alone, covered) = (shown(None, 1.0), shown(around(), 1.0));
         assert_eq!(at(&covered, 13.0, 1.0), at(&alone, 13.0, 1.0));
-        let strongest = |columns: std::ops::Range<u32>, a: &RgbaImage, b: &RgbaImage| {
-            columns
-                .map(|x| apart(*a.get_pixel(x, 104), *b.get_pixel(x, 104)))
-                .max()
-                .expect("there are pixels")
-        };
         let line = strongest(253..259, &covered, &alone);
         assert!((4..60).contains(&line), "faint but readable: {line}");
 

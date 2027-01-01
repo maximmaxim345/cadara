@@ -118,14 +118,20 @@ impl ErasedPrimitive for RenderPrimitive {
     }
 }
 
-/// A pass over `target` as it is, with `depth` cleared, and kept after it as `keep` says, and the
+/// Clears the depth and keeps it for a later pass.
+const FRESH: wgpu::Operations<f32> = wgpu::Operations {
+    load: wgpu::LoadOp::Clear(1.0),
+    store: wgpu::StoreOp::Store,
+};
+
+/// A pass over `target` as it is, with `depth` loaded and stored as `depth_ops` says, and the
 /// viewport set to the view.
 fn begin_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
     depth: &wgpu::TextureView,
     viewport: iced::Rectangle<u32>,
-    keep: wgpu::StoreOp,
+    depth_ops: wgpu::Operations<f32>,
 ) -> wgpu::RenderPass<'a> {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: None,
@@ -140,10 +146,7 @@ fn begin_pass<'a>(
         })],
         depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
             view: depth,
-            depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
-                store: keep,
-            }),
+            depth_ops: Some(depth_ops),
             stencil_ops: None,
         }),
         timestamp_writes: None,
@@ -185,7 +188,8 @@ impl Frame {
 pub(super) const KEPT_MESHES: usize = 4;
 
 /// Draws a frame: the surface stage first, then the overlay layer over it in the same pass. What
-/// lies around a part edited in place draws in a pass before.
+/// lies around a part edited in place draws in a pass before, and the pass of the part pauses for
+/// one that finds where their faint lines cross it.
 #[derive(Debug)]
 struct RenderPipeline {
     /// Draws the surface of the scene and its depth, which is all the overlays read of it.
@@ -280,8 +284,13 @@ impl RenderPipeline {
         };
         #[cfg(debug_driver)]
         viewport::frame_timing::note_triangles(primitive.scene.geometry.world_indices().len() / 3);
-        self.rasterizer
-            .update(device, queue, &primitive.scene, &frame);
+        self.rasterizer.update(
+            device,
+            queue,
+            &primitive.scene,
+            &frame,
+            &self.depth_texture_view,
+        );
         let appearance = &primitive.appearance;
         let scene = &primitive.scene;
         if !self.can_trace {
@@ -334,16 +343,30 @@ impl RenderPipeline {
         surface.encode(encoder, &self.depth_texture_view, viewport);
         // The surroundings of a part draw first and the part over them, each against its own depth.
         let depth = &self.depth_texture_view;
-        let layer = if self.rasterizer.has_backdrop() {
-            let mut pass = begin_pass(encoder, target, depth, viewport, wgpu::StoreOp::Discard);
+        let around = self.rasterizer.has_backdrop();
+        let layer = if around {
+            let ops = wgpu::Operations {
+                store: wgpu::StoreOp::Discard,
+                ..FRESH
+            };
+            let mut pass = begin_pass(encoder, target, depth, viewport, ops);
             surface.draw(&mut pass, Layer::Ground);
             self.rasterizer.draw_backdrop(&mut pass);
             Layer::Model
         } else {
             Layer::Whole
         };
-        let mut render_pass = begin_pass(encoder, target, depth, viewport, wgpu::StoreOp::Store);
+        let mut render_pass = begin_pass(encoder, target, depth, viewport, FRESH);
         surface.draw(&mut render_pass, layer);
+        if around {
+            drop(render_pass);
+            self.rasterizer.find_backdrop_lines(encoder, viewport);
+            let ops = wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                ..FRESH
+            };
+            render_pass = begin_pass(encoder, target, depth, viewport, ops);
+        }
         self.overlays.draw(&mut render_pass, &|pass| {
             self.rasterizer.draw_backdrop_lines(pass);
         });
