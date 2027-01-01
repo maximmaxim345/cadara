@@ -3,7 +3,7 @@
 use crate::{Direction, Drawing, Seen, Shows, Side, View};
 use std::borrow::Cow;
 
-texts::area!(words, "drawing");
+texts::area!(pub(crate) words, "drawing");
 
 impl Direction {
     pub const ALL: [Self; 7] = [
@@ -30,6 +30,17 @@ impl Direction {
     }
 }
 
+impl Side {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Left => words::drawing_left_side(),
+            Self::Right => words::drawing_right_side(),
+            Self::Above => words::drawing_from_above(),
+            Self::Below => words::drawing_from_below(),
+        }
+    }
+}
+
 /// What `view` of `drawing` is called: the letters of a section, the direction it shows, or the
 /// side when that turns the model in a way no direction does.
 #[must_use]
@@ -39,12 +50,7 @@ pub fn view_name(drawing: &Drawing, view: &View) -> Cow<'static, str> {
     let name = match (direction, &view.shows) {
         (_, Shows::Section { letter, .. }) => return words::drawing_section_name(letter).into(),
         (Some(direction), _) | (None, &Shows::Model { direction, .. }) => direction.name(),
-        (None, Shows::Side { side, .. }) => match side {
-            Side::Left => words::drawing_left_side(),
-            Side::Right => words::drawing_right_side(),
-            Side::Above => words::drawing_from_above(),
-            Side::Below => words::drawing_from_below(),
-        },
+        (None, Shows::Side { side, .. }) => side.name(),
     };
     name.into()
 }

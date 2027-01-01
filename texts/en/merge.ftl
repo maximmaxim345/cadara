@@ -65,11 +65,6 @@ merge-placed-deleted = { $part } was deleted on { $branch }, so this placement s
 # $branch: the branch it was deleted on, for example Main.
 merge-view-deleted = { $source } was deleted on { $branch }, so this view shows nothing.
 
-# Name above that sentence when the drawing has several sheets, to find the view.
-# $view: the name of the view, for example Front.
-# $sheet: the name of its sheet, for example "Sheet 2".
-merge-view-on-sheet = { $view } on { $sheet }
-
 # Sentence in place of one for each view when many views of one drawing are empty after a merge, all
 # for the same reason.
 # $count (number): how many views, at least 4, for example 6.
@@ -85,6 +80,40 @@ merge-views-deleted = { $count ->
 merge-views-deleted-several = { $count ->
    *[other] { $count } views show nothing, since what they show was deleted on { $branch }.
 }
+
+# Sentence below the name of something in a drawing, before a merge. One branch deleted it while the
+# other added dimensions to it, which the merge can't keep.
+# $deleted: what was deleted, for example Front, the name of a view, or "Sheet 2".
+# $branch: the branch it was deleted on, for example Main.
+# $other: the branch the dimensions were added on, for example Tall.
+# $count (number): how many dimensions were added, at least 1, for example 2.
+merge-dimensions-deleted = { $count ->
+    [one] { $deleted } was deleted on { $branch }, so the dimension added to it on { $other } is gone.
+   *[other] { $deleted } was deleted on { $branch }, so the { $count } dimensions added to it on { $other } are gone.
+}
+
+# Sentence like the one before, when the other branch changed it or what was drawn on it.
+# $deleted: what was deleted, for example Front, the name of a view, or "Sheet 2".
+# $branch: the branch it was deleted on, for example Main.
+# $other: the branch it was changed on, for example Tall.
+merge-changes-deleted = { $deleted } was deleted on { $branch }, so the changes made to it on { $other } have no effect.
+
+# Sentence below the name of a view of a drawing, before a merge. One branch turned the view to Iso, a
+# look at the model from above one corner. The other branch added side views or sections to it.
+# $view: the name of the view, for example Front.
+# $branch: the branch it was turned on, for example Main.
+# $other: the branch the views were added on, for example Tall.
+# $count (number): how many views are gone, at least 1, for example 2.
+merge-iso-views-gone = { $count ->
+    [one] { $view } was turned to Iso on { $branch }. An Iso view has no side views or sections, so the one added on { $other } is gone.
+   *[other] { $view } was turned to Iso on { $branch }. An Iso view has no side views or sections, so the { $count } added on { $other } are gone.
+}
+
+# Sentence in place of the one before when the added views stay and the turn does not count.
+# $view: the name of the view, for example Front.
+# $branch: the branch a view was added on, for example Tall.
+# $other: the branch it was turned on, for example Main.
+merge-iso-refused = A side view or section was added to { $view } on { $branch }. An Iso view has none, so turning it to Iso on { $other } has no effect.
 
 ## The model visible behind the dialog
 

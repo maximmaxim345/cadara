@@ -495,7 +495,9 @@ a switch goes along with it as further transactions of the same entry: the
 an earlier review, and the copies it left out since, or the end radius of a
 fillet that changes along its edges. So does a number typed after any other
 setting that brought it, such as the depth of an extent, when the step does not
-hold that number.
+hold that number. In a drawing so does what came with the model of a view and
+the places on a paper, where a choice made before for one of those fields can
+stay (`branches.md` section 6).
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
@@ -1542,21 +1544,29 @@ a placement, a joint or a
 pattern of placed parts the same way, the other settings of the three, each
 place such a pattern leaves out, the steps of an exploded view as one field,
 its trail lines, the names of all these and of inline parts, and the
-parameters. Two of those set apart open an item, alike on every peer.
+parameters. The drawing module declares each setting of a sheet, a view, a
+dimension, a note and a parts list, and names a field by its object and a
+word. The value of its field is the change that sets it. Two of those set
+apart open an item, alike on every peer.
 A change that sets no field is on the list of
 `crates/modules/tests/review_entries.rs`, which fails for any other one a
 review can not name, read or write.
 A field is named as it is named now, so a parameter keeps its item through a
-rename, and a field of what is gone has none. Names given to bodies apart
+rename, and a field of what is gone has none. A module that does not name its
+objects tells that by having no value for the field. Names given to bodies apart
 open no item, the higher key shows. Where the points of a sketch lie is no
 field either: a point dragged apart opens no item, and the sketch is solved
 again.
 
 ## Open work
 
-- The Materials module, the Render setup, the Assembly module and the modeling
-  module have the field writes (`saved-format.md` sections 14.17, 15 and 16),
-  and the last two name what their edits touch (section 16). The Assembly
+- The Materials module, the Render setup, the Drawing module, the Assembly
+  module and the modeling module have the field writes (`saved-format.md`
+  sections 14.17, 15 and 16), and the last two name what their edits touch
+  (section 16). `crates/modules/tests/registry.rs` lists every module without
+  one of the two hooks, each with the reason. For a drawing the merge review
+  finds the changes of something deleted by comparing the states of the merge,
+  so those outside a merge are not listed. The Assembly
   and the Annotations remap the references of a copy, no module has taken
   histories yet, and only the branch list and the project info are project
   wide. Each hook lands with the module that needs it.

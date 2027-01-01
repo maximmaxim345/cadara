@@ -5,7 +5,7 @@ use crate::dimension::{Mark, HEIGHT};
 use crate::font;
 use crate::page::{plain, Arrow, Line, Page, Pen, Text};
 use drawing_module::{
-    Area, Cut, Dimension, Drawing, Finite, LengthUnit, Note, Paper, ProjectionAngle, Scale, Sheet,
+    Area, Cut, Dimension, Drawing, Finite, LengthUnit, Note, ProjectionAngle, Scale, Sheet,
     TITLE_BLOCK,
 };
 use uuid::Uuid;
@@ -36,24 +36,6 @@ const PAST: f64 = 2.0;
 const NOTE_LEADING: f64 = 6.0;
 /// The smallest text that prints well.
 const SMALLEST: f64 = 1.8;
-
-/// The name of `paper` as standards write it, `None` for a size of its own.
-#[must_use]
-pub const fn paper_name(paper: Paper) -> Option<&'static str> {
-    Some(match paper {
-        Paper::A4 => "A4",
-        Paper::A3 => "A3",
-        Paper::A2 => "A2",
-        Paper::A1 => "A1",
-        Paper::A0 => "A0",
-        Paper::AnsiA => "ANSI A",
-        Paper::AnsiB => "ANSI B",
-        Paper::AnsiC => "ANSI C",
-        Paper::AnsiD => "ANSI D",
-        Paper::AnsiE => "ANSI E",
-        Paper::Custom { .. } => return None,
-    })
-}
 
 /// How a view draws `line`, `None` when it leaves it out. It draws hidden lines when `hidden`.
 #[must_use]
@@ -587,7 +569,7 @@ impl Frame {
         block.page.lines.extend(outline(border, Pen::Border));
         block.page.lines.extend(outline(area, Pen::Border));
         block.fill(self);
-        if let Some(name) = paper_name(sheet.paper) {
+        if let Some(name) = sheet.paper.name() {
             // Outside of the border, as ISO 5457 has it.
             let margin = border.low[1];
             let at = [

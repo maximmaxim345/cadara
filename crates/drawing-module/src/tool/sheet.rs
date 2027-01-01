@@ -144,7 +144,7 @@ impl SheetChoice {
 }
 
 /// The views, notes and parts lists of `sheet` in the same place of the room on the paper of `choice`.
-fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
+pub fn moved(sheet: &Sheet, choice: &SheetChoice) -> Vec<DrawingTransaction> {
     let (from, to) = (sheet.room(), choice.sheet().room());
     let place = |at: [Finite; 2]| {
         [0, 1].map(|axis| {

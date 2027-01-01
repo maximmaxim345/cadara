@@ -68,12 +68,14 @@ pub trait FieldWrites: Module {
     }
     /// What applies after [`FieldWrites::write_field`] so that `target` of `data` holds all the
     /// branch of `value` had. `along` holds what [`FieldWrites::goes_along`] told of that branch,
-    /// in the order it was written.
+    /// in the order it was written, and `chosen` the fields of `data` a choice settled before this
+    /// one, with the value it took.
     fn write_rest(
         _data: &Self::PersistentData,
         _target: &Value,
         _value: &Value,
         _along: &[<Self::PersistentData as DataSection>::Args],
+        _chosen: &[FieldWrite],
     ) -> Vec<<Self::PersistentData as DataSection>::Args> {
         Vec::new()
     }
@@ -393,8 +395,13 @@ pub struct FieldHooks {
 }
 
 pub type ObjectsFn = fn(&ErasedDataTransactionArgs) -> Vec<Value>;
-pub type RestFn =
-    fn(&ErasedData, &Value, &Value, &[ErasedDataTransactionArgs]) -> Vec<ErasedDataTransactionArgs>;
+pub type RestFn = fn(
+    &ErasedData,
+    &Value,
+    &Value,
+    &[ErasedDataTransactionArgs],
+    &[FieldWrite],
+) -> Vec<ErasedDataTransactionArgs>;
 pub type TakenFn = fn(&ErasedDataTransactionArgs) -> Vec<TakenHistory>;
 pub type PutBackFn = fn(
     &ErasedData,
@@ -545,14 +552,15 @@ impl ModuleRegistry {
                 args.downcast_ref::<M>()
                     .is_some_and(|args| M::goes_along(target, &args.0))
             },
-            rest: |data, target, value, along| {
+            rest: |data, target, value, along, chosen| {
                 let Some(data) = data.downcast_ref::<M>() else {
                     return Vec::new();
                 };
                 let along = along.iter().filter_map(|args| args.downcast_ref::<M>());
                 let along: Vec<_> = along.map(|args| args.0.clone()).collect();
-                let rest = M::write_rest(&data.persistent, target, value, &along).into_iter();
-                rest.map(|args| DataTransactionArgs::<M>(args).into())
+                let rest = M::write_rest(&data.persistent, target, value, &along, chosen);
+                rest.into_iter()
+                    .map(|args| DataTransactionArgs::<M>(args).into())
                     .collect()
             },
         });

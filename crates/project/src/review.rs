@@ -5,7 +5,7 @@
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
-use crate::hooks::{FieldHooks, FieldWrite};
+use crate::hooks::FieldHooks;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
@@ -15,7 +15,7 @@ use crate::repairs::{Repaired, Repairs};
 use crate::replay::{self, State, Upto};
 use crate::rules::{Between, History, Rules};
 use crate::user::UserId;
-use crate::{DataId, Project, ProjectViewError, WriteRefusal};
+use crate::{DataId, FieldWrite, Project, ProjectViewError, WriteRefusal};
 use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
@@ -43,13 +43,18 @@ pub struct ReviewItem {
     along: Vec<Along>,
 }
 
-/// The transactions a choice writes with its value.
+/// What a choice reads to write more with its value.
 #[derive(Clone, Debug)]
-struct Along(Vec<ErasedDataTransactionArgs>);
+struct Along {
+    /// The transactions that went along with it.
+    args: Vec<ErasedDataTransactionArgs>,
+    /// The fields of its data chosen before. They change no item, so they do not compare.
+    chosen: Vec<FieldWrite>,
+}
 
 impl PartialEq for Along {
     fn eq(&self, other: &Self) -> bool {
-        let read = |along: &Self| serde_json::to_value(&along.0).ok();
+        let read = |along: &Self| serde_json::to_value(&along.args).ok();
         read(self) == read(other)
     }
 }
@@ -61,6 +66,20 @@ impl ReviewItem {
     #[must_use]
     pub fn is_same_as(&self, other: &Self) -> bool {
         (self.data, &self.target, &self.keys) == (other.data, &other.target, &other.keys)
+    }
+
+    /// The item once `choices` are written, which changes only what a choice of it reads.
+    fn after(&self, choices: &[Choice]) -> Self {
+        let mut item = self.clone();
+        for (chosen, value) in choices.iter().filter(|(of, _)| of.data == self.data) {
+            for along in &mut item.along {
+                along.chosen.push(FieldWrite {
+                    target: chosen.target.clone(),
+                    value: value.clone(),
+                });
+            }
+        }
+        item
     }
 }
 
@@ -293,6 +312,20 @@ async fn writes(by: &Repairs<'_>, state: &State, pause: &mut impl AsyncFnMut()) 
     }
     clear(&mut out, cleared);
     out
+}
+
+/// The fields of each data whose last write is a choice, with what it chose.
+fn chosen(all: &Written) -> HashMap<DataId, Vec<FieldWrite>> {
+    let mut chosen: HashMap<DataId, Vec<FieldWrite>> = HashMap::new();
+    for ((data, _), (target, writes)) in all {
+        let last = writes.last().filter(|write| write.settles.is_some());
+        if let Some(Write { value, .. }) = last {
+            let (target, value) = (target.clone(), value.clone());
+            let of_data = chosen.entry(*data).or_default();
+            of_data.push(FieldWrite { target, value });
+        }
+    }
+    chosen
 }
 
 /// The entries that made the objects of each data, or copied it.
@@ -606,15 +639,22 @@ async fn items(
     };
     let transactions = OnceCell::new();
     let mut items = Vec::new();
-    for ((data, _), (target, writes)) in writes(&by, state, pause).await {
+    let all = writes(&by, state, pause).await;
+    let chosen = chosen(&all);
+    for ((data, _), (target, writes)) in all {
         pause().await;
         let Some(current_data) = state.data.get(&data) else {
             continue;
         };
         let hooks = reg.hooks(current_data.module);
-        let exists = hooks
-            .objects
-            .is_none_or(|objects| (objects.exists)(current_data, &target));
+        let current = hooks
+            .fields
+            .and_then(|fields| (fields.value)(current_data, &target, &writes.last()?.value));
+        // A module without objects has no value for a field of what is gone.
+        let exists = hooks.objects.map_or_else(
+            || current.is_some(),
+            |objects| (objects.exists)(current_data, &target),
+        );
         if wide.contains(&data) || !exists {
             continue;
         }
@@ -624,9 +664,6 @@ async fn items(
                 |fields| (fields.same)(current_data, &target, a, b),
             )
         };
-        let current = hooks
-            .fields
-            .and_then(|fields| (fields.value)(current_data, &target, &writes.last()?.value));
         let between = rules.between(writes.iter().map(|write| write.key).collect());
         let field = Field {
             writes: &writes,
@@ -661,7 +698,10 @@ async fn items(
             };
             let (value, with_it) = field.alternative(i, &changes, used, origin);
             alternatives.push((*key, value));
-            along.push(Along(with_it));
+            along.push(Along {
+                args: with_it,
+                chosen: chosen.get(&data).cloned().unwrap_or_default(),
+            });
         }
         let put_back = competing.iter().filter(|(_, put_back)| *put_back);
         let mut put_back: Vec<LogKey> = put_back.map(|(i, _)| writes[*i].key).collect();
@@ -806,7 +846,9 @@ impl Project {
             let written = settled.kept.len();
             let mut later = Vec::new();
             for (item, value) in choices {
-                let Some(now) = items.iter().find(|now| now.is_same_as(&item)) else {
+                let now = items.iter().find(|now| now.is_same_as(&item));
+                let now = now.map(|now| now.after(&settled.kept));
+                let Some(now) = &now else {
                     later.push((item, value));
                     continue;
                 };
@@ -855,8 +897,11 @@ impl Project {
         }
         let of_value = |(_, alternative): &(LogKey, Value)| alternative == value;
         let along = item.alternatives.iter().position(of_value);
-        let along = along.map_or(&[][..], |at| item.along[at].0.as_slice());
-        let rest = (fields.rest)(held, &item.target, value, along);
+        let (along, chosen) = along.map_or((&[][..], &[][..]), |at| {
+            let Along { args, chosen } = &item.along[at];
+            (args, chosen)
+        });
+        let rest = (fields.rest)(held, &item.target, value, along, chosen);
         for args in std::iter::once(&args).chain(&rest) {
             (entry.apply_data_transaction)(Arc::make_mut(held), args)
                 .map_err(|_| ChooseError::Value)?;

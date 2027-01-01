@@ -1156,6 +1156,7 @@ impl FieldWrites for ModelingModule {
         target: &Value,
         value: &Value,
         along: &[ModelingTransaction],
+        _: &[FieldWrite],
     ) -> Vec<ModelingTransaction> {
         let Some((step, change)) = step_of(data, target).zip(read(value)) else {
             return Vec::new();

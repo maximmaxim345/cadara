@@ -231,7 +231,7 @@ impl DrawingWorkspace {
             "paper" => {
                 let paper = PAPERS
                     .into_iter()
-                    .find(|paper| model_io::sheet::paper_name(*paper).is_some_and(named))?;
+                    .find(|paper| paper.name().is_some_and(named))?;
                 sheet(SheetMessage::Paper(paper))
             }
             "landscape" => sheet(SheetMessage::Landscape(match arg {

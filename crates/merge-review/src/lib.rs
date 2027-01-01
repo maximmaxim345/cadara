@@ -14,6 +14,7 @@
 mod brings;
 mod check;
 mod findings;
+mod iso;
 mod lost;
 mod materials;
 mod overrides;
@@ -278,6 +279,20 @@ struct Fields<'a> {
     into: &'a str,
 }
 
+impl Fields<'_> {
+    /// `value` of the field `target` as its dialog shows it, `None` when no words fit it.
+    fn text(
+        &self,
+        reg: &ModuleRegistry,
+        data: DataId,
+        target: &Value,
+        value: &Value,
+    ) -> Option<String> {
+        let of_module = overrides::text(self.view, reg, data, target, value);
+        of_module.or_else(|| sources::drawn_name(self.view, data, value))
+    }
+}
+
 /// What the changes of `item` did, without what the result uses.
 fn what_happened(fields: &Fields, item: &ReviewItem) -> String {
     let on = |keys: &mut dyn Iterator<Item = &LogKey>| -> BTreeSet<Option<String>> {
@@ -316,7 +331,7 @@ fn field_item(
     let Fields { view, .. } = fields;
     let (data, target) = (item.data, &item.target);
     let same = |a: &Value, b: &Value| view.same_value(reg, data, target, a, b);
-    let text = |value: &Value| overrides::text(view, reg, data, target, value);
+    let text = |value: &Value| fields.text(reg, data, target, value);
     let mut inputs: Vec<Input> = Vec::new();
     for (key, value) in &item.alternatives {
         let branch = (fields.branch)(key);

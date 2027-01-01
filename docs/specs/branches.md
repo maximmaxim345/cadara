@@ -473,6 +473,18 @@ keeps the source frozen while the review is open (section 5).
     views of one drawing are one item under the name of the drawing: "6 views
     show nothing, since Peg was deleted on Main." It counts the side views
     and sections too. The merge keeps the views (`drawings.md`).
+  - Something of a drawing the other branch deleted, under its name: "Front was
+    deleted on Main, so the dimension added to it on Tall is gone." Any other
+    change of it or of what lies on it reads "Front was deleted on Main, so the
+    changes made to it on Tall have no effect." All changes one branch made on
+    one deleted view or sheet are one item, also another place for the sheet.
+    The numbers an export saves for a parts list are no change.
+  - A view one branch turned to Iso while the other added a side view or a
+    section to it, as an Iso view has neither (`drawings.md`). The first of
+    the two changes stays. "Front was turned to Iso on Main. An Iso view has
+    no side views or sections, so the one added on Tall is gone." Or: "A side
+    view or section was added to Front on Tall. An Iso view has none, so
+    turning it to Iso on Main has no effect."
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.
@@ -537,6 +549,22 @@ keeps the source frozen while the review is open (section 5).
   circle without a dimension and the direction of a dimension between two
   points (Aligned, Horizontal, Vertical). Where a point lies is no field: a
   point dragged on both branches gives no item.
+- A drawing has its projection angle, its length unit and what its dialogs
+  set as fields: the name, paper, orientation, scale and each text of the
+  title block of a sheet, each setting of a view, the measurement, position,
+  decimals, tolerance and text of a dimension, and the text and position of a
+  note and a parts list, with the place of each number around the view. "Front
+  · Scale" with "2:1" and "1:2", or "Dimension in Front · Tolerance" with
+  "±0.1 mm" and "H7". The names carry the sheet where the drawing has several.
+  Choosing the model of a view brings the exploded view, the parts left out and
+  the numbers of the parts list that its branch set for it. What was chosen for
+  one of them before stays, except an exploded view of the other model: "You
+  chose Wide, but the result uses Apart." Another paper moves everything on its
+  sheet, so a view the other branch dragged gives an item for its position.
+  Choosing a paper puts everything where its branch had it, and what that branch
+  never placed at the same share of the paper, also over a position chosen
+  before, which its item says. Iso can't be chosen for a view that has a side
+  view or a section in the result.
 - A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
   Spacing or Angle, its name and each copy it leaves out as fields. An
   exploded view has its Steps, Trail lines and name. Its steps are one
