@@ -93,7 +93,7 @@ assistants-own-explained = It works on a copy beside yours. You look at it in Hi
 # $branch: the name of the main branch, for example Main or Production.
 assistants-edit-explained = It changes “{ $branch }” directly, without your review. The next step asks you once more.
 # Notice at the end of the card.
-assistants-privacy = Every chat in that assistant app gets the same access. The app may send your design and comments to the company that runs it.
+assistants-privacy = Every chat in that assistant app gets the same access to the whole project. The app may send your design and comments to the company that runs it.
 # Button that refuses the assistant and disconnects it. One short word.
 assistants-decline = Decline
 # Button that gives the chosen access. Three short words.

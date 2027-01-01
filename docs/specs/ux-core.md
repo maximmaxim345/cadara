@@ -1269,7 +1269,8 @@ switcher next to the panel button, on the Projects page too (5.6).
 - Share is where people and AI assistants get into a project
   (`crates/cadara/src/share.rs`). It is at the right end of the tabs, on
   Compact and Phone a round button at the bottom right, on every page.
-  - Its menu has `Invite people`, which is `Live session` while the project is
+  - Its menu names the project and says that it is shared with all its
+    documents, not only the one on screen. It has `Invite people`, which is `Live session` while the project is
     in one and greyed on a page without a project, and `Connect an AI
     assistant` (`mcp.md`). Esc, Tab, a press beside it or another page closes
     the menu. `Invite…` stays in the menus of a project (`sessions.md`).

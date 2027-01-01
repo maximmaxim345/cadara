@@ -239,6 +239,10 @@ fn share_opens_its_menu_on_every_page_and_size() {
             }
             press_share(&mut shell);
             assert!(shell.shows_text("Share Cabinet"), "at {width}");
+            assert!(
+                shell.shows_text("The whole project with all its documents."),
+                "at {width}"
+            );
             for line in ["Invite people", "Connect an AI assistant"] {
                 let at = shell.text_bounds(line).expect("the menu shows it");
                 assert!(at.is_within(&inside), "{line} at {at:?} in {width}");
