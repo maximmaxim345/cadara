@@ -751,7 +751,8 @@ const MAX_VOLUME_ERROR: f64 = 0.001;
 /// preserve each body's tessellated volume to within 0.1%.
 ///
 /// # Errors
-/// Returns [`ExportError::TooLarge`] when either limit is exceeded. Rejects
+/// Returns [`ExportError::TooLarge`] when either limit is exceeded or the triangles
+/// of a body take too much memory. Rejects
 /// other formats, missing face triangulations, open, collapsed or non-finite
 /// meshes and failed conversions.
 pub fn mesh_bytes(
@@ -770,6 +771,11 @@ pub fn mesh_bytes(
         refinement: Refinement::Medium,
         ..Choices::default()
     };
+    // The cached triangles of a large round face are fewer than those of the file.
+    check(product, choices, &Progress::default()).map_err(|error| match error {
+        ExportError::TooMany(_) => ExportError::TooLarge,
+        error => error,
+    })?;
     let mut remaining = max_items;
     checked_bytes(
         product,
