@@ -1,25 +1,20 @@
 # Usability backlog
 
-Running list of usability gaps and polish items found while testing the app
-like a user (both experienced CAD users and novices). Ordered roughly by
-impact. Check items off (and delete them) as they land; add new findings at
-the fitting priority.
+These are ideas to test with users. The [early interface sketches](archive/interface-design.md)
+show where some of them came from. The [interaction spec](specs/ux-core.md)
+describes the controls people have today.
 
-## Medium: discoverability and safety
+## Sketching and picking
 
-- [ ] **Custom window chrome**: the mockups draw the tab strip in the
-  title-bar region with an in-app window close. Requires an undecorated
-  window plus drag/resize handling; the strip currently sits flush below
-  native decorations.
-- [ ] **Collection members** (`collection.png` side panel): need accounts.
+- [ ] Try a swipe across several curves to trim them. Check that people can
+  still pan without cutting a curve by mistake. See [Trim and Extend](specs/sketch-trim.md).
+- [ ] Check whether people can draw very small shapes and select regions
+  reliably on a touchpad. Short movements count as clicks. A drag starts
+  at 4 px with a mouse and 10 px with a finger. Raising the threshold
+  could help picking but make small shapes harder to draw.
 
-## Low: polish
+## Window layout
 
-- [ ] Trim/Extend do not drag-draw; a drag with them pans. Consider a
-  swipe-to-trim gesture like the shape tools' drag-to-draw.
-- [ ] A sub-4px wiggle with a shape tool still counts as a click; very
-  small intended drags fall back to click-click.
-- [ ] Panel drag handles (mockups show movable floating panels).
-- [ ] Region picking on touchpads: region toggle requires a sub-4px
-  press-release travel; consider a small tolerance bump if users report
-  missed picks while zoomed out.
+- [ ] Try placing the tabs in the desktop title bar. Check window dragging,
+  resizing and the native window controls on each platform.
+- [ ] Try handles for moving floating panels when they cover the model.

@@ -1,15 +1,15 @@
 //! Check the build script's pathspec from the same directory Cargo runs it in.
 #[allow(dead_code)]
-#[path = "../build.rs"]
-mod build;
+#[path = "../build/commit.rs"]
+mod commit;
 
 #[test]
 fn the_build_tracks_sources_but_no_integration_tests() {
     // A source archive has only the version, with no files watched through Git.
-    if build::workspace_root().is_none() {
+    if commit::workspace_root().is_none() {
         return;
     }
-    let files = build::tracked_sources().unwrap();
+    let files = commit::tracked_sources().unwrap();
     for source in [
         "Cargo.toml",
         "Cargo.lock",

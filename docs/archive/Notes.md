@@ -1,7 +1,7 @@
 Notes and Ideas for CADara
 ====
 
-This document should be viewed as my notes for a rough outline of the final application and may be out of date.
+> Historical notes from before CADara became Hinagata. For current behavior, see the [feature specifications](../specs/).
 
 # Workflow
 Parts and Assemblies are stored inside Projects, which are managed by CADara. This will later allow us to create better handling of changed dependencies of Assemblies (and maybe true collaborative editing).

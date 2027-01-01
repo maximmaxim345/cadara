@@ -1,51 +1,49 @@
-# CADara's Interface Design
+# Early CADara interface sketches
 
-The interface is designed to make professional CAD accessible while maintaining the power and flexibility needed for complex projects. Below are the first mockups it started from.
+> These sketches show the original design, including ideas that never shipped, such as team accounts. See the [current app](../../README.md) and [interface specification](../specs/ux-core.md).
 
 ## Home View
-![Home page showing recent projects and collections](mockups/projects.png)
+![Home page showing recent projects and collections](../mockups/projects.png)
 
 The home view provides:
-- Recent projects with descriptions 
+- Recent projects with descriptions
 - Collection categories (Personal, Experiments, Education)
 - Learning Center with guided tutorials to interactively teach how core concepts work
 
-## Personal Collection 
-![Personal collection view](mockups/collection.png)
+## Personal Collection
+![Personal collection view](../mockups/collection.png)
 
-Collections are groups of projects. Think of them like a personal collection stored on your device and a work collection managed by your team. 
+Collections are groups of projects. Think of them like a personal collection stored on your device and a work collection managed by your team.
 The collection view shows:
 - Project cards with descriptions and tags
-- Team member management with role-based access 
+- Team member management with role-based access
 - Collection description and settings
 
 #### Project Overview
-![Project structure and documents](mockups/project.png)
+![Project structure and documents](../mockups/project.png)
 
 Projects house documents and allow for interlinking references between them. Version control is at the project level. Therefore, assemblies will only work on documents within the same project.
-The project overview displays: 
+The project overview displays:
 - Project description and metadata
 - Document organization in a folder structure
 - Preview thumbnails of parts
 
 #### Modeling Interface
-![3D modeling workspace showing engine block](mockups/modeling.png)
+![3D modeling workspace showing engine block](../mockups/modeling.png)
 
 The modeling workspace features:
-- Feature tree showing design history 
+- Feature tree showing design history
 - Parts list to see which components are separate when imported into an assembly
 - Context-specific tools to avoid the complexity of understanding workspaces like in CATIA/FreeCAD
-- Compact UI optimized for widescreen displays while still allowing potential touchscreen use 
+- Compact UI optimized for widescreen displays while still allowing potential touchscreen use
 - Large 3D viewport for model manipulation
 
 #### Feature Creation
-![Extrude operation dialog](mockups/extrude.png)
+![Extrude operation dialog](../mockups/extrude.png)
 
 The feature creation interface shows:
 - Prominent UI to avoid situations where a tool is accidentally activated
-- Clear operation parameters (e.g., extrude depth) 
+- Clear operation parameters (e.g., extrude depth)
 - Operation mode selection (Add/Subtract/New Body)
 - Real-time preview with transparency
 - Accept/Cancel confirmation
-
-> Note: The app has moved on since. These mockups are kept as history, not as a standard to match.

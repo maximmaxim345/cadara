@@ -134,7 +134,7 @@ entry of ordinary changes instead: each document with its data, and the
 transactions that write each state from nothing.
 
 - Every document and data gets a new random id, and a render setup the id
-  fixed for its owner (`history-semantics.md` section 10). References among
+  fixed for its owner ([History semantics, section 14](history-semantics.md#14-data-created-on-first-use-and-the-branch-list)). References among
   the copied documents point at the copies. A reference to something that was
   deleted gets a new id too, so it stays missing. An inline part an Assembly
   lists without its document holding it is left out.

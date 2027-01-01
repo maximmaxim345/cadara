@@ -1,22 +1,13 @@
 # Design panel, Parts panel, document title
 
-Scope: the left column of the part view in `docs/mockups/modeling.png` and
-`extrude.png`: the document title box, the `Design` timeline panel, the
-`Parts` panel, and how feature dialogs sit next to them.
-
-Builds on work in progress: drafts (session-only feature being created or
-edited, greyed row at the insert position, one undo entry on Accept, editing
-rolls the model back to the step) and autosave. This spec does not redesign
-drafts, it defines how the timeline shows them.
-
-Replaces from the current prototype (`a0.png`, `b2.png`, `d2.png`): the
-always-visible title text box, the pill-shaped outlined rows, the `up`,
-`down`, `x`, `Edit sketch` button row, the rename text box under the tree, the
-target glyph used as visibility toggle, and the disconnected dot, bar and `↳`.
+This covers the document title, the Design timeline, the Parts panel
+and how feature dialogs sit beside them in a Part. While you edit a step,
+the model rolls back to that step. The timeline shows a draft in grey at
+the insertion point. Accept records one undo entry.
 
 ## Layout
 
-Placement follows `modeling.png`: a single left column, 16 px from the window
+The [mockup](../mockups/modeling.png) shows a single left column, 16 px from the window
 edge and 12 px below the header band, width 300 px (min 240, max 360 later
 with a drag handle). Title box, then Design, then Parts, 10 px apart.
 Sections and then Views sit between Design and Parts, each once it has a

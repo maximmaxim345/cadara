@@ -4,16 +4,6 @@ Scope: the Projects tab as a file explorer (home, collections, projects,
 folders, search, thumbnails, Learning Center) and the document tabs. The
 kinds of documents are in `document-kinds.md`.
 
-Visual direction: `docs/mockups/projects.png` (home), `collection.png`,
-`project.png`, and the tab strip of `modeling.png`. Builds on work in
-progress: autosave with no Save button, and the app opening on the Projects
-tab. Stays at the UX level, no data model.
-
-Replaces from the prototype (`a1.png`, `g2.png`): the hard-coded part and
-assembly lists, `New part` / `New assembly`, the page-local search that only
-filters, documents without thumbnails, a single document slot behind a
-decorative tab, and the missing collection and folder UI.
-
 ## Navigation model
 
 Hierarchy shown by breadcrumbs: `Hinagata / Collection / Project / Folder /
@@ -620,7 +610,7 @@ Tab and F6 go from part to part in `ux-core.md` 6.5.
 
 ## Search
 
-Two search surfaces, as the mockups draw both:
+Use Filter to narrow the current page or Search to look beyond it.
 
 - `Filter ...` field on a page: narrows the visible list or cards in place,
   case-insensitive substring on name, description and tags. Esc clears.
@@ -646,8 +636,8 @@ Two search surfaces, as the mockups draw both:
 
 - `Projects` is always the first tab, not closable, not movable.
 - Each document gets one tab: small thumbnail or document glyph, name
-  truncated in the middle ("6 cylinder inline...grabcad", as in the mockup),
-  close `✕` always visible (mockup), tooltip with full name,
+  truncated in the middle ("6 cylinder inline...grabcad"),
+  close `✕` always visible, tooltip with full name,
   `Collection / Project / Folder` path and, once the project has two
   branches, the open one ("Branch Tall", `branches.md` section 1). The name
   is cut only where it doesn't

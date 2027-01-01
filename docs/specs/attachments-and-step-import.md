@@ -40,9 +40,9 @@ How projects were stored and read before, with the names of that time.
   browser one record of a separate `blobs` object store, keyed the
   same way. A blob is written once and never again, so saves keep writing
   only the log.
-- A `.cadara` file copied by hand loses its blobs: the shared store stays
-  behind, and the steps using them show the missing file. Export is the
-  self-contained way to move a project.
+- Copying only a project folder leaves the shared attachment store behind.
+  Steps that need those files show them as missing. Use `Export project…`
+  to move the project with its available attachments.
 - A blob stays as long as a log names it, since Undo, history and other
   branches can still reference it. What no log names any more is removed
   (below).
