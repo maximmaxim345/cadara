@@ -62,6 +62,7 @@ pub use drill::{drilled_points, edge_line, followed_center, outward, plane_turne
 pub use flange::sheet_thickness;
 mod import;
 mod join;
+mod left_changes;
 mod lid;
 mod line_contact;
 mod loft;

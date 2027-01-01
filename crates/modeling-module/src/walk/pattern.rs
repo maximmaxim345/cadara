@@ -4,7 +4,7 @@ use super::sound_cut::{Cut, Proof, Taken};
 use super::touching::{self, Changes};
 use super::{
     body_is_empty, compound_of, kernel_point, overlaps, split_reached, touches, united,
-    with_untouched, Checked, CutError, LastFuse, WalkState, SHARED_TOLERANCE,
+    with_untouched, Checked, CutError, LastFuse, WalkState,
 };
 use crate::body::{Body, BodyId};
 use crate::operation::pattern::{Axis, Pattern, PatternSource, SecondDirection, MAX_COUNT};
@@ -14,7 +14,7 @@ use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Vector3;
 use occara::geom::{self, Vector};
-use occara::shape::{Compound, PointState, Shape, ShapeHistory, ShapeOperation, ShapeState};
+use occara::shape::{Compound, PointState, Shape, ShapeHistory, ShapeOperation};
 use uuid::Uuid;
 
 /// Rows past the first count their copies from multiples of this, so a name keeps its place when
@@ -28,19 +28,6 @@ pub(super) struct Placement {
     /// The copy's number in messages, where the original is instance 1.
     pub(super) number: u32,
     pub(super) transformation: geom::Transformation,
-}
-
-/// What `shape` has outside all of `others`, `None` when the kernel can't tell.
-fn without<'a>(shape: &Shape, others: impl IntoIterator<Item = &'a Shape>) -> Option<Shape> {
-    let others: Vec<Shape> = others
-        .into_iter()
-        .filter(|other| !body_is_empty(other))
-        .cloned()
-        .collect();
-    if body_is_empty(shape) || others.is_empty() {
-        return Some(shape.clone());
-    }
-    shape.subtract_all_op(&others).shape().ok()
 }
 
 /// What a pattern step adds and removes per copy.
@@ -558,12 +545,19 @@ impl WalkState<'_> {
         self.warn_covered(step, &openings, &points, &placements);
         // Copies that change nothing copy nothing extra either.
         if altered {
-            self.warn_of_unpicked_steps(step, &indices, first, last);
+            self.warn_of_unpicked_steps(step, &fresh, &indices, (first, last));
         }
     }
 
-    /// The difference between the two snapshots includes the material changed in between.
-    fn warn_of_unpicked_steps(&mut self, step: Uuid, picked: &[usize], first: usize, last: usize) {
+    /// The difference between the two snapshots includes the material changed in between. `fresh` is the walk before
+    /// the copies, which can change the faces that tell what is left.
+    fn warn_of_unpicked_steps(
+        &mut self,
+        step: Uuid,
+        fresh: &Self,
+        picked: &[usize],
+        (first, last): (usize, usize),
+    ) {
         // A handle drag rebuilds every frame, so the check waits for its release.
         if self.handle_drag && self.preview_step == Some(step) {
             return;
@@ -571,7 +565,7 @@ impl WalkState<'_> {
         let between: Vec<usize> = (first + 1..last)
             .filter(|index| !picked.contains(index) && self.changes_material(*index))
             .collect();
-        for index in self.left_changed(&between, last) {
+        for index in fresh.left_changes(&between, last) {
             let id = self.snapshots[index].0;
             let name = self.step_names.get(&id).cloned().unwrap_or_default();
             self.warnings.push(StepWarning {
@@ -592,50 +586,6 @@ impl WalkState<'_> {
             && self.steps.iter().any(|step| {
                 step.id == *id && !matches!(step.operation, ModelingOperation::Split(_))
             })
-    }
-
-    /// Those of the unpicked steps `between` whose change is still there at `last`: not a boss a later step cut
-    /// away again, nor a hole another of them filled. A step the kernel can't tell this of stays in.
-    fn left_changed(&self, between: &[usize], last: usize) -> Vec<usize> {
-        if between.is_empty() {
-            return Vec::new();
-        }
-        let end = &self.snapshots[last].1;
-        // A boolean may write into its arguments, and a later Pattern reads the snapshots again.
-        let states: Vec<ShapeState> = between
-            .iter()
-            .flat_map(|index| [index - 1, *index])
-            .chain([last])
-            .map(|index| self.snapshots[index].1.state())
-            .collect();
-        // What the steps before the looked at one added and removed.
-        let (mut added, mut removed) = (Vec::new(), Vec::new());
-        let mut left = Vec::new();
-        for &index in between {
-            let (before, after) = (&self.snapshots[index - 1].1, &self.snapshots[index].1);
-            let more = without(after, [before]);
-            let less = without(before, [after]);
-            let (Some(more), Some(less)) = (more, less) else {
-                left.push(index);
-                continue;
-            };
-            let kept = without(&more, [end])
-                .and_then(|gone| without(&more, removed.iter().chain([&gone])));
-            let open = without(&less, added.iter().chain([end]));
-            let size = more.volume() + less.volume();
-            if kept
-                .zip(open)
-                .is_none_or(|(kept, open)| kept.volume() + open.volume() > size * SHARED_TOLERANCE)
-            {
-                left.push(index);
-            }
-            added.push(more);
-            removed.push(less);
-        }
-        // What the booleans made shares faces with the snapshots, so it goes first.
-        drop((added, removed));
-        states.iter().for_each(ShapeState::restore);
-        left
     }
 
     /// Applies the copies of `changes` to the body, `proven` when each has to prove its cut and `checked` when the

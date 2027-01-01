@@ -177,7 +177,11 @@ fn come_out(
 
 /// Up to `count` points spread over `face`, off its boundary, with the outward normal at each, from a mesh that lies
 /// within `fine` of it.
-fn points_on(face: &Shape, count: usize, fine: f64) -> Option<Vec<([f64; 3], [f64; 3])>> {
+pub(super) fn points_on(
+    face: &Shape,
+    count: usize,
+    fine: f64,
+) -> Option<Vec<([f64; 3], [f64; 3])>> {
     /// The share of a point the corner of the triangle it lies near has, and each of the other two.
     const NEAR: f64 = 0.8;
     const OTHER: f64 = 0.1;

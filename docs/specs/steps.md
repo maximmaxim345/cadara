@@ -1123,9 +1123,11 @@ in whole millimeters or twentieths of an inch.
   between that also changes the material: "Pattern also copies Hole 2. Pick
   it too, or use separate patterns to leave it out." A sketch, a failed step
   or a Split in between gives no such warning, nor does a step whose change
-  a later one took back, such as a boss that was cut away again. A hole
-  drilled before a wider one on the same spot is still named. The warning
-  waits for the release of a dragged handle.
+  a later one took back, such as a boss that was cut away again. To tell,
+  Pattern looks at a few points beside the faces a step made, which takes
+  little time on a large body. So a step that left no face of its own gives
+  no warning either, such as a hole drilled before a wider one on the same
+  spot. The warning waits for the release of a dragged handle.
 - A Pattern whose picked step failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the step is what
   needs the repair. When another picked step still gives something to

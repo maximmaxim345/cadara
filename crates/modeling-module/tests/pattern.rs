@@ -5,6 +5,7 @@ use modeling_module::number::Number;
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::move_face::{MoveFace, MoveFaceKind};
 use modeling_module::operation::pattern::PatternChange;
 use modeling_module::operation::pattern::{
     Axis, AxisRef, Pattern, PatternSource, SecondDirection, WorldAxis,
@@ -1433,6 +1434,92 @@ fn a_pattern_leaves_out_steps_that_undo_each_other() {
     assert!(filled.errors.is_empty(), "{:?}", filled.errors);
     assert!(filled.warnings.is_empty(), "{:?}", filled.warnings);
     assert!((filled.shape.volume() - bored).abs() < 1e-6);
+}
+
+#[test]
+fn a_pattern_names_an_unpicked_hole_that_other_holes_run_into() {
+    let holes = || {
+        let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+        add(&mut pd, 501, hole_at_y(0.2));
+        add(&mut pd, 502, hole_at_y(0.8));
+        pd
+    };
+    // Its copies lie over half of it.
+    let mut close = holes();
+    let ModelingOperation::Pattern(Pattern::Linear { source, .. }) = row_of_three(&[HOLE, 502])
+    else {
+        unreachable!("a row is a pattern")
+    };
+    let row = Pattern::Linear {
+        source,
+        direction: Axis::world(WorldAxis::X),
+        count: 3,
+        spacing: 0.1,
+        second: None,
+    };
+    add(&mut close, PATTERN, ModelingOperation::Pattern(row));
+    // A hole drilled after the picked ones cuts through its wall.
+    let mut later = holes();
+    let ModelingOperation::Hole(mut beside) = hole_at_y(0.2) else {
+        unreachable!("it is a hole")
+    };
+    beside.centers = vec![Point2D::new(0.6, 0.2)];
+    add(&mut later, 503, ModelingOperation::Hole(beside));
+    add(&mut later, PATTERN, row_of_three(&[HOLE, 502]));
+
+    for pd in [close, later] {
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let messages = built.warnings.iter().map(|w| w.message.as_str());
+        let told: Vec<&str> = messages.filter(|m| m.contains("also copies")).collect();
+        let [told] = told.as_slice() else {
+            panic!("one step is not picked: {told:?}")
+        };
+        assert!(told.contains("Step 501"), "{told}");
+    }
+}
+
+/// Moves the face of `pd` at `x` by `distance` along x.
+fn end_moved(pd: &PersistentData, x: f64, distance: f64) -> ModelingOperation {
+    let built = pd.build();
+    let end = built.shape.faces().find(|face| {
+        let center = face.centroid().expect("a flat face has a center");
+        (center.x() - x).abs() < 1e-6
+    });
+    let end = Shape::from_face(&end.expect("the plate ends at x"));
+    let picked = built.names.reference(&end, &built.shape);
+    ModelingOperation::MoveFace(MoveFace {
+        faces: vec![picked.expect("the face has a name")],
+        axis: Some(Axis::world(WorldAxis::X)),
+        kind: MoveFaceKind::Along,
+        distance,
+        angle: 0.0,
+    })
+}
+
+#[test]
+fn a_pattern_names_an_unpicked_moved_face_until_it_moves_back() {
+    let mut pd = plate_with_hole([(0.0, 0.0), (3.0, 0.0), (3.0, 1.0), (0.0, 1.0)]);
+    let out = end_moved(&pd, 3.0, 0.4);
+    add(&mut pd, 501, out);
+    let back = end_moved(&pd, 3.4, -0.4);
+    for (moved_back, named) in [(false, &["Step 501"][..]), (true, &[][..])] {
+        let mut pd = pd.clone();
+        if moved_back {
+            add(&mut pd, 503, back.clone());
+        }
+        add(&mut pd, 502, hole_at_y(0.8));
+        add(&mut pd, PATTERN, row_of_three(&[HOLE, 502]));
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        let messages = built.warnings.iter().map(|w| w.message.as_str());
+        let told: Vec<&str> = messages.filter(|m| m.contains("also copies")).collect();
+        assert_eq!(told.len(), named.len(), "{told:?}");
+        assert!(told
+            .iter()
+            .zip(named)
+            .all(|(told, name)| told.contains(name)));
+    }
 }
 
 #[test]
