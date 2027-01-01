@@ -37,6 +37,7 @@ fn drill_up(pd: &mut PersistentData, centers: &[f64], tip: HoleTip, end: TopoRef
             tip,
             flipped: true,
             oriented: true,
+            both_ways: false,
         }),
         ..Hole::new(4.0)
     };

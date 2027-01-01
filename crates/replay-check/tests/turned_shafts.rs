@@ -175,6 +175,7 @@ fn hole(placed: OnCylinder) -> ModelingOperation {
             tip: HoleTip::Flat,
             flipped: false,
             oriented: true,
+            both_ways: false,
         }),
         cylinder: Some(Box::new(placed)),
         ..Hole::default()

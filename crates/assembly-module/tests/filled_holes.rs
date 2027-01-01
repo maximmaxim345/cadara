@@ -114,6 +114,7 @@ fn pointed_as(kind: HoleKind, picked: &[u32], gone: &[u32]) -> PersistentData {
                 tip: HoleTip::Flat,
                 flipped: true,
                 oriented: true,
+                both_ways: false,
             }),
             ..Hole::default()
         }),

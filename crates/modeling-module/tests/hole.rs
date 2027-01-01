@@ -322,6 +322,7 @@ fn a_hole_too_wide_or_too_narrow_for_its_thread_warns_and_is_still_drilled() {
                     tip: HoleTip::Flat,
                     flipped: true,
                     oriented: true,
+                    both_ways: false,
                 }),
                 ..hole
             }),

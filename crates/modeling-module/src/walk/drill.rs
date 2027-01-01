@@ -119,6 +119,16 @@ impl WalkState<'_> {
             direction,
             reach,
         };
+        let recess_outside = hole.drills_both_ways() && hole.recess_depth() > 0.0 && {
+            let one_way = Hole {
+                drill: Some(Drill {
+                    both_ways: false,
+                    ..drill
+                }),
+                ..hole.clone()
+            };
+            !self.drills_material(step, &one_way, drill, &frame, &centers, seat)
+        };
         let body = self.body.clone();
         let before = self.volume_of(&body);
         let volume = match self.cut_bores(step, &bores, seated) {
@@ -134,6 +144,9 @@ impl WalkState<'_> {
         }
         let body = self.body.clone();
         if before - self.volume_of(&body) > volume * 1e-6 {
+            if recess_outside {
+                self.warn_of_recess_outside(step, hole);
+            }
             return;
         }
         self.warn_of_no_cut(step, hole, drill, &frame, &centers, seat);
@@ -246,6 +259,22 @@ impl WalkState<'_> {
             });
         }
         Ok((cuts, names))
+    }
+
+    /// Warns that `hole`, which drills both ways, widens on the side of its plane without material.
+    fn warn_of_recess_outside(&mut self, step: Uuid, hole: &Hole) {
+        let message = if matches!(hole.kind, HoleKind::Counterbore { .. }) {
+            "The counterbore is outside the part. Press Flip to put it on the other side."
+        } else {
+            "The countersink is outside the part. Press Flip to put it on the other side."
+        };
+        self.warnings.push(StepWarning {
+            step,
+            message: message.into(),
+            accept: vec![],
+            pick_again: None,
+            only_here: false,
+        });
     }
 
     /// Warns that `hole` removed nothing, and says to flip it when it drills material the other way.
@@ -561,7 +590,13 @@ impl WalkState<'_> {
             ExtrudeExtent::Blind { depth } => return Ok(straight(*depth)),
             ExtrudeExtent::ThroughAll => {
                 let reach = self.body_reach(frame).ok_or(HoleError::Kernel)?;
-                return Ok(straight(reach));
+                let mut bores = straight(reach);
+                if hole.drills_both_ways() {
+                    for bore in &mut bores {
+                        bore.behind = reach;
+                    }
+                }
+                return Ok(bores);
             }
             ExtrudeExtent::UpToFace(reference) => {
                 let face = self
@@ -695,6 +730,7 @@ impl WalkState<'_> {
             .ok_or(HoleError::Kernel)?;
         Ok(Bore {
             length,
+            behind: 0.0,
             landed: Some((solid, names)),
         })
     }
@@ -845,6 +881,8 @@ struct Placed {
 struct Bore {
     /// How far it drills before its end, to the nearest point of a curved one.
     length: f64,
+    /// How far it drills the other way too, as far as `length` or not at all.
+    behind: f64,
     /// Its solid with its face names when it ends on a curved face.
     landed: Option<(Shape, NameRegistry)>,
 }
@@ -854,6 +892,7 @@ impl Bore {
     const fn straight(length: f64) -> Self {
         Self {
             length,
+            behind: 0.0,
             landed: None,
         }
     }
@@ -1002,19 +1041,31 @@ impl Bores<'_> {
             if let Some(landed) = landed {
                 return Ok(vec![landed.clone()]);
             }
-            let solid = pocket::solid(hole, frame, center, direction, bore.length)?;
-            let names = pocket::names(step, index, hole, &solid, frame, center, direction);
+            let from = ResolvedFrame {
+                origin: frame.origin - direction * bore.behind,
+                ..frame.clone()
+            };
+            let length = bore.behind + bore.length;
+            let solid = pocket::solid(hole, &from, center, direction, length)?;
+            let names = pocket::names(step, index, hole, &solid, &from, center, direction);
             return Ok(vec![(solid, names)]);
         }
         let top = point3(&frame.lift(center));
         let mouth = top + direction * self.reach.start;
-        tool_sections(hole, self.tip, bore.length, self.reach)
+        tool_sections(hole, self.tip, bore, self.reach)
             .into_iter()
             .map(|section| {
                 if let Some(landed) = landed.filter(|_| section.name == hole_section::BORE) {
                     return Ok(landed.clone());
                 }
-                let solid = section.solid(top, direction, seam)?;
+                // Along the normal as holes saved without a drill have it, so that the pieces a body
+                // leaves of a wall keep their numbers.
+                let along = if bore.behind > 0.0 && section.name == hole_section::BORE {
+                    frame.normal
+                } else {
+                    direction
+                };
+                let solid = section.solid(top, along, seam)?;
                 let names = section_names(step, index, section.name, &solid, mouth, direction);
                 Ok((solid, names))
             })
@@ -1025,7 +1076,7 @@ impl Bores<'_> {
     fn widest(&self) -> f64 {
         self.each
             .iter()
-            .flat_map(|bore| tool_sections(self.hole, self.tip, bore.length, self.reach))
+            .flat_map(|bore| tool_sections(self.hole, self.tip, bore, self.reach))
             .map(|section| section.wide)
             .fold(0.0, f64::max)
     }
@@ -1080,10 +1131,7 @@ impl Bores<'_> {
             .zip(self.each)
             .map(|(center, bore)| {
                 let top = point3(&self.frame.lift(*center));
-                (
-                    top,
-                    tool_sections(self.hole, self.tip, bore.length, self.reach),
-                )
+                (top, tool_sections(self.hole, self.tip, bore, self.reach))
             })
             .collect();
         let taken = lines.iter().map(|line| {
@@ -1191,9 +1239,10 @@ impl Section {
     }
 }
 
-/// The sections of one hole that drills `length` over its `reach`, the bore first, without those
+/// The sections of one hole that drills `bore` over its `reach`, the bore first, without those
 /// that end before the hole starts.
-fn tool_sections(hole: &Hole, tip: HoleTip, length: f64, reach: Reach) -> Vec<Section> {
+fn tool_sections(hole: &Hole, tip: HoleTip, bore: &Bore, reach: Reach) -> Vec<Section> {
+    let length = bore.length;
     let Reach {
         start,
         top,
@@ -1204,7 +1253,7 @@ fn tool_sections(hole: &Hole, tip: HoleTip, length: f64, reach: Reach) -> Vec<Se
     let stop = stop.unwrap_or(f64::INFINITY);
     let mut sections = vec![Section::cylinder(
         hole_section::BORE,
-        start,
+        start - bore.behind,
         length.min(stop),
         radius,
     )];

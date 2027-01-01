@@ -872,6 +872,7 @@ fn a_copy_cuts_as_far_through_a_later_post_beside_a_very_large_body() {
             tip: HoleTip::Flat,
             flipped: true,
             oriented: false,
+            both_ways: false,
         }),
         ..Hole::new(4.0)
     });

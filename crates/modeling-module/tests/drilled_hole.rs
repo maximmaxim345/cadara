@@ -113,6 +113,7 @@ fn drill(tip: HoleTip, flipped: bool) -> Option<Drill> {
         tip,
         flipped,
         oriented: true,
+        both_ways: false,
     })
 }
 
@@ -835,6 +836,7 @@ const fn flat(flipped: bool, oriented: bool) -> Drill {
         tip: HoleTip::Flat,
         flipped,
         oriented,
+        both_ways: false,
     }
 }
 

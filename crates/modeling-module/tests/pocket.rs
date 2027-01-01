@@ -728,6 +728,7 @@ fn a_pocket_through_all_and_flipped_cuts_its_outline() {
             tip: HoleTip::Flat,
             flipped: true,
             oriented: true,
+            both_ways: false,
         }),
         ..pocket(&pd, size, nut, Point2D::new(30.0, 20.0))
     };

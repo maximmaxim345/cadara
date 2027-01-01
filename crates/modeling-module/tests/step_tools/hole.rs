@@ -196,8 +196,16 @@ fn a_hole_drills_at_one_kind_of_place_at_a_time() {
     let centers = vec![Point2D::new(1.0, 2.0), Point2D::new(3.0, 4.0)];
     hole::drill_through(&mut hole, plane.clone(), centers.clone());
     assert_eq!((&hole.plane, &hole.centers), (&plane, &centers));
-    assert_eq!((hole.points.as_ref(), hole.drill), (None, None));
-    assert_eq!(hole.extent, ExtrudeExtent::ThroughAll);
+    assert_eq!(
+        (hole.points.as_ref(), &hole.extent),
+        (None, &ExtrudeExtent::ThroughAll)
+    );
+    assert!(hole.drills_both_ways());
+
+    // Placed again, it drills into its face like a new one.
+    let mut placed = hole.clone();
+    hole::take_sketch_points(&mut placed, sketch, vec![Uuid::from_u128(100)]);
+    assert!(!placed.drills_both_ways() && !placed.flipped());
 
     hole::unplace(&mut hole);
     assert!(!hole.is_placed());

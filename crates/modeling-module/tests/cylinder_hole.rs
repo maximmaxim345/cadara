@@ -138,6 +138,7 @@ fn hole_at(placed: OnCylinder, kind: HoleKind, extent: ExtrudeExtent, tip: HoleT
             tip,
             flipped: false,
             oriented: true,
+            both_ways: false,
         }),
         cylinder: Some(Box::new(placed)),
         ..Hole::default()
