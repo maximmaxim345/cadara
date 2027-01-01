@@ -1,6 +1,6 @@
 ; The Windows installer, for the current user and without administrator rights.
 ; ci/release-package.sh compiles it with Version, Source (the unpacked zip package), Output and Name.
-; It lists only the program's own files, so removing it leaves the projects in %USERPROFILE%\CADara.
+; It lists only the program's own files, so removing it leaves the projects in %USERPROFILE%\Hinagata.
 
 [Setup]
 AppId=app.hinagata.Hinagata

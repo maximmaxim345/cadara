@@ -13,6 +13,8 @@ mod headless;
 mod memory_fs;
 #[path = "../persistence.rs"]
 mod persistence;
+#[path = "../projects_root.rs"]
+mod projects_root;
 #[path = "../save_on_thread.rs"]
 mod save_on_thread;
 #[path = "../session_files.rs"]

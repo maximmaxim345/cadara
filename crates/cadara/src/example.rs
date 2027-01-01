@@ -5,7 +5,7 @@ use storage::files;
 use uuid::uuid;
 use workspace_kit::ui::library;
 
-pub const PROJECT: &str = "Examples";
+pub const PROJECT: &str = storage::layout::EXAMPLE;
 
 /// The Assembly `Desk lamp` of the example project, the same in every library.
 pub const LAMP: project::DocumentId =

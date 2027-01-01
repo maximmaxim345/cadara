@@ -86,6 +86,20 @@ Builds on: the CRDT log of the `project` crate, attachments
   stored log, and recents in `.library/state.json` key the
   project by its folder path. Loose `.cadara` files in the projects folder
   are not listed.
+- The projects root is `~/Hinagata`, on Windows `%USERPROFILE%\Hinagata`.
+  Before the app's rename it was `CADara` at the same place, and the app
+  never moves or copies what lies there. Each start looks where the user has
+  projects, not counting the example `Examples`:
+  - `~/Hinagata` holds one: that folder, also when `~/CADara` holds some.
+  - Otherwise `~/CADara`, when it holds one, can't be read, is a link (its
+    drive may be away) or is the only one with a `.library` while
+    `~/Hinagata` is no link.
+  - Otherwise `~/Hinagata`.
+
+  So once the user closes the app and renames the whole folder, the next
+  start uses `~/Hinagata`. The Flatpak may only reach `~/Hinagata` and sees
+  no `~/CADara`. In the browser the root keeps its old name, since each
+  record is stored under its whole path and nobody sees it.
 - `.library/building/` holds what each running desktop window builds, one
   file per window, for the start after a crash (`pending-nodes.md`, After
   the app closed during a build). Never in a project, an export or the

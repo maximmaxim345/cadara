@@ -2,10 +2,14 @@
 //! folders holding a `project.log`, and the hidden `.library` folder.
 
 use crate::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// Collection holding the project folders directly in the projects root.
 pub const PERSONAL: &str = "Personal";
+
+/// Name of the project folder of the example a fresh projects root starts with.
+pub const EXAMPLE: &str = "Examples";
 
 /// Name of the file holding a project's log inside its folder.
 pub const PROJECT_LOG: &str = "project.log";
@@ -75,17 +79,72 @@ pub const CARD_CACHE: &str = "card.cache";
 /// the projects root hashes its log with.
 pub const CARD_KEY: &str = "card.key";
 
-/// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or
-/// `~/CADara`.
+/// Name the projects root had before the app was called Hinagata. The browser keeps it, since its
+/// files are stored under their whole path.
+const FORMER_ROOT: &str = "CADara";
+
+/// What [`projects_root_in`] found when it was asked first.
+static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// Root folder holding all projects, `$CADARA_PROJECTS_DIR` or the one of the home folder
+/// ([`projects_root_in`]), which stays the same while the app runs.
 #[must_use]
 pub fn projects_root() -> PathBuf {
     if let Some(dir) = std::env::var_os("CADARA_PROJECTS_DIR") {
         return dir.into();
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    home.join("CADara")
+    if cfg!(target_arch = "wasm32") {
+        return Path::new(".").join(FORMER_ROOT);
+    }
+    ROOT.get_or_init(|| {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map_or_else(|| PathBuf::from("."), PathBuf::from);
+        projects_root_in(&home)
+    })
+    .clone()
+}
+
+/// The projects root in the home folder `home`: `Hinagata`, or `CADara` while the projects of
+/// before the app's rename are there.
+///
+/// Where a user has projects of their own decides, so a folder made by chance hides none:
+/// `Hinagata` can be the clone of a repository, or what a sandboxed app made that sees no
+/// `CADara`.
+#[must_use]
+pub fn projects_root_in(home: &Path) -> PathBuf {
+    let (root, former) = (home.join("Hinagata"), home.join(FORMER_ROOT));
+    let in_root = holds_projects(&root);
+    // The drive of a linked folder can be away for now.
+    let may_hide_projects = || former.is_symlink() || holds_projects(&former) != Some(false);
+    let only_former_has_library = || {
+        let root_has_none = in_root == Some(false) && !root.is_symlink();
+        root_has_none && library_dir(&former).is_dir() && !library_dir(&root).is_dir()
+    };
+    if in_root != Some(true) && (may_hide_projects() || only_former_has_library()) {
+        former
+    } else {
+        root
+    }
+}
+
+/// Whether a project beside the example lies in `root` or a collection in it, `None` for a folder
+/// that can't be read.
+fn holds_projects(root: &Path) -> Option<bool> {
+    let is_project =
+        |path: &Path| log_path(path).is_file() && path.file_name() != Some(EXAMPLE.as_ref());
+    let inside = |dir: &Path| {
+        let entries = std::fs::read_dir(dir)?;
+        Ok::<_, std::io::Error>(entries.filter_map(|entry| Some(entry.ok()?.path())))
+    };
+    match inside(root) {
+        Ok(mut entries) => Some(entries.any(|entry| {
+            is_project(&entry)
+                || inside(&entry).is_ok_and(|mut inner| inner.any(|e| is_project(&e)))
+        })),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Some(false),
+        Err(_) => None,
+    }
 }
 
 /// Hidden folder of the projects root holding app state, thumbnails and attachments.

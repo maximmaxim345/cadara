@@ -25,7 +25,7 @@ Side files in this folder:
 
 1. Pick the commit under test. Check it out in a detached worktree of its own, so no other work rebuilds the binary while testers run.
 2. Build once there with `cargo build -p cadara` (a debug build has the driver). Every tester runs this one binary. Testers never build: each debug build tree takes tens of GB, and per tester builds filled the disk.
-3. Give every tester its own scratch folder outside the repo, named after the tester, holding its command file, its projects folder, its app log and its shots. Never point a tester at the user's real projects folder (`~/CADara`).
+3. Give every tester its own scratch folder outside the repo, named after the tester, holding its command file, its projects folder, its app log and its shots. Never point a tester at the user's real projects folder (`~/Hinagata` or `~/CADara`).
 4. Testers launch the binary by absolute path with `CADARA_DEBUG_DRIVER`, `CADARA_PROJECTS_DIR` and `CADARA_BACKGROUND=1` (hidden window), stderr into their app log. They note the pid and stop only that pid, never `pkill -f` on the binary path.
 5. Run two or three testers at once. Each instance runs the modeling kernel and the renderer, so every extra one slows all apps, and a slow app makes testers misjudge timing. A wide sweep with a cheaper model can run more at once when its briefs give longer waits between steps.
 6. Make a round folder outside version control for the reports and the screenshots of findings. Screenshots are large, keep them out of git.
