@@ -184,6 +184,8 @@ fn the_tool_search_opens_the_dialog_once_the_part_has_a_body() {
 
     shell.msg("newproject:Personal");
     shell.msg("newdoc");
+    // Until the empty part is built, the search says that it is building.
+    shell.settle();
     shell.msg("toolsearch");
     shell.msg("toolsearch:type:material");
     shell.click_text("Make a body first");

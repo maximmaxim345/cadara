@@ -606,11 +606,13 @@ fn a_file_without_the_part_can_not_be_compared() {
 
 #[test]
 fn names_of_another_file_are_refused() {
-    let mut part = Part::new(step("Slab", slab()), None);
+    // Written once, since a STEP file holds the second it was written in.
+    let file = step("Slab", slab());
+    let mut part = Part::new(file.clone(), None);
+    let first = part.import().attachment;
     part.replace(step("Slab", drilled(&slab(), 10.0, 10.0)));
-    let first = Part::new(step("Slab", slab()), None).import().attachment;
     let mut import = part.import();
-    import.attachment = part.attach(step("Slab", slab()));
+    import.attachment = part.attach(file);
     assert_eq!(import.attachment, first);
     part.steps.apply(ModelingTransaction::Edit {
         step_id: Uuid::from_u128(IMPORT),
