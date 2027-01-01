@@ -187,11 +187,22 @@ fn comments_and_names_are_bounded_and_do_not_spoof_labels() {
         invalid["placement"] = placement;
         assert!(Call::parse("start_thread", invalid).is_err());
     }
-    for bad in ["", " \n ", "a\0b", "a\u{2066}b", &"x".repeat(1025)] {
+    for bad in [
+        "",
+        " \n ",
+        "a\0b",
+        "a\u{2066}b",
+        "a\u{e0041}b",
+        "a\u{3164}b",
+        &"x".repeat(1025),
+    ] {
         let mut invalid = args.clone();
         invalid["text"] = json!(bad);
         assert!(Call::parse("start_thread", invalid).is_err());
     }
+    let mut smiling = args;
+    smiling["text"] = json!("Fits \u{2764}\u{fe0f} \u{1f469}\u{200d}\u{1f527}");
+    assert!(Call::parse("start_thread", smiling).is_ok());
     assert_eq!(client_name(" Example ").as_deref(), Some("Example"));
     for reported in [
         " ",

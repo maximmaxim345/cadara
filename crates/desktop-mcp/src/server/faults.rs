@@ -2,7 +2,7 @@
 //! says no more than that the call is invalid. This reads nothing but the call and the schemas
 //! every client can ask for.
 
-use design_commands::{hidden, quoted};
+use design_commands::{quoted, shows, shows_in_line};
 use desktop_mcp::policy::{
     render::{DEFAULT_HEIGHT_PX, DEFAULT_WIDTH_PX, MAX_PIXELS},
     Operation,
@@ -306,10 +306,8 @@ fn string(at: &str, schema: &Value, text: &str) -> Option<String> {
     }
     // A schema does not say these. Only a note and a comment have lines.
     let lines = at.ends_with("text");
-    if text
-        .chars()
-        .any(|c| hidden(c) && !(lines && matches!(c, '\n' | '\t')))
-    {
+    let fits = if lines { shows } else { shows_in_line };
+    if !fits(text) {
         let refused = if lines {
             untranslated("may not have a character that does not show.")
         } else {

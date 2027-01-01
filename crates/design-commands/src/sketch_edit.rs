@@ -51,8 +51,8 @@ pub const MAX_TEXT_BYTES: usize = super::MAX_TEXT;
 pub(super) fn text(s: &str) -> bool {
     !s.trim().is_empty()
         && s.len() <= MAX_TEXT_BYTES
-        && !s.chars().any(char::is_control)
         && super::text(s) == s
+        && super::shows_in_line(s)
 }
 #[must_use]
 pub const fn coordinate(x: f64) -> bool {
@@ -818,7 +818,7 @@ fn several(items: &mut [Target], visit: &mut impl FnMut(&mut Target) -> bool) ->
 fn letters(content: &str) -> bool {
     !content.trim().is_empty()
         && content.chars().count() <= MAX_LETTERS
-        && !content.chars().any(super::hidden)
+        && super::shows_in_line(content)
 }
 
 fn signed(x: f64) -> bool {

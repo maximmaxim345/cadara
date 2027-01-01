@@ -15,6 +15,7 @@ pub mod datum;
 pub mod drawing_edit;
 mod exposure;
 mod geometry;
+mod letters;
 mod named;
 mod names;
 pub mod part_edit;
@@ -23,6 +24,7 @@ pub mod sketch_edit;
 pub use batch::{Operation, Place, Selection, SelectionKind, StepTarget, MAX_OPERATIONS};
 pub use exposure::Exposure;
 pub use geometry::{GeometryFilter, GeometryType};
+pub use letters::{shows, shows_in_line};
 pub use names::{quoted, sentence};
 /// The most characters [`text`] keeps.
 pub const MAX_TEXT: usize = 1024;
@@ -64,7 +66,7 @@ pub fn valid_distance_mm(value: f64) -> bool {
     (0.001..=MAX_VALUE).contains(&value)
 }
 
-/// True for non-printing characters forbidden in single-line labels.
+/// True for characters no text of the project is returned with. A command takes fewer, see [`shows`].
 #[must_use]
 pub const fn hidden(c: char) -> bool {
     c.is_control()
@@ -74,16 +76,16 @@ pub const fn hidden(c: char) -> bool {
 /// Bound text from a project before returning it as untrusted design data.
 #[must_use]
 pub fn text(s: &str) -> String {
-    s.chars()
-        .take(MAX_TEXT)
-        .map(|c| {
-            if hidden(c) && !matches!(c, '\n' | '\t') {
-                '�'
-            } else {
-                c
-            }
-        })
-        .collect()
+    let all: Vec<char> = s.chars().take(MAX_TEXT).collect();
+    let shown = all.iter().enumerate().map(|(at, c)| {
+        let kept = matches!(c, '\n' | '\t') || letters::joins_emoji(&all, at);
+        if hidden(*c) && !kept {
+            '�'
+        } else {
+            *c
+        }
+    });
+    shown.collect()
 }
 
 #[cfg(feature = "schema")]

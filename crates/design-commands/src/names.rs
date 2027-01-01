@@ -1,17 +1,11 @@
 //! Names of the project inside a sentence of the app. Somebody else may have written them, so none
 //! may read as if the app said it.
 
-use crate::hidden;
+use crate::letters::unseen;
 use std::ops::Range;
 
 /// How much of a name a sentence repeats.
 const NAME: usize = 60;
-
-/// Whether `c` shows as nothing or changes how the characters around it show.
-const fn unseen(c: char) -> bool {
-    hidden(c)
-        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
-}
 
 /// `text` on one line, without what does not show.
 fn line(text: &str) -> impl Iterator<Item = char> + '_ {

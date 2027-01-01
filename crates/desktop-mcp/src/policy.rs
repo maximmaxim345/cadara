@@ -763,9 +763,7 @@ fn id(value: Option<Value>) -> Result<Uuid, Error> {
 }
 
 fn comment(s: &str) -> bool {
-    s.chars().count() <= MAX_TEXT
-        && !s.trim().is_empty()
-        && s.chars().all(|c| matches!(c, '\n' | '\t') || !hidden(c))
+    s.chars().count() <= MAX_TEXT && !s.trim().is_empty() && design_commands::shows(s)
 }
 
 /// The optional, self-reported name is for display only. In particular a
