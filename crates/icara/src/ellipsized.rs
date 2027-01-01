@@ -42,7 +42,7 @@ pub fn ellipsized_lines<'a, Message: 'a>(
 }
 
 /// A dialog heading with room for two lines before an ellipsis.
-pub(crate) fn heading<'a, Message: 'a>(title: String) -> Element<'a, Message> {
+pub fn heading<'a, Message: 'a>(title: String) -> Element<'a, Message> {
     Element::new(Ellipsized {
         content: title,
         size: crate::theme::TEXT_HEADING,

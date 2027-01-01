@@ -2847,15 +2847,11 @@ impl App {
         } else {
             self.home.window
         };
-        let position = iced::Point::new(
-            menu.position.x.clamp(
-                0.0,
-                (window.width - icara::menu::MENU_WIDTH - icara::menu::MENU_WIDTH).max(0.0),
-            ),
-            menu.position
-                .y
-                .clamp(0.0, (window.height - height - icara::menu::EDGE).max(0.0)),
-        );
+        let right = (window.width - icara::menu::MENU_WIDTH - icara::menu::MENU_WIDTH).max(0.0);
+        let bottom = (window.height - height - icara::menu::EDGE).max(0.0);
+        let position = menu.position;
+        let position =
+            iced::Point::new(position.x.clamp(0.0, right), position.y.clamp(0.0, bottom));
         Some(icara::bounded_context_menu(
             position,
             window,
