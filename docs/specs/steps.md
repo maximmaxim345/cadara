@@ -1119,8 +1119,12 @@ in whole millimeters or twentieths of an inch.
   ask for more in total, which Stop ends (`pending-nodes.md`).
 - Pattern copies the change to the body from before the first picked step
   through the last one in the Design tree. It names each unpicked step in
-  between that also changes the material and suggests separate patterns.
-  A sketch, a failed step or a Split in between gives no such warning.
+  between that also changes the material: "Pattern also copies Hole 2. Pick
+  it too, or use separate patterns to leave it out." A sketch, a failed step
+  or a Split in between gives no such warning, nor does a step whose change
+  a later one took back, such as a boss that was cut away again. A hole
+  drilled before a wider one on the same spot is still named. The warning
+  waits for the release of a dragged handle.
 - A Pattern whose picked step failed names it: "Hole 1 failed, so
   Pattern 1 can't build." without Pick again, since the step is what
   needs the repair. When another picked step still gives something to
