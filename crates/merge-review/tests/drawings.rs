@@ -20,7 +20,7 @@ use modeling_module::expression::ParameterOverrides;
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
-use project::{ChangeBuilder, DataId};
+use project::{ChangeBuilder, ChooseError, DataId};
 use serde_json::json;
 use uuid::Uuid;
 use workshop::{built, delete_source, field, only, placing, Placed, Workshop};
@@ -622,6 +622,111 @@ fn another_model_of_a_view_is_named_and_brings_its_exploded_view_along() {
     }
 }
 
+/// Main shows the table in the view and Tall the frame, before Main picks an exploded view of the
+/// table, so the result shows the frame with an exploded view it lacks. `tall` is the exploded view
+/// of the frame Tall chose. Gives the frame and its exploded views.
+fn chosen_after_the_other_model(tall: Option<Uuid>) -> (Workshop, DataId, DataId) {
+    let (mut shop, drawing, _) = drawn();
+    let table = shop.table;
+    let explosion = |id, name: &str| {
+        AssemblyTransaction::AddExplosion(Explosion {
+            id,
+            name: name.into(),
+            steps: Vec::new(),
+            trails: false,
+        })
+    };
+    shop.assemble(explosion(APART, "Apart"));
+    let frame = assemblies::new_assembly(&mut shop.peer, &shop.reg, "/Frame");
+    let wide = [(WIDE, "Wide"), (OPEN, "Open")].map(|(id, name)| explosion(id, name));
+    assemblies::assemble(&mut shop.peer, &shop.reg, frame, wide);
+    shop.bring_to_tall();
+    let shows = |source| on_view(1, ViewChange::SetSource(source));
+    draw(&mut shop, drawing, [shows(table)]);
+    let chosen = tall.map(|id| on_view(1, ViewChange::SetExplosion(Some(id))));
+    let edit = std::iter::once(shows(frame)).chain(chosen);
+    shop.on_tall(|shop| draw(shop, drawing, edit));
+    let apart = on_view(1, ViewChange::SetExplosion(Some(APART)));
+    draw(&mut shop, drawing, [apart]);
+    (shop, drawing, frame)
+}
+
+const APART: Uuid = Uuid::from_u128(0x901);
+const WIDE: Uuid = Uuid::from_u128(0x902);
+const OPEN: Uuid = Uuid::from_u128(0x903);
+
+#[test]
+fn a_chosen_model_brings_its_exploded_view_back_over_a_later_one_of_the_other_model() {
+    let id = Uuid::from_u128(1);
+    let held = |drawing: &Drawing| (drawing.seen(id).unwrap().0, drawing.explosion(id));
+    let model = |items: Vec<project::ReviewItem>| {
+        let source =
+            |item: &project::ReviewItem| item.target.get("field") == Some(&json!("source"));
+        items.into_iter().find(source).unwrap()
+    };
+    for tall in [Some(WIDE), None] {
+        let (mut shop, drawing, frame) = chosen_after_the_other_model(tall);
+        let mut session = shop.session();
+        assert_eq!(held(&shown(&session, drawing)), (frame, Some(APART)));
+        let fields = session
+            .review()
+            .items()
+            .filter_map(|item| match &item.about {
+                About::Field(about) => Some((**about).clone()),
+                _ => None,
+            });
+        let fields: Vec<merge_review::Field> = fields.collect();
+        let about = fields.into_iter().find(|about| about.label == "Model");
+        let about = about.unwrap();
+        let [table_of, frame_of] = &about.inputs[..] else {
+            panic!("two models, not {about:#?}");
+        };
+        let choice = Some(table_of.value.clone());
+        session.choose(&shop.reg, &about.item, choice).unwrap();
+        assert_eq!(held(&shown(&session, drawing)), (shop.table, Some(APART)));
+        let choice = Some(frame_of.value.clone());
+        session.choose(&shop.reg, &about.item, choice).unwrap();
+        assert_eq!(held(&shown(&session, drawing)), (frame, tall));
+        session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        let now = |shop: &Workshop| {
+            let view = shop.view();
+            let data = view.open_data_by_id::<DrawingModule>(drawing);
+            held(data.unwrap().persistent)
+        };
+        assert_eq!(now(&shop), (frame, tall));
+
+        // Chosen after the merge, as a change of its own.
+        let (mut shop, drawing, frame) = chosen_after_the_other_model(tall);
+        let now = |shop: &Workshop| {
+            let view = shop.view();
+            let data = view.open_data_by_id::<DrawingModule>(drawing);
+            held(data.unwrap().persistent)
+        };
+        let main = project::BranchId::main();
+        shop.peer.project.merge_branch(shop.tall, main);
+        let choose = |shop: &mut Workshop| {
+            let project = &mut shop.peer.project;
+            let item = model(project.review_items(&shop.reg, main).unwrap());
+            let mut frame_of = item.alternatives.iter().map(|(_, value)| value);
+            let frame_of = frame_of.next_back().unwrap().clone();
+            project.choose(&shop.reg, &item, &frame_of).unwrap();
+        };
+        choose(&mut shop);
+        assert_eq!(now(&shop), (frame, tall));
+        shop.peer.project.undo_in(drawing);
+        assert_eq!(now(&shop), (frame, Some(APART)));
+        shop.peer.project.redo_in(drawing);
+        assert_eq!(now(&shop), (frame, tall));
+
+        // What was picked with both models known stays.
+        shop.peer.project.undo_in(drawing);
+        let open = on_view(1, ViewChange::SetExplosion(Some(OPEN)));
+        draw(&mut shop, drawing, [open]);
+        choose(&mut shop);
+        assert_eq!(now(&shop), (frame, Some(OPEN)));
+    }
+}
+
 #[test]
 fn another_exploded_view_is_named_as_in_its_assembly() {
     let (mut shop, drawing, _) = drawn();
@@ -800,4 +905,106 @@ fn numbers_an_export_saved_are_no_change_of_a_deleted_view() {
     let numbers = vec![PartNumber { part, number: 1 }];
     let saved = vec![on_list(PartsTableChange::GiveNumbers(numbers))];
     assert_eq!(told(gone, saved), []);
+}
+
+/// Chooses the input that reads `text` for the field `label`.
+fn choose(
+    session: &mut Session,
+    shop: &Workshop,
+    label: &str,
+    text: &str,
+) -> Result<(), ChooseError> {
+    let about = session.review().items().find_map(|item| match &item.about {
+        About::Field(about) if about.label == label => Some((**about).clone()),
+        _ => None,
+    });
+    let about = about.unwrap_or_else(|| panic!("no {label}"));
+    let input = about.inputs.iter().find(|input| input.text == text);
+    let input = input.unwrap_or_else(|| panic!("no {text} in {:?}", about.inputs));
+    let gone = session.choose(&shop.reg, &about.item, Some(input.value.clone()))?;
+    assert_eq!(gone, []);
+    Ok(())
+}
+
+/// The drawing `data` of `shop` after the merge.
+fn merged(shop: &Workshop, data: DataId) -> Drawing {
+    let view = shop.view();
+    let data = view.open_data_by_id::<DrawingModule>(data).unwrap();
+    data.persistent.clone()
+}
+
+#[test]
+fn a_choice_of_what_the_result_has_keeps_the_exploded_view() {
+    let front = Uuid::from_u128(1);
+    let scale = |model| on_view(1, ViewChange::SetScale(Scale::new(1, model)));
+    let exploded = |id| on_view(1, ViewChange::SetExplosion(Some(id)));
+    for text in ["1:5", "1:2"] {
+        let (mut shop, drawing, _) = drawn();
+        draw(&mut shop, drawing, [exploded(APART)]);
+        shop.bring_to_tall();
+        shop.on_tall(|shop| draw(shop, drawing, [scale(2)]));
+        draw(&mut shop, drawing, [scale(5)]);
+        let mut session = shop.session();
+        choose(&mut session, &shop, "Scale", text).unwrap();
+        session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        assert_eq!(
+            merged(&shop, drawing).explosion(front),
+            Some(APART),
+            "{text}"
+        );
+    }
+    let (mut shop, drawing, _) = drawn();
+    shop.on_tall(|shop| draw(shop, drawing, [exploded(WIDE)]));
+    draw(&mut shop, drawing, [exploded(APART)]);
+    let mut session = shop.session();
+    for (text, id) in [("As on Main", APART), ("As on Tall", WIDE)] {
+        choose(&mut session, &shop, "Exploded view", text).unwrap();
+        assert_eq!(shown(&session, drawing).explosion(front), Some(id));
+    }
+    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    let left = merge_review::review_left(&shop.peer.project, &shop.reg).unwrap();
+    assert_eq!(left.left(), 0);
+}
+
+#[test]
+fn a_chosen_model_brings_the_numbers_a_parts_list_was_added_with() {
+    let (mut shop, frame) = placing(Placed::Assembly);
+    let drawing = new_drawing(&mut shop);
+    let bracket = shop.peer.part;
+    add(
+        &mut shop,
+        drawing,
+        SHEET,
+        [base(1, bracket, Direction::Front)],
+    );
+    shop.bring_to_tall();
+    let shows = |source| on_view(1, ViewChange::SetSource(source));
+    let mut list = PartsTable::new(Uuid::from_u128(6), Uuid::from_u128(1));
+    let overrides = ParameterOverrides::new();
+    let part = Part {
+        source: bracket,
+        overrides,
+    };
+    list.numbers = vec![PartNumber { part, number: 7 }];
+    list.placed.insert(7, at(30.0, 40.0));
+    let add_list = DrawingTransaction::AddPartsTable(Box::new(list.clone()));
+    draw(&mut shop, drawing, [shows(frame), add_list]);
+    let table = shop.table;
+    shop.on_tall(|shop| draw(shop, drawing, [shows(table)]));
+    let mut session = shop.session();
+    assert_eq!(
+        shown(&session, drawing).seen(Uuid::from_u128(1)).unwrap().0,
+        table
+    );
+    let about = session.review().items().find_map(|item| match &item.about {
+        About::Field(about) if about.label == "Model" => Some((**about).clone()),
+        _ => None,
+    });
+    let about = about.unwrap();
+    let main = Some(about.inputs[0].value.clone());
+    session.choose(&shop.reg, &about.item, main).unwrap();
+    assert_eq!(
+        *shown(&session, drawing).parts_table(list.id).unwrap(),
+        list
+    );
 }

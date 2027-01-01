@@ -141,6 +141,18 @@ impl PartsTable {
         }
     }
 
+    /// The numbers and circles it was added with, as changes of it.
+    pub(crate) fn came_with(&self) -> Vec<PartsTableChange> {
+        let numbers =
+            (!self.numbers.is_empty()).then(|| PartsTableChange::GiveNumbers(self.numbers.clone()));
+        let placed = self.placed.iter();
+        let placed = placed.map(|(&number, &at)| {
+            let at = Some(at);
+            PartsTableChange::PlaceBalloon { number, at }
+        });
+        numbers.into_iter().chain(placed).collect()
+    }
+
     /// Forgets the parts of another assembly.
     pub(crate) fn start_over(&mut self) {
         self.numbers.clear();

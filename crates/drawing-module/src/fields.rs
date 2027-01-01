@@ -9,7 +9,7 @@ use crate::{
     Dimension, DimensionChange, Drawing, DrawingModule, DrawingTransaction, Note, NoteChange,
     PartsTable, PartsTableChange, Sheet, SheetChange, Shows, View, ViewChange,
 };
-use project::{FieldWrite, FieldWrites};
+use project::{DataId, FieldWrite, FieldWrites};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -244,37 +244,76 @@ impl FieldWrites for DrawingModule {
         if target.get("field") != Some(&json!("source")) {
             return false;
         }
+        let view = id(target, "view");
         match args {
             DrawingTransaction::EditView {
-                id: view,
+                id,
                 change: ViewChange::SetExplosion(_) | ViewChange::SetPartShown { .. },
-            } => id(target, "view") == Some(*view),
+            } => view == Some(*id),
+            DrawingTransaction::AddPartsTable(list) => view == Some(list.view),
             // Whose list it is only the drawing tells.
-            DrawingTransaction::EditPartsTable {
-                change: PartsTableChange::GiveNumbers(_) | PartsTableChange::PlaceBalloon { .. },
-                ..
-            } => true,
+            DrawingTransaction::EditPartsTable { change, .. } => matches!(
+                change,
+                PartsTableChange::GiveNumbers(_) | PartsTableChange::PlaceBalloon { .. }
+            ),
             _ => false,
         }
     }
 
     fn write_rest(
         data: &Drawing,
-        target: &Value,
+        _: &Value,
         value: &Value,
         along: &[DrawingTransaction],
     ) -> Vec<DrawingTransaction> {
-        let args = read(value);
-        // The model it shows already keeps all of that.
-        let same = args.as_ref().and_then(|args| holds(data, args)) == args;
-        let view = id(target, "view");
-        let of_view = |args: &&DrawingTransaction| match args {
-            DrawingTransaction::EditPartsTable { id, .. } => {
-                data.parts_table(*id).map(|list| list.view) == view
-            }
-            _ => true,
-        };
-        let along = along.iter().filter(|_| !same);
-        along.filter(of_view).cloned().collect()
+        match read(value) {
+            Some(DrawingTransaction::EditView {
+                id,
+                change: ViewChange::SetSource(source),
+            }) => with_model(data, id, source, along),
+            _ => Vec::new(),
+        }
     }
+}
+
+/// What the branch that gave the view `view` the model `source` set for it, which `along` holds.
+fn with_model(
+    data: &Drawing,
+    view: Uuid,
+    source: DataId,
+    along: &[DrawingTransaction],
+) -> Vec<DrawingTransaction> {
+    let mut rest = Vec::new();
+    for args in along {
+        let (list, changes) = match args {
+            DrawingTransaction::AddPartsTable(list) => (list.id, list.came_with()),
+            DrawingTransaction::EditPartsTable { id, change } => (*id, vec![change.clone()]),
+            _ => {
+                rest.push(args.clone());
+                continue;
+            }
+        };
+        if data.parts_table(list).is_some_and(|list| list.view == view) {
+            let edit = |change| DrawingTransaction::EditPartsTable { id: list, change };
+            rest.extend(changes.into_iter().map(edit));
+        }
+    }
+    if data.seen(view).is_none_or(|(held, _)| held != source) {
+        return rest;
+    }
+    // The model it shows already keeps all of that, but for an exploded view the other branch
+    // chose later for its own model.
+    let exploded = rest.iter().rev().find_map(|args| match args {
+        DrawingTransaction::EditView {
+            change: ViewChange::SetExplosion(exploded),
+            ..
+        } => Some(*exploded),
+        _ => None,
+    });
+    let exploded = exploded.flatten();
+    let back = (data.explosion(view) != exploded).then_some(DrawingTransaction::EditView {
+        id: view,
+        change: ViewChange::SetExplosion(exploded),
+    });
+    back.into_iter().collect()
 }

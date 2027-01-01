@@ -527,9 +527,10 @@ keeps the source frozen while the review is open (section 5).
   note and a parts list, with the place of each number around the view. "Front
   · Scale" with "2:1" and "1:2", or "Dimension in Front · Tolerance" with
   "±0.1 mm" and "H7". The names carry the sheet where the drawing has several.
-  Choosing the model of a view brings the exploded view and the parts left out
-  that its branch set for it. Another paper moves everything on its sheet, so
-  a view the other branch dragged gives an item for its position.
+  Choosing the model of a view brings the exploded view, the parts left out and
+  the numbers of the parts list that its branch set for it. Another paper moves
+  everything on its sheet, so a view the other branch dragged gives an item for
+  its position.
 - A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
   Spacing or Angle, its name and each copy it leaves out as fields. An
   exploded view has its Steps, Trail lines and name. Its steps are one
