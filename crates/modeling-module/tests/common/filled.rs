@@ -131,8 +131,9 @@ macro_rules! small_numbers {
 impl<'de> Deserializer<'de> for Filler<'_> {
     type Error = Error;
 
+    /// What takes more than one kind of value is a list, like the names a name was made from.
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
-        visitor.visit_unit()
+        self.deserialize_seq(visitor)
     }
 
     fn deserialize_bool<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
