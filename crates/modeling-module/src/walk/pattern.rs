@@ -537,9 +537,8 @@ impl WalkState<'_> {
         let proven = indices
             .iter()
             .any(|&index| self.copies_proven_cut(self.snapshots[index].0));
-        if !copies.placed.is_empty() {
-            self.copy_changes(step, p, changes, (proven, checked), &copies);
-        }
+        let altered = self.copy_changes(step, p, changes, (proven, checked), &copies)
+            || copies.placed.len() < copies.count;
         if self.errors.len() > fresh.errors.len() {
             if copies.placed.len() < copies.count {
                 // Without the copies cut with the whole tool.
@@ -557,9 +556,8 @@ impl WalkState<'_> {
             return;
         }
         self.warn_covered(step, &openings, &points, &placements);
-        // Preview keeps additions beside the body. When every copy lands on
-        // its original there is no extra material to warn about in either place.
-        if self.preview.added.len() > fresh.preview.added.len() || !self.body.is_same(&fresh.body) {
+        // Copies that change nothing copy nothing extra either.
+        if altered {
             self.warn_of_unpicked_steps(step, &indices, first, last);
         }
     }
@@ -641,7 +639,7 @@ impl WalkState<'_> {
     }
 
     /// Applies the copies of `changes` to the body, `proven` when each has to prove its cut and `checked` when the
-    /// body has to lose all of it.
+    /// body has to lose all of it. Whether any changed something.
     fn copy_changes(
         &mut self,
         step: Uuid,
@@ -649,7 +647,10 @@ impl WalkState<'_> {
         changes: Changes,
         (proven, checked): (bool, bool),
         copies: &Copies,
-    ) {
+    ) -> bool {
+        if copies.placed.is_empty() {
+            return false;
+        }
         // A saved pattern named its faces after the plain cuts.
         let keeps_names = !self.joins_touching && self.preview_step != Some(step);
         let plain = changes.plain.filter(|_| keeps_names).map(|plain| {
@@ -657,7 +658,7 @@ impl WalkState<'_> {
             walk.copy_deltas(step, p, &PatternDeltas::new(plain, proven, checked), copies);
             walk
         });
-        self.copy_deltas(
+        let altered = self.copy_deltas(
             step,
             p,
             &PatternDeltas::new(changes.sides, proven, checked),
@@ -666,6 +667,7 @@ impl WalkState<'_> {
         if let Some(plain) = plain.filter(|plain| plain.holds_up_to(self)) {
             *self = plain;
         }
+        altered
     }
 
     /// Whether the body of this walk is as sound as the one of `other` and fills the same space, or only `other` failed.
@@ -686,14 +688,20 @@ impl WalkState<'_> {
             && (!walled(&solids) || walled(&wanted))
     }
 
-    /// Applies the `copies` of `deltas` to the body.
-    fn copy_deltas(&mut self, step: Uuid, p: &Pattern, deltas: &PatternDeltas, copies: &Copies) {
+    /// Applies the `copies` of `deltas` to the body. Whether any changed something.
+    fn copy_deltas(
+        &mut self,
+        step: Uuid,
+        p: &Pattern,
+        deltas: &PatternDeltas,
+        copies: &Copies,
+    ) -> bool {
         let mut short_cuts = ShortCuts::default();
         let (mut loose_joins, mut landed) = (Vec::new(), Vec::new());
         if body_is_empty(&deltas.add) && !deltas.on_spline {
             let Some(short) = self.cut_pattern_copies(step, &copies.placed, deltas, &mut landed)
             else {
-                return;
+                return false;
             };
             short_cuts = short;
         } else {
@@ -705,7 +713,7 @@ impl WalkState<'_> {
                     // Without the copies that worked, as when one boolean cuts all.
                     let errors = std::mem::replace(self, fresh).errors;
                     self.errors = errors;
-                    return;
+                    return false;
                 };
                 short_cuts.add(placement.number.to_string(), fit.cuts);
                 if !fit.touches {
@@ -724,6 +732,12 @@ impl WalkState<'_> {
             self.warn_instances(step, &less, &format!("{verb} less than the original"));
         }
         self.warn_of_no_cuts(step, &nothing);
+        // A copy that cuts nothing can still add something.
+        let idle = if body_is_empty(&deltas.add) {
+            landed.len() + nothing.len()
+        } else {
+            landed.len()
+        };
         if !loose_joins.is_empty() {
             let verb = if plural(&loose_joins) {
                 "don't"
@@ -732,6 +746,7 @@ impl WalkState<'_> {
             };
             self.warn_instances(step, &loose_joins, &format!("{verb} touch the body"));
         }
+        idle < copies.placed.len()
     }
 
     /// Cuts `copy` out of the body, by treating what lies ever farther apart as touching where the kernel goes wrong

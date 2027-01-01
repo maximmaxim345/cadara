@@ -1446,6 +1446,10 @@ fn a_mirror_preview_that_adds_nothing_does_not_warn_about_an_extra_hole() {
     }));
     let built = pd.build_session(&session);
     assert!(built.errors.is_empty(), "{:?}", built.errors);
-    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let told: Vec<&str> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        told,
+        ["Instance 2 cuts nothing, as the body has no material there."]
+    );
     assert!((built.shape.volume() - (0.2 - 3.0 * hole_volume())).abs() < 1e-6);
 }
