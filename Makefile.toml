@@ -195,6 +195,24 @@ args = [
 ]
 install_crate = "cargo-nextest"
 
+[tasks.geometry-sweeps]
+description = "Run the full Coil and Thread sweeps, which .config/nextest.toml leaves out, in release mode"
+command = "cargo"
+workspace = false
+args = [
+    "nextest",
+    "run",
+    "--release",
+    "-p",
+    "modeling-module",
+    "--ignore-default-filter",
+    "--run-ignored",
+    "all",
+    "-E",
+    "not default()",
+]
+install_crate = "cargo-nextest"
+
 [tasks.deny]
 workspace = false
 command = "cargo"

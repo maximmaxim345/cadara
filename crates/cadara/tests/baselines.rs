@@ -812,8 +812,9 @@ fn a_face_center_inside_a_curved_outer_loop_keeps_its_value() {
     );
 }
 
-/// The baseline parts whose shape `act` writes into, triangulated first like the ones the app shows.
-fn parts_changed_by(act: impl Fn(&Shape)) -> Vec<String> {
+/// Run each reader on the same triangulated part, as in the app.
+#[test]
+fn reading_face_centers_and_exporting_leave_every_baseline_part_unchanged() {
     let mut changed = Vec::new();
     for entry in std::fs::read_dir(baseline_path("")).expect("the baselines are listed") {
         let file = entry.expect("the baselines are listed").path();
@@ -833,44 +834,56 @@ fn parts_changed_by(act: impl Fn(&Shape)) -> Vec<String> {
                 let Some(part) = view.open_data_by_id::<ModelingModule>(*data) else {
                     continue;
                 };
-                let shape = part
-                    .persistent
-                    .build_until_with(Rollback::End, &*view)
-                    .shape;
-                shape.triangulate(0.01).expect("the part is triangulated");
+                let build = || {
+                    let shape = part
+                        .persistent
+                        .build_until_with(Rollback::End, &*view)
+                        .shape;
+                    shape.triangulate(0.01).expect("the part is triangulated");
+                    shape
+                };
+                let mut shape = build();
                 let saved = shape.write_binary().expect("the part writes");
-                act(&shape);
-                if shape.write_binary().expect("the part writes") != saved {
-                    changed.push(format!("{name} {}", document.name()));
-                }
+                // Sketch-only documents have no solid to export. Still check that trying
+                // either export leaves their shape alone.
+                let solid = !shape.solids().is_empty();
+                let mut check = |operation: &str, act: fn(&Shape) -> Result<(), String>| {
+                    let label = format!("{name} {}: {operation}", document.name());
+                    if let Err(error) = act(&shape) {
+                        if solid {
+                            changed.push(format!("{label} failed: {error}"));
+                        }
+                    }
+                    if shape.write_binary().expect("the part writes") != saved {
+                        changed.push(format!("{label} changed the shape"));
+                        shape = build();
+                    }
+                };
+                check("face centers", |shape| {
+                    for face in shape.faces() {
+                        if face.surface().as_plane().is_some() {
+                            let _ = modeling_module::snap::face_center(&face);
+                        }
+                    }
+                    Ok(())
+                });
+                check("STEP", |shape| {
+                    occara::step::write(&occara::step::Product {
+                        name: "Part".into(),
+                        content: occara::step::Content::Part(shape.clone(), None),
+                    })
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+                });
+                check("shaded mesh", |shape| {
+                    ShadedTriangles::of(shape, Refinement::Low)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                });
             }
         }
     }
-    changed
-}
-
-#[test]
-fn reading_face_centers_leaves_every_baseline_part_unchanged() {
-    let changed = parts_changed_by(|shape| {
-        for face in shape.faces() {
-            if face.surface().as_plane().is_some() {
-                let _ = modeling_module::snap::face_center(&face);
-            }
-        }
-    });
-    assert!(changed.is_empty(), "{changed:?}");
-}
-
-#[test]
-fn exporting_leaves_every_baseline_part_unchanged() {
-    let changed = parts_changed_by(|shape| {
-        let _ = occara::step::write(&occara::step::Product {
-            name: "Part".into(),
-            content: occara::step::Content::Part(shape.clone(), None),
-        });
-        let _ = ShadedTriangles::of(shape, Refinement::Low);
-    });
-    assert!(changed.is_empty(), "{changed:?}");
+    assert!(changed.is_empty(), "{changed:#?}");
 }
 
 #[test]

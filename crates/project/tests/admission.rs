@@ -769,6 +769,20 @@ fn a_change_of_access_holds_for_the_next_entry_and_for_offline_work() {
 /// The leg on Main and the shelf on the own branch, which builds on it.
 #[wasm_bindgen_test(unsupported = test)]
 fn an_allowed_change_goes_with_the_refused_one_it_builds_on() {
+    // Taking the grant resets sessions on its own. Also deliver it after the refusal,
+    // with Tall active or parked, so it cannot hide a missed reset on dropping the work.
+    drop_shelf(DropWith::Grant);
+    drop_shelf(DropWith::TallActive);
+    drop_shelf(DropWith::TallParked);
+}
+
+enum DropWith {
+    Grant,
+    TallActive,
+    TallParked,
+}
+
+fn drop_shelf(when: DropWith) {
     let mut host = Host::new();
     let mut guest = host.admit(Access::Edit);
     guest.project.open_branch(host.tall);
@@ -781,7 +795,10 @@ fn an_allowed_change_goes_with_the_refused_one_it_builds_on() {
     host.edit(&mut guest.project, 2).unwrap();
     let shelf = guest.project.log().last().unwrap().key();
     let own = Access::OwnBranch(host.tall);
-    host.give(&mut guest, own);
+    host.admission.set_access(guest.id, own);
+    if matches!(when, DropWith::Grant) {
+        host.grant(&mut guest);
+    }
     let refused = host.submit(&mut guest);
     assert_eq!(refused[&leg], Denial::OtherBranch);
     assert!(matches!(refused[&shelf], Denial::BuildsOn(_)));
@@ -792,14 +809,37 @@ fn an_allowed_change_goes_with_the_refused_one_it_builds_on() {
     assert_eq!(work.refused(), &refused);
     assert_eq!(host.shown(work.copy(), BranchId::main()), 760);
     assert_eq!(host.shown(work.copy(), host.tall), 2);
+    if matches!(when, DropWith::TallParked) {
+        guest.project.switch_branch(BranchId::main());
+    }
     guest.project.drop_refused(&work).unwrap();
+    guest.project.switch_branch(host.tall);
     assert_eq!(guest.project.log_len(), accepted);
     assert_eq!(keys(&guest.project).len(), keys(&host.project).len());
     assert_eq!(guest.project.heads(), host.project.heads());
+    let at_boundary = |host: &Host, project: &mut Project| {
+        let entries = project.log_len();
+        project.undo();
+        assert_eq!(project.log_len(), entries);
+        assert_eq!(host.shown(project, host.tall), 1);
+    };
+    at_boundary(&host, &mut guest.project);
+    guest.project.switch_branch(BranchId::main());
+    guest.project.switch_branch(host.tall);
+    at_boundary(&host, &mut guest.project);
+    if !matches!(when, DropWith::Grant) {
+        host.grant(&mut guest);
+    }
     // What they do next builds on none of it.
     host.edit(&mut guest.project, 3).unwrap();
     assert_eq!(host.submit(&mut guest), BTreeMap::new());
     assert_eq!(host.shown(&host.project, host.tall), 3);
+    guest.project.undo();
+    assert_eq!(host.shown(&guest.project, host.tall), 1);
+    at_boundary(&host, &mut guest.project);
+    guest.project.switch_branch(BranchId::main());
+    guest.project.switch_branch(host.tall);
+    at_boundary(&host, &mut guest.project);
 }
 
 #[wasm_bindgen_test(unsupported = test)]

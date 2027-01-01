@@ -917,7 +917,7 @@ fn profile_coils_on_a_shaft_are_right_or_fail_cleanly() {
 }
 
 #[test]
-#[ignore = "too slow for a debug build, run in release with --run-ignored only --ignore-default-filter"]
+#[ignore = "too slow for a debug build, run with `cargo make geometry-sweeps`"]
 fn profile_coils_of_every_kind_are_right_or_fail_cleanly() {
     let profiles = [
         Profile::Thread(0),

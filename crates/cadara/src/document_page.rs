@@ -762,6 +762,15 @@ impl App {
             .push(back.filter(|_| !upright_drawer).map(waiting))
             .spacing(8);
         let left = self.with_switcher_list(left);
+        let share = (!upright_drawer && page.share_fits(finishing))
+            .then(|| self.round_share_button())
+            .flatten()
+            .map(waiting);
+        let (share, compact_share) = if page.class == SizeClass::Phone {
+            (share, None)
+        } else {
+            (None, share)
+        };
         let right = (page.class == SizeClass::Phone && !upright_drawer).then(|| {
             if page.history && self.view_absent() {
                 return space().into();
@@ -795,6 +804,7 @@ impl App {
             });
             row![]
                 .push(finish)
+                .push(share)
                 .push(
                     // The goals look for the icon by this name.
                     container(button(
@@ -819,8 +829,10 @@ impl App {
             Some(middle) if page.class == SizeClass::Phone => {
                 row.push(container(middle).center_x(Fill)).push(right)
             }
-            Some(middle) => row.push(container(middle).width(Fill)).push(right),
-            None => row.push(container(right).align_right(Fill)),
+            Some(middle) => row
+                .push(container(middle).width(Fill))
+                .push(right.or(compact_share)),
+            None => row.push(container(right.or(compact_share)).align_right(Fill)),
         }
     }
 

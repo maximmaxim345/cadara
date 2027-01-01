@@ -97,6 +97,18 @@ impl Target {
             && project.write_refusal_on(self.branch).is_none()
     }
 
+    /// Whether `other` is the same open project, called the same as when a person read it.
+    pub fn reads_as(&self, other: &Self) -> bool {
+        self.instance.ptr_eq(&other.instance)
+            && self.path == other.path
+            && self.project == other.project
+            && self.owner == other.owner
+            && self.branch == other.branch
+            && self.name == other.name
+            && self.branch_name == other.branch_name
+            && self.main_name == other.main_name
+    }
+
     fn branch_name(&self, project: &Project, reg: &ModuleRegistry) -> Result<String, Error> {
         project
             .branches(reg)
@@ -312,6 +324,11 @@ impl Grant {
         Ok(true)
     }
 
+    /// Whether it changed the project.
+    pub const fn wrote(&self) -> bool {
+        self.last.is_some()
+    }
+
     /// This runs on every window update. No disk or socket I/O, and only
     /// check for branch deletion if new entries reached this project.
     pub fn still_open(
@@ -346,6 +363,9 @@ pub struct Connection {
     pub id: Uuid,
     pub label: String,
     pub client: Option<String>,
+    // The helper connects as soon as the assistant app starts, long before
+    // anybody asked for anything. The first call is what a person answers.
+    called: bool,
     grant: Option<Approval>,
     // The branches the one outstanding call shows.
     answering: Vec<BranchId>,
@@ -354,6 +374,13 @@ pub struct Connection {
     reply: Option<Generation>,
     // One more reference per worker it started, held like `Authority::slots`.
     running: Arc<()>,
+}
+
+impl Connection {
+    /// Whether it waits for a person to give it access.
+    pub const fn asks(&self) -> bool {
+        self.called && self.grant.is_none()
+    }
 }
 
 #[derive(Default)]
@@ -400,6 +427,7 @@ impl Authority {
             id: channel,
             label,
             client: None,
+            called: false,
             grant: None,
             answering: Vec::new(),
             reply: None,
@@ -429,8 +457,9 @@ impl Authority {
     pub fn report(&mut self, channel: Uuid, client: Option<String>) {
         if let Some(connection) = self.connection_mut(channel) {
             connection.answering.clear();
-            // The first presented name is all the host was shown when approving.
-            if connection.client.is_none() && connection.grant.is_none() {
+            // The name of the first call stays, also when it had none. A person may
+            // be reading the request, and it must not turn into another one.
+            if !std::mem::replace(&mut connection.called, true) {
                 connection.client = client;
             }
         }

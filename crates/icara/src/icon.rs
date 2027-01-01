@@ -200,6 +200,8 @@ pub enum Icon {
     Settings,
     Folder,
     Person,
+    /// A head with an antenna, for an AI assistant.
+    Assistant,
     /// A stack of cards, for a collection of projects.
     Collection,
     Book,
@@ -360,6 +362,7 @@ impl Icon {
             Self::Settings => outlines::SETTINGS,
             Self::Folder => outlines::FOLDER,
             Self::Person => outlines::PERSON,
+            Self::Assistant => outlines::ASSISTANT,
             Self::Collection => outlines::COLLECTION,
             Self::Book => outlines::BOOK,
             Self::KeyTag => outlines::KEY_TAG,

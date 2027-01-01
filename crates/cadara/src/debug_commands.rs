@@ -581,6 +581,10 @@ impl App {
                 for line in self.debug_session_dump() {
                     log::error!("{line}");
                 }
+                #[cfg(not(target_arch = "wasm32"))]
+                for line in self.debug_assistant_dump() {
+                    log::error!("{line}");
+                }
                 if let Some(settings) = self.debug_settings_dump() {
                     log::error!("debug dump settings: {settings}");
                 }

@@ -30,6 +30,7 @@ const SMALL: &[&str] = &[
 /// Icons drawn above 32 px, baked again with [`LARGE_WEIGHT`].
 const LARGE: &[&str] = &[
     "assembly",
+    "assistant",
     "book",
     "collection",
     "drawing",

@@ -3,7 +3,8 @@
 use crate::button::{self, button, Button};
 use crate::icon::{icon, inline_icon, Icon};
 use crate::theme::{
-    button_style, ink_style, panel_shadow, INK, OUTLINE, PANEL, RADIUS_MD, RADIUS_XL, TEXT_BODY,
+    armed_style, button_style, ink_style, panel_shadow, INK, OUTLINE, PANEL, RADIUS_MD, RADIUS_XL,
+    TEXT_BODY,
 };
 use iced::widget::{container, row};
 use iced::{Background, Border, Color, Element, Theme};
@@ -39,6 +40,17 @@ pub fn floating_ink_button<'a, Message: Clone + 'a>(
     floating_button(content, false, on_press).style(|_theme, status| button::Style {
         shadow: panel_shadow(),
         ..ink_style(status, FLOATING_HEIGHT / 2.0)
+    })
+}
+
+/// A [`floating_button`] filled in the accent, for what waits for the user.
+pub fn floating_accent_button<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: Option<Message>,
+) -> Button<'a, Message> {
+    floating_button(content, false, on_press).style(|_theme, _status| button::Style {
+        shadow: panel_shadow(),
+        ..armed_style(FLOATING_HEIGHT / 2.0)
     })
 }
 
