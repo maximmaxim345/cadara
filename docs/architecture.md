@@ -2112,10 +2112,18 @@ volume of the overlay layer (`others_drafts.rs`), the nodes that find sketch reg
   opens the bodies) and its edges as lines one pixel wide, from afar with
   their curves simplified to within about half a pixel. The main pass clears
   the depth and draws the part over all of it (`Layer::Model`), rasterized or
-  traced, then the backdrop's edges once more, very faint, against the
-  part's depth. The overlay layer calls for those lines (`faint_lines`), so
-  they lie below the part's edges, or above a shown reference image. So the part always shows, no blending needs sorting, and the
-  depth the overlay layer tests holds the part and nothing of the backdrop.
+  traced. It then pauses for one more pass, in which `HiddenLines`
+  (`surroundings/hidden_lines.rs`) notes for each pixel the number of one of
+  the backdrop's edge lines that the part does not hide there. It reads the
+  part's depth as a texture and compares each line with the depth the part's
+  face has where the line runs, not at the middle of the pixel, so no shift
+  toward the eye is needed. The main pass goes on and draws the lines again,
+  very faint, each only in the pixels with its number, so lines over each
+  other add up to no more than one. The overlay layer calls for that
+  (`faint_lines`), so the lines lie below the part's edges, or above a shown
+  reference image. So the part always shows, no
+  blending needs sorting, and the depth the overlay layer tests holds the
+  part and nothing of the backdrop.
   The backdrop gets no caps and no shadows.
   `FrontDepth` finds where a cut opens a solid in passes of its own, and
   `rasterizer/faces.wgsl` shades the faces by their interpolated shading

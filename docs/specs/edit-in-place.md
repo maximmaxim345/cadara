@@ -186,7 +186,8 @@ under "Departures".
 - Beside it the other parts draw in a pale blue gray, with their edges in a
   thin gray blue. The ground grid shows through them.
 - Of a part in front of it only the edges show, as very faint lines across
-  it, under its own edges. So thirty parts in front veil it no more than one.
+  it, under its own edges. So thirty parts in front veil it no more than one,
+  also where their edges lie over each other.
 - A reference image of the edited part covers the other parts as its opacity
   says, and their edges cross it as faintly as they cross the part, whether
   they lie in front of the image or behind it. So it can be traced, and the
@@ -194,7 +195,8 @@ under "Departures".
   the part's own edges.
 - A part hidden by another one, like a gear in a closed gearbox, shows its
   edges as the same faint lines, so its place can be told. What lies behind
-  the edited part stays hidden by it.
+  the edited part stays hidden by it, however far the view is zoomed out.
+  The edges of a part that touches its face show there unbroken.
 - A section cuts the other parts like the edited one, without hatching them.
 - It is the same in the ray traced view, on the web and at any depth of
   placed assemblies.
