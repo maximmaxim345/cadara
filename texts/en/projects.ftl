@@ -64,7 +64,7 @@ projects-forward = Forward
 # Label for the first link in the path above the projects. It opens the Projects page.
 projects-all = All projects
 
-# Button above the projects. It opens a .cadara file as a new project. One word.
+# Button above the projects. It opens a .hinagata file as a new project. One word.
 projects-import = Import
 
 # Heading above the cards of the last projects opened.
@@ -168,7 +168,7 @@ projects-open = Open
 # Menu entry on a project. It opens a list of collections to move it to.
 projects-move-collection = Move to collection
 
-# Button in the project panel and menu entry on a project. It saves a .cadara archive.
+# Button in the project panel and menu entry on a project. It saves a .hinagata archive.
 projects-export = Export project…
 
 # Button in the project panel and menu entry on a project. It makes a second project.
@@ -316,7 +316,7 @@ projects-unavailable = This project could not be opened.
 # Label for keyboard navigation on the close button of a file notice or error.
 projects-dismiss = Dismiss the message
 
-# Error after choosing a .cadara archive to import as a project.
+# Error after choosing a .hinagata archive to import as a project.
 # $reason: what went wrong, for example "The file could not be read."
 projects-import-failed = Couldn't import the project. { $reason }
 
@@ -332,11 +332,11 @@ projects-open-failed = Couldn't open the project. { $reason }
 # $reason: what went wrong, for example "The file could not be read."
 projects-copy-failed = Couldn't save a copy of the project. { $reason }
 
-# Error when saving a .cadara archive.
+# Error when saving a .hinagata archive.
 # $reason: what went wrong, for example "The file could not be read."
 projects-export-failed = Export failed. { $reason }
 
-# Error after Import failed when the contents of a .cadara archive could not be read.
+# Error after Import failed when the contents of a .hinagata archive could not be read.
 projects-damaged = The file is damaged.
 
 # Error when a command needs a project that is no longer open.

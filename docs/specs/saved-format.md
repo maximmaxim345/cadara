@@ -30,10 +30,12 @@ Builds on: the CRDT log of the `project` crate, attachments
 
 ## 1. Files
 
-- `.cadara` is always the zip users share, import and open: `project.log`
+- `.hinagata` is the zip users share and import. Before the app was called
+  Hinagata its name ended with `.cadara`. Import takes both, and the
+  contents are the same. It holds `project.log`
   (stored without zip compression, it is compressed already) plus
   `attachments/<blake3>` for the attachments the log uses. Never a
-  `draft.recovery`. Opening a `.cadara` imports it like Import does.
+  `draft.recovery`. Opening a `.hinagata` imports it like Import does.
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
   What waits for entries of others, what a viewer keeps to themselves and
@@ -42,7 +44,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   Once the desktop app wrote the log, the folder also holds an empty
   `project.lock`, once it kept a draft an empty `draft.lock`, the locks of
   section 12, and after an upgrade `backups/` (section 3). None is read
-  when a project opens or lists, none goes into a `.cadara` export or a copy
+  when a project opens or lists, none goes into a `.hinagata` export or a copy
   of the project, and the browser has none of these files (its copy is a
   record, its check a marker).
 - Once the app listed or wrote a project, its folder also holds
@@ -65,7 +67,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   shown as a save error. In the browser it can land before a log write
   that waits behind another, and until that log lands it names a log not
   stored, so it counts as stale. It is a cache and nothing else: it is not
-  read when a project opens, it is not part of a `.cadara` export, a
+  read when a project opens, it is not part of a `.hinagata` export, a
   backup or a copy the app makes of the project, and it is outside the
   compatibility promise of section 11. Deleting it only makes the next
   listing slower, a build without it ignores it, and a build that changes
@@ -84,8 +86,8 @@ Builds on: the CRDT log of the `project` crate, attachments
   Rename renames the folder. A card is reread when the modification time of
   its `project.log` changes, from `card.cache` while that names the
   stored log, and recents in `.library/state.json` key the
-  project by its folder path. Loose `.cadara` files in the projects folder
-  are not listed.
+  project by its folder path. Loose `.hinagata` and `.cadara` files in the
+  projects folder are not listed.
 - The projects root is `~/Hinagata`, on Windows `%USERPROFILE%\Hinagata`.
   Before the app's rename it was `CADara` at the same place, and the app
   never moves or copies what lies there. Each start looks where the user has
@@ -110,7 +112,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   across projects), and in the browser they live outside the file mirror,
   so a folder rename (which moves only mirror records) would not move them.
   Cost: a project folder copied or moved elsewhere by hand comes without its
-  attachments, so sharing and putting away go through `.cadara`. Those of a
+  attachments, so sharing and putting away go through `.hinagata`. Those of a
   deleted project stay until a sweep removes them 30 days after it first
   found them unused.
 - `.library/reads/<blake3>` holds what was read from a large attachment, so
@@ -124,7 +126,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   its start, middle and end tell: all three stay above 95% of their size.
   The name stays the BLAKE3 hash of the uncompressed bytes, so ids and
   dedup do not change, and a read inflates and checks the hash. The
-  `.cadara` zip keeps deflating attachments as today.
+  `.hinagata` zip keeps deflating attachments as today.
 
 ## 2. Format version
 
@@ -536,7 +538,7 @@ Builds on: the CRDT log of the `project` crate, attachments
   "Hinagata upgraded this project and kept a backup in this browser." Nothing blocks and
   nothing asks. Where the banner sits on the document page is in
   `ux-core.md` section 3.1.
-- A `.cadara` export holds the log as stored and no copies, so an upgraded
+- A `.hinagata` export holds the log as stored and no copies, so an upgraded
   export is refused by an older build as "saved by a newer Hinagata" (section
   2). Export an older copy by hand from `backups/` (it is a `project.log`).
 - Debug builds fake the next version step: with
@@ -1555,7 +1557,7 @@ write checks that it replaces what its window read.
 
 - The revision a window holds is the BLAKE3 hash of the `project.log`
   bytes it last read or wrote, kept in memory only (`storage::fs::Revision`).
-  No file gains a byte: `project.log`, `draft.recovery` and the `.cadara`
+  No file gains a byte: `project.log`, `draft.recovery` and the `.hinagata`
   export are stored as before, and an older build opens what this one
   wrote when no upgrade was due. An import makes a new project folder, so
   it has nothing to compare against.
@@ -1863,7 +1865,7 @@ The prefix moves to version 2. The body loses `branch` and
 The clock of the next entry is one above every clock in the log, read from
 the log on load: a stored copy of it could only disagree with the entries.
 A version 2 body holding either field reads, and the field is ignored. The
-`.cadara` archive holds this file as `project.log` and is unchanged
+`.hinagata` archive holds this file as `project.log` and is unchanged
 otherwise.
 
 ### 14.2 Keys and `seen`
@@ -2093,7 +2095,7 @@ serializes as `{"lines":{"T":{"name":"Tall","parent":"<nil>"}}}`, with
   they know. A version 2 build writes every new session as that user.
 - The file holds nothing personal: the id is random and names nobody, and
   the name stays empty until the user gives one (`sessions.md`). The id
-  leaves the device only inside the project files and `.cadara` exports
+  leaves the device only inside the project files and `.hinagata` exports
   the user shares, as intended, since every entry names its writer. It
   links the files one install wrote.
 - Deleting the file makes a new user on the next start. The model is
@@ -2279,7 +2281,7 @@ within version 2: a build of version 2 from before it ignores `branch`.
 Every build from 8a68e48ac on reads the prefix first and refuses version
 2 before inflating the body, with "This project was saved by a newer
 CADara. Update CADara to open it." (naming Hinagata since the app's rename)
-on open and on Import of a `.cadara` archive. It cannot drop the new
+on open and on Import of an archive. It cannot drop the new
 fields and save the file without them. It refuses a version 2 recovery
 file the same way, so a version 1 backup restored beside a version 2
 recovery file opens without its drafts. A live session with an older peer
@@ -2331,7 +2333,7 @@ The `modules` header counts the module of every `CreateData`,
 
 Two files in the project folder (records in the browser build) hold what
 belongs to this device and not to the project. Neither is ever sent, put
-in a `.cadara` export or copied to a project under another id. Both have
+in a `.hinagata` export or copied to a project under another id. Both have
 the prefix, compression and `modules` of `project.log`, so what they hold
 migrates with the same steps, and a body `version` of their own, 1:
 

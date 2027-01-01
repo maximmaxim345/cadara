@@ -137,7 +137,7 @@ included). A line break is no letter. A text is one line.
 `Open a font file` below them takes a `.ttf`, `.otf` or `.ttc` file, of a
 collection its first font and of a variable font its default style. The file is
 an attachment of the project, stored once however many texts use it, and goes
-with the project, its duplicates, an invitation and the `.cadara` export. The
+with the project, its duplicates, an invitation and the `.hinagata` export. The
 dialog says so while such a font is chosen: "The font is saved in this project
 and goes to everyone you share it with." The dialog offers the font files of
 the part's texts and those opened since its tab opened.

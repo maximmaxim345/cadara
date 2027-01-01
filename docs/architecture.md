@@ -57,7 +57,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `drawing-module` | Drawing data: sheets with their views, dimensions, notes and parts lists, and the tool with every edit of them (section 3.8) |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds, assembly part quantities |
 | `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
-| `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
+| `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.hinagata` archives and the recovery file, without a UI |
 | `merge-review` | What the review of a merge or a branch lists, grouped by document and worded, without a UI |
 | `sync` | What peers of one project send each other: versions, entries, files by hash and unsaved values, without a transport or a UI |
 | `model-mesh` | The mesh of a built model with its faces and edges named for picking, and the mesh cache, without a UI |
@@ -611,7 +611,7 @@ What does not run there: walks (natively on build threads, on the web in
 the worker), reading a picked STEP file and comparing it with the imports it
 replaces (the same, `crates/workspace-kit/src/step_file.rs`, `Replica::read`,
 `Replica::compare`) and, natively, reading, hashing and compressing the file of
-a reference image or a `.cadara` archive (`crates/workspace-kit/src/picked_file.rs`,
+a reference image or a `.hinagata` archive (`crates/workspace-kit/src/picked_file.rs`,
 which any file the user picks can go through), meshing of built models and
 replaying what others wrote.
 
@@ -2661,7 +2661,7 @@ instances.
   gallery, suggestion bar). What comes before the first step is read from
   `workspace::Facts`. Nothing is saved. Spec: `docs/specs/goals.md`.
 - **Autosave and storage.** The `storage` crate holds `files.rs`
-  (`Autosave`, project logs, `.cadara` archives), `fs.rs` and `fs/` (disk,
+  (`Autosave`, project logs, `.hinagata` archives), `fs.rs` and `fs/` (disk,
   browser IndexedDB, memory) and `layout.rs` (the projects root and the
   paths inside it). `project_io.rs` polls autosave for every open project
   and `ui/library.rs` of `workspace-kit` lists the Projects page and keeps
@@ -2884,7 +2884,7 @@ instances.
   windows that are gone. `builds.rs` joins what the model caches of the open
   projects build into it and hands what is left over to each new cache. Spec:
   `docs/specs/pending-nodes.md`, After the app closed during a build.
-- **Import and export.** `project_io.rs` (projects and writing `.cadara`
+- **Import and export.** `project_io.rs` (projects and writing `.hinagata`
   archives), `project_import.rs` (reading an archive into a new project),
   `step_import.rs` (the file picker and the reads ahead of an import), and export (STEP, STL, 3MF, OBJ, DXF) in the
   `export.rs` of `workspace-kit`, `part-workspace` and `assembly-workspace`.
@@ -4772,7 +4772,7 @@ a part or an assembly the way a dialog does drives `StepTool` or
   `format.rs` (`FORMAT_VERSION`), `migration.rs` (`FORMAT_STEPS`).
 - `crates/storage/src/files.rs`: `deserialize_project`, `write_project`
   (atomic natively), `archive_project` and `unarchive_project` for
-  `.cadara` files.
+  `.hinagata` files.
 - `crates/storage/src/layout.rs`: `PROJECT_LOG`, `RECOVERY`,
   `attachments_dir`.
 - `Project::add_attachment`, `insert_attachment` and `attachments`
@@ -4780,11 +4780,11 @@ a part or an assembly the way a dialog does drives `StepTool` or
 
 **Tests.** `crates/storage/tests/persistence.rs` and
 `crates/cadara/tests/library.rs` read and write projects,
-`crates/storage/tests/headless.rs` exports a project folder as `.cadara`,
+`crates/storage/tests/headless.rs` exports a project folder as `.hinagata`,
 opens it, builds it and exports STL without a UI crate, and
 `crates/cadara/tests/baselines.rs` opens `.cadara` files and builds them.
 The tool of `crates/modules/tests/common/outside_tool.rs`
-reads and writes the `.cadara` zip itself, as a tool without the `storage`
+reads and writes the `.hinagata` zip itself, as a tool without the `storage`
 crate does. `crates/modeling-module/tests/extrude_tool.rs` and
 `crates/assembly-module/tests/joint_tool.rs` edit a project through the
 tools.

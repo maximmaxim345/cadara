@@ -273,7 +273,7 @@ stands in place of "the host".
   and the box there offers `Move session here`. Which window of
   a host hosts is in `sessions.md` section 1.
 - The secrets lie beside the project in the projects folder, in files that
-  are in no `.cadara`, no copy made with `Save a copy` or Duplicate, and not
+  are in no `.hinagata`, no copy made with `Save a copy` or Duplicate, and not
   in the project's history. Whoever gets the whole project folder gets them
   too, so a project is passed on with `Export project…`, not by copying its
   folder.
@@ -327,7 +327,7 @@ stands in place of "the host".
    says it can't be proven, never a silent return.
 9. After `End session`, the host makes no further connection for it, even
    after restarting. A guest who was away keeps their local work offline.
-10. A `.cadara` export, a saved copy and a duplicate of a hosted and of a
+10. A `.hinagata` export, a saved copy and a duplicate of a hosted and of a
     joined project hold no code and no secret.
 11. Somebody who has the project hosts it with a code of their own, and a
     guest of the first host joins there: it arrives in a new folder, and

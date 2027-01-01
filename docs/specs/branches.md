@@ -790,7 +790,7 @@ say what a session is here and where a merge and its choices undo.
   review's tag in place of History's.
 - `projects.md`: the Projects page shows each project on the user's open
   branch, and `Export project…` carries every branch.
-- `attachments-and-step-import.md`: the `.cadara` export holds every
+- `attachments-and-step-import.md`: the `.hinagata` export holds every
   branch.
 - `design-panel.md`, document title and its menu, and `ux-core.md` section
   5: the open branch in the small line, the bottom row on each size, and

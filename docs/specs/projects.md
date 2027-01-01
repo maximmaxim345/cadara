@@ -430,7 +430,7 @@ is for, written on its page and shown on its card.
   exported or opened on another device, and every branch shows the same one.
   Writing it is undone and redone with Ctrl/Cmd+Z on the project page. While
   a description is being written, Undo leaves the project alone.
-- A `.cadara` export holds the whole history, so a description that was
+- A `.hinagata` export holds the whole history, so a description that was
   changed or removed leaves with it too.
 - A collection is a folder on this device, so its description stays on
   this device (`saved-format.md` section 9) and has no Undo. It goes along

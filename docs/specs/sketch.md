@@ -1408,7 +1408,7 @@ like Fusion's Point.
   corner of two curves, and Construction (X) marks curves, so none of them
   takes a lone point.
 - A lone point is stored like every sketch point (`Sketch::points`), so
-  the saved project, the recovery file of an open sketch and the `.cadara`
+  the saved project, the recovery file of an open sketch and the `.hinagata`
   export hold it with no new data. Exports to STEP, STL, 3MF and OBJ write
   bodies, and DXF the curves of a sketch, never its points.
 - A Loft starts or ends at the Point of a sketch that holds nothing else to

@@ -104,7 +104,7 @@ How projects were stored and read before, with the names of that time.
   kept, a corrupt one is replaced. In the browser file writes reach
   `IndexedDB` only once every blob written before them is stored, so a
   failed blob keeps the last saved project file and is retried.
-- Export: `Name.cadara` is always a zip holding `project.log` (stored, it
+- Export: `Name.hinagata` is always a zip holding `project.log` (stored, it
   is deflated already) and `attachments/<hash>` (deflated), also for a
   project without attachments, so
   export has one format. STEP text compresses well, and the archive opens
@@ -113,7 +113,7 @@ How projects were stored and read before, with the names of that time.
   unpacking them. Each file it reads must have the length the zip gives
   and pass its checksum before any blobs are stored. Natively a thread reads,
   unpacks and compresses it. After 0.3 s a notice says "Reading
-  Winch.cadara" with `Cancel`, and Esc on the Projects page cancels it too.
+  Winch.hinagata" with `Cancel`, and Esc on the Projects page cancels it too.
   Nothing is written before all of the file is read, so a canceled import or
   a closed window leaves nothing behind. The project then opens, unless the
   user switched to something else. In that case a banner says "Imported
@@ -150,7 +150,7 @@ one that opens the project loads it (`import::unkept`, `kept.rs` of
   worker with the file. The worker posts what it read back once it answered
   the build, so the page stores it and hands it to a worker that replaces
   this one.
-- Neither the log nor a `.cadara` archive holds it. The first session with an
+- Neither the log nor a `.hinagata` archive holds it. The first session with an
   imported archive reads its files.
 - The sweep below deletes it when its file is gone from the store.
 
@@ -171,7 +171,7 @@ in the background (`storage::unused::sweep`):
   it back, as one restored from the system's Trash. After the 30 days it
   shows the file as missing. The same holds for a project folder moved out
   of the projects folder: brought back later than that, its imported files
-  are gone. `Export project…` writes a `.cadara` file that holds them, so
+  are gone. `Export project…` writes a `.hinagata` file that holds them, so
   that is how to put a project away.
 - The day protects a blob another window has stored just before its log. An
   import that finds its blob in the store already renews the date. A date

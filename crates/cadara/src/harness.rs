@@ -334,7 +334,7 @@ impl WorkspaceHarness {
         })
     }
 
-    /// Opens `data` of the `.cadara` archive `archive` with the attachments it holds, read with
+    /// Opens `data` of the `.hinagata` archive `archive` with the attachments it holds, read with
     /// `unarchive_project` and `deserialize_project` as Import reads it, without storing the
     /// attachments in `.library/attachments`, writing a project folder or a new session.
     ///
@@ -2796,7 +2796,7 @@ impl ShellHarness {
         std::sync::Arc::clone(self.app.shown_view())
     }
 
-    /// Imports the `.cadara` archive `file` as a new project, without the picker.
+    /// Imports the `.hinagata` archive `file` as a new project, without the picker.
     pub fn import_archive(&mut self, file: &std::path::Path) {
         self.app.read_archive(file.to_path_buf());
         self.frame();
@@ -3207,7 +3207,7 @@ impl ShellHarness {
         }
     }
 
-    /// Writes the project of the `.cadara` archive `archive` into the project folder `name` of
+    /// Writes the project of the `.hinagata` archive `archive` into the project folder `name` of
     /// the projects folder and starts the shell again, so it lists it.
     ///
     /// # Panics

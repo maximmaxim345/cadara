@@ -3,6 +3,7 @@
 use crate::home::words;
 use crate::{App, Message};
 use std::sync::Arc;
+use storage::files::ARCHIVE_EXTENSIONS;
 use workspace_kit::kinds::WorkspaceState;
 use workspace_kit::ui;
 
@@ -1418,15 +1419,18 @@ impl App {
     pub(crate) fn export_project(&mut self, path: &std::path::Path) -> iced::Task<Message> {
         self.home.menu = None;
         let name = workspace_kit::ui::library::project_name(path);
-        let file_name = workspace_kit::export::file_name(&name, "cadara");
+        let file_name = workspace_kit::export::file_name(&name, ARCHIVE_EXTENSIONS[0]);
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()
-                .add_filter(texts::untranslated("Hinagata project"), &["cadara"])
+                .add_filter(
+                    texts::untranslated("Hinagata project"),
+                    &ARCHIVE_EXTENSIONS[..1],
+                )
                 .set_file_name(&file_name)
                 .save_file()
             {
-                let target = workspace_kit::export::with_extension(target, &["cadara"]);
+                let target = workspace_kit::export::with_extension(target, &ARCHIVE_EXTENSIONS);
                 self.export_project_to(path, &target);
             }
             iced::Task::none()

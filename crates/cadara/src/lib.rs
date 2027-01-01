@@ -178,7 +178,7 @@ struct App {
     tab_strip: tabs::TabStrip,
     /// STEP files being read for their import, oldest first.
     step_reads: Vec<step_import::StepRead>,
-    /// `.cadara` archives being read for their import, oldest first.
+    /// `.hinagata` archives being read for their import, oldest first.
     #[cfg(not(target_arch = "wasm32"))]
     archive_reads: Vec<project_import::ArchiveRead>,
     /// Files read for an Assembly that still builds.
@@ -329,7 +329,7 @@ enum Message {
     /// Writes the archive of the project at the first path to the second without asking.
     #[cfg(debug_driver)]
     ExportProjectTo(std::path::PathBuf, std::path::PathBuf),
-    /// Name and bytes of the `.cadara` archive picked in the browser.
+    /// Name and bytes of the `.hinagata` archive picked in the browser.
     #[cfg(target_arch = "wasm32")]
     ProjectPicked(Option<(String, Vec<u8>)>),
     /// The archive of an export to download under this name, and the attachments it lacks.

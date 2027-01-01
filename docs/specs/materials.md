@@ -636,7 +636,7 @@ material still resolves.
 | A pinned instance (plan step 36, not built yet) | The pin freezes which material each body has and the library as the pinned history holds it, since the library lies in the same log (plan decision 28): editing PLA later changes neither the pinned part's look nor its mass until the pin is updated (open question 16). |
 | A document is copied into another project | The materials it uses come along or are found there (`copy-to-project.md` section 2). |
 | A document is duplicated | The copy's Part holds the same assignments and uses the same library. |
-| A project is copied, exported as `.cadara` or opened on another machine | The library travels in the log. The other app's built in list changes nothing in it. |
+| A project is copied, exported as `.hinagata` or opened on another machine | The library travels in the log. The other app's built in list changes nothing in it. |
 | An imported STEP body with a color | No material, and it shows the color of the file (section 1, Import). |
 | An imported body with a color is split or copied | The pieces and the copies show the color of the body they came from. |
 | A material is deleted while bodies use it | After the confirm, the Delete sets every stored assignment naming it to no material in the same entry, also those of bodies not in the model now. A body that a merge or an Undo elsewhere leaves pointing at it still draws and weighs with it, and its Material dialog lists it as "PLA (deleted)" so the user can keep or change it. |
