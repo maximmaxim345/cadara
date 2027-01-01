@@ -60,7 +60,8 @@ under the Parts panel's rows):
    waits for a tap, so no keyboard covers the list.
 2. The open assembly is greyed with the tooltip "An assembly can't be placed
    in itself". Assemblies that already place it are greyed
-   with "Crankshaft already uses this assembly".
+   with "Crankshaft already uses this assembly". Both come last in their
+   folder.
 3. Single click selects a row and shows a larger preview on the right side of
    the dialog, except on Compact and Phone, where the dialog takes the
    window's width and the list all of it. In a short window the list gives

@@ -201,7 +201,7 @@ impl AssemblyWorkspace {
     }
 
     /// The documents the picker lists, Assemblies and Parts in the order of the project page, with
-    /// their folder.
+    /// their folder. Those that can't be placed here, like the open assembly, come last.
     fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, icara::Icon)> {
         let placed = workspace_kit::document_order::Placed::of(cx.view);
         let mut docs: Vec<_> = cx
@@ -217,11 +217,14 @@ impl AssemblyWorkspace {
                 let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
                 let group = placed.group(d.kind(), d.primary());
                 let listed = (d.name().into_owned(), d.primary(), folder, kind.icon());
-                Some((group, listed))
+                let blocked = Self::insertable(cx, d.primary()).is_err();
+                Some(((blocked, group), listed))
             })
             .collect();
-        docs.sort_by(|(a_group, a), (b_group, b)| {
-            workspace_kit::document_order::document_order((*a_group, &a.0), (*b_group, &b.0))
+        docs.sort_by(|((a_blocked, a_group), a), ((b_blocked, b_group), b)| {
+            let order = workspace_kit::document_order::document_order;
+            let blocked = a_blocked.cmp(b_blocked);
+            blocked.then_with(|| order((*a_group, &a.0), (*b_group, &b.0)))
         });
         docs.into_iter().map(|(_, listed)| listed).collect()
     }
