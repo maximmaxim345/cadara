@@ -154,7 +154,7 @@ impl ModelCache {
         let part = view.open_data_by_id::<ModelingModule>(data)?;
         let (tracked, _) = TrackedProjectView::new(Arc::clone(view));
         let chain = Chain::default();
-        let inputs = Inputs::new(self, data, None, false, view, &tracked, &chain);
+        let inputs = Inputs::new(self, data, None, None, view, &tracked, &chain);
         let before = BeforeDraft {
             step,
             splice: Splice::Replace,

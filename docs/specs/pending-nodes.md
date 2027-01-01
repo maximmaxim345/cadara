@@ -257,7 +257,8 @@ What the user sees:
   of the selected point fails as a whole and the model on screen stays.
 - A change made while a build runs waits for it, so after an undo the
   notice still names the step the running build walks until it ends or
-  is stopped.
+  is stopped. A change waiting while the page loads the parts of a finished
+  build starts as soon as Stop discards those parts.
 - The step stays left out while it and every step before it read the
   same, until the project closes: a rename, a suppress and unsuppress of
   the step, Accept of a draft that left it alone, reopening the tab and an
@@ -266,8 +267,8 @@ What the user sees:
   adding or deleting a step before it builds it again. A build stopped
   while neither it nor a build it waits for walks a step (while it meshes)
   fails until its data changes, with the notice of a failed build.
-- Cancel of a draft whose build runs ends that build too (on the web it
-  replaces the worker), so the next change builds at once and the notice
+- Cancel ends the draft build, including previews with instance overrides.
+  On the web it replaces the worker once. The next change builds at once and the notice
   never names a step of a closed draft.
 - On the web a build whose worker dies (a trap, out of memory) runs again
   on a new worker. A step the worker died in twice fails
@@ -300,6 +301,7 @@ How it works:
 - Stop ends the part builds an assembly's build started at once with it,
   except one another build waits for, which keeps building for that one.
   It names and leaves out the step walked longest by the builds it ends.
+  Placements of the same part with different overrides each time their own step.
   When those walk no step, it names and leaves out the one walked longest
   by a build the stopped one waits for, a thumbnail's, another tab's or a
   kept one, and ends that build too, as it ends a Part's thumbnail build
@@ -345,7 +347,7 @@ What the user sees:
   names the part too ("Fillet 1 in Bracket"), so nobody has to open the
   part. Several steps share one notice and one press. A long name wraps
   before the button. In History, which is read only, the notice says only
-  that the step is left out.
+  that the step is left out. Build again is unavailable until leaving History.
 - A crash under an open dialog leaves its step out too: the dialog reopens
   from the recovery file, and picking the same again shows that sentence in
   it instead of crashing. Other values are tried again.

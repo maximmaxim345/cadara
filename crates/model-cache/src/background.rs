@@ -77,6 +77,10 @@ impl Failed {
     /// the data don't build it over and over.
     pub(crate) fn on(kinds: &Kinds, view: &Arc<ProjectView>, key: (DataId, Build)) -> Self {
         let (tracked, recorder) = TrackedProjectView::new(Arc::clone(view));
+        // The overrides of the instance a part is edited in come from its assembly.
+        if let Build::InPlace { host, .. } = key.1 {
+            Read::Data(host).repeat(&tracked, kinds);
+        }
         if !key.1.is_others() {
             Read::Data(key.0).repeat(&tracked, kinds);
         }
@@ -184,6 +188,12 @@ impl Running {
         std::iter::once(&self.view)
             .filter(|view| view.is_read_only_copy())
             .chain(&self.copies)
+    }
+
+    /// Whether the read only copy `view` asked for it.
+    fn asked_by_copy(&self, view: &ProjectView) -> bool {
+        self.asked_by_copies()
+            .any(|copy| copy.is_same_source_as(view))
     }
 
     pub(crate) const fn request(&self) -> Option<u64> {
@@ -362,11 +372,20 @@ impl ModelCache {
         data: DataId,
         placed: crate::Placed,
     ) -> bool {
-        let build = crate::placed_build(view, data, placed, false);
-        build.map_or_else(
-            || self.shown_landed(view, data),
-            |build| self.has_landed(view, (data, build)),
-        )
+        self.foreground(view, data, Some(placed))
+            .is_none_or(|build| self.has_landed(view, (data, build)))
+    }
+
+    /// The model the viewport draws, with the instance's overrides when they apply.
+    fn foreground(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Build> {
+        placed
+            .and_then(|at| crate::placed_build(view, data, at, false))
+            .or_else(|| crate::shown_build(&self.kinds, view, data))
     }
 
     fn has_landed(&self, view: &Arc<ProjectView>, key: (DataId, Build)) -> bool {
@@ -409,9 +428,22 @@ impl ModelCache {
     /// walks, also for another request it serves first.
     #[must_use]
     pub fn progress(&self, view: &ProjectView, data: DataId) -> Option<Progress> {
-        let key = (data, crate::shown_build(&self.kinds, view, data)?);
+        self.progress_at(view, data, None)
+    }
+
+    /// Like [`Self::progress`], for the foreground model while editing in place.
+    #[must_use]
+    pub fn progress_at(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> Option<Progress> {
+        let key = (data, self.foreground(view, data, placed)?);
         let running = self.running();
-        let run = running.get(&key).filter(|run| run.wanted())?;
+        // History shows no notice of a live build, which its Stop leaves alone.
+        let shows = |run: &Running| !view.is_read_only_copy() || run.asked_by_copy(view);
+        let run = (running.get(&key)).filter(|run| run.wanted() && shows(run))?;
         let since = run.since;
         let served = run.request().map(|_| {
             crate::remote::served_entry(&running)
@@ -424,11 +456,55 @@ impl ModelCache {
         drop(running);
         // The threads it started and the builds it waits for walk for it too.
         let step = served.unwrap_or_else(|| {
-            self.named_step(key, &view)
+            self.building
+                .named_step(key, &view)
                 .map(|(step, _)| step)
                 .or(walking)
         });
         Some(Progress { since, step, taken })
+    }
+
+    /// Stops what the tab shows. A History point can wait behind a live build on
+    /// the replica. Only the point may fail, whichever request the replica serves.
+    pub fn stop_shown(self: &Arc<Self>, view: &ProjectView, data: DataId) {
+        if !view.is_read_only_copy() {
+            self.stop(data);
+            return;
+        }
+        let stopped: Vec<_> = self
+            .running()
+            .extract_if(|(id, build), run| {
+                *id == data && !build.is_others() && run.wanted() && run.asked_by_copy(view)
+            })
+            .collect();
+        for (key, run) in &stopped {
+            if !key.1.beside() {
+                self.stop_for_copies(*key, run);
+            }
+        }
+        self.drop_runs(stopped);
+    }
+
+    /// Release all detached requests before restarting a replica, so none is resent.
+    fn drop_runs(&self, stopped: Vec<((DataId, Build), Running)>) {
+        if stopped.is_empty() {
+            return;
+        }
+        let mut restart = false;
+        for (key, run) in stopped {
+            if run.request().is_some() {
+                restart |= !run.answered;
+            } else {
+                self.let_go(key, &run.view);
+            }
+        }
+        if restart {
+            self.restart_remote();
+        }
+        self.notify_landed();
+        if let Some(background) = &self.background {
+            background.landed();
+        }
     }
 
     /// Stops the background builds of `data`, or for a replica the build it
@@ -457,12 +533,12 @@ impl ModelCache {
         // A walk a stopped build holds keeps every later walk from keeping its steps.
         self.walks().retain(|_, walk| walk.is_free());
         for (key, run) in stopped {
-            let named = self.named_step(key, &run.view);
+            let named = self.building.named_step(key, &run.view);
             let step = named.map(|(step, _)| step).or_else(|| run.walking());
             self.building
                 .let_go(key, &run.view, named.and_then(|(_, owner)| owner));
             self.drop_notes_let_go();
-            if key.1 == Build::BeforeDraft {
+            if key.1.before_draft() {
                 continue;
             }
             if run.newest().is_read_only_copy() {
@@ -503,54 +579,19 @@ impl ModelCache {
             .is_some_and(|noted| noted.iter().any(holds))
     }
 
-    /// The step a stop of the build of `key` at `view` leaves out: the one
-    /// walked longest by the builds the stop ends, else by those it waits
-    /// for, with the outermost claim walking it when the stop does not end it.
-    fn named_step(
-        &self,
-        key: (DataId, Build),
-        view: &Arc<ProjectView>,
-    ) -> Option<(PartStep, Option<u64>)> {
-        let builds = self.building.running_for(key, view);
-        let walking_now = self.walking_now();
-        let longest = |ended: bool| {
-            builds
-                .iter()
-                .filter(|(_, _, ends)| *ends == ended)
-                .filter_map(|((data, _), owner, _)| {
-                    walking_now
-                        .get(data)
-                        .map(|&(step, since)| (step, since, *owner))
-                })
-                .min_by_key(|(_, since, _)| *since)
-        };
-        let named = match longest(true) {
-            Some((step, _, _)) => Some((step, None)),
-            None => longest(false).map(|(step, _, owner)| (step, Some(owner))),
-        };
-        drop(walking_now);
-        named
-    }
-
-    /// Drops the build of `data` as its session shows it, for a draft closed
+    /// Drops the builds of `data` as its session shows it and before its draft, for a draft closed
     /// unaccepted, without leaving out any step. A build on a thread keeps
     /// running unseen until its kernel call returns, a replica is replaced.
     pub fn drop_shown(self: &Arc<Self>, data: DataId) {
-        let key = (data, Build::Shown);
-        let Some(run) = self.running().remove(&key) else {
-            return;
-        };
-        if run.request().is_some() {
-            if !run.answered {
-                self.restart_remote();
-            }
-        } else {
-            self.let_go(key, &run.view);
-        }
-        self.notify_landed();
-        if let Some(background) = &self.background {
-            background.landed();
-        }
+        let previews = self
+            .running()
+            .extract_if(|(id, build), _| {
+                *id == data
+                    && (build.before_draft()
+                        || matches!(build, Build::Shown | Build::InPlace { .. }))
+            })
+            .collect();
+        self.drop_runs(previews);
     }
 
     /// Lets go of the build of `key` at `view` on a thread, which then keeps nothing it builds.
@@ -558,7 +599,6 @@ impl ModelCache {
         self.building.let_go(key, view, None);
         self.drop_notes_let_go();
         self.walks().retain(|_, walk| walk.is_free());
-        self.walking_now().remove(&key.0);
     }
 
     /// Ends the builds of drafts somebody else had open that `view` shows no more. A replica's
@@ -974,7 +1014,18 @@ impl ModelCache {
     /// the first time it is asked after each failure.
     #[must_use]
     pub fn take_failure(&self, view: &Arc<ProjectView>, data: DataId) -> bool {
-        let Some(build) = crate::shown_build(&self.kinds, view, data) else {
+        self.take_failure_at(view, data, None)
+    }
+
+    /// Like [`Self::take_failure`], for the foreground model while editing in place.
+    #[must_use]
+    pub fn take_failure_at(
+        &self,
+        view: &ProjectView,
+        data: DataId,
+        placed: Option<crate::Placed>,
+    ) -> bool {
+        let Some(build) = self.foreground(view, data, placed) else {
             return false;
         };
         let key = (data, build);

@@ -26,9 +26,10 @@ impl App {
     /// running of the mesh its view waits for, else of the steps it leaves out. A `shielded`
     /// notice keeps presses from what lies under it, its Stop takes its own either way.
     pub(crate) fn build_notice(&self, shielded: bool) -> Option<iced::Element<'_, Message>> {
-        let data = self.tab()?.data;
+        let tab = self.tab()?;
+        let data = tab.data;
         let view = self.shown_view();
-        let Some(progress) = self.model_cache.progress(view, data) else {
+        let Some(progress) = self.model_cache.progress_at(view, data, tab.placed()) else {
             let content = self.mesh_running().or_else(|| self.left_out_notice())?;
             return Some(notice(content, shielded));
         };
@@ -92,7 +93,7 @@ impl App {
     }
 
     /// The notice of the steps the tab on screen leaves out since the app closed while it built
-    /// them, which builds them all again with one press.
+    /// them. Outside History one press builds them all again.
     fn left_out_notice(&self) -> Option<iced::Element<'_, Message>> {
         let data = self.tab()?.data;
         let view = self.shown_view();
@@ -108,16 +109,17 @@ impl App {
         } else {
             format!("{} and {last}", others.join(", "))
         };
-        // An earlier state in History is read only.
-        let more = match (others.is_empty(), self.shown_history().is_some()) {
-            (true, false) => "It is left out. You can also edit, suppress or delete it.",
-            (false, false) => "They are left out. You can also edit, suppress or delete them.",
-            (true, true) => "It is left out.",
-            (false, true) => "They are left out.",
+        if self.shown_history().is_some() {
+            return Some(body(words::building_history_left_out(steps, names.len())).into());
+        }
+        let more = if others.is_empty() {
+            words::building_left_out_one()
+        } else {
+            words::building_left_out_many()
         };
         Some(self.with_action(
-            format!("Hinagata closed while building {steps}."),
-            icara::pill_button("Build again", Some(Message::BuildAgain)),
+            words::building_closed(steps),
+            icara::pill_button(words::building_again(), Some(Message::BuildAgain)),
             more,
         ))
     }
@@ -125,7 +127,7 @@ impl App {
     /// Builds the steps [`Self::left_out_notice`] names again, with the thumbnails their parts
     /// and what places them kept without them.
     pub(crate) fn build_again(&mut self) {
-        let Some(tab) = self.tab() else {
+        let Some(tab) = self.tab().filter(|tab| tab.history.is_none()) else {
             return;
         };
         let steps = self.model_cache.left_out(self.shown_view(), tab.data);
@@ -165,7 +167,7 @@ impl App {
     /// Stops the build of the tab on screen, which builds again without the step it walked.
     pub(crate) fn stop_build(&self) {
         if let Some(tab) = self.tab() {
-            self.model_cache.stop(tab.data);
+            self.model_cache.stop_shown(self.shown_view(), tab.data);
         }
     }
 }

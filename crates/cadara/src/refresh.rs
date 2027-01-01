@@ -59,10 +59,13 @@ impl App {
 
     /// Says once when the build of the tab on screen failed, so the view keeps the model from before.
     fn notice_failed_build(&mut self) {
-        let Some(data) = self.tab().map(|tab| tab.data) else {
+        let Some(tab) = self.tab() else {
             return;
         };
-        if self.model_cache.take_failure(self.shown_view(), data) {
+        if self
+            .model_cache
+            .take_failure_at(self.shown_view(), tab.data, tab.placed())
+        {
             self.show_notice(
                 "Building this change failed, so the view shows the model from before it.".into(),
             );

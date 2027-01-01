@@ -623,6 +623,38 @@ fn a_stop_between_two_parts_leaves_nothing_and_keeps_a_replica_that_answered() {
 }
 
 #[test]
+fn stopping_an_answered_assembly_starts_the_edit_waiting_for_it() {
+    let mut half = half_taken();
+    let before = half.f.view();
+    half.cache.answered(half.id);
+    let part = half.f.part(80.0).1;
+    half.f.place(half.assembly, 4, part, 90.0);
+    let after = half.f.view();
+    assert!(matches!(
+        half.cache.built_now(&after, half.assembly),
+        Soon::Building
+    ));
+    assert!(half.wire.sent.lock().unwrap().is_empty());
+
+    half.cache.stop(half.assembly);
+
+    assert_eq!(half.wire.restarts.load(Ordering::SeqCst), 0);
+    half.assert_nothing_taken();
+    assert!(matches!(
+        half.cache.built_now(&before, half.assembly),
+        Soon::Failed
+    ));
+    assert_eq!(
+        serve(&half.f, &half.wire, &mut half.replica, &half.cache),
+        1
+    );
+    let Soon::Built(Ok(model)) = half.cache.built_now(&after, half.assembly) else {
+        panic!("the newer assembly must land");
+    };
+    assert_eq!(model.occurrences.len(), 4);
+}
+
+#[test]
 fn a_stop_while_a_replica_still_answers_ends_it_and_leaves_nothing() {
     let half = half_taken();
 
@@ -1119,6 +1151,38 @@ fn a_worker_that_fails_to_start_leaves_the_first_build_to_the_page() {
 }
 
 #[test]
+fn stopping_history_behind_a_live_build_keeps_every_live_step() {
+    let mut f = Fixture::new();
+    let first = f.part(0.0).1;
+    let second = f.part(5.0).1;
+    let (wire, cache) = remote();
+    assert_eq!(bodies(&cache, &f, first), 1);
+    assert_eq!(bodies(&cache, &f, second), 1);
+    f.cube(first, 3.0, 3);
+    f.cube(second, 8.0, 3);
+    let earlier = f.copy_at(f.project().log_len() - 1);
+    assert_eq!(bodies(&cache, &f, first), 1);
+    cache.walking(waiting(&wire), Some(walked(&f, first, 4)));
+    assert!(cache.progress(&f.view(), first).is_some());
+    assert!(cache.progress(&earlier, first).is_none());
+    let _ = cache.shown_ready(&earlier, second).unwrap();
+    assert!(cache.progress(&earlier, second).is_some());
+
+    cache.stop_shown(&earlier, second);
+
+    assert!(matches!(
+        cache.shown_now(&earlier, second),
+        Some(Soon::Failed)
+    ));
+    assert_eq!(
+        serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache),
+        1
+    );
+    assert_eq!(bodies(&cache, &f, first), 2);
+    assert!(!cache.building(second));
+}
+
+#[test]
 fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
     let mut f = Fixture::new();
     let first = f.part(0.0).1;
@@ -1157,8 +1221,7 @@ fn a_stop_while_waiting_behind_another_request_stops_the_one_served() {
     assert_eq!(bodies(&cache, &f, second), 2);
 }
 
-#[test]
-fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it_changes() {
+fn table_with_an_overridden_leg() -> (Fixture, project::DataId, project::DataId) {
     let mut f = Fixture::new();
     let (document, table) = f.document::<AssemblyModule>();
     let leg = f.inline_part(document);
@@ -1169,8 +1232,6 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
             name: "Leg".into(),
         }),
     );
-    let gap =
-        |mm: f64| AssemblyTransaction::SetParameter(Parameter::new("gap", format!("{mm} mm")));
     f.change(table, gap(10.0));
     let depth = Parameter::new("depth", "1 mm");
     f.part_change(leg, ModelingTransaction::SetParameter(depth.clone()));
@@ -1194,6 +1255,175 @@ fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it
             )])),
         },
     );
+    (f, leg, table)
+}
+
+fn gap(mm: f64) -> AssemblyTransaction {
+    AssemblyTransaction::SetParameter(Parameter::new("gap", format!("{mm} mm")))
+}
+
+#[test]
+fn cancelling_both_previews_restarts_the_replica_once_and_resends_neither() {
+    let (mut f, leg, table) = table_with_an_overridden_leg();
+    let placed = model_cache::Placed {
+        host: table,
+        instance: Uuid::from_u128(1),
+    };
+    let (wire, cache) = remote();
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    let _ = cache.shown_ready(&f.view(), leg).unwrap();
+    f.open_depth_draft(leg, Uuid::from_u128(2), 3.0);
+    let _ = cache.shown_ready(&f.view(), leg).unwrap();
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    assert_eq!(wire.sent.lock().unwrap().len(), 2);
+
+    cache.drop_shown(leg);
+
+    assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+    assert!(wire.sent.lock().unwrap().is_empty());
+    assert!(cache.idle());
+}
+
+#[test]
+fn the_foreground_override_has_its_own_progress_and_failure_notice() {
+    let (f, leg, table) = table_with_an_overridden_leg();
+    let placed = model_cache::Placed {
+        host: table,
+        instance: Uuid::from_u128(1),
+    };
+    let (wire, cache) = remote();
+    let view = f.view();
+    let _ = cache.shown_ready(&view, leg).unwrap();
+    let _ = cache.placed_ready(&view, leg, placed).unwrap();
+    let request = waiting(&wire);
+    assert!(cache.progress(&view, leg).is_none());
+    assert!(cache.progress_at(&view, leg, Some(placed)).is_some());
+
+    wire.restart();
+    assert!(cache.land(request, None));
+
+    assert!(!cache.take_failure(&view, leg));
+    assert!(cache.take_failure_at(&view, leg, Some(placed)));
+    assert!(!cache.take_failure_at(&view, leg, Some(placed)));
+    assert!(cache.progress_at(&view, leg, Some(placed)).is_none());
+}
+
+#[test]
+fn a_stopped_build_in_place_builds_again_once_the_overrides_of_its_instance_change() {
+    let (mut f, leg, table) = table_with_an_overridden_leg();
+    let placed = model_cache::Placed {
+        host: table,
+        instance: Uuid::from_u128(1),
+    };
+    let (wire, cache) = remote();
+    let _ = cache.shown_ready(&f.view(), leg).unwrap();
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    let _ = waiting(&wire);
+    // It meshes, so it walks no step.
+    cache.stop(leg);
+    assert!(cache.take_failure_at(&f.view(), leg, Some(placed)));
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    assert!(wire.sent.lock().unwrap().is_empty());
+
+    let assembly = f.view();
+    let assembly = assembly.open_data_by_id::<AssemblyModule>(table).unwrap();
+    let instance = assembly.persistent.instance(placed.instance).unwrap();
+    let mut overrides = instance.overrides.clone();
+    for depth in overrides.values_mut() {
+        *depth = Expression::new("20 mm", Units::default());
+    }
+    f.change(
+        table,
+        AssemblyTransaction::EditInstance {
+            id: placed.instance,
+            change: InstanceChange::SetOverrides(overrides),
+        },
+    );
+    let _ = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    let _ = waiting(&wire);
+    serve(&f, &wire, &mut Replica::new(modules::kinds()), &cache);
+    let shown = cache.placed_ready(&f.view(), leg, placed).unwrap();
+    assert!((common::max_z(&shown.model().shape) - 20.0).abs() < 1e-6);
+}
+
+/// The model the picks of an open draft read, as the only request of a replica that walks a step
+/// of it, for the part alone and for one with the overrides of its instance.
+fn picks_of_a_draft(
+    check: impl Fn(Fixture, &Wire, &Arc<ModelCache>, project::DataId, Option<model_cache::Placed>),
+) {
+    for overridden in [false, true] {
+        let (mut f, leg, table) = table_with_an_overridden_leg();
+        let placed = overridden.then_some(model_cache::Placed {
+            host: table,
+            instance: Uuid::from_u128(1),
+        });
+        let (wire, cache) = remote();
+        let mut replica = Replica::new(modules::kinds());
+        let _ = cache.shown_ready(&f.view(), leg).unwrap();
+        show(&cache, &f, leg, placed);
+        serve(&f, &wire, &mut replica, &cache);
+        f.open_depth_draft(leg, Uuid::from_u128(2), 3.0);
+        show(&cache, &f, leg, placed);
+        serve(&f, &wire, &mut replica, &cache);
+        let (tracked, _) = project::TrackedProjectView::new(f.view());
+        let before = cache.before_draft_placed_tracked(&tracked, leg, placed);
+        assert!(before.is_none());
+        cache.walking(waiting(&wire), Some(walked(&f, leg, 1)));
+        check(f, &wire, &cache, leg, placed);
+    }
+}
+
+fn show(
+    cache: &Arc<ModelCache>,
+    f: &Fixture,
+    part: project::DataId,
+    placed: Option<model_cache::Placed>,
+) -> model_cache::Shown {
+    let shown = match placed {
+        Some(placed) => cache.placed_ready(&f.view(), part, placed),
+        None => cache.shown_ready(&f.view(), part),
+    };
+    shown.unwrap()
+}
+
+#[test]
+fn cancelling_a_draft_ends_the_model_its_picks_read() {
+    picks_of_a_draft(|_, wire, cache, leg, placed| {
+        cache.drop_shown(leg);
+
+        assert!(cache.idle(), "{placed:?}");
+        assert_eq!(wire.restarts.load(Ordering::SeqCst), 1);
+        assert!(wire.sent.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn a_stop_behind_the_model_picks_read_names_and_leaves_out_none_of_its_steps() {
+    picks_of_a_draft(|mut f, wire, cache, leg, placed| {
+        f.type_depth(leg, Uuid::from_u128(2), 5.0);
+        show(cache, &f, leg, placed);
+        let progress = cache.progress_at(&f.view(), leg, placed).unwrap();
+        assert_eq!(progress.step, None, "{placed:?}");
+
+        cache.stop(leg);
+
+        assert_eq!(
+            serve(&f, wire, &mut Replica::new(modules::kinds()), cache),
+            1
+        );
+        let model = show(cache, &f, leg, placed);
+        assert!(model.model().errors.is_empty(), "{placed:?}");
+        let [body] = &model.model().bodies[..] else {
+            panic!("the leg is one body");
+        };
+        let (_, high) = body.shape.bounding_box().expect("the leg has a size");
+        assert!((high[2] - 5.0).abs() < 1e-6, "{placed:?}: {high:?}");
+    });
+}
+
+#[test]
+fn an_overridden_instance_reading_an_assembly_parameter_lands_and_holds_until_it_changes() {
+    let (mut f, _, table) = table_with_an_overridden_leg();
     let (wire, cache) = remote();
     let mut replica = Replica::new(modules::kinds());
     let _ = cache.shown_ready(&f.view(), table).unwrap();
