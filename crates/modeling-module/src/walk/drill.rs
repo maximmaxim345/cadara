@@ -1001,7 +1001,11 @@ impl Bores<'_> {
         let mut names = NameRegistry::default();
         let mut tool: Option<Shape> = None;
         for ((index, center), bore) in (0..).zip(self.centers).zip(self.each) {
-            for (solid, solid_names) in self.solids(step, index, *center, bore, seam)? {
+            let solids = self.solids(step, index, *center, bore, seam)?;
+            for (section, (solid, solid_names)) in solids.into_iter().enumerate() {
+                // Holes saved without a drill leave the walls of bores that overlap without a name,
+                // and a later step that picked one there finds it only so.
+                let nameless = bore.behind > 0.0 && section == 0 && !self.hole.is_pocket();
                 tool = Some(match tool {
                     None => {
                         names.merge(solid_names);
@@ -1011,7 +1015,9 @@ impl Bores<'_> {
                         let op = acc.fuse_op(&solid);
                         let fused = op.shape()?;
                         names.merge(solid_names);
-                        names.apply_history(&op, &fused);
+                        if !nameless {
+                            names.apply_history(&op, &fused);
+                        }
                         fused
                     }
                 });

@@ -636,9 +636,11 @@ a hole doesn't take, ask for one of its own, and a counterbore or countersink
 as deep as its hole asks for a shallower one. The change needs no undo step of
 its own and is stored only when the edit is accepted, together with the depth's
 expression as the dialog showed it (`Step::opening_edits`), so Flip in the same
-dialog keeps it. Its walls keep their names, and a blind hole's floor gains the
-`HoleFloor` name: a later step that picked the old floor finds it while it
-stays in place, and fails naming the pick once the edit moves it.
+dialog keeps it. Its walls keep their names. Bores of one step that overlap left
+their walls without one, and while the hole goes both ways they stay so, for the
+later steps that picked them. A blind hole's floor gains the `HoleFloor` name: a
+later step that picked the old floor finds it while it stays in place, and fails
+naming the pick once the edit moves it.
 
 The numbers of a drilled hole are `Number::HoleDepth`,
 `CounterboreDiameter`, `CounterboreDepth`, `CountersinkDiameter`,

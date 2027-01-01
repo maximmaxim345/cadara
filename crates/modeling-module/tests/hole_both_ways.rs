@@ -3,6 +3,7 @@
 
 use modeling_module::operation::datum::DatumPlane;
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::{Drill, Hole, HoleKind};
 use modeling_module::operation::sketch::{Plane, PlaneFrame, Point2D, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation, Operation};
@@ -143,6 +144,60 @@ fn an_old_hole_through_all_opened_without_a_change_keeps_shape_and_names() {
                 assert_eq!(named(&after), named(&before));
             }
         }
+    }
+}
+
+#[test]
+fn a_rim_of_old_holes_that_overlap_keeps_its_fillet() {
+    for mut pd in plates_around_xy() {
+        let old = Hole {
+            centers: vec![
+                Point2D::new(3.0, 3.0),
+                Point2D::new(3.7, 3.3),
+                Point2D::new(7.0, 6.0),
+            ],
+            ..old_through_hole(HoleKind::Simple { diameter: 1.0 })
+        };
+        add(&mut pd, HOLE, ModelingOperation::Hole(old.clone()));
+        let before = pd.build();
+        let drilled = old.drilled(&before.datum_frames);
+
+        // The rims on the upper side, each arc a pick of its own.
+        let edges = || before.shape.edges().map(|e| Shape::from_edge(&e));
+        let height = |edge: &Shape| NameRegistry::fingerprint(edge).centroid[2];
+        let top = edges().map(|e| height(&e)).fold(f64::MIN, f64::max);
+        let rims: Vec<_> = edges()
+            .filter(|e| (height(e) - top).abs() < 1e-6)
+            .filter(|e| NameRegistry::fingerprint(e).size < 5.0)
+            .map(|e| before.names.reference(&e, &before.shape).unwrap())
+            .collect();
+        assert_eq!(rims.len(), 3);
+        for rims in [&rims[..1], &rims[1..2], &rims[..]] {
+            let mut pd = pd.clone();
+            add(
+                &mut pd,
+                30,
+                ModelingOperation::Fillet(Fillet {
+                    radius: 0.1,
+                    target: FilletTarget::Edges(rims.to_vec()),
+                    ..Fillet::default()
+                }),
+            );
+            for diameter in [1.0, 1.2] {
+                let mut wider = (old.clone(), drilled.clone());
+                wider.0.set_diameter(diameter);
+                wider.1.set_diameter(diameter);
+                let [old, opened] = [wider.0, wider.1].map(|hole| {
+                    let built = changed_to(&pd, &hole).build();
+                    let errors: Vec<_> = built.errors.iter().map(ToString::to_string).collect();
+                    let warnings: Vec<_> =
+                        built.warnings.iter().map(|w| w.message.clone()).collect();
+                    (errors, warnings, (built.shape.volume() * 1e6).round())
+                });
+                assert_eq!(opened, old, "{diameter} mm");
+            }
+        }
+        assert_eq!(named(&changed_to(&pd, &drilled).build()), named(&before));
     }
 }
 

@@ -31,6 +31,8 @@ mod merge_table;
 mod merged_baseline;
 #[path = "../named_views.rs"]
 mod named_views;
+#[path = "../old_hole_edits.rs"]
+mod old_hole_edits;
 #[path = "../outer_parameters.rs"]
 mod outer_parameters;
 #[path = "../outside_tool.rs"]
