@@ -1,8 +1,10 @@
-use model_cache::{Background, Copies, Held, ModelCache, Soon};
+use model_cache::{Background, Copies, Held, ModelCache, Notes, PartStep, Soon};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
+use modeling_module::operation::import::{FileContents, FileFormat, Import};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, Step};
 use modeling_module::session_data::{Draft, DraftOrigin, Rollback, SessionChange, SketchTool};
+use modeling_module::step_error::ImportError;
 use modeling_module::ModelingModule;
 use project::DataId;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -885,6 +887,9 @@ struct Stuck {
     started: AtomicUsize,
     /// Builds the first model of a data on a thread too while set.
     first_away: AtomicBool,
+    /// How many builds walk a step or wait for one of another walk.
+    walking: Mutex<usize>,
+    changed_walking: Condvar,
 }
 
 impl Background for Stuck {
@@ -913,7 +918,26 @@ impl Background for Stuck {
     }
 }
 
+impl Notes for Stuck {
+    fn building(&self, steps: &[(PartStep, web_time::Instant)]) {
+        *self.walking.lock().unwrap() = steps.len();
+        self.changed_walking.notify_all();
+    }
+
+    fn build_again(&self, _part: DataId, _step: uuid::Uuid) {}
+}
+
 impl Stuck {
+    /// Waits until `count` builds are on a step at once.
+    fn wait_until_walking(&self, count: usize) {
+        let walking = self.walking.lock().unwrap();
+        drop(
+            self.changed_walking
+                .wait_while(walking, |walking| *walking < count)
+                .unwrap(),
+        );
+    }
+
     fn hold(&self, held: bool) {
         self.state.lock().unwrap().0 = held;
         self.changed.notify_all();
@@ -1123,34 +1147,63 @@ fn a_stop_drops_the_build_before_a_draft_and_builds_it_again() {
 #[test]
 fn a_stop_builds_a_part_again_that_waits_for_the_walk_of_a_closed_draft() {
     let mut f = Fixture::new();
-    let part = f.part(0.0).1;
-    for i in 1..20_u32 {
-        f.cube(part, 3.0 * f64::from(i), u128::from(1 + 2 * i));
-    }
+    let part = f.document::<ModelingModule>().1;
+    let file = Arc::new(project::Attachment::new(vec![]));
+    let import = Import {
+        attachment: f.attach(Arc::clone(&file)),
+        file_name: "slow.step".into(),
+        placed_as_written: true,
+        part: None,
+        names: None,
+        format: FileFormat::Step,
+    };
+    f.step(part, 1, ModelingOperation::Import(import));
+    f.cube(part, 3.0, 3);
     let plain = f.view();
-    f.open_depth_draft(part, uuid::Uuid::from_u128(40), 2.0);
+    f.open_depth_draft(part, uuid::Uuid::from_u128(4), 2.0);
     let drafted = f.view();
     let stuck = Arc::new(Stuck::default());
     stuck.first_away.store(true, Ordering::SeqCst);
-    let cache = Arc::new(ModelCache::in_background(modules::kinds(), stuck.clone()));
-    let named = |view| {
-        let progress = cache.progress(view, part);
-        progress.is_some_and(|progress| progress.step.is_some())
-    };
+    let cache = ModelCache::in_background(modules::kinds(), stuck.clone());
+    let cache = Arc::new(cache.with_notes(stuck.clone(), []));
+
+    // The Import step takes as long as the file is read, which ends when the test says so.
+    let (reads, reading) = std::sync::mpsc::channel();
+    let (finish, finished) = std::sync::mpsc::channel::<()>();
+    let reader = std::thread::spawn(move || {
+        file.memo::<FileContents>(|_| {
+            reads.send(()).unwrap();
+            finished.recv().unwrap();
+            Err(ImportError::Unreadable)
+        });
+    });
+    reading.recv().unwrap();
     let _ = cache.shown_ready(&drafted, part);
-    while !named(&drafted) {
-        std::thread::yield_now();
-    }
+    stuck.wait_until_walking(1);
+    // The draft's walk can't go on, so this build waits for the steps both share.
     let _ = cache.built_ready(&plain, part);
-    std::thread::sleep(std::time::Duration::from_millis(30));
+    stuck.wait_until_walking(2);
 
     cache.drop_shown(part);
     assert!(cache.building(part));
-    assert!(named(&plain));
+    let named = || cache.progress(&plain, part).unwrap().step.is_some();
+    while !named() {
+        std::thread::yield_now();
+    }
+    stuck.hold(true);
     cache.stop(part);
     assert!(cache.building(part));
     assert!(!cache.take_failure(&plain, part));
+    stuck.wait_for_a_held_build();
+    stuck.hold(false);
+    finish.send(()).unwrap();
+    reader.join().unwrap();
     stuck.join();
+
+    assert!(cache.shown_landed(&plain, part));
+    let built = cache.built(&plain, part).unwrap();
+    assert_eq!(built.bodies.len(), 1, "only the stopped step is left out");
+    assert!(cache.is_partial(&plain, part));
 }
 
 #[test]
