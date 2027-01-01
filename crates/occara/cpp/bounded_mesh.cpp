@@ -69,6 +69,24 @@ void each_boundary_curve(const IMeshData::IFaceHandle &face, F take) {
   }
 }
 
+// Where from `from` to `to` along v the circles of a surface of revolution bend most, else the middle.
+double tightest_circle(const BRepAdaptor_Surface &surface, double from, double to) {
+  const double middle = (from + to) / 2.0;
+  switch (surface.GetType()) {
+  case GeomAbs_Sphere:
+    return std::clamp(0.0, from, to);
+  case GeomAbs_Torus:
+    return std::clamp(M_PI * std::round(middle / M_PI), from, to);
+  case GeomAbs_Cone: {
+    const gp_Cone cone = surface.Cone();
+    const auto radius_at = [&](double v) { return std::abs(cone.RefRadius() + v * std::sin(cone.SemiAngle())); };
+    return radius_at(from) > radius_at(to) ? from : to;
+  }
+  default:
+    return middle;
+  }
+}
+
 // How tightly a face curves along its two parameters, looked at over the box around it.
 class Bends {
   struct Look {
@@ -112,7 +130,9 @@ public:
       for (int j = 0; j < count[1]; ++j) {
         gp_Pnt point;
         gp_Vec du, dv, duu, dvv, duv;
-        surface.D2(low[0] + (i + 0.5) * cell[0], low[1] + (j + 0.5) * cell[1], point, du, dv, duu, dvv, duv);
+        const double from_v = low[1] + j * cell[1];
+        const double at_v = tightest_circle(surface, from_v, from_v + cell[1]);
+        surface.D2(low[0] + (i + 0.5) * cell[0], at_v, point, du, dv, duu, dvv, duv);
         const gp_Vec across = du.Crossed(dv);
         const double area = across.Magnitude(), u = du.Magnitude(), v = dv.Magnitude();
         if (!(area > 1e-12 * u * v)) {

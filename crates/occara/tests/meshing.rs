@@ -264,24 +264,78 @@ fn a_cone_counts_the_grid_the_kernel_lays_on_it_until_it_is_very_large() {
     assert!(counted(10_000.0) < 20_000.0);
 }
 
+fn ball(radius: f64) -> Shape {
+    let arc = Edge::arc_of_circle(
+        &Point::new(0.0, 0.0, -radius),
+        &Point::new(radius, 0.0, 0.0),
+        &Point::new(0.0, 0.0, radius),
+    );
+    let line = Edge::line(
+        &Point::new(0.0, 0.0, radius),
+        &Point::new(0.0, 0.0, -radius),
+    );
+    let half = Wire::new(&[&arc.unwrap(), &line.unwrap()]).unwrap();
+    let axis = Point::origin().axis_with(&Direction::z());
+    let turned = half.face().unwrap().revolve_op(&axis, TAU);
+    turned.shape().unwrap()
+}
+
+/// A ring around the z axis, `radius` to the middle of its round section of `thick`.
+fn ring(radius: f64, thick: f64) -> Shape {
+    let around = Edge::circle(&Point::new(radius, 0.0, 0.0), &Direction::y(), thick);
+    let section = Wire::new(&[&around.unwrap()]).unwrap().face().unwrap();
+    let axis = Point::origin().axis_with(&Direction::z());
+    section.revolve_op(&axis, TAU).shape().unwrap()
+}
+
+/// The furthest the middle of a triangle or of one of its sides lies from a surface, which `away`
+/// measures.
+fn furthest(mesh: &MappedMesh, away: impl Fn([f64; 3]) -> f64) -> f64 {
+    let middle = |corners: &[usize]| {
+        let sum = |axis| {
+            corners
+                .iter()
+                .map(|&i| mesh.vertices()[i][axis])
+                .sum::<f64>()
+        };
+        [0, 1, 2].map(|axis| sum(axis) / corners.len() as f64)
+    };
+    let triangles = mesh.indices().as_chunks::<3>().0.iter();
+    triangles
+        .flat_map(|&[a, b, c]| {
+            [
+                middle(&[a, b, c]),
+                middle(&[a, b]),
+                middle(&[b, c]),
+                middle(&[c, a]),
+            ]
+        })
+        .map(|at| away(at).abs())
+        .fold(0.0, f64::max)
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_large_ball_or_ring_stays_within_the_deflection_where_it_is_widest() {
+    wasm_libc::init();
+    let exact = |shape: &Shape| {
+        let planned = shape.triangulate_exact(0.01, f64::INFINITY).unwrap();
+        // Enough for rows.
+        assert!(planned.unwrap().all > 3e5, "{planned:?}");
+        shape.mesh_mapped(0.01).unwrap()
+    };
+    let off = furthest(&exact(&ball(350.0)), |[x, y, z]| {
+        x.hypot(y).hypot(z) - 350.0
+    });
+    assert!(off <= 0.01, "the ball strays {off}");
+    let off = furthest(&exact(&ring(300.0, 80.0)), |[x, y, z]| {
+        (x.hypot(y) - 300.0).hypot(z) - 80.0
+    });
+    assert!(off <= 0.01, "the ring strays {off}");
+}
+
 #[wasm_bindgen_test(unsupported = test)]
 fn a_ball_counts_as_one_large_face_and_a_narrow_strip_of_it_as_a_guess() {
     wasm_libc::init();
-    let ball = |radius: f64| {
-        let arc = Edge::arc_of_circle(
-            &Point::new(0.0, 0.0, -radius),
-            &Point::new(radius, 0.0, 0.0),
-            &Point::new(0.0, 0.0, radius),
-        );
-        let line = Edge::line(
-            &Point::new(0.0, 0.0, radius),
-            &Point::new(0.0, 0.0, -radius),
-        );
-        let half = Wire::new(&[&arc.unwrap(), &line.unwrap()]).unwrap();
-        let axis = Point::origin().axis_with(&Direction::z());
-        let turned = half.face().unwrap().revolve_op(&axis, TAU);
-        turned.shape().unwrap()
-    };
     let whole = ball(1000.0).triangulate_exact(0.01, 0.0).unwrap().unwrap();
     assert!(whole.at_once > 9e5 && !whole.guessed, "{whole:?}");
 
