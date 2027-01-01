@@ -51,6 +51,8 @@ mod sketch_modify;
 mod sketch_project;
 #[path = "assistant_typed_access/sketch_receipts.rs"]
 mod sketch_receipts;
+#[path = "assistant_typed_access/unchanged.rs"]
+mod unchanged;
 #[path = "assistant_typed_access/undeclared.rs"]
 mod undeclared;
 #[path = "assistant_typed_access/work_once.rs"]

@@ -3,7 +3,8 @@ use super::{
     input,
     joints::number,
     parameters::{field_of, number_of},
-    problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures, Target, Uuid, Value,
+    problem, target, Assembly, BTreeSet, BuiltAssembly, Edit, Error, Failures, Held, ProjectView,
+    Target, Uuid, Value,
 };
 use crate::part_edit::quantity;
 use assembly_module::{
@@ -504,6 +505,56 @@ fn link_state(link: &MotionLink, built: &BuiltAssembly) -> Value {
     row
 }
 
+/// Where the joint of `edit` stands in place of where it was asked to, `None` when it stands and is
+/// saved as asked.
+pub(super) fn held(
+    view: &ProjectView,
+    (assembly, built): (&Assembly, &BuiltAssembly),
+    edit: &Edit,
+    id: Uuid,
+) -> Option<Held> {
+    let (requested, saved, reached) = match edit {
+        Edit::DriveJoint { field, value, .. } => {
+            let saved = assembly.joint(id)?.value(number(*field))?;
+            (*value, saved, built.stands(id)?.get(number(*field)))
+        }
+        Edit::SetPosition {
+            path,
+            joint,
+            field,
+            value,
+            ..
+        } => {
+            let instance = assembly.instance(id)?;
+            let mut moving = moving_joints(view, instance).into_iter();
+            let moving = moving.find(|m| m.path == *path && m.own.id == *joint)?;
+            let number = number(*field);
+            let set = instance.flexible.as_ref();
+            let set = set.and_then(|set| set.get(path, *joint, number));
+            let reached = reached(instance, path, *joint, number, built);
+            let [_, own] = moving.values(number);
+            (*value, set.unwrap_or(own), reached.unwrap_or(own))
+        }
+        _ => return None,
+    };
+    // The solver gets this close to a number it reaches.
+    let meets = |value: f64| (value - requested).abs() <= 1e-6;
+    (!(meets(saved) && meets(reached))).then_some(Held { requested, reached })
+}
+
+/// Where the solver put `number` of the joint inside the placement. A placement standing as its
+/// document has it needs no build of its own.
+fn reached(
+    instance: &Instance,
+    path: &[Uuid],
+    joint: Uuid,
+    number: Number,
+    built: &BuiltAssembly,
+) -> Option<f64> {
+    let inside = built.inside_at(instance.id, path)?;
+    Some(inside.stands(joint)?.get(number))
+}
+
 /// A part modeled in the assembly, with how often it is placed.
 fn inline_state(part: &InlinePart, assembly: &Assembly) -> Value {
     let placed = assembly.instances().iter();
@@ -526,10 +577,8 @@ fn position_state(
         let [document, own] = joint.values(position.number);
         let set = instance.flexible.as_ref();
         let set = set.and_then(|set| set.get(&position.path, position.joint, position.number));
-        // A placement standing as its document has it needs no build of its own.
-        let inside = built.inside_at(instance.id, &position.path);
-        let stands = inside.and_then(|inside| inside.stands(position.joint));
-        let reached = stands.map_or(own, |at| at.get(position.number));
+        let at = (&position.path, position.joint, position.number);
+        let reached = reached(instance, at.0, at.1, at.2, built).unwrap_or(own);
         json!({"field":field_of(position.number),"document":document,"set":set,"reached":reached})
     });
     json!({"position_of":instance.id,"path":joint.path,"joint":joint.own.id,"name":text(&joint.name),

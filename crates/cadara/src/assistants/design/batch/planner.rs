@@ -10,7 +10,7 @@ use super::{
 };
 use assembly_module::host_of;
 use design_tools::{
-    commands::{part_edit::Edit, Place},
+    commands::{assembly_edit::Edit as AssemblyEdit, part_edit::Edit, Place},
     BranchLibrary, LibraryWrite, PlanError,
 };
 use materials::{LibraryChange, Material};
@@ -27,6 +27,8 @@ struct Step {
     id: Uuid,
     changed: BTreeSet<Uuid>,
     result: Value,
+    /// What to say when nothing else of the batch changes anything: the joint stays where it is.
+    held: Option<Error>,
 }
 
 struct Trial<'a> {
@@ -244,6 +246,43 @@ impl Trial<'_> {
             id: plan.id,
             changed: BTreeSet::from([plan.id]),
             result: plan.result,
+            held: None,
+        })
+    }
+
+    /// Plans one edit of the assembly of `doc`.
+    fn plan_assembly(&mut self, doc: Uuid, edit: &AssemblyEdit, seed: Uuid) -> Result<Step, Error> {
+        let plan = if edit.selections().is_empty() {
+            assembly_edit::plan(&self.project, self.registry, self.cache, doc, edit, seed)?
+        } else {
+            assembly_edit::plan_selected(
+                &self.project,
+                self.registry,
+                self.cache,
+                doc,
+                edit,
+                seed,
+                assembly_edit::Picked {
+                    view: &self.original,
+                    keys: self.keys,
+                },
+            )?
+        };
+        let held = plan.held.map(held);
+        if held.is_none() {
+            self.edited.insert(plan.data);
+        }
+        let own = |tx| Change::new_transaction::<AssemblyModule>(plan.data, tx);
+        let inside = |(part, tx)| Change::new_transaction::<ModelingModule>(part, tx);
+        let created = assembly_edit::creation(doc, &plan.writes).into_iter();
+        let parts = plan.parts.into_iter().map(inside);
+        let writes = created.chain(plan.writes.into_iter().map(own));
+        Ok(Step {
+            writes: writes.chain(parts).collect(),
+            id: plan.id,
+            changed: plan.changed_ids,
+            result: plan.result,
+            held,
         })
     }
 
@@ -352,38 +391,10 @@ impl Trial<'_> {
                     id,
                     changed,
                     result,
+                    held: None,
                 }
             }
-            Operation::AssemblyEdit { edit, .. } => {
-                let plan = if edit.selections().is_empty() {
-                    assembly_edit::plan(&self.project, self.registry, self.cache, doc, edit, seed)?
-                } else {
-                    assembly_edit::plan_selected(
-                        &self.project,
-                        self.registry,
-                        self.cache,
-                        doc,
-                        edit,
-                        seed,
-                        assembly_edit::Picked {
-                            view: &self.original,
-                            keys: self.keys,
-                        },
-                    )?
-                };
-                self.edited.insert(plan.data);
-                let own = |tx| Change::new_transaction::<AssemblyModule>(plan.data, tx);
-                let inside = |(part, tx)| Change::new_transaction::<ModelingModule>(part, tx);
-                let created = assembly_edit::creation(doc, &plan.writes).into_iter();
-                let parts = plan.parts.into_iter().map(inside);
-                let writes = created.chain(plan.writes.into_iter().map(own));
-                Step {
-                    writes: writes.chain(parts).collect(),
-                    id: plan.id,
-                    changed: plan.changed_ids,
-                    result: plan.result,
-                }
-            }
+            Operation::AssemblyEdit { edit, .. } => self.plan_assembly(doc, edit, seed)?,
             Operation::DrawingEdit { edit, .. } => {
                 if !edit.selections().is_empty() {
                     drawing_edit::validate_picks(&self.original, self.cache, doc, edit)?;
@@ -398,12 +409,18 @@ impl Trial<'_> {
                     id: plan.id,
                     changed: plan.changed_ids.into_iter().collect(),
                     result: plan.result,
+                    held: None,
                 }
             }
             Operation::ChangeExtrude { .. } => return Err(Error::Invalid),
         };
         if next.writes.is_empty() {
-            return Err(unchanged());
+            return match (next.held.clone(), name) {
+                (Some(_), None) => Ok(next),
+                // It gives a later operation nothing to refer to.
+                (Some(held), Some(_)) => Err(held),
+                (None, _) => Err(unchanged()),
+            };
         }
         // Check the concrete targets while the same intermediate view is live.
         check(&current, &op, next.id, &next.writes)?;
@@ -435,6 +452,17 @@ fn no_part() -> Error {
 const fn unchanged() -> Error {
     Error::Unchanged(untranslated(
         "Nothing changed, the design already is as asked.",
+    ))
+}
+
+/// Why an edit that leaves a joint where it was changes nothing.
+fn held(at: assembly_edit::Held) -> Error {
+    Error::Design(format!(
+        "{} {}. {} {}.",
+        untranslated("Nothing changed. A limit or another joint holds this joint at"),
+        at.reached,
+        untranslated("The edit asked for"),
+        at.requested,
     ))
 }
 
@@ -523,6 +551,10 @@ pub fn plan_checked(
             next => next.map_err(|e| e.at(index))?,
         };
         drop(between);
+        if let Some(held) = next.held {
+            check(&original, op, Uuid::nil(), &[]).map_err(|e| e.at(index))?;
+            idle.get_or_insert_with(|| held.at(index));
+        }
         for write in &next.writes {
             combined.push(write.clone());
         }

@@ -1412,6 +1412,11 @@ on. Its row in `operations` has `unchanged` and the reason as `message`. It is
 refused with the code `unchanged` when it gives a name with `as`, or when no
 operation of the batch changes anything.
 
+A joint asked for a value past its limit, or for one another joint keeps it
+from, stops short. Its row has `requested` and `reached` and no `unchanged`,
+also when it stood there before. When nothing else of the batch changes
+anything, such an edit is refused and the message names both values.
+
 Read `no_effect` first. The reply has it only when a new step left its Part
 as it was, such as a hole beside the body, a cut that misses or an added
 block inside another one. Each row gives the `operation` by its zero-based

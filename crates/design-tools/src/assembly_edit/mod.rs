@@ -64,6 +64,16 @@ pub struct Plan {
     pub id: Uuid,
     pub changed_ids: BTreeSet<Uuid>,
     pub result: Value,
+    /// Set for a joint that stands where it did and not where the edit asked. Then there are no
+    /// writes, and `result` says where it stands.
+    pub held: Option<Held>,
+}
+
+/// A number of a joint that a limit or another joint keeps from what was asked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    pub requested: f64,
+    pub reached: f64,
 }
 
 /// The data of the new part that `writes` list in the assembly of `document`. It has to be made
@@ -327,13 +337,17 @@ impl Prepared {
         let placed = assembly.instances().iter();
         let placed = placed.filter(|i| parts.iter().any(|(part, _)| *part == i.source));
         changed_ids.extend(placed.map(|i| i.id));
-        if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
-            // One a joint took back is refused.
-            let mut next = owner.persistent.clone();
-            let idle = writes.iter().all(|tx| {
+        let mut next = owner.persistent.clone();
+        let idle = changed_ids.is_empty()
+            && parts.is_empty()
+            && writes.iter().all(|tx| {
                 next.apply(tx.clone());
                 next == *owner.persistent
             });
+        let held = idle.then(|| report::held(&updated, (assembly, &*after), edit, id));
+        let held = held.flatten();
+        if changed_ids.is_empty() && held.is_none() && !matches!(edit, Edit::DriveJoint { .. }) {
+            // One a joint took back is refused.
             return Err(if idle {
                 Error::Unchanged(untranslated(
                     "Nothing changed, the assembly already is as asked.",
@@ -359,11 +373,12 @@ impl Prepared {
         }
         Ok(Plan {
             data,
-            writes,
+            writes: if held.is_some() { Vec::new() } else { writes },
             parts,
             id,
             changed_ids,
             result,
+            held,
         })
     }
 }
