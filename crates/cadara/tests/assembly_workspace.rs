@@ -203,7 +203,9 @@ fn the_last_insert_cannot_close_a_loop_between_two_tabs() {
 
         assert_eq!(instances(&tabs).len(), 1);
         assert_eq!(draft(&tabs), Some(open));
-        let reason = format!("{name} already uses this assembly");
+        let reason = format!(
+            "{name} already uses this assembly. Cancel, or take this assembly out of it first."
+        );
         assert!(tabs.ui_text(&reason).is_some());
         assert!(tabs.view().reaches(source, host));
         assert!(!tabs.view().reaches(host, source));

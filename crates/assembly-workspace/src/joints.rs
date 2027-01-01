@@ -11,7 +11,7 @@ use assembly_module::interference::PieceId;
 use assembly_module::joint::{Joint, JointAxis, JointKind, Snap};
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::joint::{faces_along, snap_edge, JointBlocker, SnapRefusal};
-use assembly_module::tool::numbers::with_limit;
+use assembly_module::tool::numbers::{with_limit, JointStart};
 use model_mesh::rich_mesh::GhostMesh;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_workspace::viewport::shared::Shared;
@@ -314,7 +314,14 @@ impl AssemblyWorkspace {
         } else if self.number_target == Some(number) {
             self.number_target = None;
         }
-        self.edit_draft(cx, None, with_limit(&joint, limited, end, to));
+        let mut edits = with_limit(&joint, limited, end, to);
+        // The limit taken off may have moved the joint, which Accept would not know without it.
+        let start = JointStart::of(&joint);
+        let committed = Self::assembly(&cx.read()).joint(joint.id);
+        if committed.is_some_and(|stored| JointStart::of(stored) != start) {
+            edits.extend(start.put_back(&joint));
+        }
+        self.edit_draft(cx, None, edits);
     }
 
     /// The instance the build moved for the drafted or listed joint `id`.

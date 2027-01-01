@@ -910,7 +910,8 @@ does a digit typed while Tab's ring is on the unchecked limit.
 - A limit stays stored when the motion changes to one without it (Rigid,
   or Slider for an angle limit) and applies again when the motion comes
   back. Switching back to Rigid in the same dialog keeps the angle and
-  offset where the limits held them, also after Accept.
+  offset where the limits held them, also after Accept, and so does
+  unchecking a limit typed in the same dialog.
 
 Limits read in the joint's own direction, like Fusion's: a positive Angle
 turns the way the turn arrow on the joint axis points, a positive Offset

@@ -468,7 +468,16 @@ impl AssemblyWorkspace {
             DraftItem::Instance(instance)
                 if matches!(draft.origin, DraftOrigin::New(())) || Self::tool(cx).deleted() =>
             {
-                Self::insertable(cx, instance.source).err()
+                let why = Self::insertable(cx, instance.source).err()?;
+                let gone = cx.view.owner_of(instance.source).is_none();
+                Some(if gone && Self::tool(cx).deleted() {
+                    // Nothing shows a part deleted with its instances, as the status says.
+                    String::new()
+                } else if cx.view.reaches(instance.source, cx.data) {
+                    format!("{why}. Cancel, or take this assembly out of it first.")
+                } else {
+                    why
+                })
             }
             DraftItem::Instance(_) => None,
             DraftItem::Joint(_) => self.joint_blocker(cx),
