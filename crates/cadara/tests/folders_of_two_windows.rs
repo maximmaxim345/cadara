@@ -253,9 +253,23 @@ fn the_edit_of_a_page_that_went_away_is_found_after_its_project_was_renamed() {
 
 #[test]
 fn the_first_export_from_a_card_includes_a_closed_tabs_edits() {
+    exports_edits_of_a_closed_tab(false);
+}
+
+#[test]
+fn an_export_from_a_card_with_an_open_tab_includes_a_closed_tabs_edits() {
+    exports_edits_of_a_closed_tab(true);
+}
+
+fn exports_edits_of_a_closed_tab(open: bool) {
     let (mut listing, mut editing) = two_windows("Personal");
     rename_document(&mut editing, "Arm");
     editing.msg("save");
+    if open {
+        listing.msg("openproject:0");
+        listing.msg("opendoc:0");
+        listing.msg("home");
+    }
     STORE.stop_landing(true);
     editing.msg("newdoc");
     rename_document(&mut editing, "Bracket");
