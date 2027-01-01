@@ -2154,6 +2154,22 @@ impl ShellBuilder {
         self
     }
 
+    /// The order in which the kernel crosses the offset faces, 0 that of the solid, 1 its reverse and any other number a
+    /// shuffled one. Each gives the same result every time, but on some solids the kernel finds the walls in one and not
+    /// in another.
+    pub fn order(&mut self, order: u32) -> &mut Self {
+        ffi::ShellBuilder_set_order(self.0.pin_mut(), order);
+        self
+    }
+
+    /// How many addresses in memory the kernel's copy of the solid may be tried at, so a test can reach the end of
+    /// them. Without enough the order is no longer the same every time.
+    #[doc(hidden)]
+    pub fn most_probes(&mut self, most_probes: usize) -> &mut Self {
+        ffi::ShellBuilder_set_most_probes(self.0.pin_mut(), most_probes);
+        self
+    }
+
     /// # Errors
     /// Returns [`ShellError`] when OCCT cannot hollow the solid.
     pub fn build(&mut self) -> Result<Shape, ShellError> {

@@ -1,5 +1,6 @@
 #include "shape.hpp"
 #include "bounded_mesh.hpp"
+#include "steady_copy.hpp"
 #include "failure.hpp"
 #include "fillet_corner.hpp"
 #include "section_match.hpp"
@@ -363,17 +364,52 @@ void ShellBuilder::set_sharp_joins(bool sharp_joins) {
   this->sharp_joins = sharp_joins;
 }
 
+void ShellBuilder::set_order(unsigned order) { this->order = order; }
+
+void ShellBuilder::set_most_probes(size_t most_probes) { this->most_probes = most_probes; }
+
 Shape ShellBuilder::build() {
   // The squares of such a thickness overflow, and the kernel reads a curve it never made.
   if (!std::isfinite(offset) || Precision::IsInfinite(offset)) {
     throw Standard_ConstructionError("The thickness is infinite");
   }
+  copy = std::make_shared<TopologyCopy>(
+      steady_copy(shape, faces_to_remove, offset, tolerance, order, most_probes));
+  NCollection_List<TopoDS_Shape> opened;
+  for (const TopoDS_Shape &face : faces_to_remove) {
+    opened.Append(copy->copied(face));
+  }
   maker = std::make_shared<BRepOffsetAPI_MakeThickSolid>();
-  maker->MakeThickSolidByJoin(shape, faces_to_remove, offset, tolerance,
+  maker->MakeThickSolidByJoin(copy->copied(shape), opened, offset, tolerance,
                               BRepOffset_Skin, intersect_all, false,
                               sharp_joins ? GeomAbs_Intersection
                                           : GeomAbs_Arc);
-  return built_shape(*maker);
+  Shape result = built_shape(*maker);
+  kept.Clear();
+  TopExp::MapShapes(result.shape, kept);
+  return result;
+}
+
+ShapeList ShellBuilder::modified(const Shape &sub) const {
+  const TopoDS_Shape image = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  if (image.IsNull()) {
+    return {};
+  }
+  ShapeList list = shape::modified(maker.get(), Shape{image});
+  if (list.shapes.empty() && kept.Contains(image)) {
+    list.shapes.push_back(Shape{image});
+  }
+  return list;
+}
+
+ShapeList ShellBuilder::generated(const Shape &sub) const {
+  const TopoDS_Shape image = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return image.IsNull() ? ShapeList{} : shape::generated(maker.get(), Shape{image});
+}
+
+bool ShellBuilder::is_deleted(const Shape &sub) const {
+  const TopoDS_Shape image = copy ? copy->copied(sub.shape) : TopoDS_Shape();
+  return !image.IsNull() && shape::is_deleted(maker.get(), Shape{image});
 }
 
 // Shape
@@ -3605,10 +3641,47 @@ static void complete_copy(const TopoDS_Shape &sub, TopoDS_Shape &copy) {
   }
 }
 
+// Gives the new `copy` of a face, edge or corner what `EmptyCopied` copies of `sub`.
+static void fill_copy(const TopoDS_Shape &sub, const TopoDS_Shape &copy) {
+  if (sub.ShapeType() == TopAbs_FACE) {
+    const auto from = occ::down_cast<BRep_TFace>(sub.TShape());
+    const auto to = occ::down_cast<BRep_TFace>(copy.TShape());
+    to->Surface(from->Surface());
+    to->Location(from->Location());
+    to->Tolerance(from->Tolerance());
+  } else if (sub.ShapeType() == TopAbs_EDGE) {
+    const auto from = occ::down_cast<BRep_TEdge>(sub.TShape());
+    const auto to = occ::down_cast<BRep_TEdge>(copy.TShape());
+    to->Tolerance(from->Tolerance());
+    to->Degenerated(from->Degenerated());
+    to->SameParameter(from->SameParameter());
+    to->SameRange(from->SameRange());
+  } else {
+    const auto from = occ::down_cast<BRep_TVertex>(sub.TShape());
+    const auto to = occ::down_cast<BRep_TVertex>(copy.TShape());
+    to->Pnt(from->Pnt());
+    to->Tolerance(from->Tolerance());
+  }
+}
+
+TopoDS_Shape TopologyCopy::key(const TopoDS_Shape &sub) const {
+  return (apart ? sub : sub.Located(TopLoc_Location())).Oriented(TopAbs_FORWARD);
+}
+
+void TopologyCopy::place(const TopoDS_Shape &sub, const occ::handle<TopoDS_TShape> &place) {
+  places.Bind(key(sub), place);
+}
+
 TopoDS_Shape TopologyCopy::add(const TopoDS_Shape &shape) {
-  const TopoDS_Shape own = shape.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD);
+  const TopoDS_Shape own = key(shape);
   if (!copies.IsBound(own)) {
-    TopoDS_Shape copy = own.EmptyCopied();
+    TopoDS_Shape copy = own;
+    if (const occ::handle<TopoDS_TShape> *place = places.Seek(own)) {
+      copy.TShape(*place);
+      fill_copy(own, copy);
+    } else {
+      copy.EmptyCopy();
+    }
     for (TopoDS_Iterator it(own); it.More(); it.Next()) {
       BRep_Builder().Add(copy, add(it.Value()));
     }
@@ -3625,7 +3698,7 @@ void TopologyCopy::undo(const TopologyCopy &other) {
 }
 
 TopoDS_Shape TopologyCopy::copied(const TopoDS_Shape &sub) const {
-  const TopoDS_Shape *copy = copies.Seek(sub.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD));
+  const TopoDS_Shape *copy = copies.Seek(key(sub));
   return copy ? copy->Located(sub.Location()).Oriented(sub.Orientation()) : TopoDS_Shape();
 }
 

@@ -1217,20 +1217,28 @@ inline void ShellBuilder_set_sharp_joins(ShellBuilder& s, bool sharp_joins) {
     s.set_sharp_joins(sharp_joins);
 }
 
+inline void ShellBuilder_set_order(ShellBuilder& s, uint32_t order) {
+    s.set_order(order);
+}
+
+inline void ShellBuilder_set_most_probes(ShellBuilder& s, size_t most_probes) {
+    s.set_most_probes(most_probes);
+}
+
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
     return std::make_unique<Shape>(s.build());
 }
 
 inline std::unique_ptr<ShapeList> ShellBuilder_modified(const ShellBuilder& s, const Shape& sub) {
-    return std::make_unique<ShapeList>(modified(s.maker.get(), sub));
+    return std::make_unique<ShapeList>(s.modified(sub));
 }
 
 inline std::unique_ptr<ShapeList> ShellBuilder_generated(const ShellBuilder& s, const Shape& sub) {
-    return std::make_unique<ShapeList>(generated(s.maker.get(), sub));
+    return std::make_unique<ShapeList>(s.generated(sub));
 }
 
 inline bool ShellBuilder_is_deleted(const ShellBuilder& s, const Shape& sub) {
-    return is_deleted(s.maker.get(), sub);
+    return s.is_deleted(sub);
 }
 
 // Edge wrappers

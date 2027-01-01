@@ -43,6 +43,8 @@ mod split_edge_names;
 mod split_face_names;
 #[path = "../start_sizes.rs"]
 mod start_sizes;
+#[path = "../steady_shell.rs"]
+mod steady_shell;
 #[path = "../step_crud.rs"]
 mod step_crud;
 #[path = "../step_tools/main.rs"]

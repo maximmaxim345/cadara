@@ -93,15 +93,25 @@ struct ChamferBuilder {
   Shape build();
 };
 
+class TopologyCopy;
+
 struct ShellBuilder {
+  // How many addresses `steady_copy` looks at, which takes a few seconds.
+  static constexpr size_t MOST_PROBES = 100'000'000;
+
   TopoDS_Shape shape;
   NCollection_List<TopoDS_Shape> faces_to_remove = NCollection_List<TopoDS_Shape>();
   double tolerance = 1.e-3;
   double offset = 0.0;
   bool intersect_all = false;
   bool sharp_joins = false;
+  unsigned order = 0;
+  size_t most_probes = MOST_PROBES;
   // Kept after build() so history queries can run against it.
   std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
+  // What the maker got of `shape`, and the faces, edges and corners it kept of that.
+  std::shared_ptr<TopologyCopy> copy;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> kept;
 
   static ShellBuilder create(const Shape &shape);
 
@@ -110,7 +120,14 @@ struct ShellBuilder {
   void set_tolerance(double tolerance);
   void set_intersect_all(bool intersect_all);
   void set_sharp_joins(bool sharp_joins);
+  void set_order(unsigned order);
+  void set_most_probes(size_t most_probes);
   Shape build();
+
+  // The history for the subshapes of `shape`, which counts the copies kept in the result as modified.
+  ShapeList modified(const Shape &sub) const;
+  ShapeList generated(const Shape &sub) const;
+  bool is_deleted(const Shape &sub) const;
 };
 
 // This is equal to TopAbs_ShapeEnum
@@ -500,9 +517,19 @@ struct ShapeOperation {
 // keep every curve they carry, also those on surfaces of no face in the shape.
 class TopologyCopy {
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> copies;
+  NCollection_DataMap<TopoDS_Shape, occ::handle<TopoDS_TShape>, TopTools_ShapeMapHasher> places;
+  bool apart = false;
+
+  TopoDS_Shape key(const TopoDS_Shape &sub) const;
 
 public:
+  TopologyCopy() = default;
+  // With `apart` a subshape the shape holds at several locations, as the two ends of a prism, gets a copy for each.
+  explicit TopologyCopy(bool apart) : apart(apart) {}
+
   TopoDS_Shape add(const TopoDS_Shape &shape);
+  // Makes `add` put its copy of the face, edge or corner `sub` into `place`, a new one of its kind.
+  void place(const TopoDS_Shape &sub, const occ::handle<TopoDS_TShape> &place);
   // Makes `add` take the originals for what `other` copied from them.
   void undo(const TopologyCopy &other);
   // What `add` made of a shape it got or found in one, null for any other.
