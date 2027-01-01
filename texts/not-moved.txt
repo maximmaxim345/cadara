@@ -103,7 +103,6 @@ crates/drawing-workspace/src/dialog.rs
 crates/drawing-workspace/src/dimension_dialog.rs
 crates/drawing-workspace/src/explosion.rs
 crates/drawing-workspace/src/export.rs
-crates/drawing-workspace/src/failure.rs
 crates/drawing-workspace/src/lines.rs
 crates/drawing-workspace/src/measured.rs
 crates/drawing-workspace/src/note_dialog.rs

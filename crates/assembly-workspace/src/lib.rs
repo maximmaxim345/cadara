@@ -43,6 +43,7 @@ mod suggestions;
 mod tool_help;
 mod undo_names;
 mod views;
+mod wrongs;
 
 texts::area!(pub(crate) words, "assembly");
 

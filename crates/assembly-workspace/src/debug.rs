@@ -582,11 +582,13 @@ impl AssemblyWorkspace {
                 .map_or_else(|| "gone".into(), |f| frame_text(&f))
         };
         lines.extend(self.comments_dump(cx));
+        let wrongs = self.wrongs_inside(cx);
         for instance in Self::instances(cx) {
+            let inside = wrongs.get(&instance.id);
             let freedom = built
                 .as_ref()
                 .map_or("none", |b| freedom_text(&b.freedom(instance.id)));
-            let own = self.instance_error(cx, &instance);
+            let own = self.instance_error(cx, &instance, inside);
             let errors: Vec<String> = built
                 .iter()
                 .flat_map(|b| b.instance_errors.iter())
@@ -595,6 +597,7 @@ impl AssemblyWorkspace {
                 .filter(|e| !own.iter().any(|own| own.contains(e)))
                 .chain(own.clone())
                 .collect();
+            let warnings: Vec<_> = Self::instance_warning(inside).into_iter().collect();
             let bounds = model.as_ref().and_then(|m| {
                 m.0.occurrences
                     .iter()
@@ -608,7 +611,7 @@ impl AssemblyWorkspace {
                 .map(|e| e.text.as_str())
                 .collect();
             lines.push(format!(
-                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} overrides={overrides:?} note={:?} errors={errors:?} expressions={:?}",
+                "debug dump instance: {} grounded={} freedom={freedom} placement={:?} bounds={bounds:?} overrides={overrides:?} note={:?} errors={errors:?} expressions={:?} warnings={warnings:?}",
                 Self::instance_name(cx, instance.id),
                 instance.grounded,
                 instance.placement,

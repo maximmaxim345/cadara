@@ -106,6 +106,28 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   line each. An Assembly says it of every part it writes, also inside placed
   assemblies, and a Drawing of what its views show, without the parts a view
   leaves out.
+- A step that built with a warning is named when the shape may differ from what
+  was asked for (`steps.md`): "Hole 1 may not be as meant in the file. See the
+  marked steps in Design.", one line for all such steps of a Part. An Assembly
+  says it of each part it writes, "Hole 1 and Fillet 2 of Bracket may not be as
+  meant. Open Bracket to check."
+- An Assembly names each of its joints, motion links, patterns and formulas that
+  fails, with why: "Revolute 1 fails, so parts may stand in the wrong place in
+  the file. ...", "Pattern 1 fails, so its copies will be missing from the file.
+  ...". A joint or pattern that found its snap or axis by position is named too.
+  For those of an assembly it places the line says where to look: "Revolute 1 of
+  Table failed, so parts may stand in the wrong place. Open Table to see why."
+  One about parts the file leaves out is not named, and none in a DXF of a face.
+- The lines are about the parts checked in the dialog and what shows inside them.
+  A hidden part checked there counts, one hidden inside a placed assembly doesn't.
+  A copy of a pattern counts like the part it copies, also when it is exported
+  alone. A doubtful axis of a pattern is named with its copies, not with the part
+  they copy.
+  At most three lines show, then "And 2 more, see the marked rows in Parts and
+  Joints."
+- All of this comes from one place, `wrong_with` (`crates/workspace-kit/src/wrongs.rs`),
+  which Drawings, the Parts rows of an outer Assembly and the exports of
+  assistants (`mcp.md`) ask too.
 - A model not built yet is refused ("The model is still building. Export
   again once it shows.", `background-rebuild.md`).
 - A file name typed in the save dialog without the ending of the format

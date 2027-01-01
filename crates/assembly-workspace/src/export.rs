@@ -2,17 +2,18 @@
 //! The Print dialog, which lays their parts on the plate of a printer.
 
 use crate::boundary::{Message, RowMessage};
-use crate::{AssemblyWorkspace, Cx, ViewCx};
+use crate::{words, AssemblyWorkspace, Cx, ViewCx};
 use model_cache::{Shown, Soon, ViewParts};
 use modeling_module::occurrence::Occurrence;
 use modeling_module::topo::name::SubshapeKind;
 use modeling_workspace::viewport::part_picks::PartPicks;
 use modeling_workspace::viewport::state::ModelingViewportState;
+use std::collections::HashMap;
 use uuid::Uuid;
 use workspace::Read;
 use workspace_kit::export::{
-    left_out_of_imports, DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline,
-    OutlineError, Output, Picked, Solids, SHOWN_GAPS,
+    first_lines, DialogMessage, Dxf, ExportError, Exportable, Format, Listed, Outline,
+    OutlineError, Output, Picked, Solids,
 };
 
 /// The open Export dialog over the assembly's instances.
@@ -401,18 +402,20 @@ impl AssemblyWorkspace {
         })
     }
 
-    /// What the exported file will lack of the picked parts and the shown ones it can't list
-    /// because they fail, one line each.
+    /// What the exported file will lack or may have wrong of the picked parts and the shown ones it
+    /// can't list because they fail, one line each.
     pub(crate) fn export_gaps(&self, cx: &ViewCx<'_>) -> Vec<String> {
         let Some(dialog) = &self.export else {
             return Vec::new();
         };
         let hidden = &Self::session(cx).hidden;
         let listed = self.listed(cx);
-        let checks = dialog.checks(&listed);
+        let checks: HashMap<Uuid, bool> = (listed.iter().map(|part| part.id))
+            .zip(dialog.checks(&listed))
+            .collect();
         let checked = |id: Uuid| {
-            let place = listed.iter().position(|part| part.id == id);
-            place.map_or_else(|| !hidden.contains(&id), |place| checks[place])
+            let listed = checks.get(&id).copied();
+            listed.unwrap_or_else(|| !hidden.contains(&id))
         };
         let outlines = dialog.choices.format == Format::Dxf && !dialog.writes_view(&listed);
         // The outline of a face lacks only what the steps of its own part did to it.
@@ -420,32 +423,22 @@ impl AssemblyWorkspace {
             Ok(Picked::Face(face)) if outlines => Some(face.name.step),
             _ => None,
         };
-        let built = self.built(cx);
-        let mut lines: Vec<String> = Vec::new();
-        for instance in Self::assembly(cx).instances() {
-            let written = if outlines {
-                of_face == Some(instance.id)
+        let written = |id: Uuid| {
+            if outlines {
+                of_face == Some(id)
             } else {
-                checked(instance.id)
-            };
-            if !written {
-                continue;
+                checked(id)
             }
-            let failing = self.failure_gaps(cx, instance);
-            let placed = built.iter().flat_map(|built| &built.model.occurrences);
-            let left_out = placed
-                .filter(|placed| placed.id == instance.id && !outlines)
-                .flat_map(|placed| left_out_of_imports(&placed.source, |_| true));
-            for line in failing.into_iter().chain(left_out) {
-                if !lines.contains(&line) {
-                    lines.push(line);
-                }
+        };
+        let instances = Self::assembly(cx).instances().iter();
+        let failing = instances.flat_map(|instance| self.failure_gaps(cx, instance, written));
+        let mut lines: Vec<String> = Vec::new();
+        for line in failing.chain(self.wrong_gaps(cx, written, !outlines)) {
+            if !lines.contains(&line) {
+                lines.push(line);
             }
         }
-        let more = lines.len().saturating_sub(SHOWN_GAPS);
-        lines.truncate(SHOWN_GAPS);
-        lines.extend((more > 0).then(|| format!("And {more} more, see their rows in Parts.")));
-        lines
+        first_lines(lines, words::assembly_more_gaps)
     }
 
     pub(crate) fn export_dialog<'a>(

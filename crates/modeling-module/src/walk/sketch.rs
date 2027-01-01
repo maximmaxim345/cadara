@@ -71,6 +71,7 @@ impl WalkState<'_> {
                 message: "The profile crosses itself, check its dimensions.".into(),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
         if sketch
@@ -83,6 +84,7 @@ impl WalkState<'_> {
                 message: OFFSET_TOO_LARGE.into(),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
         if sketch.too_many_copies() {
@@ -91,6 +93,7 @@ impl WalkState<'_> {
                 message: TOO_MANY_COPIES.into(),
                 accept: vec![],
                 pick_again: None,
+                only_here: false,
             });
         }
         let lines = sketch

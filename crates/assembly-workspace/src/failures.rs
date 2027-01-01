@@ -4,9 +4,28 @@ use crate::{AssemblyWorkspace, ViewCx};
 use assembly_module::assembly::Instance;
 use assembly_module::build::{Failure, FailureReason, JointError, SourceError};
 use assembly_module::joint::Joint;
+use assembly_module::AssemblyModule;
+use modeling_module::occurrence::Occurrence;
 use modeling_module::step_error::StepError;
 use project::{DataId, WayBack, WriteRefusal};
 use uuid::Uuid;
+use workspace_kit::documents::occurrence_name;
+use workspace_kit::wrongs::Failure as Wrongly;
+
+/// Whether `failure` says of a part inside a placed assembly what `wrong` says.
+fn is_of(cx: &ViewCx<'_>, failure: &Failure, wrong: Wrongly) -> bool {
+    match (&failure.reason, wrong) {
+        (FailureReason::Step(error), Wrongly::Step { part, step }) => {
+            failure.source == part && error.step == step
+        }
+        (FailureReason::Source(_), Wrongly::Instance { assembly, instance }) => {
+            let inside = cx.view.open_data_by_id::<AssemblyModule>(assembly);
+            let placed = (inside.as_ref()).and_then(|inside| inside.persistent.instance(instance));
+            failure.inside == Some(assembly) && placed.is_some_and(|i| i.source == failure.source)
+        }
+        _ => false,
+    }
+}
 
 impl AssemblyWorkspace {
     /// What fails in the parts instance `id` places. Its own values failing its part is
@@ -68,21 +87,50 @@ impl AssemblyWorkspace {
             })
     }
 
-    /// What an export lacks of the parts `instance` places and why, one line each.
-    pub(crate) fn failure_gaps(&self, cx: &ViewCx<'_>, instance: &Instance) -> Vec<String> {
+    /// What an export of the instances and copies `written` accepts lacks of the parts `instance`
+    /// and its copies place and why, one line each.
+    pub(crate) fn failure_gaps(
+        &self,
+        cx: &ViewCx<'_>,
+        instance: &Instance,
+        written: impl Fn(Uuid) -> bool,
+    ) -> Vec<String> {
         let Some(built) = self.built(cx) else {
             return Vec::new();
         };
-        let placed = built.model.occurrences.iter().any(|o| o.id == instance.id);
-        let overridden = self.override_failure(cx, instance).map(|why| {
-            let name = Self::instance_name(cx, instance.id);
-            if placed {
-                format!("{name} will be incomplete in the file. {why}")
-            } else {
+        // The positions of a flexible one take nothing away, and [`Self::wrong_gaps`] says them.
+        let own_values = instance.flexible.is_none();
+        let overridden = own_values
+            .then(|| self.override_failure(cx, instance))
+            .flatten();
+        let mut failures = self.failures_at(cx, instance.id);
+        // Asked of every part with each frame, and most fail nothing.
+        if overridden.is_none() && failures.is_empty() {
+            return Vec::new();
+        }
+        let of = |o: &&Occurrence| o.copy.map_or(o.id, |copy| copy.instance) == instance.id;
+        let mut placed = built.model.occurrences.iter().filter(of).peekable();
+        let missing = placed.peek().is_none();
+        let first = placed.find(|o| written(o.id));
+        if first.is_none() && !(missing && written(instance.id)) {
+            return Vec::new();
+        }
+        let overridden = overridden.map(|why| {
+            let name = first.map_or_else(
+                || Self::instance_name(cx, instance.id),
+                |placed| occurrence_name(cx.view, Self::assembly(cx).instances(), placed),
+            );
+            if missing {
                 format!("{name} will be missing from the file. {why}")
+            } else {
+                format!("{name} will be incomplete in the file. {why}")
             }
         });
-        let own = self.failures_at(cx, instance.id).into_iter().map(|f| {
+        if failures.iter().any(|f| f.inside.is_some()) {
+            let hidden = self.failures_hidden_in(cx, instance.id);
+            failures.retain(|f| !hidden.iter().any(|hidden| is_of(cx, f, *hidden)));
+        }
+        let own = failures.into_iter().map(|f| {
             let name = Self::failing_name(cx, &f);
             let gap = if f.missing {
                 "missing from"

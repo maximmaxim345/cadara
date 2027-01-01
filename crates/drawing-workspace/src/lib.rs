@@ -18,7 +18,6 @@ mod dimension_dialog;
 mod dimension_text;
 mod explosion;
 mod export;
-mod failure;
 mod layout;
 pub mod lines;
 mod list_dialog;

@@ -228,25 +228,29 @@ impl WalkState<'_> {
         if joined.solids().len() != solids.len() {
             return Err(ConvertError::Kernel);
         }
-        let mut warn = |message| {
+        let mut warn = |message, only_here| {
             self.warnings.push(StepWarning {
                 step,
                 message,
                 accept: vec![],
                 pick_again: None,
+                only_here,
             });
         };
         if let Some(edge) = sheet.sharing() {
-            warn(format!(
+            let message = format!(
                 "Laid flat, the wall bent at {} would lie on another one. Pick another of its edges to bend it there instead.",
                 sheet.picked(edge)
-            ));
+            );
+            // The bent sheet is right, and the Flat pattern dialog tells of it too.
+            warn(message, true);
         }
         for edge in open {
-            warn(format!(
+            let message = format!(
                 "A hole reaches into the bend at {}, so the bend is open there. Move the hole, or enter a smaller inside radius.",
                 sheet.picked(edge)
-            ));
+            );
+            warn(message, false);
         }
         Ok(())
     }

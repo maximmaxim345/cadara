@@ -104,6 +104,7 @@ impl WalkState<'_> {
             message,
             accept: vec![],
             pick_again: None,
+            only_here: false,
         }));
         let stops_short = reach.stop.is_some()
             && seat.zip(bores.first()).is_some_and(|(seat, bore)| {
@@ -279,6 +280,7 @@ impl WalkState<'_> {
             message: message.into(),
             accept: vec![],
             pick_again: None,
+            only_here: false,
         });
     }
 
@@ -305,6 +307,7 @@ impl WalkState<'_> {
                 message,
                 accept: vec![],
                 pick_again: Some(HoleError::MissingPoint.into()),
+                only_here: false,
             });
         }
         let Some(error) = strayed else {
@@ -334,6 +337,7 @@ impl WalkState<'_> {
             message,
             accept,
             pick_again: Some(error.into()),
+            only_here: false,
         });
     }
 
@@ -363,6 +367,7 @@ impl WalkState<'_> {
             message,
             accept: let_go.into_iter().collect(),
             pick_again: Some(HoleError::MissingAlong.into()),
+            only_here: false,
         });
     }
 

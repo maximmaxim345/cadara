@@ -124,6 +124,7 @@ impl WalkState<'_> {
                 message,
                 accept: vec![accept(now)],
                 pick_again: Some(words.pick_again.clone()),
+                only_here: false,
             });
         };
         if !picked.whole.is_empty() {

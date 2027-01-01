@@ -769,6 +769,7 @@ impl WalkState<'_> {
             ),
             accept: vec![],
             pick_again: Some(error),
+            only_here: false,
         });
     }
 
@@ -823,6 +824,7 @@ impl WalkState<'_> {
                 .into_iter()
                 .collect(),
             pick_again: Some(in_set(place, feature.missing_error())),
+            only_here: false,
         });
     }
 
@@ -855,6 +857,7 @@ impl WalkState<'_> {
                 message: set.message(message),
                 accept: vec![],
                 pick_again: Some(in_set(set.place, set.feature.smooth_edge_error())),
+                only_here: true,
             });
         }
         // A handle drag rebuilds every frame, so the checks wait for its release.
@@ -873,6 +876,7 @@ impl WalkState<'_> {
             message: message.into(),
             accept: vec![],
             pick_again: None,
+            only_here: false,
         });
     }
 

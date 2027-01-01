@@ -9,6 +9,8 @@ mod chooser;
 mod chooser_tests;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "common/damaged_pin.rs"]
+mod damaged_pin;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
 #[path = "assistant_export/step.rs"]
@@ -19,6 +21,10 @@ use authority::{Authority, Completion, Dispatch, Open, Target};
 use desktop_mcp::policy::{Call, Error, ExportFormat, Role};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
+use modeling_module::operation::import::{FileFormat, Import};
+use modeling_module::operation::ModelingOperation;
+use modeling_module::persistent_data::{Create, ModelingTransaction};
+use modeling_module::ModelingModule;
 use project::{Change, ChangeBuilder, DocumentId, ModuleRegistry, Project};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -330,6 +336,51 @@ fn direct_edits_on_main_allow_no_file_without_its_own_approval() {
         let again = w.begin(main, "export_file", json!({"handle":handle}));
         assert!(matches!(again, Err(Error::Stale)));
         assert!(w.auth.approve_export(main, handle, &path).is_err());
+    }
+}
+
+#[test]
+fn an_export_says_which_parts_of_an_imported_file_were_damaged() {
+    let mut w = Window::new();
+    let view = w.project.create_view(&w.reg).unwrap();
+    let part = view.open_document(DocumentId::from_uuid(w.part)).unwrap();
+    let part = part.primary();
+    let mut cb = ChangeBuilder::from(&view);
+    let file = damaged_pin::with_a_damaged_pin().into_bytes();
+    let create = Create {
+        id: Uuid::from_u128(1),
+        before: None,
+        name: "Import 1".into(),
+        operation: ModelingOperation::Import(Import {
+            attachment: cb.add_attachment(file),
+            file_name: "gift.step".into(),
+            placed_as_written: true,
+            part: None,
+            names: None,
+            format: FileFormat::Step,
+        }),
+        part_number: None,
+        folder: None,
+        joins_touching: true,
+    };
+    cb.push(Change::new_transaction::<ModelingModule>(
+        part,
+        ModelingTransaction::Create(create),
+    ));
+    w.project.apply_changes(cb, &w.reg).unwrap();
+    let pair = w.two_boxes();
+    let channel = w.connect();
+    for (document, format) in [(w.part, "stl"), (pair, "obj"), (w.drawing, "pdf")] {
+        let handle = w.request(channel, document, format);
+        let path = w.dir.join(format!("rods.{format}"));
+        w.auth.approve_export(channel, handle, &path).unwrap();
+        let done = w.run(channel, "export_file", json!({"handle":handle}));
+        let reply = w.finish(channel, done).unwrap();
+        assert_eq!(
+            reply["result"]["warnings"],
+            json!(["Damaged in gift.step, so missing from the exported file: Pin. Replace gift.step with a repaired file to get them."]),
+            "{format}"
+        );
     }
 }
 

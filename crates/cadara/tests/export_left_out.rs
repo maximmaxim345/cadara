@@ -2,43 +2,19 @@
 //! it imports was damaged (`docs/specs/export.md`).
 #![cfg(debug_driver)]
 
+#[path = "common/damaged_pin.rs"]
+mod damaged_pin;
 #[path = "common/gift.rs"]
 mod gift;
 
 use cadara_lib::harness::{ShellHarness, WorkspaceHarness};
+use damaged_pin::with_a_damaged_pin;
 use gift::{assert_shows, open_a_part_of, PLATE};
 use occara::geom::{Direction, Point};
 use occara::shape::{Compound, Shape};
 use occara::step::{Content, Product, IDENTITY};
 
-const RODS: [(&str, f64, f64); 3] = [
-    ("Slab", 9.125, 0.0),
-    ("Pin", 2.375, 60.0),
-    ("Lid", 4.625, 80.0),
-];
 const DAMAGED: &str = "Damaged in gift.step, so missing from the exported file: Pin. Replace gift.step with a repaired file to get them.";
-
-/// A STEP file of three rods, whose Pin has a number no shape can have.
-fn with_a_damaged_pin() -> String {
-    let placed = RODS.map(|(name, radius, x)| {
-        let axis = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
-        let rod = Shape::cylinder(&axis, radius, 20.0).unwrap();
-        let mut place = IDENTITY;
-        place[0][3] = x;
-        let part = Product {
-            name: name.into(),
-            content: Content::Part(rod, None),
-        };
-        (place, part)
-    });
-    let rig = Product {
-        name: "Rig".into(),
-        content: Content::Assembly(placed.to_vec()),
-    };
-    let file = String::from_utf8(occara::step::write(&rig).unwrap()).unwrap();
-    assert!(file.contains("(2.375,"));
-    file.replace("(2.375,", "(2E11,")
-}
 
 /// The part with the damaged file on screen, with nothing open.
 fn imported() -> ShellHarness {
@@ -100,6 +76,18 @@ fn export_and_print_name_a_failing_step_of_a_part() {
 #[test]
 fn a_part_that_builds_names_nothing() {
     let mut part = part_with(0);
+    part.msg("export");
+    assert_eq!(gaps(&part), Vec::<String>::new());
+}
+
+#[test]
+fn a_step_that_only_finds_nothing_to_do_names_nothing() {
+    let mut part = part_with(0);
+    // The same box once more adds nothing, which the step itself warns of.
+    add_box(&mut part, 0.0, "8");
+    let said = part.dump().into_iter();
+    let warned = said.filter(|line| line.contains("adds nothing")).count();
+    assert!(warned > 0, "{:#?}", part.dump());
     part.msg("export");
     assert_eq!(gaps(&part), Vec::<String>::new());
 }

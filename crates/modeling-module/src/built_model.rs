@@ -1,3 +1,4 @@
+use crate::assembly_fault::AssemblyFault;
 use crate::body::Marked;
 use crate::holes::ModelHoles;
 use crate::inputs::ProjectInputs;
@@ -65,6 +66,8 @@ pub struct BuiltModel {
     pub lost_picks: Vec<LostPick>,
     /// What Import steps left out of their files.
     pub left_out: Vec<LeftOut>,
+    /// What fails in the assembly this is the model of, empty for a part.
+    pub faults: Vec<AssemblyFault>,
     /// The side each To next extrude landed on, for its dialog.
     pub next_sides: Vec<NextSide>,
     /// Resolved world frame of every sketch step, for viewport display.
@@ -103,6 +106,20 @@ pub struct BuiltModel {
     pub derived: Derived,
     /// What picks look up in `shape`, made on first use.
     pub lookups: Lookups,
+}
+
+impl BuiltModel {
+    /// Whether nothing failed, warned or was left out in it and all it places, looked up once.
+    #[must_use]
+    pub fn is_flawless(&self) -> bool {
+        *self.derived.flawless.get_or_init(|| {
+            self.errors.is_empty()
+                && self.warnings.is_empty()
+                && self.left_out.is_empty()
+                && self.faults.is_empty()
+                && (self.occurrences.iter()).all(|placed| placed.source.is_flawless())
+        })
+    }
 }
 
 /// The side of the profile a To next extrude landed on, in a build where all its profiles run
@@ -170,6 +187,7 @@ pub trait Derive: Any + Send + Sync {
 pub struct Derived {
     viewed: Mutex<Option<Kept>>,
     enclosing_box: OnceLock<Option<([f64; 3], [f64; 3])>>,
+    flawless: OnceLock<bool>,
 }
 
 impl Clone for Derived {

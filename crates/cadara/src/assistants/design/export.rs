@@ -1,12 +1,16 @@
 //! A worker builds bytes only. The destination never leaves the window.
 use super::{document, drawing_pdf, problem, Error, ModelCache, ModelingModule, Project};
 use design_tools::inspection::complete;
-use desktop_mcp::policy::ExportFormat;
+use design_tools::layout::lines::Subject;
+use desktop_mcp::policy::{text, ExportFormat};
+use drawing_module::DrawingModule;
 use occara::step;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
 use workspace_kit::export::{self, ExportError, Format};
+use workspace_kit::wrongs::{wrong_with, Hidden};
 
 const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 // Grouping 3MF objects and disambiguating OBJ names can compare every pair.
@@ -85,6 +89,47 @@ pub fn build(
     };
     check_file_size(bytes.len())?;
     Ok(bytes)
+}
+
+/// What the file of the document `id` lacks or may have wrong although it was made, a line each:
+/// damaged parts of imported files and steps that warn, as the Export dialogs say it.
+///
+/// # Errors
+/// Returns an error when the document is gone or doesn't build.
+pub fn lacking(project: &Project, cache: &ModelCache, id: Uuid) -> Result<Vec<String>, Error> {
+    let view = project.create_view(&modules::registry());
+    let view = Arc::new(view.map_err(|_| Error::Failed)?);
+    let data = document(&view, id)?.primary();
+    let shown = view.open_data_by_id::<DrawingModule>(data).map_or_else(
+        || vec![(data, BTreeSet::new())],
+        |drawing| {
+            let drawing = &drawing.persistent;
+            let views = drawing
+                .sheets()
+                .iter()
+                .flat_map(drawing_module::Sheet::views);
+            let subjects = views.filter_map(|view| Subject::of(drawing, view));
+            subjects.map(|s| (s.source, s.left_out)).collect()
+        },
+    );
+    let mut lines: Vec<String> = Vec::new();
+    for (source, left_out) in shown {
+        let built = complete(cache, &view, source)?;
+        for wrong in wrong_with(&view, source, &built, Hidden::LeftOut, |part| {
+            !left_out.contains(&part)
+        }) {
+            for line in wrong.lines(&view) {
+                let line = text(&line);
+                if !lines.contains(&line) {
+                    lines.push(line);
+                }
+            }
+        }
+    }
+    Ok(export::first_lines(lines, |more| {
+        let [and, others] = [untranslated("And"), untranslated("more.")];
+        format!("{and} {more} {others}")
+    }))
 }
 
 fn invalid_step() -> Error {

@@ -142,6 +142,7 @@ impl WalkState<'_> {
                         .into(),
                     accept: vec![],
                     pick_again: Some(pick_again.into()),
+                    only_here: false,
                 });
             }
         }

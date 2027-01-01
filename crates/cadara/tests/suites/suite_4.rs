@@ -47,3 +47,5 @@ mod history;
 mod hole_follows_edge;
 #[path = "../hole_on_cylinder.rs"]
 mod hole_on_cylinder;
+#[path = "../incomplete_assembly.rs"]
+mod incomplete_assembly;

@@ -227,6 +227,7 @@ impl WalkState<'_> {
                 .into_iter()
                 .collect(),
             pick_again: Some(ProfileError::Extent(ExtentError::MissingEndFace).into()),
+            only_here: false,
         })
     }
 

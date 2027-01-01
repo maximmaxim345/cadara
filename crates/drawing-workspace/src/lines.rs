@@ -2,7 +2,6 @@
 //! was built anew, and kept until the new ones land.
 
 use crate::explosion::explosion_of;
-use crate::failure::{Failure, Search};
 use crate::says;
 use crate::sizes::Sizes;
 use assembly_module::explosion::{Explosion, Extent};
@@ -18,6 +17,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Weak};
 use uuid::Uuid;
 use view_lines::{LineKind, Source, ViewLine};
+use workspace_kit::wrongs::{wrong_with, Failure, Hidden, Wrong};
 
 pub use design_tools::layout::lines::{frame_of, Subject};
 
@@ -76,7 +76,8 @@ impl Trouble {
             Self::NotCut => says::drawing_not_cut_short(),
             Self::Build => "Could not be built",
             Self::Lines => "No lines",
-            Self::Part(_) => "A step failed",
+            Self::Part(Failure::Step { .. }) => "A step failed",
+            Self::Part(_) => says::drawing_failed_short(),
         }
     }
 
@@ -115,7 +116,8 @@ struct Held {
     lines: Option<Arc<Vec<ViewLine>>>,
     /// Why there are no lines.
     trouble: Option<Trouble>,
-    /// What failed in the model of the lines, known once `searched`.
+    /// What is wrong with the model of the lines, known once `searched`, and what failed first.
+    wrongs: Vec<Wrong>,
     failure: Option<Failure>,
     searched: bool,
     waiting: bool,
@@ -131,8 +133,8 @@ struct Held {
 /// The scale of a picture and whether it has hidden lines and center marks.
 type Look = (Scale, bool, bool);
 
-/// Lines and what failed in their model.
-type Settled = (Option<Arc<Vec<ViewLine>>>, Option<Failure>);
+/// Lines and what is wrong with their model.
+type Settled<'a> = (Option<Arc<Vec<ViewLine>>>, &'a [Wrong]);
 
 /// The lines of every view of the sheet on screen.
 #[derive(Debug, Default)]
@@ -148,14 +150,14 @@ pub struct Lines {
 }
 
 /// Where the models of what the views show come from.
-pub struct Models<'a> {
+struct Models<'a> {
     cache: &'a Arc<ModelCache>,
-    pub view: &'a Arc<ProjectView>,
+    view: &'a Arc<ProjectView>,
     awaited: Option<&'a mut Awaited>,
 }
 
 impl Models<'_> {
-    pub fn built_now(&mut self, data: DataId) -> Soon {
+    fn built_now(&mut self, data: DataId) -> Soon {
         match &mut self.awaited {
             Some(awaited) => awaited.built_now(self.cache, self.view, data),
             None => self.cache.built_now(self.view, data),
@@ -234,20 +236,20 @@ impl Lines {
         held.lines.is_some().then_some(held.middle)
     }
 
-    /// The lines of `subject` with what failed in its model, `None` for the lines while newer ones
+    /// The lines of `subject` with what is wrong with its model, `None` for the lines while newer ones
     /// are worked out.
     ///
     /// # Errors
     /// Returns why it shows none.
-    pub(crate) fn settled(&self, subject: &Subject) -> Result<Settled, Trouble> {
+    pub(crate) fn settled(&self, subject: &Subject) -> Result<Settled<'_>, Trouble> {
         let Some(held) = self.held.get(subject) else {
-            return Ok((None, None));
+            return Ok((None, &[]));
         };
         if let Some(trouble) = held.trouble.and_then(|_| held.trouble()) {
             return Err(trouble);
         }
         let lines = held.lines.clone().filter(|_| !held.waiting);
-        Ok((lines, held.failure))
+        Ok((lines, &held.wrongs))
     }
 
     /// The model the settled lines of `subject` show, and how they show it at `scale`.
@@ -401,9 +403,16 @@ impl Held {
         self.waiting = self.asked.is_some();
         // The old lines keep standing for the old model until the new ones land.
         if !self.waiting && !self.searched {
-            let mut search = Search::new(models);
-            self.failure = search.first(source, &model);
-            self.searched = search.settled;
+            // What the view leaves out can't be missing from it.
+            self.wrongs = wrong_with(view, source, &model, Hidden::LeftOut, |part| {
+                !left_out.contains(&part)
+            });
+            self.failure = self.wrongs.iter().find_map(|wrong| match wrong {
+                Wrong::Failure(failure) => Some(*failure),
+                // It has the shape its steps gave it, so the lines are right.
+                Wrong::Doubt(_) | Wrong::LeftOut(_) => None,
+            });
+            self.searched = true;
         }
         asked
     }
@@ -424,6 +433,7 @@ impl Held {
         if matches!(trouble, Trouble::Gone | Trouble::Build) {
             self.model = Weak::new();
             self.failure = None;
+            self.wrongs.clear();
         }
     }
 

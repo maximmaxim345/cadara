@@ -21,6 +21,7 @@ use uuid::Uuid;
 use view_lines::LineKind;
 use workspace::Read;
 use workspace_kit::export::files::stamped;
+use workspace_kit::export::first_lines;
 use workspace_kit::save::{self, SaveError};
 use workspace_kit::ui::numbers::format_value;
 
@@ -335,6 +336,7 @@ impl DrawingWorkspace {
         let drawing = Self::drawing(cx.view, self.data);
         let alone = dialog.alone();
         let mut views = Vec::new();
+        let mut gaps = Vec::new();
         for view in sheet.views() {
             if alone.is_some_and(|alone| alone != view.id) {
                 continue;
@@ -347,7 +349,7 @@ impl DrawingWorkspace {
                 let source = workspace_kit::documents::source_name(cx.view, subject.source);
                 trouble.text(&source, cx.view)
             };
-            let (shown, failure) =
+            let (shown, wrongs) =
                 (self.lines.settled(&subject)).map_err(|trouble| ExportError::View {
                     view: name,
                     why: why(trouble),
@@ -357,18 +359,15 @@ impl DrawingWorkspace {
             if says && Self::misses_explosion(cx.view, drawing, view.id) {
                 warnings.push(gone_text(drawing, view.id));
             }
-            warnings.extend(failure.map(|failure| why(Trouble::Part(failure))));
-            if let Some((model, looking)) = self.lines.looking(&subject, Scale::FULL) {
-                let holds = |part| !looking.left_out.contains(&part);
-                for line in workspace_kit::export::left_out_of_imports(&model, holds) {
-                    // Views of the same part say it once.
-                    if !warnings.contains(&line) {
-                        warnings.push(line);
-                    }
+            for line in wrongs.iter().flat_map(|wrong| wrong.lines(cx.view)) {
+                // Views of the same part say it once.
+                if !gaps.contains(&line) {
+                    gaps.push(line);
                 }
             }
             views.push((view, shown.ok_or(ExportError::Working)?));
         }
+        warnings.extend(first_lines(gaps, says::drawing_more_gaps));
         let mut written = Written::default();
         if alone.is_some() {
             return Ok(Contained {

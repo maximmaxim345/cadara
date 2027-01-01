@@ -74,6 +74,7 @@ impl WalkState<'_> {
                     ),
                     accept: vec![],
                     pick_again: None,
+                    only_here: false,
                 });
             }
         }
@@ -203,6 +204,7 @@ impl WalkState<'_> {
                                 .into(),
                         accept: vec![],
                         pick_again: Some(ProfileError::MissingPath.into()),
+                        only_here: false,
                     });
                 }
                 Ok::<_, ProfileError>(swept)

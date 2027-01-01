@@ -25,7 +25,11 @@ impl WalkState<'_> {
         }
         self.preview_moved_faces(step, &picked, 1.0);
         if o.offset == 0.0 {
-            self.warn(step, "With an offset of 0 mm this step changes nothing.");
+            self.warn(
+                step,
+                "With an offset of 0 mm this step changes nothing.",
+                true,
+            );
             return;
         }
         let mut moves = Vec::new();

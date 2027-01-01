@@ -128,8 +128,10 @@ Quitting cancels unfinished exports and removes their temporary files.
 - Call `export_file` with only `grant` and `handle`. While `result.state` is
   `pending`, wait for the person before trying again. After approval one
   call consumes it. Success returns `exported`, the document ID, format
-  and byte count. If the reply is lost, check with the designer before
-  requesting another export.
+  and byte count. When the file lacks something or may have another shape
+  than meant, `warnings` says so in the words of the Export dialog, for
+  example that parts of an imported file were damaged (`export.md`). If the
+  reply is lost, check with the designer before requesting another export.
 - The app checks access again before placing the file. It refuses to
   replace existing files, including files created after approval. Replacing
   the chosen folder also blocks delivery. Delivery
