@@ -1015,7 +1015,10 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
 
     both.shell.msg("boxtype:hostservice:meet.example");
     both.shell.click_text("Request to join");
-    assert!(says(&both.shell, "Enter an address that starts with"));
+    assert!(says(
+        &both.shell,
+        "Use a server address like wss://meet.example.com"
+    ));
     both.shell.msg(&format!("boxtype:hostservice:{address}"));
     assert!(!says(
         &both.shell,
