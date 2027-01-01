@@ -198,6 +198,17 @@ fn the_allowance_is_for_the_library_and_nothing_else() {
         id: RED,
         name: "Rim".into(),
     };
+    // What the review of a merge writes for a chosen value.
+    let Change::Transaction { args, .. } = add(library) else {
+        unreachable!("it is a transaction");
+    };
+    let chosen = Change::Resolve {
+        kind: "field".into(),
+        id: Some(library),
+        target: Some(materials::target(RED, "name")),
+        settles: Vec::new(),
+        args: Some(args),
+    };
     let owner = Some(DocumentId::from_uuid(Uuid::new_v4()));
     let purpose = fixed::MATERIAL_LIBRARY;
     let cases = [
@@ -222,6 +233,7 @@ fn the_allowance_is_for_the_library_and_nothing_else() {
         ),
         ("a change at another id", vec![add(elsewhere)]),
         ("a new one", vec![create(elsewhere, materials)]),
+        ("a choice of a merge", vec![chosen]),
         ("the library gone", vec![Change::DeleteData(library)]),
         (
             "the library moved",
