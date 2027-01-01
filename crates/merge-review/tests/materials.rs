@@ -622,3 +622,69 @@ fn a_delete_its_writer_took_back_since_an_earlier_merge_is_no_item() {
     let told = !session.review().groups.is_empty();
     assert_eq!(told, held(&session).deleted);
 }
+
+/// Tall gave the body Red, which was deleted there, and Main merged that.
+fn deleted_on_tall() -> Workshop {
+    let mut shop = Workshop::new();
+    let (main, tall, blue) = (BranchId::main(), shop.tall, BranchId::new());
+    shop.on(tall, |shop| {
+        shop.add_red();
+        let project = &mut shop.peer.project;
+        project.create_branch(blue, "Blue", &shop.reg).unwrap();
+    });
+    shop.on(tall, |shop| shop.delete(RED));
+    shop.on(blue, |shop| shop.give(RED));
+    shop.on(tall, |shop| shop.peer.project.merge_branch(blue, tall));
+    shop.on(main, |shop| shop.give(built_in("Steel")));
+    shop
+}
+
+impl Workshop {
+    /// Merges Tall into the open branch and chooses Red in its review.
+    fn merge_choosing_red(&mut self) {
+        let mut session = self.review_of(self.tall);
+        let (item, value) = choice(session.review(), RED);
+        session.choose(&self.reg, &item, Some(value)).unwrap();
+        self.accept(&session).unwrap();
+    }
+}
+
+#[test]
+fn merging_and_choosing_again_and_again_keeps_the_material_once() {
+    for deleted in [false, true] {
+        let mut shop = if deleted {
+            deleted_on_tall()
+        } else {
+            let mut shop = Workshop::new();
+            shop.on(shop.tall, |shop| {
+                shop.add_red();
+                shop.give(RED);
+            });
+            shop.on(BranchId::main(), |shop| shop.give(built_in("Steel")));
+            shop
+        };
+        let red = Some(("Red".to_string(), 1234.0));
+        let part = shop.peer.part;
+        let mut grown = Vec::new();
+        for _ in 0..4 {
+            let before = shop.peer.project.log().len();
+            shop.merge_choosing_red();
+            assert_eq!(shop.weighed(&shop.peer.project), red);
+            // The choice and then the merge, back and forth, as a second person sees it too.
+            for _ in 0..2 {
+                shop.peer.project.undo();
+                assert_eq!(shop.weighed(&shop.peer.project), red);
+                shop.peer.project.redo();
+            }
+            let other = shop.peer.project.fork_replica(project::UserId::new());
+            assert_eq!(shop.weighed(&other), red);
+            shop.peer.project.undo();
+            shop.peer.project.undo_in(part);
+            let steel = shop.weighed(&shop.peer.project).unwrap();
+            assert_eq!(steel.0, "Steel");
+            grown.push(shop.peer.project.log().len() - before);
+        }
+        // Merge, choice, the undos and redos, and the first time the material.
+        assert_eq!(grown, [9, 8, 8, 8], "deleted: {deleted}");
+    }
+}
