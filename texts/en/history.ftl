@@ -35,6 +35,15 @@ history-hint-wide = Select a change to preview it. Close History to edit.
 
 ## Timeline
 
+# State in place of the timeline while its changes are read, which takes a moment in a large project.
+history-reading = Reading the changes…
+
+# State beside the selected change while newer changes are read, which are not on the timeline yet.
+history-reading-new = Reading new changes…
+
+# Notice when History closes because the changes of the project could not be read.
+history-unreadable = History could not read the changes of this project.
+
 # Tip on the arrow that goes one change back.
 history-previous = Previous change
 

@@ -146,19 +146,28 @@ fn a_placed_assembly_unfolds_to_rows_whose_parts_select_open_and_say_who_changes
 
     table.ui_click(row.center());
     assert_eq!(selected(&table), (0, vec![path(&table, [0, 1])], 0));
-    let blocker = "Change it in Gearbox";
+    let says = line(&table, "suggestions");
+    let offers = r#"["Edit in place", "Open", "Open Gearbox", "Hide"]"#;
     assert_eq!(
-        line(&table, "suggestions"),
+        says,
         Some(format!(
-            r#"selection=Some("Bolt 2 in Gearbox") detail=Some({blocker:?}) ["Open", "Open Gearbox", "Hide"]"#
+            r#"selection=Some("Bolt 2 in Gearbox") detail=None {offers}"#
         ))
     );
     table.key("m");
-    assert_eq!(table.take_notices(), [blocker]);
+    assert_eq!(table.take_notices(), ["Change it in Gearbox"]);
     assert!(!table.has_dialog(), "Move takes no inner part");
 
     table.msg("insidemenu:0/1");
-    for entry in ["Hide", "Open", "Open Gearbox", "Move", "Ground", "Delete"] {
+    for entry in [
+        "Edit in place",
+        "Open Gearbox",
+        "Open",
+        "Hide",
+        "Move",
+        "Ground",
+        "Delete",
+    ] {
         assert!(table.ui_text(entry).is_some(), "the menu has {entry}");
     }
     table.msg("escape");

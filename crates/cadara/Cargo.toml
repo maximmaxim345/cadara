@@ -22,7 +22,7 @@ debug-driver = [
   "drawing-workspace/debug-driver",
 ]
 # Runs the shell without a window in a web build, for the tests of `web-check`.
-web-harness = []
+web-harness = ["dep:iced_runtime"]
 
 [dependencies]
 iced = { workspace = true, features = ["fira-sans"] }
@@ -100,6 +100,7 @@ block2.workspace = true
 objc2.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+iced_runtime = { workspace = true, optional = true }
 wasm-libc.workspace = true
 console_log.workspace = true
 console_log.features = ["wasm-bindgen"]
@@ -139,6 +140,7 @@ web-sys = { workspace = true, features = [
   "KeyboardEvent",
   "KeyboardEventInit",
   "Location",
+  "MediaQueryList",
   "MessageEvent",
   "Navigator",
   "Node",
@@ -169,6 +171,11 @@ harness = false
 
 [[bench]]
 name = "session"
+harness = false
+required-features = ["debug-driver"]
+
+[[bench]]
+name = "large"
 harness = false
 required-features = ["debug-driver"]
 

@@ -256,6 +256,7 @@ impl App {
         let reg = self.reg.clone();
         let shown = self.shown_of(path);
         let drafted = self.drafted_tabs(path);
+        let typed = self.typed_before(path);
         let Some((project, view, _)) = self.open_project_mut(path) else {
             return;
         };
@@ -279,11 +280,12 @@ impl App {
             let missing = project.missing_attachments();
             self.request_attachments(missing);
         }
+        let told = self.tell_lost_texts(path, typed);
         self.close_vanished_tabs();
         if self.active_tab == crate::home::ActiveTab::Projects {
             self.rescan();
         }
-        self.tell_deleted(path, shown, &drafted);
+        self.tell_deleted(path, shown, &told, &drafted);
         if crashed {
             self.say_unreadable(path);
         }
@@ -305,8 +307,18 @@ impl App {
     }
 
     /// Says which of what the tabs of the project at `path` had `shown` another person deleted,
-    /// and how a draft that was open there comes back.
-    fn tell_deleted(&mut self, path: &Path, shown: Vec<(DataId, String)>, drafted: &[DataId]) {
+    /// but for what the notice of a typed text `told`, and how a draft that was open there comes
+    /// back.
+    fn tell_deleted(
+        &mut self,
+        path: &Path,
+        mut shown: Vec<(DataId, String)>,
+        told: &[DataId],
+        drafted: &[DataId],
+    ) {
+        if drafted.is_empty() {
+            shown.retain(|(data, _)| !told.contains(data));
+        }
         let Some(deleted) = self.deleted_of(path, shown) else {
             return;
         };

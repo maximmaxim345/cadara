@@ -17,7 +17,7 @@ mod solids;
 pub use inputs::{EdgeDistance, HoleEnd, HoleFit, HoleHead, HolePlace, HoleShape, HoleStandard};
 pub use materials::{MaterialValues, MAX_DENSITY_KG_M3};
 pub use options::{ChamferSecond, ExtrudeEnd, FilletSet, MAX_FILLET_SETS};
-pub use planes::{AxisPick, FaceMovement, MovePivot, PlanePick};
+pub use planes::{AxisPick, Calibration, FaceMovement, MovePivot, PlanePick};
 pub use sheets::{FlangePosition, Relief, WidthSide};
 pub use solids::{CoilRise, CoilSection, GearCenter, GearForm, RibSide, ThreadForm, ThreadRun};
 
@@ -458,6 +458,46 @@ pub enum Edit {
         angle_deg: Option<f64>,
         #[serde(default)]
         flip: bool,
+    },
+    /// Moves, turns, sizes or shows a reference image the person placed. Its
+    /// file never changes. Give at least one field beside step.
+    #[cfg_attr(feature = "schema", schemars(transform = crate::schema::image_change))]
+    EditReferenceImage {
+        step: Target,
+        /// The center, in the coordinates of a sketch on the same plane.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        x_mm: Option<f64>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        y_mm: Option<f64>,
+        /// From the X axis of the plane toward its Y axis.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        rotation_deg: Option<f64>,
+        /// The height follows.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0.001, max = 1_000_000)))]
+        width_mm: Option<f64>,
+        /// 100 is opaque.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = 0, max = 100)))]
+        opacity_percent: Option<f64>,
+        /// Mirrored left to right.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "bool", default))]
+        flipped: Option<bool>,
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "PlanePick", default))]
+        plane: Option<PlanePick>,
+        /// Sizes the image so that two of its points are this far apart. The
+        /// first stays where it is.
+        #[serde(default, deserialize_with = "given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Calibration", default))]
+        calibrate: Option<Calibration>,
+        /// Also gives up the formulas of the numbers that change.
+        #[serde(default)]
+        replace_expression: bool,
     },
     Number {
         step: Target,
@@ -912,6 +952,7 @@ impl Action {
             | Self::Shell
             | Self::Datum
             | Self::EditDatum
+            | Self::EditReferenceImage
             | Self::Number
             | Self::Expression
             | Self::Rename
@@ -1020,6 +1061,9 @@ impl Edit {
             Self::Mirror {
                 across: Some(plane),
                 ..
+            }
+            | Self::EditReferenceImage {
+                plane: Some(plane), ..
             } => plane.selection().into_iter().collect(),
             Self::Split { by, .. } => by.selection().into_iter().collect(),
             Self::Gear { center, .. } => center.selection().into_iter().collect(),
@@ -1036,6 +1080,7 @@ impl Edit {
             | Self::Move { .. }
             | Self::Scale { .. }
             | Self::ThroughHole { .. }
+            | Self::EditReferenceImage { .. }
             | Self::Number { .. }
             | Self::Expression { .. }
             | Self::Rename { .. }
@@ -1118,6 +1163,42 @@ impl Edit {
         match self {
             Self::Datum { name, inputs, .. } => text(name) && datum::visit(inputs, visit),
             Self::EditDatum { step, inputs, .. } => visit(step) && datum::visit(inputs, visit),
+            _ => false,
+        }
+    }
+
+    fn check_image(&mut self, mut visit: impl FnMut(&mut Target) -> bool) -> bool {
+        match self {
+            Self::EditReferenceImage {
+                step,
+                x_mm,
+                y_mm,
+                rotation_deg,
+                width_mm,
+                opacity_percent,
+                flipped,
+                plane,
+                calibrate,
+                ..
+            } => {
+                let (at, sized) = ([*x_mm, *y_mm], calibrate.is_some());
+                let placed = at.iter().chain([&*width_mm]).any(Option::is_some);
+                (placed
+                    || rotation_deg.is_some()
+                    || opacity_percent.is_some()
+                    || flipped.is_some()
+                    || plane.is_some()
+                    || sized)
+                    // The two points say these.
+                    && !(sized && placed)
+                    && at.iter().all(|at| at.is_none_or(coordinate))
+                    && rotation_deg.is_none_or(|turn| turn.abs() <= 360.)
+                    && width_mm.is_none_or(length)
+                    && opacity_percent.is_none_or(|share| (0. ..=100.).contains(&share))
+                    && calibrate.as_ref().is_none_or(Calibration::valid)
+                    && plane.as_mut().is_none_or(|plane| plane.check(&mut visit))
+                    && visit(step)
+            }
             _ => false,
         }
     }
@@ -1360,6 +1441,7 @@ impl Edit {
                 thickness_mm,
             } => text(name) && length(*thickness_mm) && picks(faces, &[SelectionKind::Face]),
             Self::Datum { .. } | Self::EditDatum { .. } => self.check_datum(visit),
+            Self::EditReferenceImage { .. } => self.check_image(visit),
             Self::Number { .. }
             | Self::Expression { .. }
             | Self::EditParameter { .. }

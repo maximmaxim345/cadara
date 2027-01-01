@@ -27,6 +27,11 @@ def render(with_tunnel, from_registry):
     return json.loads(subprocess.check_output(command, cwd=HERE, env=ENV))
 
 
+def files(service):
+    limit = service.get("ulimits", {}).get("nofile", 0)
+    return limit.get("soft", 0) if isinstance(limit, dict) else limit
+
+
 def check(with_tunnel):
     config = render(with_tunnel, from_registry=False)
     expected = {"proxy", "signaling"}
@@ -45,6 +50,8 @@ def check(with_tunnel):
         # Compose omits zero-valued soft and hard limits from JSON.
         if service.get("ulimits", {}).get("core") not in (0, {}, {"soft": 0, "hard": 0}):
             raise SystemExit(f"{name} must disable core dumps.")
+        if files(service) < 2 * most + 64:
+            raise SystemExit(f"{name} needs files for every connection of the proxy.")
 
     # The registry override must replace only the build, even with a connector.
     del services["signaling"]["build"]
@@ -55,8 +62,9 @@ def check(with_tunnel):
         raise SystemExit("The registry deployment must change only the source of the image.")
 
 
+proxy = (HERE / "haproxy.cfg").read_text()
+most = int(re.search(r"^\s*maxconn\s+(\d+)$", proxy, re.MULTILINE)[1])
 check(False)
 check(True)
-proxy = (HERE / "haproxy.cfg").read_text()
 if re.search(r"^\s*(log|stats\s+socket)\s", proxy, re.MULTILINE):
     raise SystemExit("Keep HAProxy logging and the stats socket off.")

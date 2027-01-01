@@ -41,7 +41,36 @@ pub fn recorded_root(log: &[LogEntry]) -> Option<uuid::Uuid> {
     root_among(log)
 }
 
+/// [`recorded_root`] of a log that grows, reading each entry once.
+#[derive(Debug, Default)]
+pub struct RecordedRoot {
+    /// Entries of the log it read.
+    len: usize,
+    /// The lowest key among them recording a root, with that root.
+    lowest: Option<(LogKey, uuid::Uuid)>,
+}
+
+impl RecordedRoot {
+    /// The root of `log`, which holds the entries of the last call and those added since.
+    pub fn of(&mut self, log: &[LogEntry]) -> Option<uuid::Uuid> {
+        let added = lowest_root(log.get(self.len..).unwrap_or_default());
+        self.len = log.len();
+        self.lowest = self
+            .lowest
+            .into_iter()
+            .chain(added)
+            .min_by_key(|(key, _)| *key);
+        self.lowest.map(|(_, root)| root)
+    }
+}
+
 fn root_among<'a>(entries: impl IntoIterator<Item = &'a LogEntry>) -> Option<uuid::Uuid> {
+    lowest_root(entries).map(|(_, root)| root)
+}
+
+fn lowest_root<'a>(
+    entries: impl IntoIterator<Item = &'a LogEntry>,
+) -> Option<(LogKey, uuid::Uuid)> {
     entries
         .into_iter()
         .filter_map(|e| match &e.payload {
@@ -51,7 +80,6 @@ fn root_among<'a>(entries: impl IntoIterator<Item = &'a LogEntry>) -> Option<uui
             _ => None,
         })
         .min_by_key(|(key, _)| *key)
-        .map(|(_, root)| root)
 }
 
 /// The entries of a log by key, with the clocks of each session.

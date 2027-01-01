@@ -12,7 +12,7 @@ use super::{
 };
 use modeling_module::{
     expression::Parameter,
-    inputs::{NoProject, ProjectInputs},
+    inputs::ProjectInputs,
     number::Number,
     operation::{
         hole_size::HoleStandard,
@@ -114,7 +114,7 @@ impl<'a> New<'a> {
         let sides = sides.into_iter().flatten().filter(|side| *side > 0.0);
         let start = NewStep {
             steps: self.part.steps(),
-            inputs: &NoProject,
+            inputs: self.inputs,
             model: Some(self.model),
             sizes: StartSizes {
                 last: &last,
@@ -130,7 +130,7 @@ impl<'a> New<'a> {
             model: self.model,
             shown: self.model,
             steps: self.part.steps(),
-            inputs: &NoProject,
+            inputs: self.inputs,
             last: &last,
             sheet,
             rounding: ROUNDING,

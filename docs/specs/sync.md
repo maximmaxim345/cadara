@@ -128,8 +128,57 @@ Entries that only wait for their replay are not listed.
   it arrives, from the length it already has on. That entry and the ones
   behind it on the same connection wait.
 - A whole file is checked against its hash and stored on its own, before
-  the entry joins the log. After a restart it is there and not asked for
-  again.
+  the entry joins the log. Once that is stored too, a restart asks for it no
+  more.
+- The device keeps the files of all projects in one place, and what lies there
+  of other projects is nobody's business. So a project remembers which files
+  it was given, and gives out, tells of and exports only those. For any other
+  file an entry names, the peer that sent the entry is asked, also when the
+  device has one of the same hash, and it takes the time any file takes.
+  Whoever sends an entry without having its file is answered as if nobody had
+  it: the entry joins, and the file is not looked for on this device. The user
+  still sees it when it is here for another project.
+- **What gives a project a file.** Four things do: the user adds it on this
+  device, a peer sends its bytes, the archive or project it was made from
+  held it, or a document that uses it is copied from a project that was given
+  it. An entry that comes over a connection never does, whoever it says
+  wrote it, since a host can write one in the name of its guest.
+- **Files the list lacks.** An app that kept no list, on this device or on
+  another one of the user, may have added files, and a list can be lost. So
+  as a project opens, each file its log names that is on the device and not
+  on the list is looked at. It joins the list unless something else in the
+  projects folder names it too: another project, its open drafts, its backups
+  or its waiting entries. Whoever the entry says added it makes no difference.
+  - A copy of the project names its files by the same entries, so those don't
+    count. A file added to the copy alone does.
+  - A log or folder that can't be read may name any file, so then none joins.
+  - One case more counts, so that two projects of an older app that share a
+    STEP file both keep it: a file the entries say the user added, in a folder
+    that shows neither that there was a list (`given.state`,
+    `given.unread.state`, `given.lock`) nor a session (`host.state`,
+    `join.state`, `viewer.state`, `waiting.entries`).
+  - A file that is left out counts again once a peer sends it or the user
+    adds it.
+- What the other projects name is read once and kept while the app runs, and
+  again only of a file that changed. A thread does that at the start of the
+  desktop app. A project whose list lacks nothing waits for none of it.
+- **What is left of the risk.** Somebody who may write to a project, and knows
+  the hash of a file on the device that is not of this project, still gets it
+  in two cases. Nothing in the projects folder names the file any more, as
+  after the project that did was deleted or moved out of the projects folder,
+  or more than five folders deep into it, and the month until the file is
+  removed is not over. Or an older app made a copy of the shared project, or
+  imported it from an archive they prepared, and the entry naming the file
+  claims to be the user's: that folder shows nothing of a session. Whoever
+  deletes the files that tell of a list or a session makes a folder look like
+  that too.
+- The list only grows and belongs to the project folder, not to a session
+  (`given.state`, `saved-format.md` section 14.16). A copy of the project
+  (`Save a copy`, an offline copy, one kept because saving failed) takes it
+  along. A `.cadara` export leaves the other files out and says how many
+  somebody else added or another project uses, and that adding them again
+  brings them along, apart from those missing on the device. Its import is
+  given what the archive holds.
 - The hash says nothing about a part of a file, so the bytes of a file on
   its way are always those of one peer. A lost connection carries on in the
   middle with the peer of the same name. With any other peer, and after a
@@ -159,6 +208,11 @@ Entries that only wait for their replay are not listed.
   them, and the next one goes on after those, so each has its turn.
 - A file there is no room for beside the others of the same peer (section 6)
   is given up and asked for again once there is.
+- For the total a host takes from all its guests a file on its way counts with
+  what came of it, and only for its sender with the length told. So somebody
+  who announces a long file and does not send it takes no room from others.
+  When there is no room for a file otherwise, files of other guests of which
+  nothing came for 20 s give way. One that comes slowly does not.
 - Once a peer has a file it said it lacked, because another one gave it or
   its user imported it again, it tells who had asked, and that peer asks
   again if it still wants it. An entry adding the file again comes after
@@ -216,23 +270,50 @@ others may send:
 | The welcome, and a message naming one file | 1 KiB |
 | One unsaved value | 4 MiB |
 | Any other message, as JSON | 32 MiB, checked while it is inflated |
-| Entries sent and not yet answered | 4 MiB of JSON, or one entry above it |
-| Runs of clocks in a summary | 1,048,576 |
+| Entries sent and not yet answered | 4 MiB of JSON, or one entry above it. Together 40 MiB at the receiver, each at its share of the JSON or its size in memory, whichever is more |
+| Runs of clocks in what one peer says it stored, holds and refused, together | 1,048,576 |
 | Entries it may say it let go | those this device's log holds |
+| Reasons for refusals kept | those of the host, for this device's own entries |
+| Entries whose fate a peer has not read yet, and entries refused with sessions met on one connection | 262,144 each |
 | One file | 1 GiB |
 | Files asked for at once | 64 |
 | Files asked for in vain that a peer is told of once they are here | 16,384, for more it asks again when it connects |
 | Files held that are not in the project yet, with those on their way at the length told | 4,096 and 1 GiB |
 | Files and bytes of all lost peers together that are not in the project yet | 4,096 and 1 GiB |
+| Files a host takes from all its guests together, each counted as 4 KiB at least | 2 GiB, in a browser 1 GiB |
 | Files it is known of who was asked for them in vain, of all peers together | 4,096 |
 | Unsaved values | 1,024 and 16 MiB of JSON, of a guest at its host 64 and 4 MiB |
-| Entries of a guest its host refuses | 262,144 |
 | Entries waiting aside | 16 MiB (`saved-format.md` section 14.16) |
 
-An entry above 32 MiB, or one adding more than 4,096 files or 1 GiB of them,
-can't be shared: its sender ends the connection and names it, and so does a
-receiver that is sent one, without naming it. A larger file
-counts as one the sender doesn't have.
+What a peer is to be told is kept as sets: which entries were stored, held,
+refused or let go, which files it is asked for or is to stop sending. So a peer
+that reads nothing, or sends one thing over and over, makes none of them
+longer. Only ever new entries do, up to the bounds above.
+
+The total for the files of guests counts those the people let in to this session
+added to the project, also before a restart of the host, and all that came
+since. The files of the host don't count, and neither do those from before the
+session. An entry that would pass it is refused as soon as the
+lengths of its files are told, before they arrive, and the work moves into its
+writer's offline copy (`sessions.md` section 6). Changes without files go on.
+Room is made by dropping files that stopped coming, but only when that is enough
+for the new one. The host is told once, when an entry is refused and its
+guests gave nine tenths of the total: files rarely add up to the last byte.
+Removing a guest frees nothing, since what they added stays in the project.
+Ending the session and starting a new one does: it takes as much again.
+
+An entry above 32 MiB, or one adding more than 4,096 files, can't be shared:
+its sender ends the connection and names it, and so does a receiver that is
+sent one, without naming it. A file above 1 GiB counts as one the sender
+doesn't have.
+
+A host refuses an entry of a guest whose files are above 1 GiB together, also
+when the project has all of them already, since every other guest would have
+to hold them at once. It adds up the files the project was given and the
+lengths the guest told, so nobody learns of a file of another project. An
+entry of the host itself, or one that is in the project since before, goes on:
+a guest takes it before its files are here, and they join the project one by
+one.
 
 ## 7. What an entry may hold
 
@@ -321,7 +402,8 @@ before its files are asked for:
 2. The stored form, the clock and the bounds of section 7 hold, and the entry
    says what its writer had seen.
 3. It belongs to a session of this guest, which starts once, under the guest's
-   user id, with the root of the project. User state therefore always counts
+   user id, with the root of the project. A name it gives has to be the one the
+   host let the guest in under. User state therefore always counts
    for the guest themselves. The start is in the project or was accepted before,
    so no entry gets in whose writer nobody knows.
 4. The role allows it now: with `View only` nothing, with `Edit own branch` only
@@ -338,8 +420,9 @@ before its files are asked for:
    with that one. One that names an entry the host doesn't have is told as gone
    and comes again later.
 
-A refusal holds for its connection only and is told with its reason. The
-project doesn't remember it (as it does in section 3): a guest can name the
+A refusal holds for its connection only and is told with its reason. A guest
+keeps the reasons its host gives for what it wrote itself, and nobody else's
+reason is kept. The project doesn't remember it (as it does in section 3): a guest can name the
 key somebody else's next entry will have, and would keep that one out. After a
 reconnect refused work is judged anew, by the role that holds then.
 
@@ -383,8 +466,12 @@ host's device (`Admission::to_bytes`, `saved-format.md` section 14.16).
 - The summary compares keys, not content. Two peers that already stored
   different content under one key, which no build writes, don't find out.
 - A guest can't check the roles of others. It takes what the host passes on.
-- The name and the time an entry records are its writer's word. The host
-  doesn't compare the name with the one it admitted the guest by.
+- The time an entry records is its writer's word.
+- A guest who calls themselves something else after they were let in goes on
+  under the name from then in this project, which their app does by itself. The host
+  says that name whenever they come back. An app from before that starts its
+  next session under the new name. The host refuses it, and the work moves into
+  the guest's offline copy (`sessions.md` section 6).
 - A guest sees the unsaved values of all others over its one connection to
   the host, so many guests with many values share its bound there.
 - A host whose files were restored from an older backup refuses what guests
@@ -418,15 +505,16 @@ With several peers in memory, natively and on the web
    adds nothing.
 2. A connection lost after each single message: the next one brings the
    rest, no entry twice.
-3. A restart between a file and its entry: the file is not sent again, and
-   the entry arrives.
+3. A restart between a file and its entry: the entry arrives, and between
+   peers without a host the file is not sent again.
 4. A host that crashes before it stored an entry has passed it to no one.
 5. An older and a newer build: neither learns anything of the project, the
    older one is told to update. The bytes of the first message and of a
    refusal are those of section 3.
 6. Broken and hostile messages, also from a peer nobody let in: the
    connection ends, the project is unchanged, nothing of refused entries
-   stays on the device and an honest peer still gets everything.
+   stays on the device and an honest peer still gets everything. Reasons and
+   lists of entries nobody has take little memory (`memory.rs`).
 7. A draft shows to every other peer, goes when taken back, when its author
    disconnects and after 30 s of silence, and a late message brings
    nothing back. The host's draft stays for everyone while guests join, and
@@ -445,7 +533,8 @@ With several peers in memory, natively and on the web
     their numbers, texts, ids and lists changed. Two peers receive them in
     different orders. Nothing crashes, both refuse, hold aside and show the
     same, and so does a saved copy. No baseline holds an entry past a bound.
-    A longer run by hand also builds what comes out.
+    A longer run also builds what comes out, and on Linux fails with the seeds
+    of the builds once they take more than 4 GB of memory.
 12. A host and its guests (`admission.rs` here and in `crates/project/tests/`):
     a viewer's write, somebody else's user state and session, a merge into a
     branch the role forbids, a valid session id on another branch, one key with
@@ -466,3 +555,33 @@ With several peers in memory, natively and on the web
     which the test decides on its own. In the end the host and the guests hold the
     same, everything ever stored is there or in a copy, and nobody got in what
     their role forbade.
+15. A guest names a file the host has for another project, and a host one of
+    its guest (`other_projects.rs`): the answers are the same as without the
+    file, nothing is read for them, and nobody gets it, also after a restart.
+    A file the guest does give is passed on.
+16. Two guests add more files than the host takes in all (`files_total.rs`):
+    it holds no more on its disk and in the project, also after a restart
+    and when the files come long after the entries that name them. The
+    connections go on, and so does the work without files. A file somebody
+    announced and never sends holds nobody up, one that comes slowly still
+    arrives, the host is told once, and a new session takes more. One that
+    can't fit at all takes nobody's place, and the host isn't told. A guest
+    who names more of the project's own files in one entry than a peer holds
+    has it refused, and the others go on. Everybody gets such an entry of the
+    host, with its files.
+17. A viewer who reads nothing sends one entry over and over, refused or known,
+    or makes the host ask for a file again and again (`memory.rs`): the host
+    grows by nothing. One who sends ever new entries is let go, and so is one
+    whose small changes would wait behind a file that never comes.
+18. A host writes in the name of its guest and names a file of theirs, leaves
+    that entry out of its summary, or waits until the guest hosts the project
+    or a copy of it: nobody gets the file (`other_projects.rs`). Nor does
+    anybody when the list of given files is damaged, can't be written, was
+    never made or was last written by another window
+    (`crates/session/tests/sessions.rs`), or through an export, its import or
+    a copy (`crates/cadara/tests/sessions.rs`), and none of that keeps the
+    user from working. A project from a second device of the user, one hosted
+    since before there were lists and one whose list is lost keep their files,
+    but for those another project names, and so do two projects of an older app
+    that share a file. One that a log which doesn't read may name stays out
+    (`crates/storage/tests/given.rs`).

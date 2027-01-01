@@ -84,6 +84,18 @@ impl LogEntry {
         }
     }
 
+    /// The bytes it takes in memory, without what a single change holds beside it.
+    #[must_use]
+    pub fn size(&self) -> usize {
+        let (changes, taken) = match &self.payload {
+            LogPayload::Changes(changes) | LogPayload::UserState(changes) => (changes.len(), 0),
+            LogPayload::MergeBranch { taken, .. } => (0, taken.as_ref().map_or(0, Vec::len)),
+            _ => (0, 0),
+        };
+        let keys = taken + self.seen.as_ref().map_or(0, Vec::len);
+        size_of::<Self>() + changes * size_of::<Change>() + keys * size_of::<LogKey>()
+    }
+
     /// The attachments this entry adds to the project, which it needs to show.
     pub fn attachments(&self) -> impl Iterator<Item = AttachmentId> + '_ {
         let changes = match &self.payload {
@@ -131,6 +143,12 @@ impl LogEntry {
     #[must_use]
     pub const fn payload(&self) -> &LogPayload {
         &self.payload
+    }
+
+    /// The changes it groups, none for an undo, a redo or a merge.
+    #[must_use]
+    pub fn changes(&self) -> &[Change] {
+        crate::receive::changes(self)
     }
 
     /// The data whose undo history holds it, `None` for the project's own.
@@ -389,5 +407,9 @@ pub(crate) enum PendingChange {
         id: DataId,
         args: ErasedSharedDataTransactionArgs,
     },
-    AddAttachment(AttachmentId, std::sync::Arc<Attachment>),
+    AddAttachment {
+        attachment: std::sync::Arc<Attachment>,
+        /// Whether the project is given the file with it ([`crate::Project::is_given`]).
+        given: bool,
+    },
 }

@@ -2525,6 +2525,159 @@ fn reference_image(cb: &mut ChangeBuilder, data: DataId, image: project::Attachm
     step
 }
 
+/// An empty part modeled in a new Assembly.
+fn part_inside(f: &mut Fixture) -> (DocumentId, DataId) {
+    use assembly_module::{
+        assembly::{AssemblyTransaction, InlinePart},
+        AssemblyModule,
+    };
+    let view = f.project.create_view(&f.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let path = "/Machine".try_into().unwrap();
+    let mut assembly = view.create_document::<AssemblyModule>(&mut cb, path);
+    let data = assembly.create_data::<ModelingModule>().id;
+    let name = "Leg".into();
+    assembly
+        .primary_data::<AssemblyModule>()
+        .apply_persistent(AssemblyTransaction::AddInlinePart(InlinePart {
+            data,
+            name,
+        }));
+    let document = assembly.id;
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    (document, data)
+}
+
+/// The bytes of a small red photo.
+fn photo() -> Vec<u8> {
+    let mut photo = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(2, 2, image::Rgb([200, 60, 60]))
+        .write_to(&mut photo, image::ImageFormat::Png)
+        .unwrap();
+    photo.into_inner()
+}
+
+#[test]
+fn an_image_the_person_hides_stays_out_of_a_render() {
+    hidden_images_stay_out(|f| (f.document, f.data), false);
+}
+
+#[test]
+fn an_image_hidden_in_a_part_inside_stays_out_of_its_render() {
+    hidden_images_stay_out(part_inside, true);
+}
+
+fn hidden_images_stay_out(place: fn(&mut Fixture) -> (DocumentId, DataId), inside: bool) {
+    let mut f = Fixture::new();
+    let (document, data) = place(&mut f);
+    let mut auth = Authority::default();
+    let viewer = f.admit(&mut auth, "Reader", Role::View);
+    let mut cb = ChangeBuilder::from(&f.project);
+    let file = cb.add_attachment(photo());
+    let [step, other] = [(); 2].map(|()| reference_image(&mut cb, data, file));
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    let mut render = |f: &mut Fixture| {
+        let mut args = json!({"document":document,"view":"top"});
+        if inside {
+            args["inline_part"] = json!(data);
+        }
+        let reply = f.invoke(&mut auth, viewer, "render", args).unwrap();
+        reply["result"]["images"].clone()
+    };
+    let hides = |row: &Value| row.get("hidden_by_person").is_some();
+    let rows = render(&mut f);
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert!(!rows.as_array().unwrap().iter().any(hides));
+
+    let show = |f: &mut Fixture, shown| show_step(f, data, step, shown);
+    show(&mut f, Some(false));
+    let rows = render(&mut f);
+    assert_eq!(rows[0]["step"], json!(other));
+    assert_eq!(rows[1], json!({"step":step,"hidden_by_person":true}));
+    show(&mut f, None);
+    assert!(!render(&mut f).as_array().unwrap().iter().any(hides));
+}
+
+/// Opens or closes the eye of `step` for the person, on the branch the window shows.
+fn show_step(f: &mut Fixture, data: DataId, step: Uuid, shown: Option<bool>) {
+    use modeling_module::persistent_user_data::UserChange;
+    let view = f.project.create_view(&f.reg).unwrap();
+    let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    part.apply_persistent_user(UserChange::SetStepVisibility(step, shown), &mut cb);
+    f.project.apply_user_state(cb, &f.reg).unwrap();
+}
+
+fn with_image(f: &mut Fixture, data: DataId) -> Uuid {
+    let mut cb = ChangeBuilder::from(&f.project);
+    let file = cb.add_attachment(photo());
+    let step = reference_image(&mut cb, data, file);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    step
+}
+
+#[test]
+fn an_image_hidden_on_either_branch_stays_out_of_a_render() {
+    hidden_on_either_branch(|f| (f.document, f.data), false);
+}
+
+#[test]
+fn an_image_of_a_part_inside_hidden_on_either_branch_stays_out_of_a_render() {
+    hidden_on_either_branch(part_inside, true);
+}
+
+fn hidden_on_either_branch(place: fn(&mut Fixture) -> (DocumentId, DataId), inside: bool) {
+    let mut f = Fixture::new();
+    let (document, data) = place(&mut f);
+    let mut auth = Authority::default();
+    let (step, _) = (with_image(&mut f, data), with_image(&mut f, data));
+    // Its branch is made before anybody hides the image.
+    let own = f.admit(&mut auth, "Early", Role::Own);
+    let branch = auth.get(own).unwrap().target.branch;
+    let mut hidden = |f: &mut Fixture| {
+        let mut args = json!({"document":document,"view":"top"});
+        if inside {
+            args["inline_part"] = json!(data);
+        }
+        let reply = f.invoke(&mut auth, own, "render", args).unwrap();
+        let rows = reply["result"]["images"].as_array().unwrap().clone();
+        assert_eq!(rows.len(), 2);
+        let hidden = rows.iter().find(|row| row["step"] == json!(step)).unwrap();
+        hidden.get("hidden_by_person").is_some()
+    };
+    assert!(!hidden(&mut f));
+    show_step(&mut f, data, step, Some(false));
+    assert!(hidden(&mut f), "the window shows Main");
+    show_step(&mut f, data, step, None);
+    assert!(!hidden(&mut f));
+
+    f.project.switch_branch(branch);
+    show_step(&mut f, data, step, Some(false));
+    f.project.switch_branch(BranchId::main());
+    assert!(hidden(&mut f), "shown on Main, hidden on its own");
+}
+
+#[test]
+fn an_image_hidden_while_its_picture_is_made_is_not_delivered() {
+    let mut f = Fixture::new();
+    let mut auth = Authority::default();
+    let data = f.data;
+    let (step, _) = (with_image(&mut f, data), with_image(&mut f, data));
+    let viewer = f.admit(&mut auth, "Reader", Role::View);
+    let grant = auth.get(viewer).unwrap().id;
+    let args = json!({"grant":grant,"document":f.document,"view":"top"});
+    let call = Call::parse("render", args.clone()).unwrap();
+    let drawn = |work: Work| {
+        work.run(|project, tool| design::execute(project, tool, &cache(), LengthUnit::default()))
+    };
+    let done = drawn(f.work(&mut auth, viewer, call.clone()));
+    show_step(&mut f, data, step, Some(false));
+    let refused = f.finish(&mut auth, viewer, done).unwrap_err();
+    assert!(refused.to_string().contains("Render again"), "{refused}");
+    let done = drawn(f.work(&mut auth, viewer, call));
+    f.finish(&mut auth, viewer, done).unwrap();
+}
+
 #[test]
 fn only_referenced_committed_files_are_visible_and_late_bytes_expire_reads() {
     let mut f = Fixture::new();

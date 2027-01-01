@@ -8,7 +8,7 @@ use crate::inputs::{ProjectInputs, WalkedStep};
 use crate::persistent_data::{LostPick, Step, StepError, StepNote, StepWarning};
 use crate::step_error::{InputError, WalkError};
 use crate::topo::name::TopoRef;
-use crate::topo::registry::NameRegistry;
+use crate::topo::registry::{NameRegistry, StoredNames};
 use occara::shape::{Compound, Shape};
 use project::{Attachment, AttachmentId};
 use std::borrow::Cow;
@@ -149,13 +149,13 @@ pub(super) struct Link {
 #[derive(Clone)]
 pub(super) struct Saved {
     body: Shape,
-    names: NameRegistry,
+    names: StoredNames,
     errors: Vec<StepError>,
     warnings: Vec<StepWarning>,
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
     next_sides: Vec<NextSide>,
-    sketch_outputs: HashMap<Uuid, SketchOutput>,
+    sketch_outputs: HashMap<Uuid, Arc<SketchOutput>>,
     datum_frames: HashMap<Uuid, crate::operation::sketch::ResolvedFrame>,
     datum_reach: HashMap<Uuid, Vec<nalgebra::Point3<f64>>>,
     datum_axes: HashMap<Uuid, crate::operation::datum_axis::WorldLine>,
@@ -469,7 +469,7 @@ impl Walking<'_> {
         }
         if let Some(last) = links.last().and_then(|link| link.after.as_ref()) {
             let fresh = state.clone();
-            state.restore(last);
+            state.restore(last, copy);
             state.overlaps = overlaps;
             if !copy {
                 *self.sharing.borrow_mut() = Some(self.cache.write());
@@ -500,7 +500,7 @@ impl Walking<'_> {
             let given = [&*handed.given, state.called.given()];
             if steps > held && walked_alike(&handed.links, true, given, planned, recorder) == steps
             {
-                state.restore(&handed.after);
+                state.restore(&handed.after, false);
                 state.overlaps = handed.overlaps;
                 return handed.links;
             }
@@ -515,7 +515,7 @@ impl Walking<'_> {
             return Vec::new();
         };
         let fresh = state.clone();
-        state.restore(last);
+        state.restore(last, true);
         state.overlaps = chain.overlaps.clone();
         // The next chain may only replace this one once its shapes are copied.
         let copied = state.copy_shapes();
@@ -603,7 +603,7 @@ impl Walking<'_> {
             let links = &links[..wanted.steps];
             let mut copy = state.clone();
             match links.last().map(|link| link.after.as_ref()) {
-                Some(Some(after)) => copy.restore(after),
+                Some(Some(after)) => copy.restore(after, true),
                 // Only another cache holds the state, so the waiting walk walks there itself.
                 Some(None) => continue,
                 None => {}
@@ -740,7 +740,7 @@ impl WalkState<'_> {
     fn save(&self) -> Saved {
         Saved {
             body: self.body.clone(),
-            names: self.names.clone(),
+            names: StoredNames::of(&self.names),
             errors: self.errors.clone(),
             warnings: self.warnings.clone(),
             notes: self.notes.clone(),
@@ -824,6 +824,7 @@ impl WalkState<'_> {
             f(shape);
         }
         for output in self.sketch_outputs.values_mut() {
+            let output = Arc::make_mut(output);
             for region in &mut output.regions {
                 through(f, &mut region.face, Shape::from_face, Shape::as_face);
                 through(f, &mut region.outer, Shape::from_wire, Shape::as_wire);
@@ -837,10 +838,15 @@ impl WalkState<'_> {
         }
     }
 
-    /// Continues from `saved`, keeping the part numbers of this walk's steps.
-    fn restore(&mut self, saved: &Saved) {
+    /// Continues from `saved`, keeping the part numbers of this walk's steps. Where it `copies` the
+    /// shapes next, [`Self::copy_shapes`] makes the lookups of the names.
+    fn restore(&mut self, saved: &Saved, copies: bool) {
         self.body = saved.body.clone();
-        self.names.clone_from(&saved.names);
+        self.names = if copies {
+            saved.names.names_to_apply()
+        } else {
+            saved.names.names()
+        };
         self.errors.clone_from(&saved.errors);
         self.warnings.clone_from(&saved.warnings);
         self.notes.clone_from(&saved.notes);

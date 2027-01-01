@@ -155,6 +155,7 @@ impl DrawingWorkspace {
                     cx.request(workspace::Request::OpenTab {
                         document,
                         data: source,
+                        select: None,
                     });
                 }
             }
@@ -266,17 +267,18 @@ impl DrawingWorkspace {
         DrawingTool::new(Self::drawing(cx.view, self.data))
     }
 
-    pub(crate) fn commit(&self, cx: &mut Cx<'_>, writes: Writes) {
-        self.commit_in(cx, writes, self.data);
+    /// `false` when the project takes no change now.
+    pub(crate) fn commit(&self, cx: &mut Cx<'_>, writes: Writes) -> bool {
+        self.commit_in(cx, writes, self.data)
     }
 
     /// [`Self::commit`] into the undo history of `scope`.
-    pub(crate) fn commit_in(&self, cx: &mut Cx<'_>, writes: Writes, scope: DataId) {
+    pub(crate) fn commit_in(&self, cx: &mut Cx<'_>, writes: Writes, scope: DataId) -> bool {
         let mut cb = ChangeBuilder::from(&**cx.view);
         let data = (cx.view.open_data_by_id::<DrawingModule>(self.data))
             .expect("the tab closes with its data");
         tool::record(writes, &data, &mut cb);
-        cx.commit_in(cb, scope);
+        cx.commit_in(cb, scope)
     }
 
     /// Puts the view, dimension, note, parts list or number of one `id` where a drag dropped it.
@@ -436,8 +438,10 @@ impl DrawingWorkspace {
         // Another person, an undo or History can take away what a dialog edits.
         let drawing = Self::drawing(cx.view, self.data);
         let read_only = cx.read_only.is_some();
+        // A viewer's stays open, as Accept may store it once they may edit again.
+        let history = cx.read_only == Some(workspace::ReadOnly::HISTORY);
         self.dialog
-            .take_if(|dialog| read_only || !dialog.applies_to(drawing));
+            .take_if(|dialog| history || !dialog.applies_to(drawing));
         let read = cx.read();
         let nothing = self.export_blocker(&read).is_some();
         self.export.take_if(|_| nothing);
@@ -836,6 +840,15 @@ impl Workspace for DrawingWorkspace {
         let reached = self.change_name(&read, &[], changes);
         cx.step_history(redo);
         reached.map(|change| reached_notice(!redo, &change.name))
+    }
+
+    fn typed(&self, cx: &ViewCx<'_>) -> Vec<workspace::Typed> {
+        let drawing = Self::drawing(cx.view, self.data);
+        let dialog = self.dialog.as_ref();
+        (dialog
+            .and_then(|dialog| dialog.typed(drawing, self.data))
+            .into_iter())
+        .collect()
     }
 
     fn escape(&mut self, cx: &mut Cx<'_>) -> bool {

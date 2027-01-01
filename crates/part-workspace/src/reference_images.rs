@@ -4,6 +4,7 @@ use crate::{Cx, Message, PartWorkspace, ViewCx};
 use workspace::Read;
 
 use crate::numbers::{Field, Input, Number, Unit};
+use crate::toolbar::words;
 
 use modeling_module::operation::reference_image::ReferenceImage;
 use modeling_module::operation::sketch::{ResolvedFrame, SketchPlane};
@@ -13,6 +14,7 @@ use modeling_module::tool::kind::Kind;
 use modeling_module::tool::reference_image::ReferenceImageSwitch;
 use modeling_workspace::viewport::calibration::Calibration;
 use modeling_workspace::viewport::manipulator::{Manipulator, PlaneAxes};
+use modeling_workspace::viewport::reference_images::decodable;
 use modeling_workspace::viewport::state::{ModelingViewportState, PickMode};
 use project::Attachment;
 use std::sync::Arc;
@@ -69,6 +71,8 @@ enum PickedState {
 enum ImageFileError {
     #[error("The file is not a PNG or JPEG image.")]
     Format,
+    #[error("{0}")]
+    TooLarge(String),
     #[error("The image file can't be read. {0}")]
     Read(#[from] image::ImageError),
 }
@@ -228,11 +232,7 @@ impl PartWorkspace {
         self.dialog.batch.end();
         self.edit_draft(cx, |op| {
             if let ModelingOperation::ReferenceImage(image) = op {
-                image.width *= scale;
-                image.center = [0, 1].map(|i| {
-                    let anchor = [first.x, first.y][i];
-                    (image.center[i] - anchor).mul_add(scale, anchor)
-                });
+                image.scale_about([first.x, first.y], scale);
             }
         });
         if let Some(step) = Self::draft(&cx.read()).map(|d| d.item.id) {
@@ -528,6 +528,12 @@ fn image_size(bytes: &[u8]) -> Result<[u32; 2], ImageFileError> {
     ) {
         return Err(ImageFileError::Format);
     }
-    let (width, height) = reader.into_dimensions()?;
-    Ok((width, height).into())
+    let size = reader.into_dimensions()?.into();
+    too_large(size).map_or(Ok(size), |why| Err(ImageFileError::TooLarge(why)))
+}
+
+/// Why an image of `size` pixels never shows, `None` when it does.
+pub fn too_large(size: [u32; 2]) -> Option<String> {
+    let [width, height] = size.map(|side| side.to_string());
+    (!decodable(size)).then(|| words::tools_image_too_large(&width, &height))
 }

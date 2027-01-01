@@ -502,6 +502,13 @@ impl PersistentData {
         &self.body_materials
     }
 
+    /// Puts the material `now` gives for the one of each body entry in its place.
+    pub fn replace_materials(&mut self, now: impl Fn(Uuid) -> Uuid) {
+        for (_, material) in &mut self.body_materials {
+            *material = material.map(&now);
+        }
+    }
+
     /// Whether a body entry names `material`.
     #[must_use]
     pub fn uses_material(&self, material: Uuid) -> bool {

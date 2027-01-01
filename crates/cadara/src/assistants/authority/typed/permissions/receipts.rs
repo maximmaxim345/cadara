@@ -2,7 +2,8 @@
 //! larger objects. Check each against its immediate predecessor, including
 //! earlier transactions in the same batch.
 use super::{
-    explosions, profiles, Assembly as A, AssemblyModule, Change, ModelingModule, Part, ProjectView,
+    explosions, profiles, Assembly as A, AssemblyModule, Change, ModelingModule, NewPart, Part,
+    ProjectView,
 };
 use assembly_module::assembly::{Assembly, Instance, InstanceChange};
 use assembly_module::pattern::InstancePatternChange;
@@ -205,7 +206,7 @@ fn placed_budget(
     if !super::needs_budget(after) {
         return Some(());
     }
-    check_budget_with_host(before, after, outer).ok()?;
+    check_budget_with_host(before, after, outer, view).ok()?;
     for data in view.open_data_by_type::<AssemblyModule>() {
         let current = assemblies.get(&data.id).unwrap_or(data.persistent);
         for item in current.instances() {
@@ -214,6 +215,7 @@ fn placed_budget(
                     &before.overridden(&item.overrides),
                     &after.overridden(&item.overrides),
                     outer,
+                    view,
                 )
                 .ok()?;
             }
@@ -223,7 +225,7 @@ fn placed_budget(
 }
 
 fn one_override(
-    view: &ProjectView,
+    outside: (&[Parameter], &ProjectView),
     part: &PersistentData,
     item: &Instance,
     next: &ParameterOverrides,
@@ -243,9 +245,8 @@ fn one_override(
     let (Some(source), None) = (matching.next(), matching.next()) else {
         return false;
     };
-    let outer = model_cache::outer_parameters(view, item.source);
     !item.id.is_nil()
-        && super::assembly::override_effect(part, &part.overridden(old), &outer, source, next)
+        && super::assembly::override_effect(part, &part.overridden(old), outside, source, next)
 }
 
 /// Whether `data` is a part modeled in the Assembly `host`, in its document.
@@ -340,8 +341,13 @@ impl Following {
         change: &Change,
     ) -> Option<bool> {
         let (id, tx) = change.transaction::<ModelingModule>()?;
-        let initial = view.open_data_by_id::<ModelingModule>(id)?.persistent;
-        let part = parts.entry(id).or_insert_with(|| initial.clone());
+        let part = match parts.entry(id) {
+            Entry::Occupied(part) => part.into_mut(),
+            Entry::Vacant(part) => {
+                let stored = view.open_data_by_id::<ModelingModule>(id)?;
+                part.insert(stored.persistent.clone())
+            }
+        };
         let texts = match self.texts.entry(id) {
             Entry::Occupied(texts) => texts.into_mut(),
             Entry::Vacant(texts) => texts.insert(self.edit.texts(part)?),
@@ -428,7 +434,7 @@ fn value_budget(
         part.map(|part| [part.clone(), part])
             .or_else(|| inline_part(view, data, &[]))
     };
-    check_inline_budget(assembly, &next, current).ok()
+    check_inline_budget(assembly, &next, view, current).ok()
 }
 
 /// Takes one of the checks `left` for a batch, or leaves `None` there when all are used.
@@ -437,22 +443,35 @@ fn take_check(left: &mut Option<usize>) -> Option<()> {
     left.map(|_| ())
 }
 
-/// Checks the inputs `next` of a placement of `part`, or of the part the view stores.
+/// Checks the inputs `next` of a placement in `assembly` of `part`, or of the part the view stores.
 fn overridden(
     view: &ProjectView,
+    assembly: &Assembly,
     part: Option<&PersistentData>,
     item: &Instance,
     next: &ParameterOverrides,
     following: Option<&Following>,
     left: &mut Option<usize>,
 ) -> Option<()> {
-    let stored = view.open_data_by_id::<ModelingModule>(item.source)?;
-    let part = part.unwrap_or(stored.persistent);
+    let stored = || {
+        Some(
+            view.open_data_by_id::<ModelingModule>(item.source)?
+                .persistent,
+        )
+    };
+    let part = part.or_else(stored)?;
     if following.is_some_and(|following| following.edit.rewrites(part, item, next)) {
         return Some(());
     }
     take_check(left)?;
-    one_override(view, part, item, next).then_some(())
+    // The batch can have made the part, or changed the parameters around it.
+    let inline = assembly.parts().iter().any(|part| part.data == item.source);
+    let outer = if inline {
+        assembly.parameters().as_outer()
+    } else {
+        model_cache::outer_parameters(view, item.source)
+    };
+    one_override((&outer, view), part, item, next).then_some(())
 }
 
 /// What a write into a part modeled in an Assembly is.
@@ -468,18 +487,37 @@ enum Inside {
 struct Replay {
     parts: BTreeMap<DataId, PersistentData>,
     assemblies: BTreeMap<DataId, Assembly>,
+    /// The parts the batch made, each with the Assembly around it. The view has none of them.
+    created: BTreeMap<DataId, DataId>,
     /// The last edit of a parameter per Assembly.
     followed: BTreeMap<DataId, Following>,
 }
 
 impl Replay {
+    /// Puts in the empty part that `changes` begin with. It has to be new and belong to the
+    /// document whose own data is the Assembly that lists it.
+    fn create(&mut self, view: &ProjectView, changes: &[Change]) -> Option<()> {
+        let NewPart { id, host, owner } = NewPart::first_of(changes)?;
+        let primary = view.open_document(owner)?.primary();
+        let new = view.module_of(id).is_none() && self.created.insert(id, host).is_none();
+        (new && primary == host && view.owner_of(host) == Some(owner)).then_some(())?;
+        self.parts.insert(id, PersistentData::default());
+        Some(())
+    }
+
     /// Reads a write into a part modeled in the Assembly of its document, which the view before
     /// the batch has to list. A command writes the Assembly or models in one part of it, so a
     /// write that is of neither kind passes as none: a wrong text of a parameter edit, or a step
     /// modeled before that edit has written all its texts.
     fn inside(&mut self, view: &ProjectView, change: &Change) -> Option<Inside> {
         let (id, _) = change.transaction::<ModelingModule>()?;
-        let (host, stored) = assembly_module::host_of(view, id)?;
+        let (host, stored) = match self.created.get(&id) {
+            Some(host) => {
+                let stored = view.open_data_by_id::<AssemblyModule>(*host)?;
+                (*host, stored.persistent)
+            }
+            None => assembly_module::host_of(view, id)?,
+        };
         if let Some(following) = self.followed.get_mut(&host) {
             if following.follow_inside(view, &mut self.parts, change)? {
                 return Some(Inside::Follows);
@@ -491,6 +529,46 @@ impl Replay {
         }
         let assembly = self.assemblies.get(&host).unwrap_or(stored);
         Some(Inside::Models(assembly.parameters().as_outer()))
+    }
+
+    /// Checks the write `tx` into the Assembly `data`, which `rest` begins with, and applies it.
+    fn around(
+        &mut self,
+        view: &ProjectView,
+        (data, tx): (DataId, &A),
+        rest: &[Change],
+        left: &mut Option<usize>,
+    ) -> Option<()> {
+        let initial = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
+        let assembly = self
+            .assemblies
+            .entry(data)
+            .or_insert_with(|| initial.clone());
+        if let A::AddInstance(new) = tx {
+            if !new.overrides.is_empty() && !known_inputs(assembly, new, data, rest) {
+                return None;
+            }
+        } else if let Some(edit) = Followed::of(tx)
+            // The texts a deletion leaves are part of it.
+            .filter(|_| !leaves_value(self.followed.get(&data), assembly, tx))
+        {
+            take_check(left)?;
+            if matches!(edit, Followed::Value) {
+                value_budget(view, assembly, &self.parts, tx)?;
+            }
+            let texts = BTreeMap::new();
+            let last = self.followed.insert(data, Following { edit, texts });
+            if last.is_some_and(|last| !last.finished(view, &self.parts, assembly)) {
+                return None;
+            }
+        } else if let Some((instance, next)) = override_edit(tx) {
+            let item = assembly.instance(instance)?;
+            let part = self.parts.get(&item.source);
+            let following = self.followed.get(&data);
+            overridden(view, assembly, part, item, next, following, left)?;
+        }
+        assembly.apply(tx.clone());
+        Some(())
     }
 
     /// Whether the last edit of a parameter in the Assembly `host` has written all its texts.
@@ -512,10 +590,15 @@ fn replacements(
             .is_some_and(|doc| doc.primary() == data)
     };
     let mut replay = Replay::default();
+    let empty = PersistentData::default();
     let mut iter = changes.iter().enumerate().peekable();
     while let Some((index, change)) = iter.next() {
         // A material replaces no larger object, nor does taking it off a body.
         if library.write(change).is_some() || clears_deleted(library, changes, index) {
+            continue;
+        }
+        if matches!(change, Change::CreateData { .. }) {
+            replay.create(view, &changes[index..])?;
             continue;
         }
         let Change::Transaction { id, .. } = change else {
@@ -530,7 +613,11 @@ fn replacements(
             }
         };
         if let Some((data, tx)) = change.transaction::<ModelingModule>() {
-            let initial = view.open_data_by_id::<ModelingModule>(data)?.persistent;
+            let initial = if replay.created.contains_key(&data) {
+                &empty
+            } else {
+                view.open_data_by_id::<ModelingModule>(data)?.persistent
+            };
             let part = replay.parts.entry(data).or_insert_with(|| initial.clone());
             let outer = &outer[..];
             if let Some((step, edit)) = numeric_edit(tx) {
@@ -573,35 +660,7 @@ fn replacements(
                 profiles::apply_single((part, outer), tx)?;
             }
         } else if let Some((data, tx)) = change.transaction::<AssemblyModule>() {
-            let initial = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
-            let assembly = replay
-                .assemblies
-                .entry(data)
-                .or_insert_with(|| initial.clone());
-            if let A::AddInstance(new) = tx {
-                let rest = &changes[index..];
-                if !new.overrides.is_empty() && !known_inputs(assembly, new, data, rest) {
-                    return None;
-                }
-            } else if let Some(edit) = Followed::of(tx)
-                // The texts a deletion leaves are part of it.
-                .filter(|_| !leaves_value(replay.followed.get(&data), assembly, tx))
-            {
-                take_check(left)?;
-                if matches!(edit, Followed::Value) {
-                    value_budget(view, assembly, &replay.parts, tx)?;
-                }
-                let texts = BTreeMap::new();
-                let last = replay.followed.insert(data, Following { edit, texts });
-                if last.is_some_and(|last| !last.finished(view, &replay.parts, assembly)) {
-                    return None;
-                }
-            } else if let Some((instance, next)) = override_edit(tx) {
-                let item = assembly.instance(instance)?;
-                let part = replay.parts.get(&item.source);
-                overridden(view, part, item, next, replay.followed.get(&data), left)?;
-            }
-            assembly.apply(tx.clone());
+            replay.around(view, (data, tx), &changes[index..], left)?;
         }
     }
     let mut last = replay.followed.iter();
@@ -631,16 +690,18 @@ fn clears_deleted(library: BranchLibrary, changes: &[Change], index: usize) -> b
 
 fn needs_replay(changes: &[Change]) -> bool {
     changes.iter().enumerate().any(|(i, c)| {
-        c.transaction::<ModelingModule>().is_some_and(|(_, tx)| {
-            numeric_edit(tx).is_some()
-                || matches!(tx, Part::SetExpression { .. })
-                || profiles::correction(tx)
-                || profiles::checks(tx, &changes[i..])
-        }) || c.transaction::<AssemblyModule>().is_some_and(|(_, tx)| {
-            override_edit(tx).is_some()
-                || Followed::of(tx).is_some()
-                || matches!(tx, A::AddInstance(new) if !new.overrides.is_empty())
-        })
+        matches!(c, Change::CreateData { .. })
+            || c.transaction::<ModelingModule>().is_some_and(|(_, tx)| {
+                numeric_edit(tx).is_some()
+                    || matches!(tx, Part::SetExpression { .. })
+                    || profiles::correction(tx)
+                    || profiles::checks(tx, &changes[i..])
+            })
+            || c.transaction::<AssemblyModule>().is_some_and(|(_, tx)| {
+                override_edit(tx).is_some()
+                    || Followed::of(tx).is_some()
+                    || matches!(tx, A::AddInstance(new) if !new.overrides.is_empty())
+            })
     })
 }
 

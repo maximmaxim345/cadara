@@ -7,12 +7,16 @@ mod admission;
 mod exchange;
 #[path = "../files.rs"]
 mod files;
+#[path = "../files_total.rs"]
+mod files_total;
 #[path = "../hostile.rs"]
 mod hostile;
 #[path = "../interrupted.rs"]
 mod interrupted;
 #[path = "../keys.rs"]
 mod keys;
+#[path = "../other_projects.rs"]
+mod other_projects;
 #[path = "../random.rs"]
 mod random;
 #[path = "../random_guests.rs"]

@@ -103,7 +103,7 @@ fn knob_on_edge_at(mesh: &RichMesh, middle: Vec3) -> Vec3 {
         kind: SubshapeKind::Edge,
         fingerprint: edge.fingerprint,
         planar: false,
-        adjacency: edge.adjacency.clone(),
+        adjacency: edge.adjacency.to_vec(),
     });
     let handle =
         selection_handle(&state, mesh, &[], SelectionTool::Edge).expect("an edge shows a knob");

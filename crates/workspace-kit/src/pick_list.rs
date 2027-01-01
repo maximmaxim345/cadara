@@ -2,6 +2,8 @@
 //! each workspace names in its own words.
 
 use crate::words;
+use icara::menu::EDGE;
+use icara::MenuItem;
 use modeling_workspace::viewport::pick_list::{self, PickCandidate};
 use modeling_workspace::viewport::state::ModelingViewportState;
 
@@ -55,14 +57,7 @@ pub fn layer<'a, M: Clone + 'a>(
 ) -> Option<iced::Element<'a, M>> {
     let state = viewport.state.plugin_state::<ModelingViewportState>()?;
     let list = state.tools.pick_list.as_ref()?;
-    let items: Vec<icara::MenuItem<M>> = labels(&list.candidates)
-        .into_iter()
-        .enumerate()
-        .map(|(i, label)| {
-            icara::menu_item(label, Some(message(PickListMessage::Choose(i))))
-                .on_enter(message(PickListMessage::Hover(Some(i))))
-        })
-        .collect();
+    let items = entries(labels(&list.candidates), message);
     let size = iced::Size::new(icara::menu::MENU_WIDTH, icara::menu::menu_height(&items));
     let position = list_position(list.at, list.touch, size, viewport.bounds().size());
     Some(icara::context_menu(
@@ -71,6 +66,43 @@ pub fn layer<'a, M: Clone + 'a>(
         None,
         move |_| message(PickListMessage::Hover(None)),
         message(PickListMessage::Close),
+    ))
+}
+
+/// The entries of a pick list named by `labels`.
+pub fn entries<M>(labels: Vec<String>, message: fn(PickListMessage) -> M) -> Vec<MenuItem<M>> {
+    labels
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| {
+            icara::menu_item(label, Some(message(PickListMessage::Choose(i))))
+                .on_enter(message(PickListMessage::Hover(Some(i))))
+        })
+        .collect()
+}
+
+/// `items` as the menu of the part the open pick list is about, at the held press. The submenu of
+/// the entry `open` shows, which `hover` sets.
+pub fn part_menu<'a, M: Clone + 'a>(
+    viewport: &viewport::Viewport,
+    items: &[MenuItem<M>],
+    open: Option<usize>,
+    hover: impl Fn(Option<usize>) -> M + 'a,
+    close: M,
+) -> Option<iced::Element<'a, M>> {
+    let state = viewport.state.plugin_state::<ModelingViewportState>()?;
+    let list = state.tools.pick_list.as_ref()?;
+    let window = viewport.bounds().size();
+    let size = iced::Size::new(icara::menu::MENU_WIDTH, icara::menu::menu_height(items));
+    let at = list_position(list.at, list.touch, size, window);
+    // Closer to the edge the menu would scroll although it fits.
+    let inside = |at: f32, size: f32, window: f32| at.min(window - EDGE - size).max(EDGE);
+    let position = iced::Point::new(
+        inside(at.x, size.width, window.width),
+        inside(at.y, size.height, window.height),
+    );
+    Some(icara::bounded_context_menu(
+        position, window, items, open, hover, close,
     ))
 }
 

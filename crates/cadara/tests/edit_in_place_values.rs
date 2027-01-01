@@ -311,12 +311,13 @@ fn removing_an_inline_part_s_placement_ends_editing_in_place_and_keeps_its_draft
         assembly,
         assembly_module::assembly::AssemblyTransaction::RemoveInstance(ids[PLATE_2]),
     );
-    shell.settle();
-    assert_eq!(shell.in_place(), None);
+    // Read at once, as a notice stays for a moment only.
     assert_eq!(
         shell.notice().as_deref(),
         Some("Part 1 (2) was removed, so editing in place ended.")
     );
+    shell.settle();
+    assert_eq!(shell.in_place(), None);
     assert!(
         has(&shell, "debug dump kept draft: Part 1 under Part 1"),
         "{:#?}",
@@ -355,6 +356,94 @@ fn undoing_the_deletion_of_an_inline_part_brings_back_its_placements_joint_and_d
         has(&shell, "debug dump numbers: Depth=\"7\""),
         "the draft comes back"
     );
+}
+
+/// The shell showing a new Assembly `Untitled 3`, which places `Untitled 2` and one `Untitled 1`
+/// of its own overriding `radius` with 25 mm, which its fillet can't take.
+fn assembly_around() -> ShellHarness {
+    let mut shell = assembly();
+    shell.msg("newassembly");
+    shell.settle();
+    for (source, values) in [(1, None), (0, Some("override:radius=25"))] {
+        shell.workspace_msg(&format!("insertsrc:{source}"));
+        if let Some(values) = values {
+            shell.workspace_msg(values);
+        }
+        shell.workspace_msg("accept");
+        shell.settle();
+    }
+    shell
+}
+
+/// Edits `Untitled 1 (2)` of the `Untitled 2` that [`assembly_around`] places.
+fn enter_inside(shell: &mut ShellHarness) {
+    shell.workspace_msg(&format!("partinplace:0/{LEG_2}"));
+    shell.settle();
+    let at = shell.in_place().expect("it is edited in place");
+    assert_eq!(at.way.len(), 2);
+}
+
+#[test]
+fn inside_a_placed_assembly_the_notes_read_its_values_and_name_the_placements_outside_it() {
+    let _serial = serial();
+    let mut shell = assembly_around();
+    enter_inside(&mut shell);
+    let placements = lines(&shell, "debug dump in place placement: ");
+    let names: Vec<_> = placements
+        .iter()
+        .filter_map(|line| line.split_once(" edited="))
+        .collect();
+    let expected = [
+        ("Untitled 1", "false overrides=[]"),
+        (
+            "Untitled 1 (2)",
+            "true overrides=[\"count=4\", \"length=80\"]",
+        ),
+        ("Untitled 1 (3)", "false overrides=[\"radius=20\"]"),
+        ("Untitled 1 (4)", "false overrides=[]"),
+        (
+            "Untitled 1 in Untitled 3",
+            "false overrides=[\"radius=25\"]",
+        ),
+    ];
+    assert_eq!(names, expected);
+
+    let parameters = lines(&shell, "debug dump in place parameter: ");
+    for note in [
+        "length: Untitled 1 (2) (this one) uses 80 mm",
+        "radius: Untitled 1 in Untitled 3 uses 25 mm",
+    ] {
+        assert!(
+            parameters.iter().any(|line| line == note),
+            "{note} in {parameters:#?}"
+        );
+    }
+    shell.driver_msg("edit:1");
+    shell.settle();
+    let note = "Untitled 1 (2) (this one) uses 80 mm";
+    assert!(shell.shows_text(note), "{:#?}", shell.texts());
+}
+
+#[test]
+fn a_draft_inside_a_placed_assembly_names_the_placements_that_fail_in_and_outside_it() {
+    let _serial = serial();
+    let mut shell = assembly_around();
+    enter_inside(&mut shell);
+    draft_depth(&mut shell, "70");
+    shell.settle_drawn();
+    let mut builds = lines(&shell, "debug dump in place build: ");
+    builds.sort();
+    // The part's own values, those of the edited placement and the two that fail, each once.
+    assert_eq!(builds.len(), 4, "{builds:#?}");
+    assert_eq!(builds[0], "own values errors=[]");
+    let status = lines(&shell, "debug dump in place status: ");
+    for name in ["Untitled 1 (3)", "Untitled 1 in Untitled 3"] {
+        let failing = format!("error: With {name}'s values: Fillet 1 fails.");
+        assert!(
+            status.iter().any(|line| line.starts_with(&failing)),
+            "{failing} in {status:#?}"
+        );
+    }
 }
 
 /// Where the pointer rests on the Parts row of the `n`-th placement, which is free.

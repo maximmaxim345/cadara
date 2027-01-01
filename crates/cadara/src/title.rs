@@ -1,5 +1,6 @@
 //! The document title box above the Design panel and its menu.
 
+use crate::copy_to_project::{words as copying, CopyMessage};
 use crate::explorer::{Item, DOC_TITLE_ID};
 use crate::history_mode::{words as past, HistoryMessage};
 use crate::step_import::Place;
@@ -251,7 +252,7 @@ impl App {
                     ),
                     iced::widget::text(rename_hint())
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK),
+                        .color(icara::theme::DIMMED_INK),
                 ]
                 .spacing(4),
             )
@@ -269,7 +270,9 @@ impl App {
         let host = self.in_place_names();
         let inline = |tab| inline_in(self.title_view(tab), tab.data);
         let under = match (&host, self.tab().and_then(inline)) {
-            (Some((instance, assembly)), _) => Some(format!("{instance} in {assembly}")),
+            (Some((instance, assembly)), _) => {
+                Some(workspace_kit::documents::placed_in(instance, assembly))
+            }
             (None, Some((_, _, host))) => Some(format!("in {host}")),
             (None, None) => kind.map(|kind| kind.label().to_string()),
         };
@@ -309,7 +312,8 @@ impl App {
         .into()
     }
 
-    /// The name of the instance the tab on screen edits in place and of its assembly.
+    /// The name of the instance the tab on screen edits in place, with the placed assemblies it lies
+    /// in, and of the assembly around it.
     pub(crate) fn in_place_names(&self) -> Option<(String, String)> {
         let tab = self.tab()?;
         let host = tab.host.as_ref()?;
@@ -318,7 +322,7 @@ impl App {
             .open_document(host.document)?
             .name()
             .into_owned();
-        Some((host.names.0.clone(), assembly))
+        Some((host.names.instance(), assembly))
     }
 
     /// Where the title box menu opens, below the title box in the column or the drawer.
@@ -442,6 +446,16 @@ impl App {
         let imported = self
             .tab()
             .is_some_and(|tab| crate::replace_file::is_imported(&self.project_view, tab.data));
+        let copy = (!inline).then(|| {
+            let copies = Some(Message::CopyDocument(CopyMessage::FromTab));
+            let item = menu_item(copying::copying_menu(), copies);
+            // It reads the document as it is now, which an earlier state on screen is not.
+            if shown.is_some() {
+                writes(item)
+            } else {
+                item
+            }
+        });
         let replace = imported.then(|| {
             writes(menu_item(
                 "Replace file\u{2026}",
@@ -453,6 +467,7 @@ impl App {
             Some(Message::Title(TitleMessage::StartDocRename)),
         )))
         .chain(duplicate)
+        .chain(copy)
         .chain(inline_entries)
         .chain(replace)
         .chain(entries)
@@ -499,7 +514,7 @@ fn title_box<'a>(
                 .push(kind.clone().map(|kind| {
                     iced::widget::text(kind)
                         .size(icara::theme::TEXT_SMALL)
-                        .color(icara::theme::DISABLED_INK)
+                        .color(icara::theme::DIMMED_INK)
                 }))
                 .width(iced::Length::Fill);
         // Always there, so the name wraps the same under the mouse.

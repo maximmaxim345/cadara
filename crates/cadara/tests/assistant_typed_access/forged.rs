@@ -13,6 +13,7 @@ use drawing_module::{DrawingTransaction as D, ViewChange};
 use modeling_module::expression::Parameter;
 use modeling_module::operation::{
     pattern::{Pattern, PatternChange},
+    reference_image::{MovedImage, ReferenceImageChange},
     sketch::{Plane, SketchChange, SketchEntity, SketchPlane},
     ModelingChange, ModelingOperation,
 };
@@ -156,6 +157,37 @@ fn deletes_too(op: &Operation, group: &[Change]) -> Change {
     Change::new_transaction::<ModelingModule>(data, Part::Delete(Delete { id, name }))
 }
 
+/// Changes what the group does to a reference image beyond what its operation says.
+fn image(marker: &str, group: &mut Vec<Change>) {
+    let (data, Part::Edit { step_id, .. }) = group[0].transaction::<ModelingModule>().unwrap()
+    else {
+        panic!()
+    };
+    let edit = |step_id, change| {
+        let change = ModelingChange::ReferenceImage(change);
+        Change::new_transaction::<ModelingModule>(data, Part::Edit { step_id, change })
+    };
+    let moved = MovedImage {
+        center: [Some(4.), Some(9.)],
+        rotation_deg: None,
+    };
+    let placed = ReferenceImageChange::SetPlacement {
+        center: [4., 20.],
+        rotation_deg: 0.,
+    };
+    let step = *step_id;
+    match marker {
+        "image_opacity" => group.push(edit(step, ReferenceImageChange::SetOpacity(1.))),
+        "image_other" => group.push(edit(
+            Uuid::from_u128(51),
+            ReferenceImageChange::SetWidth(3.),
+        )),
+        "image_y" => group[0] = edit(step, ReferenceImageChange::MoveNumbers(moved)),
+        "image_place" => group[0] = edit(step, placed),
+        _ => panic!("{marker}"),
+    }
+}
+
 pub(super) fn output(op: &Operation) -> Option<&str> {
     match op {
         Operation::SketchEdit { output, .. }
@@ -171,6 +203,7 @@ pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
     let mut changed = group.to_vec();
     match marker {
         "deletes_too" => changed.push(deletes_too(op, group)),
+        m if m.starts_with("image_") => image(m, &mut changed),
         "pivot" => changed[0] = wrong_pivot(&group[0]),
         "number" => changed[0] = pattern_field(&group[0]),
         "override" => changed[0] = override_value(&group[0]),
@@ -286,9 +319,11 @@ pub(super) fn plans(
 
 /// Plans that write an Assembly and model in one of its parts, or model in two parts.
 fn beside(view: &project::ProjectView, group: &[Change]) -> Vec<(String, Vec<Change>)> {
-    let Change::Transaction { id: own, .. } = &group[0] else {
-        panic!("a command edits something that is there");
-    };
+    let own = group.iter().find_map(|change| match change {
+        Change::Transaction { id, .. } => Some(id),
+        _ => None,
+    });
+    let own = own.expect("a command writes into data");
     let mut extra = Vec::new();
     for part in view.open_data_by_type::<ModelingModule>() {
         let step = &part.persistent.steps()[0];
@@ -396,6 +431,10 @@ fn restated(tx: &A) -> Vec<A> {
         A::AddInstance(mut item) => {
             item.placement.translation[0] += 1.;
             vec![A::AddInstance(item)]
+        }
+        A::AddInlinePart(mut part) => {
+            part.name.push('x');
+            vec![A::AddInlinePart(part)]
         }
         A::SetParameter(mut parameter) => {
             parameter.expression.text += " + 1";

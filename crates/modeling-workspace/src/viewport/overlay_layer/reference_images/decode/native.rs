@@ -4,13 +4,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use project::Attachment;
 
-use super::{levels, Awaited, Levels};
+use super::{levels, Awaited, Levels, MOST_PIXELS};
 use crate::viewport::appearance::refine;
 
 type Outcome = Result<Levels, String>;
 
 /// Held while a file decodes, which nothing can stop, so the next one waits for a dropped one.
-static TURN: Mutex<()> = Mutex::new(());
+pub(super) static TURN: Mutex<()> = Mutex::new(());
 
 /// A decoding thread. Dropping this lets it end without anyone waiting for it.
 #[derive(Debug)]
@@ -44,7 +44,7 @@ impl Job {
                 if !landing.awaited.0.load(Ordering::SeqCst) {
                     return;
                 }
-                let outcome = levels(&file, max_size);
+                let outcome = levels(&file, max_size, MOST_PIXELS);
                 drop(turn);
                 if let Some(send) = &landing.send {
                     // Nobody waits for an image no longer shown.

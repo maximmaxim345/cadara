@@ -221,6 +221,7 @@ impl State {
             Self::Assembly(assembly) => {
                 let mut exploded = assembly.explosions().iter().flat_map(|e| &e.steps);
                 assembly.instance(id).is_some()
+                    || assembly.parts().iter().any(|p| p.data.uuid() == id)
                     || assembly.joint(id).is_some()
                     || assembly.pattern(id).is_some()
                     || assembly.motion_link(id).is_some()
@@ -606,10 +607,11 @@ fn assembly_write(assembly: &Assembly, tx: &AssemblyTransaction) -> Option<Write
         Tx::RenameInlinePart { data, name } => {
             edit(Item::InlinePart, Field::Name, data.uuid()).value(Value::Text(name.clone()))
         }
-        // No command makes or deletes a part modeled inside the Assembly or
-        // an exploded view, or touches the units and files.
-        Tx::AddInlinePart(_)
-        | Tx::RemoveInlinePart(_)
+        Tx::AddInlinePart(part) => write(Action::Create, Item::InlinePart, part.data.uuid())
+            .value(Value::Text(part.name.clone())),
+        // No command deletes a part modeled inside the Assembly or an
+        // exploded view, or touches the units and files.
+        Tx::RemoveInlinePart(_)
         | Tx::SetLengthUnit(_)
         | Tx::SetAngleUnit(_)
         | Tx::RemoveExplosion(_)

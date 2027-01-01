@@ -24,7 +24,7 @@ const PART: [f32; 3] = [168.0, 176.0, 214.0];
 /// Fill of a part the printer has no room for.
 const TOO_LARGE: [f32; 3] = [226.0, 140.0, 132.0];
 /// What a face under the pointer mixes in.
-const ACCENT: [f32; 3] = [77.0, 140.0, 230.0];
+const ACCENT: [f32; 3] = [66.0, 133.0, 222.0];
 const PLATE: [f32; 3] = [222.0, 222.0, 216.0];
 const GRID: [f32; 3] = [196.0, 196.0, 190.0];
 const RIM: [f32; 3] = [110.0, 110.0, 106.0];
@@ -652,10 +652,7 @@ impl<M, F: Fn(usize, usize) -> M> canvas::Program<M> for Program<F> {
             }
             iced::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
                 let at = cursor.position_in(bounds)?;
-                let by = match delta {
-                    mouse::ScrollDelta::Lines { y, .. } => y * 40.0,
-                    mouse::ScrollDelta::Pixels { y, .. } => y,
-                };
+                let by = icara::zoom_pixels(delta);
                 self.zoom(state, (by / 200.0).exp(), at, bounds.size());
                 state.rolled = Some(Instant::now());
                 Some(redraw_captured())

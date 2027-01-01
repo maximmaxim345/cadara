@@ -10,7 +10,7 @@ use crate::branch_dialog::DialogMessage;
 use crate::layout::{Page, SizeClass};
 use crate::tabs::ShellMenu;
 use crate::{App, Message};
-use icara::theme::{ACCENT, CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
+use icara::theme::{ACCENT_INK, CANVAS, DIMMED_INK, INK, TEXT_BODY, TEXT_LARGE, TEXT_SMALL};
 use iced::advanced::widget::{operation, Operation};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::Length::Fill;
@@ -43,7 +43,8 @@ pub struct Shape {
 impl Shape {
     pub fn of(history: &HistoryMode) -> Self {
         Self {
-            rows: history.rows.len(),
+            // As many as there will be once their changes are read.
+            rows: history.rows.len().max(history.branches.len()),
             preview: history.preview().is_some(),
         }
     }
@@ -116,7 +117,7 @@ pub fn names<'a>(history: &'a HistoryMode, width: f32, line_y: f32) -> iced::Ele
     let picked = history.row().branch;
     let name = |row: &'a Row| {
         let ink = if row.branch == history.open {
-            ACCENT
+            ACCENT_INK
         } else if row.branch == picked {
             INK
         } else {
@@ -234,11 +235,16 @@ pub fn branch_buttons<'a>(
         let least = history.least_name(shown, LEAST_NAME);
         let most = (available - taken).clamp(least, LEGEND_NAME);
         let name = history.short_name(shown, most);
-        let menu = icara::anchored(
-            icara::pill_menu_button(name.clone(), Some(Message::CloseMenu)),
-            |at| Message::OpenMenu(ShellMenu::Branches, at),
-        );
-        push(menu.into(), &name, CHEVRON);
+        let menu = if history.waits() {
+            icara::pill_menu_button(name.clone(), None).into()
+        } else {
+            icara::anchored(
+                icara::pill_menu_button(name.clone(), Some(Message::CloseMenu)),
+                |at| Message::OpenMenu(ShellMenu::Branches, at),
+            )
+            .into()
+        };
+        push(menu, &name, CHEVRON);
         if let Some((branch, label)) = switch {
             let switch = Message::BranchDialog(DialogMessage::Switch(branch));
             push(
@@ -310,17 +316,24 @@ impl HistoryMode {
         })
     }
 
-    /// The selected point as a new branch starts from it, with the name of its branch and its
-    /// date, none at a present.
-    pub(crate) fn fork_point(&self) -> (crate::branch_switch::ForkPoint, String, Option<String>) {
+    /// The selected point as a new branch of `project` starts from it. A present is that of the
+    /// project, also while the timeline lacks its newest changes.
+    pub(crate) fn fork_point(&self, project: &project::Project) -> crate::branch_switch::ForkPoint {
         let point = &self.points[self.selected];
-        let at = crate::branch_switch::ForkPoint {
+        let present = self.selected == self.present();
+        let newest = || project.log().iter().map(project::LogEntry::key).max();
+        crate::branch_switch::ForkPoint {
             from: point.branch,
-            key: point.key,
-        };
+            key: present.then(newest).flatten().unwrap_or(point.key),
+        }
+    }
+
+    /// The name of the branch a new one starts from and the date of its start, none at a present.
+    pub(crate) fn fork_start(&self) -> (String, Option<String>) {
         let present = self.selected == self.present();
         let when = (!present).then(|| self.when(self.selected));
-        (at, self.branch_name(point.branch).to_owned(), when)
+        let from = self.points[self.selected].branch;
+        (self.branch_name(from).to_owned(), when)
     }
 
     /// The branches of the project.
@@ -408,7 +421,7 @@ impl App {
                 .spacing(GAP),
             );
         }
-        (width - BETWEEN <= room).then(|| legend.into())
+        (width - BETWEEN <= room && !history.waits()).then(|| legend.into())
     }
 
     /// The entries of the branch menu: every branch, and below them what the picked one offers.
@@ -420,7 +433,10 @@ impl App {
             .branches
             .iter()
             .map(|branch| {
-                let made = branch.author_name.as_ref().map(words::history_author);
+                // A project may hold any text for one.
+                let author = branch.author_name.clone();
+                let author = author.and_then(|name| session::Name::try_from(name).ok());
+                let made = author.map(|name| words::history_author(name.as_str()));
                 let open = (branch.id == history.open).then(|| words::history_current().to_owned());
                 let detail: Vec<_> = open.into_iter().chain(made).collect();
                 let item = icara::menu_item(

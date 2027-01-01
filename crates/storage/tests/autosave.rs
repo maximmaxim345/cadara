@@ -268,7 +268,7 @@ fn an_entry_that_waits_is_written_beside_the_log_until_it_joins() {
 
     let bytes = std::fs::read(log_path(&f.path)).unwrap();
     f.project = deserialize_project(&bytes, &f.reg).unwrap();
-    storage::beside::read(&f.path, &mut f.project, &f.reg);
+    storage::beside::read(&f.path, &f.path, &mut f.project, &f.reg);
     assert_eq!(f.project.waiting().count(), 1);
     let mut autosave = Autosave::new(f.path.clone(), &f.project, no_drafts);
     f.project.receive(parents, &f.reg);

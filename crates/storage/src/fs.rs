@@ -19,7 +19,7 @@ mod memory;
 #[doc(hidden)]
 pub use browser::{close_storage, refused, swap_tab, OtherTab};
 #[cfg(target_arch = "wasm32")]
-pub use browser::{sweep_unused, BrowserStore};
+pub use browser::{has_host_notice, save_connection, sweep_unused, BrowserStore};
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::DiskStore;
 pub use memory::{Change, MemoryFs, MemoryStore, Node};
@@ -54,6 +54,67 @@ pub fn platform() -> Box<dyn Store> {
     #[cfg(not(target_arch = "wasm32"))]
     let store = DiskStore;
     Box::new(store)
+}
+
+/// Whether a completed host write can still release the work waiting for it.
+/// Checked when the app takes the result, possibly long after it landed.
+///
+/// # Errors
+/// Returns the error of reading the host or the pending write's notice.
+pub fn take_host_write(path: &Path, revision: Revision) -> io::Result<bool> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return Ok(Revision::of(&store().read(path)?) == revision);
+    #[cfg(target_arch = "wasm32")]
+    browser::take_host_write(path, revision)
+}
+
+/// Retires a host generation while the window still owns the file.
+///
+/// The caller holds the project's hosting lock where the system provides one.
+/// After deleting the project, `base` is `None` for the missing file. In
+/// the browser the deletion transaction itself retires the host.
+///
+/// # Errors
+/// Returns the error of reading the host or writing the marker.
+pub fn record_host_end(
+    marker: &Path,
+    previous: Option<uuid::Uuid>,
+    host: &Path,
+    base: Option<Revision>,
+) -> io::Result<()> {
+    // The browser retires a deleted host in the transaction that removes
+    // it. An empty mirror at the old name is no evidence of deletion.
+    #[cfg(target_arch = "wasm32")]
+    let Some(base) = base
+    else {
+        return Ok(());
+    };
+    if let Some(dir) = marker.parent() {
+        store().create_dir_all(dir)?;
+    }
+    let next = uuid::Uuid::new_v4();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let current = match store().read(host) {
+            Ok(bytes) => Some(Revision::of(&bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        if current != base {
+            return Ok(());
+        }
+    }
+    let change: Rewrite = Box::new(move |held| {
+        let expected = previous.as_ref().map(|id| id.as_bytes().as_slice());
+        if held.last().map(Vec::as_slice) != expected {
+            return Ok(Rewritten::Same);
+        }
+        Ok(Rewritten::Bytes(next.as_bytes().to_vec()))
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    return store().rewrite(marker, change);
+    #[cfg(target_arch = "wasm32")]
+    browser::rewrite(marker, change, Some((host.to_path_buf(), base)))
 }
 
 /// A blob [`Store::request_blob`] asked for.
@@ -119,7 +180,9 @@ pub trait Store: Send + Sync {
     /// it holds at `backup`.
     ///
     /// A file holding something else stays as it is and is reported by a later
-    /// [`Store::take_changed`]. A missing file, or no `base`, is written without a check.
+    /// [`Store::take_changed`]. A missing file, or no `base`, is written without a check,
+    /// except for browser host records, where only a first write accepts a missing file
+    /// and the session must agree with the stored end marker.
     /// `false` when the write was held back, `true` when it was written or, for a store whose
     /// writes finish later, issued.
     ///
@@ -238,15 +301,15 @@ pub trait Store: Send + Sync {
     fn create_dir_all(&self, path: &Path) -> io::Result<()>;
 
     /// Creates the folder `path`, or beside it with the next free number in its name when that is
-    /// taken, holding `file` by its name and bytes, and returns where. Other windows see it with
-    /// its file or not at all, and nothing stays when it fails.
+    /// taken, holding `files`, each by its name and bytes, and returns where. Other windows see it
+    /// with all of them or not at all, and nothing stays when it fails.
     ///
     /// A store whose writes finish later may learn only then that another window took the name. The
     /// folder then gets the next number, which a later [`Store::take_folders`] tells.
     ///
     /// # Errors
     /// Returns the [`io::Error`] of the failed creation.
-    fn create_folder(&self, path: &Path, file: Option<(&str, &[u8])>) -> io::Result<PathBuf>;
+    fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf>;
 
     /// Returns once the names in the folder at `path` outlive a power cut, where the store can tell.
     /// What is written afterwards then never outlives them.
@@ -286,6 +349,15 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns the [`io::Error`] of the failed write.
     fn write_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+
+    /// Like [`Store::write_blob`], for one a peer sent: it takes as long when the blob is there
+    /// already, since a file of another project is nobody's business.
+    ///
+    /// # Errors
+    /// Returns the [`io::Error`] of the failed write.
+    fn write_sent_blob(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        self.write_blob(path, bytes)
+    }
 
     /// Tries once to write `bytes`, which the app can make anew, at `path`. A failed write is logged
     /// and lost, and nothing waits for this one: no other write, and neither does [`Store::busy`]
@@ -375,7 +447,7 @@ impl Revision {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changed {
     pub path: std::path::PathBuf,
-    /// What the other writer stored.
+    /// What the other writer stored, empty for a missing browser host record.
     pub stored: Vec<u8>,
 }
 

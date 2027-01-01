@@ -27,6 +27,8 @@ mod embedding;
 mod first_body;
 #[path = "../inference.rs"]
 mod inference;
+#[path = "../kept_images.rs"]
+mod kept_images;
 #[path = "../layout_memo.rs"]
 mod layout_memo;
 #[path = "../live_size.rs"]

@@ -507,7 +507,7 @@ fn a_dimension_on_a_side_keeps_the_source_and_explosion_it_inherits_even_on_redo
     }
 }
 
-fn content(w: &Window, data: DataId, apart: Option<Uuid>) -> ViewContent {
+pub(super) fn content(w: &Window, data: DataId, apart: Option<Uuid>) -> ViewContent {
     let view = w.view();
     let placed = view.open_data_by_id::<AssemblyModule>(data).unwrap();
     let session = AssemblySession {

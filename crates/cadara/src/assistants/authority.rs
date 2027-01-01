@@ -368,6 +368,13 @@ pub struct Authority {
     called: Option<Instant>,
 }
 
+/// The id a call commits a whole batch under.
+fn batch_id(call: &Call) -> Option<Uuid> {
+    call.edit()
+        .filter(|_| matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }))
+        .map(|(_, id)| id)
+}
+
 impl Authority {
     /// Whether another call is likely to come soon.
     pub fn called_lately(&self) -> bool {
@@ -734,14 +741,12 @@ impl Authority {
             return Err(Error::Busy);
         }
         let (token, geometry) = grant.scope.page(call.tool())?;
-        let batch_id = call
-            .edit()
-            .filter(|_| matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }))
-            .map(|(_, id)| id);
+        let batch_id = batch_id(&call);
         if batch_id.is_some_and(|id| revert::committed_on(host, branch, id)) {
             return Err(Error::Reused);
         }
-        let (tool, keys) = grant.prepare(&call)?;
+        let (mut tool, keys) = grant.prepare(&call)?;
+        scope::hide_images(host, reg, branch, &mut tool)?;
         let author = batch_id.map_or(grant.author, |request| {
             if typed::operations(&tool).is_some() {
                 revert::typed_author(host.uuid(), branch, request)
@@ -829,6 +834,7 @@ impl Authority {
             return Err(Error::Stale);
         }
         if !done.call.tool().writes() {
+            scope::still_shown(host, reg, branch, &done.tool)?;
             let mut response = grant.answer(done, &result, live)?;
             approval.after_read(branch, &mut response);
             return Ok(response);
@@ -1061,6 +1067,8 @@ pub struct Completion {
     picks: Vec<(Selection, scope::Evidence)>,
     channel: Uuid,
     call: Call,
+    /// What ran, with what `begin` added to the call.
+    tool: Tool,
     version: usize,
     halts: HashMap<PartStep, Halt>,
     other: Option<Other>,
@@ -1274,6 +1282,7 @@ impl Work {
             picks,
             channel: self.channel,
             call: self.call,
+            tool: self.tool,
             version: self.version,
             halts: self.halts,
             other: self.other,

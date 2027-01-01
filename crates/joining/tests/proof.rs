@@ -4,8 +4,8 @@ mod common;
 
 use common::sdp;
 use joining::proof::{
-    Certificates, FromGuest, FromHost, GuestProof, HostProof, RequestCheck, RequestProof, Unproven,
-    VERSION,
+    Certificates, Channel, FromGuest, GuestProof, HostIdentity, HostKey, HostProof, RequestCheck,
+    RequestProof, Unproven, VERSION,
 };
 use signaling::Room;
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -26,8 +26,8 @@ fn exchange(
     let hello = change(0, hello);
     let (host, answer) = HostProof::answer(&room, passwords[1], &hello).map_err(|e| (0, e))?;
     let seal = guest.finish(&change(1, answer)).map_err(|e| (1, e))?;
-    let (guest, offer) = seal.seal(b"offer");
-    let (offer, seal) = host.open(&change(2, offer)).map_err(|e| (2, e))?;
+    let (mut guest, offer) = seal.seal(b"offer");
+    let (offer, mut seal) = host.open(&change(2, offer)).map_err(|e| (2, e))?;
     let answer = guest
         .open(&change(3, seal.seal(b"answer")))
         .map_err(|e| (3, e))?;
@@ -35,7 +35,7 @@ fn exchange(
 }
 
 /// An exchange up to where both have sealed, and the four messages.
-fn sealed_exchange(name: &str) -> (FromHost, FromGuest, [Vec<u8>; 3]) {
+fn sealed_exchange(name: &str) -> (Channel, FromGuest, [Vec<u8>; 3]) {
     let (guest, hello) = GuestProof::start(&room(name), PASSWORD);
     let (host, answer) = HostProof::answer(&room(name), PASSWORD, &hello).unwrap();
     let (guest, offer) = guest.finish(&answer).unwrap().seal(b"offer");
@@ -128,7 +128,7 @@ fn every_shorter_message_is_refused() {
 fn messages_of_another_exchange_or_direction_do_not_open() {
     // A repeated offer.
     let (_, _, before) = sealed_exchange("4K7P");
-    let (guest, host, messages) = sealed_exchange("4K7P");
+    let (mut guest, host, messages) = sealed_exchange("4K7P");
     assert!(host.open(&before[2]).is_err());
     // The guest's own offer sent back to it.
     assert!(guest.open(&messages[2]).is_err());
@@ -164,13 +164,13 @@ fn another_version_is_told_apart() {
     }
 }
 
-fn certificates(guest: u8, host: u8) -> Certificates {
-    Certificates::of(&sdp(guest), &sdp(host)).unwrap()
+fn channels() -> (Channel, Channel) {
+    let (guest, host, messages) = sealed_exchange("4K7P");
+    (guest, host.open(&messages[2]).unwrap().1)
 }
 
-/// The codes both sides show when the guest sees the first and the host the second certificates,
-/// and somebody between them passes on what they say.
-fn request_codes(at_guest: &Certificates, at_host: &Certificates) -> [String; 2] {
+/// Both screens when somebody relays the commitment and both nonces unaltered.
+fn request_codes(at_guest: &Channel, at_host: &Channel) -> [String; 2] {
     let (host, commitment) = RequestProof::start();
     let (guest, nonce) = RequestCheck::answer(commitment);
     let (at_host, reveal) = host.reveal(&nonce, at_host);
@@ -181,28 +181,39 @@ fn request_codes(at_guest: &Certificates, at_host: &Certificates) -> [String; 2]
 #[test]
 #[wasm_bindgen_test]
 fn both_screens_show_the_same_request_code() {
-    let both = certificates(1, 2);
-    let [guest, host] = request_codes(&both, &both);
+    let (g, h) = channels();
+    let [guest, host] = request_codes(&g, &h);
     assert_eq!(guest, host);
     let signs: Vec<_> = guest.split('-').map(str::len).collect();
     assert_eq!(signs, [3, 3]);
-    assert_ne!(
-        request_codes(&both, &both)[0],
-        guest,
-        "a new code each time"
-    );
+    assert_ne!(request_codes(&g, &h)[0], guest, "a new code each time");
 }
 
 #[test]
 #[wasm_bindgen_test]
 fn one_in_the_middle_leads_to_other_request_codes() {
-    // Device 9 has a connection to each of the two.
-    let (at_guest, at_host) = (certificates(1, 9), certificates(9, 2));
+    let (at_guest, _) = channels();
+    let (_, at_host) = channels();
     let [guest, host] = request_codes(&at_guest, &at_host);
     assert_ne!(guest, host);
-    // The same certificates in the other roles are another connection.
-    let [guest, host] = request_codes(&certificates(1, 2), &certificates(2, 1));
-    assert_ne!(guest, host);
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn each_direction_accepts_only_the_next_message_of_its_exchange() {
+    let (mut guest, mut host) = channels();
+    let one = host.seal(b"same");
+    let two = host.seal(b"same");
+    assert_ne!(one, two);
+    assert_eq!(guest.open(&one).unwrap(), b"same");
+    let answer = guest.seal(b"other way");
+    assert_eq!(host.open(&answer).unwrap(), b"other way");
+    assert_eq!(guest.open(&one), Err(Unproven::Wrong));
+    let (mut guest, mut host) = channels();
+    let _lost = host.seal(b"lost");
+    assert_eq!(guest.open(&host.seal(b"late")), Err(Unproven::Wrong));
+    let (mut guest, _) = channels();
+    assert_eq!(guest.open(&two), Err(Unproven::Wrong));
 }
 
 #[test]
@@ -211,7 +222,7 @@ fn a_host_can_not_choose_its_nonce_later() {
     let (_, commitment) = RequestProof::start();
     let (other, _) = RequestProof::start();
     let (guest, nonce) = RequestCheck::answer(commitment);
-    let both = certificates(1, 2);
+    let (both, _) = channels();
     let (_, reveal) = other.reveal(&nonce, &both);
     assert_eq!(guest.check(&reveal, &both).unwrap_err(), Unproven::Wrong);
 }
@@ -254,13 +265,60 @@ fn only_a_description_with_one_fingerprint_counts() {
 #[wasm_bindgen_test]
 fn nothing_secret_shows_in_debug_outputs() {
     let (guest, host, _) = sealed_exchange("4K7P");
-    assert_eq!(format!("{guest:?} {host:?}"), "FromHost FromGuest");
+    assert_eq!(format!("{guest:?} {host:?}"), "Channel FromGuest");
     let (request, commitment) = RequestProof::start();
     let (check, nonce) = RequestCheck::answer(commitment);
     assert_eq!(
         format!("{request:?} {check:?}"),
         "RequestProof RequestCheck"
     );
-    let (code, _) = request.reveal(&nonce, &certificates(1, 2));
+    let (code, _) = request.reveal(&nonce, &channels().0);
     assert_eq!(format!("{code:?}"), "RequestCode");
+}
+
+#[test]
+#[wasm_bindgen_test]
+fn a_host_is_known_again_by_its_key() {
+    let key = HostKey::random();
+    for _ in 0..2 {
+        let (guest, host) = channels();
+        let identity = key.prove(&host.binding());
+        assert_eq!(identity.check(&guest.binding()), Ok(key.id()));
+    }
+    // As it is stored.
+    let stored = serde_json::to_string(&key).unwrap();
+    let again: HostKey = serde_json::from_str(&stored).unwrap();
+    assert_eq!(again.id(), key.id());
+    assert_ne!(HostKey::random().id(), key.id());
+}
+
+/// Somebody who was a guest of a host has its proof, and may host the same project.
+#[test]
+#[wasm_bindgen_test]
+fn a_host_can_not_pass_for_another_one() {
+    let (robin, mallory) = (HostKey::random(), HostKey::random());
+    let (_, to_mallory) = channels();
+    let (alex, from_mallory) = channels();
+    let heard = robin.prove(&to_mallory.binding());
+    assert!(heard.clone().check(&alex.binding()).is_err());
+
+    // The id of one with the proof of the other, and a changed proof.
+    let own = mallory.prove(&from_mallory.binding());
+    let json = |identity: &HostIdentity| serde_json::to_value(identity).unwrap();
+    let mut mixed = json(&own);
+    mixed["id"] = json(&heard)["id"].clone();
+    let mixed: HostIdentity = serde_json::from_value(mixed).unwrap();
+    assert!(mixed.check(&alex.binding()).is_err());
+    let mut turned = json(&own);
+    turned["proof"].as_array_mut().unwrap().reverse();
+    let turned: HostIdentity = serde_json::from_value(turned).unwrap();
+    assert!(turned.check(&alex.binding()).is_err());
+    // Keys of small order, for which one signature fits many messages.
+    for id in [[0; 32], std::array::from_fn(|i| u8::from(i == 0))] {
+        let mut weak = json(&own);
+        weak["id"] = serde_json::to_value(joining::Secret::from(id)).unwrap();
+        let weak: HostIdentity = serde_json::from_value(weak).unwrap();
+        assert!(weak.check(&alex.binding()).is_err());
+    }
+    assert_eq!(own.check(&alex.binding()), Ok(mallory.id()));
 }

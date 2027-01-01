@@ -8,7 +8,7 @@ use project::Attachment;
 use wasm_bindgen::prelude::{wasm_bindgen, JsError, JsValue};
 use wasm_bindgen::JsCast;
 
-use super::{half, levels, Awaited, Levels};
+use super::{half, levels, Awaited, Levels, MOST_PIXELS};
 use crate::viewport::appearance::refine;
 use crate::viewport::web_worker::{self, Answering};
 
@@ -70,7 +70,7 @@ impl Job {
                 }
             }
         }
-        Some(levels(&self.file, self.max_size))
+        Some(levels(&self.file, self.max_size, MOST_PIXELS))
     }
 }
 
@@ -127,7 +127,7 @@ fn read(reply: &Array) -> Option<Levels> {
 /// Returns why `file` is no readable image.
 #[wasm_bindgen]
 pub fn serve_image(file: &[u8], max_size: u32) -> Result<Array, JsError> {
-    let levels = levels(file, max_size).map_err(|e| JsError::new(&e))?;
+    let levels = levels(file, max_size, MOST_PIXELS).map_err(|e| JsError::new(&e))?;
     let (width, height) = levels[0].dimensions();
     let reply = Array::of2(&width.into(), &height.into());
     for level in &levels {

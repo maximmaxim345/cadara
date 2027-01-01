@@ -6,7 +6,7 @@ use super::{
 };
 use crate::words;
 use annotations::{PinState, Thread};
-use icara::theme::{self, DISABLED_INK, INK, TEXT_CAPTION, TEXT_ROW, TEXT_SMALL, WARNING_INK};
+use icara::theme::{self, DIMMED_INK, INK, TEXT_CAPTION, TEXT_ROW, TEXT_SMALL, WARNING_INK};
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Length};
 use workspace::ViewContext;
@@ -52,7 +52,7 @@ impl Comments {
         }
         if none {
             let none = text(words::kit_comments_none_mine()).size(TEXT_SMALL);
-            rows = rows.push(container(none.color(DISABLED_INK)).padding([4, 4]));
+            rows = rows.push(container(none.color(DIMMED_INK)).padding([4, 4]));
         }
         for (number, thread) in fine {
             rows = rows.push(self.row(number, thread));
@@ -131,8 +131,8 @@ impl Comments {
                 WARNING_INK,
             )),
             PinState::PartGone => Some((words::kit_pin_row_gone_part(), WARNING_INK)),
-            PinState::NotShown => Some((words::kit_pin_row_hidden(), DISABLED_INK)),
-            PinState::NotBuilt => Some((words::kit_pin_row_not_built(), DISABLED_INK)),
+            PinState::NotShown => Some((words::kit_pin_row_hidden(), DIMMED_INK)),
+            PinState::NotBuilt => Some((words::kit_pin_row_not_built(), DIMMED_INK)),
             PinState::Found { .. } | PinState::Document => None,
         };
         let answered = self
@@ -142,11 +142,11 @@ impl Comments {
             .map(|(_, name)| words::kit_comment_elsewhere(name));
         let grey = thread.is_resolved() || matches!(state, PinState::NotShown | PinState::NotBuilt);
         let fill = if grey {
-            DISABLED_INK
+            DIMMED_INK
         } else if note.is_some() {
             WARNING_INK
         } else {
-            theme::ACCENT
+            theme::ACCENT_FILL
         };
         let selected = self.card == Some(Card::Thread(thread.id));
         let mark = Look {
@@ -171,7 +171,7 @@ impl Comments {
                 .padding([icara::density::padding(4.0, 22.0), 4.0])
                 .width(Length::Fill)
                 .style(move |_| container::Style {
-                    text_color: Some(if grey { DISABLED_INK } else { INK }),
+                    text_color: Some(if grey { DIMMED_INK } else { INK }),
                     ..container::Style::default()
                 }),
         )

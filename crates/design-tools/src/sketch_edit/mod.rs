@@ -7,6 +7,7 @@ use ::project::{DataId, ProjectView};
 use model_cache::ModelCache;
 use modeling_module::{
     expression::{Expression, Parameter, Units},
+    inputs::{NoProject, ProjectInputs},
     number::{Input, Unit},
     operation::{
         sketch::{
@@ -53,7 +54,7 @@ pub(crate) mod text;
 pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
 pub use project::plan_projection;
-pub use read::inspect;
+pub use read::{frame_report, inspect, plane_report};
 pub(crate) use size::check_counts;
 pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
 pub(crate) use spline::has_spline;
@@ -162,6 +163,8 @@ struct Editor<'a> {
     outer: &'a [Parameter],
     /// All parameters a formula can name, the Part's own first.
     scope: Cow<'a, [Parameter]>,
+    /// What the part of the sketch reads of its project.
+    inputs: &'a dyn ProjectInputs,
 }
 
 fn formula(scope: &[Parameter], text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
@@ -617,10 +620,10 @@ impl Editor<'_> {
         }
         if let Some(edit) = edit {
             let sketches = [self.stored, &solved];
-            modified(edit, sketches, &solution, object, &mut result)?;
+            modified(edit, sketches, &solution, object, self.inputs, &mut result)?;
         }
         // A changed contour can also multiply the work of a later pattern or sweep.
-        super::part_edit::check_budget_with_host(part, &next, self.outer)?;
+        super::part_edit::check_budget_with_host(part, &next, self.outer, self.inputs)?;
         result["sketch"] = json!(target);
         result["object"] = json!(object);
         result["solver"] = report;
@@ -794,6 +797,7 @@ fn editor<'a>(
     target: Uuid,
     seed: Uuid,
     new_profile: bool,
+    inputs: &'a dyn ProjectInputs,
 ) -> Result<Editor<'a>, Error> {
     let step = super::part_edit::step(part, target)?;
     if step.suppressed {
@@ -827,6 +831,7 @@ fn editor<'a>(
         seed,
         outer,
         scope: part.parameters().scoped(outer),
+        inputs,
     })
 }
 
@@ -836,12 +841,13 @@ fn modified(
     [before, after]: [&Sketch; 2],
     solution: &SolvedSketch,
     object: Uuid,
+    inputs: &dyn ProjectInputs,
     result: &mut Value,
 ) -> Result<(), Error> {
     let report = match edit {
         Edit::Pattern { .. } | Edit::EditPattern { .. } => pattern::check(after, object)?,
         Edit::Corner { .. } | Edit::EditCorner { .. } => corner::report(after, object)?,
-        Edit::Text { .. } | Edit::EditText { .. } => text::report(after, object)?,
+        Edit::Text { .. } | Edit::EditText { .. } => text::report(after, object, inputs)?,
         Edit::Resize { radius_mm, .. } => {
             modify::check_radius(solution, object, *radius_mm)?;
             json!({})
@@ -857,6 +863,7 @@ fn modified(
 }
 
 /// Derive the writes again on the host from the same committed build and operation seed.
+/// Reads nothing outside `part`. For one of a project use [`plan_in`].
 ///
 /// Reads nothing outside `part`. For one of a project use [`plan_in`], as a part modeled in an
 /// assembly also reads the parameters around it.
@@ -873,11 +880,13 @@ pub fn plan(
     edit: &Edit,
     seed: Uuid,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    plan_with((part, &[]), model, edit, seed)
+    plan_with((part, &[]), model, edit, seed, &NoProject)
 }
 
-/// Like [`plan`] for the Part `data` as it stands in `view`, whose formulas also read the
-/// parameters of the assembly around it. `keys` holds the handles the host bound to its picks.
+/// Like [`plan`] for the Part `data` as it stands in `view`.
+///
+/// Its formulas also read the parameters of the assembly around it, and its steps and texts the
+/// files of the project. `keys` holds the handles the host bound to its picks.
 ///
 /// # Errors
 /// Like [`plan`], and rejects missing, stale or repeated picks and those of another document.
@@ -889,16 +898,16 @@ pub fn plan_in(
     seed: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    let outer = model_cache::outer_parameters(view, data);
     if !edit.selections().is_empty() {
-        return project::plan_selected((view, &outer), cache, data, edit, seed, keys);
+        return project::plan_selected(view, cache, data, edit, seed, keys);
     }
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .ok_or(Error::Invalid)?
         .persistent;
     let model = crate::inspection::build(cache, view, data)?;
-    plan_with((part, &outer), &model, edit, seed)
+    let inputs = super::part_edit::Inputs::of(view, data, &model);
+    plan_with((part, &inputs.outer), &model, edit, seed, &inputs)
 }
 
 fn plan_with(
@@ -906,6 +915,7 @@ fn plan_with(
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
+    inputs: &dyn ProjectInputs,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if !edit.valid() || seed.is_nil() || reserved(seed) {
         return Err(Error::Invalid);
@@ -967,7 +977,7 @@ fn plan_with(
         edit,
         Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
     );
-    let editor = editor((part, outer), model, target, seed, new_profile)?;
+    let editor = editor((part, outer), model, target, seed, new_profile, inputs)?;
     let planned = editor.writes(part, edit)?;
     editor.finish(part, Some(edit), new_profile, planned)
 }

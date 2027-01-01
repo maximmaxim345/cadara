@@ -13,7 +13,12 @@ use model_cache::ModelCache;
 use modeling_module::{
     expression::{Expression, Parameter, ParameterOverrides, Units},
     number::{Input, Number},
-    persistent_data::{ModelingTransaction as Part, PersistentData, Rename},
+    operation::{
+        reference_image::ReferenceImage,
+        sketch::{Plane, SketchPlane},
+        ModelingOperation,
+    },
+    persistent_data::{Create, ModelingTransaction as Part, PersistentData, Rename},
     session_data::{Draft, DraftOrigin, SessionChange},
 };
 use project::{Change, ChangeBuilder, DataId, LogKey, ProjectSource};
@@ -28,12 +33,12 @@ fn ops(p: &Parameters, edits: &[(&str, Value)]) -> Vec<Value> {
     ops.collect()
 }
 
-fn on_assembly(p: &Parameters, edit: &Value) -> Value {
+pub(super) fn on_assembly(p: &Parameters, edit: &Value) -> Value {
     json!({"op":"assembly_edit","document":p.document,"edit":edit})
 }
 
 /// Runs `ops` as one request, which stays known after reopening.
-fn deliver(p: &mut Parameters, ops: &[Value]) -> (Value, LogKey) {
+pub(super) fn deliver(p: &mut Parameters, ops: &[Value]) -> (Value, LogKey) {
     let request = Uuid::new_v4();
     let answer = p.w.batch(p.document.uuid(), &json!(ops), false, request);
     let answer = answer.unwrap_or_else(|e| panic!("{ops:?}: {e:?}"));
@@ -63,7 +68,7 @@ fn reverted(p: &mut Parameters, edits: &[(&str, Value)]) -> PersistentData {
 }
 
 /// Why `ops` are refused, which write nothing.
-fn refused(p: &mut Parameters, ops: &[Value]) -> Error {
+pub(super) fn refused(p: &mut Parameters, ops: &[Value]) -> Error {
     let before = p.w.project.log_len();
     let refused =
         p.w.batch(p.document.uuid(), &json!(ops), false, Uuid::new_v4());
@@ -165,8 +170,131 @@ fn commands_model_a_part_inside_like_a_part() {
     assert_eq!(made.steps().len(), 3);
 }
 
+/// The names of an Assembly reach its parts, and those of a part stay in it.
+#[test]
+fn a_part_inside_goes_by_a_name_of_its_assembly() {
+    let mut p = parameters();
+    let (part, around) = (p.part(), assembly(&p.w, p.data));
+    let named = |name: &str, edit: &(&str, Value)| {
+        json!({"op":edit.0,"document":p.document,"inline_part":{"ref":name},"edit":edit.1,
+            "as":"deeper"})
+    };
+    let rename = on_assembly(
+        &p,
+        &json!({"action":"rename_inline","inline_part":p.inside,"name":"Stand"}),
+    );
+    let with = |name: &str, mut op: Value| {
+        op["as"] = json!(name);
+        op
+    };
+    let again = |name: &str| {
+        let edit = json!({"action":"rename_inline","inline_part":{"ref":name},"name":"Foot"});
+        on_assembly(&p, &edit)
+    };
+    let first = with("stand", rename);
+    let good = [first.clone(), named("stand", &depth("gap")), again("stand")];
+    let moved = json!({"action":"rename_instance","instance":LEG,"name":"Leg 1"});
+    let placement = with("leg", on_assembly(&p, &moved));
+    let of_part = [
+        first.clone(),
+        named("stand", &depth("gap")),
+        again("deeper"),
+    ];
+    let own_name = [first.clone(), named("stand", &depth("gap")), {
+        let mut late = named("deeper", &depth("gap * 2"));
+        late["as"] = json!("later");
+        late
+    }];
+    let unknown = [first, named("nothing", &depth("gap"))];
+    let wrong_kind = [placement, named("leg", &depth("gap"))];
+    let (_, key) = deliver(&mut p, &good);
+    assert_eq!(texts(&p.part()), ["gap / 4", "gap"]);
+    assert_eq!(assembly(&p.w, p.data).parts()[0].name, "Foot");
+    p.w.undo_batch(key).unwrap();
+    assert_eq!(p.part(), part);
+    assert_eq!(assembly(&p.w, p.data), around);
+    refused(&mut p, &of_part);
+    refused(&mut p, &wrong_kind);
+    for ops in [own_name.as_slice(), &unknown] {
+        let said = refused(&mut p, ops).to_string();
+        assert!(said.contains("no earlier operation"), "{said}");
+    }
+}
+
 /// An edit of the Assembly and one of its part are two operations of a batch, and Revert takes
 /// back both.
+/// Its formulas and faces are those of the part, and the formulas also read the Assembly.
+#[test]
+fn an_image_in_a_part_inside_is_placed_like_in_a_part() {
+    const PHOTO: Uuid = Uuid::from_u128(50);
+    let mut p = parameters();
+    let placed = ReferenceImage {
+        image: project::AttachmentId::of(b"photo"),
+        pixels: [400, 200],
+        plane: SketchPlane::World(Plane::XY),
+        center: [0.; 2],
+        rotation_deg: 0.,
+        width: 100.,
+        flipped: false,
+        opacity: 50.,
+    };
+    let create = Part::Create(Create {
+        id: PHOTO,
+        before: None,
+        name: "Photo".into(),
+        operation: ModelingOperation::ReferenceImage(placed),
+        part_number: None,
+        joins_touching: true,
+        folder: None,
+    });
+    // 8 mm wide, by a parameter of the Assembly.
+    let wide = Part::SetExpression {
+        step_id: PHOTO,
+        input: Input::Number(Number::Width),
+        expression: Some(Expression::new("twice", Units::default())),
+        settled: None,
+    };
+    let inside = p.inside;
+    typed_by_hand(&mut p.w, inside, [create, wide]);
+    let image = |part: &PersistentData| {
+        let step = part.steps().iter().find(|s| s.id == PHOTO).unwrap();
+        let ModelingOperation::ReferenceImage(image) = &step.operation else {
+            unreachable!()
+        };
+        image.clone()
+    };
+    let edit = |more: Value| {
+        let mut edit = json!({"action":"edit_reference_image","step":PHOTO});
+        edit.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        ("part_edit", edit)
+    };
+    let made = reverted(&mut p, &[edit(json!({"x_mm":3,"opacity_percent":20}))]);
+    assert_eq!((image(&made).center, image(&made).opacity), ([3., 0.], 20.));
+
+    let two = json!({"first_px":[100,100],"second_px":[300,100],"distance_mm":6});
+    let held = ops(&p, &[edit(json!({"calibrate":two}))]);
+    assert!(refused(&mut p, &held).to_string().contains("formula"));
+    let replaced = edit(json!({"calibrate":two,"replace_expression":true}));
+    let made = image(&reverted(&mut p, &[replaced]));
+    // The first point lay at -2 mm of an image 8 mm wide.
+    assert!((made.width - 12.).abs() < 1e-9 && (made.center[0] - 1.).abs() < 1e-9);
+
+    let face = pick(&mut p, "faces", json!({"inline_part":inside}));
+    let onto = |face: Value| edit(json!({"plane":{"kind":"face","face":face}}));
+    let made = reverted(&mut p, &[onto(face)]);
+    assert!(matches!(image(&made).plane, SketchPlane::Face { .. }));
+
+    // A pick on the Assembly is none on its part, and the Assembly itself has no image.
+    let placed = pick(&mut p, "faces", json!({"path":[LEG]}));
+    let ops_on_placed = ops(&p, &[onto(placed)]);
+    refused(&mut p, &ops_on_placed);
+    let (op, edit) = edit(json!({"x_mm":3}));
+    let on_assembly = json!({"op":op,"document":p.document,"edit":edit});
+    refused(&mut p, &[on_assembly]);
+}
+
 #[test]
 fn one_request_edits_an_assembly_and_a_part_inside() {
     let mut p = parameters();
@@ -648,7 +776,7 @@ fn a_forged_plan_never_reaches_an_assembly_and_its_part() {
 }
 
 /// Whether History takes `writes` for those of a request, and what Revert says to them.
-fn marked(p: &Parameters, writes: &[Change]) -> (bool, Result<(), Error>) {
+pub(super) fn marked(p: &Parameters, writes: &[Change]) -> (bool, Result<(), Error>) {
     let request = Uuid::new_v4();
     let project = &p.w.project;
     let author = revert::typed_author(project.uuid(), project.current_branch(), request);

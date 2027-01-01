@@ -12,6 +12,10 @@ use design_tools::dependencies::assembly_issues;
 pub(super) use design_tools::dependencies::geometry;
 use desktop_mcp::policy::{render::Render, Section, Tool, PAGE_SIZE};
 use drawing_module::Shows;
+use image::{
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+    ImageEncoder,
+};
 use materials::{built_in, Material, BUILT_IN};
 use model_cache::ModelCache;
 use modeling_module::{
@@ -280,11 +284,20 @@ fn model_image(
     assembly: Option<&Assembly>,
     request: Option<&Render>,
 ) -> Answer {
-    let model = design_tools::inspection::complete(cache, view, data).map_err(|why| match why {
-        design_tools::PlanError::Failed => problem(untranslated(
-            "The model is incomplete. Inspect issues before requesting an image.",
-        )),
-        other => other.into(),
+    let complete = design_tools::inspection::complete(cache, view, data);
+    let model = complete.or_else(|why| {
+        if why != design_tools::PlanError::Failed {
+            return Err(why.into());
+        }
+        // A photo to model from lies in the Part before its first body.
+        let photos = build(cache, view, data)?;
+        let alone = photos.errors.is_empty() && !photos.images.is_empty();
+        let shown = alone && photos.occurrences.is_empty() && request.is_some();
+        shown.then_some(photos).ok_or_else(|| {
+            problem(untranslated(
+                "The model is incomplete. Inspect issues before requesting an image.",
+            ))
+        })
     })?;
     let Some(request) = request else {
         let solids = thumbnail::bases(materials::of_solids(&**view, data, &model));
@@ -307,7 +320,7 @@ fn model_image(
         &model.occurrences
     };
     let colors = thumbnail::bases(materials::of_bodies(&**view, data, &model));
-    super::render::image(&model, placements, &colors, request)
+    super::render::image(&model, placements, &colors, request, (view, data))
 }
 
 pub(super) fn build(
@@ -352,9 +365,17 @@ fn image_of(model: &BuiltModel, solids: &[[f32; 3]]) -> Answer {
 }
 
 pub(super) fn png(rgba: &[u8], width: u32, height: u32) -> Result<String, Error> {
-    use image::ImageEncoder;
+    png_as(CompressionType::Fast, rgba, width, height)
+}
+
+pub(super) fn png_as(
+    compression: CompressionType,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<String, Error> {
     let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
+    PngEncoder::new_with_quality(&mut png, compression, FilterType::Adaptive)
         .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
         .map_err(|_| Error::Failed)?;
     Ok(data_encoding::BASE64.encode(&png))
@@ -460,6 +481,11 @@ fn feature(part: &PersistentData, around: &[Parameter], step: &Step) -> Value {
         }
         ModelingOperation::Revolve(r) => row["profile"] = profile_inputs(r.sketch_id, &r.regions),
         ModelingOperation::Sweep(sweep) => row["sweep"] = sweep_inputs(sweep),
+        ModelingOperation::ReferenceImage(image) => {
+            row["image"] = json!({"pixels":image.pixels,"flipped":image.flipped,
+                "plane":super::sketch_edit::plane_report(&image.plane),
+                "plane_offset_mm":image.plane.offset(),"height_mm":image.height()});
+        }
         _ => {}
     }
     row

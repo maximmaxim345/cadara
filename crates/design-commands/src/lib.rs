@@ -105,6 +105,7 @@ pub const NO_DRAWING: &str =
 pub const NAME_TAKEN: &str =
     texts::untranslated("Two operations name their output the same. Give each its own as.");
 pub const NAME_UNKNOWN: &str = texts::untranslated("The operation refers to a name no earlier operation of this batch on the same document and inline_part gives. Set it there with as, and refer to it with ref.");
+pub const PART_UNKNOWN: &str = texts::untranslated("The inline_part is a name no earlier operation of this batch gives a part modeled in this Assembly. Set it there with as, or take the ID from inspect assembly.");
 
 /// A limit a request goes over.
 #[derive(Clone, Debug, PartialEq, Eq)]

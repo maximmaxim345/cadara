@@ -15,6 +15,8 @@ mod flexible;
 mod held_models;
 #[path = "../hosting.rs"]
 mod hosting;
+#[path = "../hosting_at_depth.rs"]
+mod hosting_at_depth;
 #[path = "../lines.rs"]
 mod lines;
 #[path = "../notes.rs"]

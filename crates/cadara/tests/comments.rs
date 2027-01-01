@@ -171,7 +171,12 @@ fn comments_are_signed_with_the_name_their_writer_gave() {
             .expect("a project");
     let view = project.create_view(&reg).expect("a view");
     let document = view.owner_of(part.data()).expect("the part");
-    for (name, text) in [(Some("Ana"), "Too thin"), (None, "Too wide")] {
+    let hides = "Ana\u{202e}\n(you)";
+    for (name, text) in [
+        (Some("Ana"), "Too thin"),
+        (None, "Too wide"),
+        (Some(hides), "Too long"),
+    ] {
         let user = project::UserId::new();
         project.set_user(user, name.map(String::from));
         let change = annotations::AnnotationsChange::AddThread {
@@ -188,7 +193,7 @@ fn comments_are_signed_with_the_name_their_writer_gave() {
 
     let mut part = WorkspaceHarness::load(&folder, part.data());
     std::fs::remove_dir_all(&folder).expect("made above");
-    for (number, signed) in [("1", "Ana"), ("2", "Someone")] {
+    for (number, signed) in [("1", "Ana"), ("2", "Someone"), ("3", "Someone")] {
         part.msg(&format!("commentopen:{number}"));
         assert!(part.ui_text(signed).is_some(), "not signed {signed}");
         assert!(part.ui_text("You").is_none());

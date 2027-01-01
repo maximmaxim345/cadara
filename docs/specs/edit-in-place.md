@@ -6,7 +6,8 @@ place in `document-kinds.md` section 4 ("Nested workspaces"), which keeps
 the interfaces.
 
 Scope: editing a placed part with the Part's tools inside the Assembly
-tab, the rest of the assembly dimmed around it, how the part's values and
+tab, also one inside an assembly it places, the rest of the assembly
+dimmed around it, how the part's values and
 each placement's overrides show while editing, previews of every
 placement, and going back to the assembly.
 
@@ -39,19 +40,45 @@ under "Departures".
 - The instance row menu of the Parts panel has `Edit in place` after
   `Open`, and the suggestion bar for one selected part has it before `Open`
   (7.1A, Departures).
+- In the view a double click or double tap on a part edits it in place, as
+  in Fusion and Inventor. A right click or a long press on it opens its menu
+  (section 1.1), which starts with `Edit in place` and `Open`.
 - `New part` starts in place too, so its first sketch is drawn beside the
   parts it has to fit.
 - `Open` and a double click on the row still open the part's own tab.
 - It works for a placed Part document and for an inline part alike.
 - `Edit in place` is greyed with its reason:
-  - on a placed assembly: "Open Pedestal to edit its parts in place",
+  - on a placed assembly: "Pick a part of Pedestal to edit it in place",
   - while the Assembly has a draft open, like `Move` and `Ground`,
   - on a placement whose source is missing, with the reason its Parts row
     shows,
   - where the project shows read only (an earlier state in History,
     `history.md`, or a guest with `View only` access in a live session):
     the reason that greys every writing tool there.
-- On the suggestion bar the greyed tile gives the same reason as its tip.
+- On the suggestion bar the greyed tile gives the same reason as its tip, and
+  a double click says it as a notice. While a dialog, a field, the Measure,
+  Section, Interference or Export panel or a comment on a phone is open, a
+  double click is two clicks, and so it is with Shift or Ctrl held.
+- A double click and the menu take the part a click takes, also at an edge,
+  where the edge of a part in front wins over the face behind it
+  (`picking.md`).
+- A copy a pattern places leads to the part it copies: its menu says "Edits
+  the original, Leg", and a double click on it edits Leg and says so in a
+  notice.
+- A part inside a placed assembly is edited in place too, however deep it
+  lies, with the assembly on screen around it. The Plinth of the Pedestal in
+  Desk lamp: a double click on it in the lamp edits it at once, and its menu,
+  the menu of its row and the suggestion bar have `Edit in place` like those
+  of a part the lamp places itself. The change is the Plinth's own, so every
+  Pedestal shows it, and its placement and overrides stay those the Pedestal
+  sets. A Plinth in a copy a pattern places of the Pedestal leads to the
+  Plinth in the Pedestal it copies, with the same words.
+- `Open Pedestal`, after `Open` in the menu and on the suggestion bar, opens
+  the assembly the part lies in with the part selected, to move or join it.
+  Where that tab already edits another part in place, it goes back to its
+  assembly first, keeping the draft (section 5). Where a dialog or a tool that
+  picks is open there, nothing is selected and a notice says what to close
+  first. A part hidden there is selected, and a notice says that it is hidden.
 - A placement hidden in the assembly is offered too. It shows while it
   is edited and is hidden again on Back.
 - A placement whose overrides keep the part from building is offered
@@ -63,11 +90,34 @@ under "Departures".
 - The camera stays where it was: the edited part sits on screen where
   its placement sat.
 
+### 1.1 The menu of a part in the view
+
+- It opens at the press, headed by the part's name: `Edit in place` and
+  `Open`, then `Hide`, in place of the eye of its row, and the other entries
+  of the part's row in the Parts panel (`assembly.md` section 5), and for a part inside a placed assembly those
+  of its row there (`assembly.md` section 16). `Rename` opens the Parts
+  panel, where the name is typed.
+- Below a line, a part inside a placed assembly has one entry per assembly
+  around it, "Pedestal", with that assembly's row menu as its submenu.
+- `Select other`, the last entry, holds the pick list (`picking.md`): the
+  face in front, the edges near and whatever lies behind.
+- The part the menu is about shows its edges in the hover color.
+- The release of a press held for the menu runs the entry it lands on, as in
+  the pick list. A release beside the entries or within 12 px of the press
+  leaves the menu open.
+- It closes when the part is gone, as when someone else deletes it.
+- The arrow keys and Enter work in it as in every menu (`steps.md`, Menus).
+  Without a mouse the row's menu has the same actions.
+- With a dialog or a tool that picks open the press opens the pick list alone,
+  and so it does where no part lies under the pointer.
+
 ## 2. What the tab shows
 
 - The shell's title box reads `‹ Back to Table` above the part's name,
   "Leg", with "Leg 2 in Table" in small type below: the source part,
-  then the placement being edited.
+  then the placement being edited. Inside a placed assembly the small type
+  names each assembly on the way, "Plinth in Pedestal in Desk lamp", and Back
+  goes to the lamp in one step.
 - The header holds the Part's toolbar groups, and the history group is
   the Part's: Undo and Redo step the source part's history, its draft's
   while one is open (`steps.md`, Undo).
@@ -101,7 +151,9 @@ under "Departures".
   does what a click on empty ground does: it clears the selection. A
   notice says why nothing was picked: "Leg 2 is only shown. A part can't use the
   faces of other parts, so type the size or use a parameter of the assembly.", a
-  copy of a pattern by its own name, "Bolt #2". It comes once for each part until
+  copy of a pattern by its own name, "Bolt #2". For a part edited inside a
+  Pedestal the notice names the part clicked where it lies in the same
+  Pedestal, "Collar", and the whole assembly elsewhere, "Pedestal 2". It comes once for each part until
   editing in place ends, and not for a click that took something else, like an
   axis, or emptied the selection of a sketch.
 - Measure takes picks on the edited part only, like the steps
@@ -152,8 +204,10 @@ under "Departures".
   share one, as the model cache keys overridden builds today
   (`assembly.md` section 11, Builds). With Leg 2 overriding `length` and
   Leg 1, 3 and 4 overriding nothing, Leg builds twice to its end.
+- The placements are those of every assembly the assembly on screen places,
+  at any depth. An assembly without the part keeps its committed build.
 - The joints solve on those results, every placement as the draft would
-  leave it. The edited placement draws only up to the draft's step
+  leave it, those of a placed assembly first. The edited placement draws only up to the draft's step
   (section 2), and sits where the joints place its whole result.
 - When the joints move the edited placement, it moves on screen with
   them and the camera stays, so the rest of the assembly stays put.
@@ -218,6 +272,11 @@ the placements' badges stay, as for any committed step.
     parameter this one reads names that parameter. With `width = length
     / 10` = 68 mm in the source and Leg 2 overriding `length` with 820
     mm: "Leg 2 (this one): 82 mm, from its `length`".
+  - A placement outside the assembly that places the edited one names its
+    own: with the Plinth edited inside the Pedestal and placed by the lamp
+    too, "Plinth in Desk lamp uses 90 mm". An assembly placed twice sets the
+    same values at both, so its placements are listed once. The lines of
+    section 3.2 name them the same way.
   - The placements that take the source's value are listed together:
     "Leg 1, Leg 3 and Leg 4: 68 mm", or "All 4 placements: 68 mm" when
     every placement does.
@@ -275,10 +334,19 @@ the placements' badges stay, as for any committed step.
 Removing one placement leaves the part and its draft. Deleting the part
 takes the draft with it.
 
+- Inside a placed assembly every step of the way counts. When the Pedestal is
+  removed from the lamp the notice names it, "Pedestal was removed, so editing
+  in place ended.", and when its document is deleted, "Pedestal was deleted, so
+  editing in place ended.". When something else takes its place in the lamp,
+  as after a merge, it reads "Pedestal was replaced, so editing in place
+  ended.". When the Pedestal is moved, the part goes along as
+  when its joints move it (section 3.1).
+
 - When Leg 2 is removed while it is edited in place (an Undo of its
   insert on the project page, a merge, another person's change), the tab
   goes back to the assembly with "Leg 2 was removed, so editing in place
-  ended.". A tab that is not on screen then says it once it shows again. An
+  ended.". A tab that is not on screen then says it once it shows again. A
+  name being typed there stays in a notice (`sessions.md` section 4). An
   export of the part that runs goes on (`export.md`). An open draft stays with Leg as a kept draft, and editing in
   place at another placement or Leg's own tab takes it up again. An
   inline part whose last placement goes stays in the assembly unplaced
@@ -319,7 +387,8 @@ takes the draft with it.
   The switcher reads the part's name with its kind's glyph, "Leg", as the
   title box does, so the bottom row says what is edited and where Back
   goes.
-- A long press on a part's row opens its menu with `Edit in place`, and
+- A long press on a part's row or on the part in the view opens its menu
+  with `Edit in place`, a double tap on the part edits it, and
   the suggestion bar's tile has the size of a touch target on touch
   (`ux-core.md` section 6.2).
 - Step dialogs in place become sheets as anywhere (`ux-core.md`
@@ -395,7 +464,8 @@ turned 90 degrees, joined to the top by a revolute joint and overriding
 
 In an Assembly tab `msg partinplace:<n>` (or `msg embedpart:<n>`) edits
 the n-th instance in place, counting instances from 0 as `msg
-partopen:<n>` does, and `msg backtohost` goes back. `dump` names the
+partopen:<n>` does, and `msg partinplace:<path>`, like `1/0`, a part inside
+a placed assembly. `msg backtohost` goes back. `dump` names the
 instance edited in place, and once built the
 override each placement previews with, the builds to the end the open
 draft runs (Leg's own values and each set of overrides) with their
@@ -436,6 +506,10 @@ overrides.
 - `Edit in place` comes before `Open` in the suggestion bar's One part row.
   It was last at first, where most windows hid it behind `More`, and testers
   opened the part alone in its tab instead.
+- A part inside a placed assembly is not edited in place from the assembly
+  around it, through any depth: a tab holds one assembly to go back to, and
+  the surroundings, the builds of each placement and the drafts are worked
+  out for one level.
 - Measure picks only on the edited part, not on the dimmed parts around
   it, and Interference checks only the edited part's own bodies. To
   measure or check between the part and the assembly, do it in the

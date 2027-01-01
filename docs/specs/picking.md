@@ -215,9 +215,14 @@ mode and the Profiles field are in `sketch.md` section 7, box selection in
   or ring of a part or body being moved included, and on the view cube it
   opens nothing, so a press held there still drags. Enter under the open list
   accepts no dialog.
+- On a part of an Assembly, while no dialog, field or tool picks, the press
+  opens the part's menu, which has the list under its last entry, `Select
+  other` (`edit-in-place.md` section 1.1). A right click opens it on the
+  arrows of a selected part too.
 - In an Assembly the entry after the face is its part instead of a body, and
   for a part inside a placed Assembly each Assembly around it follows: "Face
-  of Bolt 2", "Bolt 2 in Gearbox", "Gearbox". Choosing the face selects it
+  of Bolt 2", "Bolt 2 in Gearbox", "Gearbox". Where a click takes the edge of
+  another part in front, that part comes first. Choosing the face selects it
   without a click on the part first, in place of faces and edges of another
   part and beside those of its own, choosing the part or an Assembly selects
   it as a whole, in Measure it picks that (`assembly.md` section 16).

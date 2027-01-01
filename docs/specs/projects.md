@@ -242,7 +242,8 @@ document explorer.
   Double-click or Enter opens it in a tab (focuses the tab if already open).
   Single click selects.
 - A name too long for its row ends in an ellipsis, so the item count or
-  edited time stays in view.
+  edited time stays in view. A page narrower than 360 px leaves out the word
+  `edited` for the sake of the name.
 - Multi-select: Ctrl/Cmd+click, Shift+click.
 - Dragging a document or folder row (more than 4 px) shows it faded beside
   the cursor and outlines the folder it drops into: the folder row under
@@ -266,7 +267,7 @@ document explorer.
   right press on it or on the project's breadcrumb segment (a long press on
   the title) opens the project's menu, as on its card.
 - Context menu on documents: `Open`, `Rename` (F2), `Duplicate`
-  (`duplicate.md`), `Move to ▸`, `Delete`. On an inline part: `Open`,
+  (`duplicate.md`), `Copy to project…` (`copy-to-project.md`), `Move to ▸`, `Delete`. On an inline part: `Open`,
   `Rename`, `Move to own document`, `Delete`. On folders: `New part here`,
   `New assembly here`, `New drawing here`, `New folder here`, `Import STEP or
   STL here…`, `Open folder`, `Rename`, `Delete`. On empty space the same up
@@ -304,7 +305,8 @@ document explorer.
 
 What was done on the page in this session is undone there, step by step:
 creating, renaming, moving and deleting documents and folders,
-duplicating documents (`duplicate.md` section 6.1), and renaming,
+duplicating documents (`duplicate.md` section 6.1), copies from another
+project (`copy-to-project.md` section 3), and renaming,
 deleting and moving out inline parts. So is a merge of a branch into the
 open one (`branches.md` section 8), which reads `Undo merge of Tall`.
 Changes inside a document belong to that document's own Undo.
@@ -313,7 +315,8 @@ person did, the newest step first. What another person deleted, or what
 was deleted before a restart, comes back with `Create branch from here` in
 History (`branches.md` section 4). With view only access it does nothing.
 
-- Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo.
+- Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. They do nothing
+  while a delete confirm, the import dialog or `Copy to project` is open.
 - A tap of two fingers anywhere on the page undoes, as on the view of a
   document (`ux-core.md` section 1.4), and presses nothing under the
   fingers. It does nothing while a menu, a question, a name field, a
@@ -330,7 +333,8 @@ History (`branches.md` section 4). With view only access it does nothing.
 - Every undo and redo on the page names itself the same way, "Undid
   deleting Block (2)" or "Redid deleting Block (2)", with a button for the
   way back, `Redo` or `Undo`.
-- A notice with a button shows for 5 s, and goes at once when anything
+- A notice with a button shows for 5 s, longer while the pointer or the ring is
+  on it (`ux-core.md` 6.8), and goes at once when anything
   else changes in the project. Its button never takes back a later change.
   It shows on every page of its project, above the floating buttons on
   Compact and Phone, and under an open menu or question.
@@ -469,14 +473,15 @@ What the ring is and how menus work is in `steps.md`, Keyboard and Menus, how
 Tab and F6 go from part to part in `ux-core.md` 6.5.
 
 - The parts of a page are its header, the `Collection` or `Project` panel, the
-  heading with its buttons and filter, the cards or rows (recent projects and
-  collections apart on the home page), on Compact and Phone the floating
+  heading with its buttons and filter, the cards or rows (recent projects,
+  collections and lessons apart on the home page), on Compact and Phone the floating
   buttons, and the document tabs. Each is one stop of Tab, and the arrow keys
   move inside.
 - Cards: all four arrows move through the grid. Enter opens the card, Space,
   Shift+F10 or the Menu key opens its menu, F2 renames it and Delete asks as
   its menu does. `+ New project` and `+ New collection` start on Enter or Space.
-  Personal can't be renamed or deleted.
+  Personal can't be renamed or deleted. Enter or Space on the card of a lesson
+  starts it or goes on with it.
 - Rows of a project: Up and Down move and select, Right opens a folder or the
   parts of an assembly, Left closes it. Enter opens the document or folder,
   Space its menu, F2 and Delete work on the selected row, also after a click.
@@ -555,7 +560,7 @@ Two search surfaces, as the mockups draw both:
   on. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
   `Folders`, `Documents`, max 5 per group, each with thumbnail and its
-  breadcrumb path in `DISABLED_INK`. Up/Down move, Enter opens the highlighted
+  breadcrumb path in `DIMMED_INK`. Up/Down move, Enter opens the highlighted
   result (documents open in a tab, others navigate), Esc clears the text and
   closes the dropdown, leaving the page clears it too. Ctrl/Cmd+F focuses the
   field when the Projects tab is active.

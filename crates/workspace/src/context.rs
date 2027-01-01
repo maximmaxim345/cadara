@@ -12,8 +12,13 @@ use std::sync::Arc;
 /// Something a workspace asks of the shell, handled once its call returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Request {
-    /// Opens `data` of `document` in its own tab, or shows that tab when it is open.
-    OpenTab { document: DocumentId, data: DataId },
+    /// Opens `data` of `document` in its own tab, or shows that tab when it is open, and selects
+    /// the instance or copy `select` of an assembly there.
+    OpenTab {
+        document: DocumentId,
+        data: DataId,
+        select: Option<uuid::Uuid>,
+    },
     /// Opens the tab of this data, or shows it, with the comments of everyone listed.
     OpenComments(DataId),
     /// Asks whether to switch the project to this branch, as History does.
@@ -26,6 +31,10 @@ pub enum Request {
     Thumbnails,
     /// Shows a short notice at the bottom of the document page in place of the file error banner.
     Notice(String),
+    /// Shows why an action did nothing, like a notice, until a later change of the project.
+    Refusal(String),
+    /// A change went into the project, which ends the refusal of an action before it.
+    Changed,
     /// Opens the dialog's sheet to its short height when it shows only its title row.
     ShowDialogInputs,
     /// Brings the dialog's bottom sheet back to its short height, so the view shows what to pick.
@@ -37,8 +46,9 @@ pub enum Request {
     /// Asks for a file and imports it into `data`: as a step of a Part, or as documents placed in
     /// an Assembly.
     ImportFile { data: DataId },
-    /// Edits the source of `instance` of the tab's assembly in place, inside the tab.
-    EditInPlace { instance: uuid::Uuid },
+    /// Edits the part the instances of `way` lead to from the tab's assembly in place, inside the
+    /// tab.
+    EditInPlace { way: Vec<uuid::Uuid> },
     /// Shows the side panels, in the drawer on Compact and Phone, so a field in them shows.
     ShowPanels,
 }
@@ -126,7 +136,8 @@ impl<S> Context<'_, S> {
     /// # Panics
     /// Panics as [`Context::commit`] does.
     pub fn commit_in(&mut self, cb: ChangeBuilder, scope: DataId) -> bool {
-        if cb.writes_log() && self.tells_read_only() {
+        let writes = cb.writes_log();
+        if writes && self.tells_read_only() {
             return false;
         }
         match self.project.apply_changes_in(cb, scope, self.reg) {
@@ -135,6 +146,9 @@ impl<S> Context<'_, S> {
                 return false;
             }
             applied => applied.expect("changes planned against the current view apply"),
+        }
+        if writes {
+            self.request(Request::Changed);
         }
         self.refresh_view();
         true
@@ -166,6 +180,7 @@ impl<S> Context<'_, S> {
         } else {
             self.project.undo_in(self.data);
         }
+        self.request(Request::Changed);
         self.refresh_view();
     }
 
@@ -208,7 +223,7 @@ pub struct ViewContext<'a, S> {
     pub shown: bool,
     pub layout: crate::Layout,
     /// The instance of an assembly the data is edited at in place, `None` in its own tab.
-    pub in_place: Option<crate::InPlace>,
+    pub in_place: Option<&'a crate::InPlace>,
     /// Why the tab only reads, see [`Context::read_only`].
     pub read_only: Option<&'a ReadOnly>,
 }
@@ -302,7 +317,7 @@ impl<S> Read<S> for Context<'_, S> {
             loading: self.loading,
             shown: self.shown,
             layout: self.layout,
-            in_place: self.in_place,
+            in_place: self.in_place.as_ref(),
             read_only: self.read_only.as_ref(),
         }
     }

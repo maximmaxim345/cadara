@@ -780,7 +780,7 @@ fn tools_that_place_parts_show_them_together_and_say_so_once() {
         ("move:2", PLACED),
         ("joint", PLACED),
         ("editjoint:0", PLACED),
-        ("partinplace:1", PLACED),
+        ("partinplace:1", "Shown together again to edit a part."),
         ("interference", "Shown together again to find overlaps."),
         ("animate:0", "Shown together again to play the joints."),
     ] {

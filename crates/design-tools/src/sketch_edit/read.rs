@@ -6,7 +6,7 @@ use super::{
 };
 use design_commands::{text, PAGE_SIZE};
 use modeling_module::operation::{
-    sketch::{DistanceAxis, ORIGIN, X_AXIS, Y_AXIS},
+    sketch::{DistanceAxis, ResolvedFrame, ORIGIN, X_AXIS, Y_AXIS},
     sketch_commit::constraint_value,
     sketch_diagnostics::{sketch_diagnostics, SketchDiagnostics},
     sketch_polygon::{polygon_part, PolygonFit, PolygonPart},
@@ -219,18 +219,12 @@ pub fn inspect(
         .collect::<Vec<_>>();
     let next = (items.len() > PAGE_SIZE).then(|| offset + PAGE_SIZE);
     items.truncate(PAGE_SIZE);
-    let frame=model.sketch_frames.iter().find(|(i,_)|*i==id).map(|(_,f)| json!({
-        "origin_mm":[f.origin.x,f.origin.y,f.origin.z],"x":[f.x_axis.x,f.x_axis.y,f.x_axis.z],
-        "y":[f.y_axis.x,f.y_axis.y,f.y_axis.z],"normal":[f.normal.x,f.normal.y,f.normal.z]
-    }));
-    let plane = match shown.plane.base() {
-        SketchPlane::World(plane) => {
-            json!({"kind":"world","plane":match plane {Plane::XY=>"xy",Plane::XZ=>"xz",Plane::YZ=>"yz"}})
-        }
-        SketchPlane::Datum(datum) => json!({"kind":"datum","id":datum}),
-        SketchPlane::Face { .. } => json!({"kind":"face"}),
-        SketchPlane::Offset { .. } => return Err(Error::Invalid),
-    };
+    let frame = model
+        .sketch_frames
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, f)| frame_report(f));
+    let plane = plane_report(&shown.plane);
     Ok(
         json!({"sketch":id,"suppressed":step.suppressed,"resolved":built.is_some(),
        "plane":plane,"offset_mm":shown.plane.offset(),"frame":frame,"origin":ORIGIN,"x_axis":X_AXIS,"y_axis":Y_AXIS,
@@ -238,4 +232,26 @@ pub fn inspect(
        "diagnostics":analysis.as_ref().map(|a|diagnostics::summary(step,shown,a)),
        "items":items,"next_offset":next}),
     )
+}
+
+/// What the plane of a sketch or a reference image lies on, without its offset.
+#[must_use]
+pub fn plane_report(plane: &SketchPlane) -> Value {
+    match plane.base() {
+        SketchPlane::World(plane) => {
+            json!({"kind":"world","plane":match plane {Plane::XY=>"xy",Plane::XZ=>"xz",Plane::YZ=>"yz"}})
+        }
+        SketchPlane::Datum(datum) => json!({"kind":"datum","id":datum}),
+        SketchPlane::Face { .. } => json!({"kind":"face"}),
+        SketchPlane::Offset { .. } => Value::Null,
+    }
+}
+
+/// Where the plane of a sketch or a reference image lies in the document.
+#[must_use]
+pub fn frame_report(f: &ResolvedFrame) -> Value {
+    json!({
+        "origin_mm":[f.origin.x,f.origin.y,f.origin.z],"x":[f.x_axis.x,f.x_axis.y,f.x_axis.z],
+        "y":[f.y_axis.x,f.y_axis.y,f.y_axis.z],"normal":[f.normal.x,f.normal.y,f.normal.z]
+    })
 }

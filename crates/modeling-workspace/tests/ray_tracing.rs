@@ -32,6 +32,8 @@ use uuid::Uuid;
 #[path = "../../scene/tests/common/mod.rs"]
 mod fixture;
 
+#[path = "common/claimed_png.rs"]
+mod claimed_png;
 mod common;
 
 use common::gpu::{Gpu, PLATE};
@@ -558,16 +560,19 @@ fn stored(file: &[u8]) -> Arc<Attachment> {
 }
 
 #[test]
-fn a_damaged_reference_image_keeps_no_later_one_from_showing() {
+fn a_damaged_or_huge_reference_image_keeps_no_later_one_from_showing() {
     let Some(mut gpu) = Gpu::rasterizer() else {
         return;
     };
-    let damaged: Arc<[u8]> = b"no image".as_slice().into();
     let file = red_png([40, 24]);
-    let mut view = view_of_images(&[damaged.clone(), file.clone()]);
-    view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
-    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
-    assert_eq!(middle_once_red(&mut gpu, &view), RED);
+    let huge = claimed_png::claiming(200_000_000, 1);
+    for damaged in [b"no image".to_vec(), huge] {
+        let damaged: Arc<[u8]> = damaged.into();
+        let mut view = view_of_images(&[damaged.clone(), file.clone()]);
+        view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
+        view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
+        assert_eq!(middle_once_red(&mut gpu, &view), RED);
+    }
 }
 
 #[test]

@@ -719,6 +719,51 @@ fn a_build_released_while_it_waits_for_another_thread_keeps_nothing() {
     assert!(!cache.shown_landed(&copy, part));
 }
 
+/// A room placing a table with a leg, and that leg with an open draft.
+fn room_with_a_drafted_leg() -> (Fixture, DataId, DataId, DataId) {
+    let mut f = Fixture::new();
+    let leg = f.part(0.0).1;
+    let (table, room) = (f.assembly(), f.assembly());
+    f.place(table, 1, leg, 0.0);
+    f.place(table, 2, leg, 3.0);
+    f.place(room, 11, table, 0.0);
+    f.open_depth_draft(leg, uuid::Uuid::from_u128(2), 2.0);
+    (f, leg, table, room)
+}
+
+#[test]
+fn a_room_left_while_it_builds_around_the_leg_edited_in_it_keeps_nothing() {
+    let (mut f, leg, table, room) = room_with_a_drafted_leg();
+    let way = [11, 1].map(uuid::Uuid::from_u128);
+    for (while_it_runs, depth) in [(false, 3.0), (true, 4.0)] {
+        let (queue, cache) = queued();
+        let ask = |f: &Fixture| {
+            let (tracked, _) = project::TrackedProjectView::new(f.view());
+            cache.hosting_tracked(&tracked, room, &way, leg)
+        };
+        let _ = ask(&f);
+        f.type_depth(leg, uuid::Uuid::from_u128(2), depth);
+        let (_, settled) = ask(&f).expect("the last build stands in");
+        assert!(!settled);
+        let built = Arc::downgrade(cache.hosted(room, &way, leg).unwrap().model());
+        if while_it_runs {
+            let leaving = Arc::clone(&cache);
+            let leave = move || leaving.release_hosting(room, &way, table);
+            *queue.during.lock().unwrap() = Some(Box::new(leave));
+        } else {
+            cache.release_hosting(room, &way, table);
+        }
+        queue.run();
+        assert!(cache.idle());
+        assert!(cache.hosted(room, &way, leg).is_none(), "{while_it_runs}");
+        assert!(cache.hosted_runs(room, &way, leg).is_empty());
+        assert!(built.upgrade().is_none(), "{while_it_runs}");
+        let _ = ask(&f);
+        queue.run();
+        assert!(ask(&f).is_some_and(|(_, settled)| settled), "back in");
+    }
+}
+
 #[test]
 fn a_change_waiting_behind_a_released_build_starts_at_once() {
     let mut f = Fixture::new();
@@ -1241,7 +1286,7 @@ fn a_host_whose_placements_all_override_builds_the_part_s_own_values_with_the_dr
     let (queue, cache) = queued();
     let (tracked, _) = project::TrackedProjectView::new(f.view());
     let (shown, _) = cache
-        .hosting_tracked(&tracked, table, uuid::Uuid::from_u128(1), leg)
+        .hosting_tracked(&tracked, table, &[uuid::Uuid::from_u128(1)], leg)
         .unwrap();
     assert_eq!(shown.model().occurrences.len(), 2);
 
