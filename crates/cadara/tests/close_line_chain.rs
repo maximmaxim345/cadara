@@ -87,16 +87,22 @@ fn shapes(size: f64) -> Vec<(String, Vec<(f64, f64)>)> {
 
 /// Moves the mouse from `from` to `to` over many frames, `wiggle` pixels off the way every other one.
 fn travel(part: &mut WorkspaceHarness, from: Point, to: Point, wiggle: f32) {
-    for step in 1..=12_u8 {
+    travel_in(12, part, from, to, wiggle);
+}
+
+/// Like [`travel`], over `steps` frames and the one that arrives.
+fn travel_in(steps: u8, part: &mut WorkspaceHarness, from: Point, to: Point, wiggle: f32) {
+    for step in 1..=steps {
         let off = if step % 2 == 0 { wiggle } else { -wiggle };
-        let at = from + (to - from) * (f32::from(step) / 12.0);
+        let at = from + (to - from) * (f32::from(step) / f32::from(steps));
         part.ui_move(at + iced::Vector::new(off, -off));
     }
     part.ui_move(to);
 }
 
 /// Where the last corner's click left the pointer and where the first point shows, with every
-/// corner but the first drawn to.
+/// corner but the first drawn to. The way to a corner that does not close the chain takes few
+/// frames, as each lays out the whole page.
 fn draw_corners(
     part: &mut WorkspaceHarness,
     tool: &str,
@@ -107,7 +113,7 @@ fn draw_corners(
     let mut from = part.sketch_on_screen(0.0, 0.0);
     for &(x, y) in corners {
         let at = part.sketch_on_screen(x, y);
-        travel(part, from, at, wiggle);
+        travel_in(3, part, from, at, wiggle);
         part.ui_click(at);
         from = at;
     }
@@ -154,7 +160,7 @@ fn a_click_on_the_first_point_closes_the_chain_over_a_typed_length() {
             let mut part = sketching();
             let (from, first) = draw_corners(&mut part, "line", &corners, wiggle);
             let middle = from + (first - from) * 0.5;
-            travel(&mut part, from, middle, wiggle);
+            travel_in(3, &mut part, from, middle, wiggle);
             for key in ["2", ".", "5"] {
                 part.ui_key(key);
             }
