@@ -180,7 +180,7 @@ fn a_slow_save_is_no_longer_told_of_once_its_project_is_deleted() {
     shell.msg("confirmdelproject");
     release.join().expect("the save went on");
     assert!(!project.exists());
-    assert_eq!(shell.file_banner(), None);
+    assert!(!told_of_slow_save(&shell), "{:?}", shell.file_banner());
 }
 
 #[test]

@@ -23,6 +23,8 @@ mod shape_state;
 mod spline_edge;
 #[path = "../split.rs"]
 mod split;
+#[path = "../steady_shell.rs"]
+mod steady_shell;
 #[path = "../step.rs"]
 mod step;
 #[path = "../step_colors.rs"]

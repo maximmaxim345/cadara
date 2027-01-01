@@ -5,7 +5,7 @@ use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, ThreadFace, TopoName};
-use occara::shape::{Compound, Face, Shape, ShapeHistory, ShapeState, ShellBuilder, SurfaceType};
+use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
 /// How near an inner wall may come to a face it stands behind, as a share of the thickness.
@@ -13,6 +13,9 @@ const LEAST_WALL: f64 = 0.99;
 /// How far behind a rounded edge or chamfer the inner walls beside it may meet, in thicknesses. Two walls at a right
 /// angle meet within 1.42, three within 1.74 and two at 40 degrees within 2.93.
 const SWALLOWED: f64 = 3.0;
+/// In how many orders the kernel crosses all walls of a body it does not hollow otherwise. Of 14 threaded rods that
+/// hollow in any of 8 orders, 13 do in the first 3, and a try can take seconds.
+const ORDERS: u32 = 3;
 
 impl WalkState<'_> {
     #[allow(clippy::too_many_lines)]
@@ -47,18 +50,20 @@ impl WalkState<'_> {
                 *solid = self.body.clone();
             }
         }
-        // A handle drag rebuilds every frame, so the sharp joins wait for its release.
+        // A handle drag rebuilds every frame, so the sharp joins and the other orders wait for its release.
         let retry = !self.handle_drag;
-        // The kernel writes tolerances and curves into the body also when it fails.
-        let untouched = self.body.state();
         let mut hollowed = Vec::new();
         for (solid, faces) in &groups {
-            let Some((builder, result)) = hollow(solid, faces, shell.thickness, retry) else {
+            let built = hollow(solid, faces, shell.thickness, retry).or_else(|| {
+                retry
+                    .then(|| reordered(solid, faces, shell.thickness))
+                    .flatten()
+            });
+            let Some((builder, result)) = built else {
                 let error = if self.has_thread(solid) {
-                    untouched.restore();
                     threaded_error(solid, faces)
                 } else {
-                    shell_error(solid, faces, shell.thickness, retry, &untouched)
+                    shell_error(solid, faces, shell.thickness, retry)
                 };
                 self.fail(step, error);
                 return;
@@ -162,25 +167,56 @@ fn hollow(
     thickness: f64,
     retry: bool,
 ) -> Option<(ShellBuilder, Shape)> {
-    joined(solid, faces, thickness, false, false)
-        .or_else(|| rejoined(solid, faces, thickness, retry))
+    joined(solid, faces, thickness, false, 0).or_else(|| rejoined(solid, faces, thickness, retry))
 }
 
-/// `solid` hollowed with `faces` opened by the kernel with the given joins.
+/// `solid` hollowed with `faces` opened by the default joins in the reverse order, or else by crossing all walls in the
+/// first of the other [`ORDERS`] that builds. The default depends on which of two walls comes first, which the reverse
+/// swaps.
+fn reordered(solid: &Shape, faces: &[&Face], thickness: f64) -> Option<(ShellBuilder, Shape)> {
+    joined(solid, faces, thickness, false, 1)
+        .or_else(|| (1..ORDERS).find_map(|order| crossed(solid, faces, thickness, order)))
+}
+
+/// `solid` hollowed with `faces` opened by the kernel with the given joins, taking its walls in the given `order`.
 fn joined(
     solid: &Shape,
     faces: &[&Face],
     thickness: f64,
     sharp_joins: bool,
-    intersect_all: bool,
+    order: u32,
 ) -> Option<(ShellBuilder, Shape)> {
     let mut builder = solid.shell();
     builder
         .faces_to_remove(faces)
         .offset(thickness)
         .sharp_joins(sharp_joins)
-        .intersect_all(intersect_all);
+        .order(order);
     hollowed(builder, solid, thickness)
+}
+
+/// `solid` hollowed inward with `faces` opened by crossing all its walls in the given `order`, which decides on some
+/// bodies, as on threads, whether the kernel finds them.
+fn crossed(
+    solid: &Shape,
+    faces: &[&Face],
+    thickness: f64,
+    order: u32,
+) -> Option<(ShellBuilder, Shape)> {
+    if thickness >= 0.0 {
+        return None;
+    }
+    let mut builder = solid.shell();
+    builder
+        .faces_to_remove(faces)
+        .offset(thickness)
+        .intersect_all(true)
+        .order(order);
+    let (builder, hollow) = hollowed(builder, solid, thickness)?;
+    // Only intersecting all walls can leave out the wall of a rounded edge that the thickness swallows.
+    let left_out = left_out(&builder, solid, faces);
+    (left_out.is_empty() || swallowed(&left_out, &builder, solid, thickness))
+        .then_some((builder, hollow))
 }
 
 /// `solid` hollowed with the joins other than the default, without `retry` only where the thickness swallows an edge.
@@ -190,23 +226,20 @@ fn rejoined(
     thickness: f64,
     retry: bool,
 ) -> Option<(ShellBuilder, Shape)> {
-    // The default refuses some inward walls, as of a cone or of sides that are one arc and one line, which the other joins build.
+    // The default refuses some inward walls, as of a cone or of sides that are one arc and one line, which these build.
     if thickness >= 0.0 {
         return None;
     }
-    // Only intersecting all walls can leave out the wall of a rounded edge that the thickness swallows.
-    if let Some((builder, hollow)) = joined(solid, faces, thickness, false, true) {
-        let left_out = left_out(&builder, solid, faces);
-        if left_out.is_empty() || swallowed(&left_out, &builder, solid, thickness) {
-            return Some((builder, hollow));
-        }
+    let crossed = crossed(solid, faces, thickness, 0);
+    if crossed.is_some() {
+        return crossed;
     }
     // The sharp joins build cones the others refuse, in milliseconds. On splines they can run for minutes and end
     // without a hollow, and they fold the wall of a rounded edge over or cut the hollow short.
     if !retry || solid.faces().any(|face| face.is_spline()) {
         return None;
     }
-    joined(solid, faces, thickness, true, false)
+    joined(solid, faces, thickness, true, 0)
         .filter(|(builder, _)| left_out(builder, solid, faces).is_empty())
 }
 
@@ -311,30 +344,18 @@ fn threaded_error(solid: &Shape, faces: &[&Face]) -> ShellError {
     }
 }
 
-/// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`, with its body left `untouched`.
-fn shell_error(
-    solid: &Shape,
-    faces: &[&Face],
-    thickness: f64,
-    retry: bool,
-    untouched: &ShapeState,
-) -> ShellError {
-    let builds = |attempt: &dyn Fn() -> bool| {
-        untouched.restore();
-        let builds = attempt();
-        untouched.restore();
-        builds
-    };
+/// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`.
+fn shell_error(solid: &Shape, faces: &[&Face], thickness: f64, retry: bool) -> ShellError {
     // Thin walls that do build mean the thickness is the input to change.
     let thin = thickness / 10.0;
-    if builds(&|| hollow(solid, faces, thin, false).is_some()) {
+    if hollow(solid, faces, thin, false).is_some() {
         ShellError::TooThick
     } else if opens_smoothly(solid, faces) {
         ShellError::SmoothOpening
     } else if faces.iter().any(|face| face.has_holes()) {
         // The kernel builds no wall around a blind hole or boss in an opened face.
         ShellError::FaceWithHoles
-    } else if retry && builds(&|| rejoined(solid, faces, thin, true).is_some()) {
+    } else if retry && rejoined(solid, faces, thin, true).is_some() {
         ShellError::TooThick
     } else {
         ShellError::Kernel
