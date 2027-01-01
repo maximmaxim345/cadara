@@ -240,7 +240,9 @@ impl App {
             } else {
                 folder + "/"
             };
-            contents.push((format!("{folder}{stem}.cadara"), project));
+            let file =
+                workspace_kit::export::file_name(&stem, storage::files::ARCHIVE_EXTENSIONS[0]);
+            contents.push((folder + &file, project));
         }
         (contents, lacks)
     }

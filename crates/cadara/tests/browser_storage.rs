@@ -98,7 +98,7 @@ fn a_lost_connection_says_to_export_and_then_reload_on_every_page() {
     assert!(!shell.shows_text(EXPORT));
 }
 
-/// The `.cadara` archives of an export of all projects by their path in it.
+/// The `.hinagata` archives of an export of all projects by their path in it.
 fn exported(shell: &mut ShellHarness) -> BTreeMap<String, Unarchived> {
     let file = shell.projects_dir().join(".library").join("all.zip");
     shell.msg(&format!("exportall:{}", file.display()));
@@ -131,13 +131,13 @@ fn all_projects_export_into_one_file_whose_archives_import() {
     for (path, archive) in &all {
         let name = path.rsplit('/').next().unwrap();
         let broken = archive.project_file == b"not a project";
-        assert_eq!(broken, name == "Broken.cadara", "{path}");
+        assert_eq!(broken, name == "Broken.hinagata", "{path}");
         names.push(name);
     }
     names.sort_unstable();
     assert_eq!(
         names,
-        ["Broken.cadara", "New project.cadara", "Pair.cadara"]
+        ["Broken.hinagata", "New project.hinagata", "Pair.hinagata"]
     );
     assert_eq!(
         shell.file_error(),
@@ -177,9 +177,9 @@ fn a_project_that_fails_to_save_takes_nothing_from_the_export_of_all() {
         let mut named = all.iter().filter(|(path, _)| path.ends_with(name));
         named.next().expect("every project is exported").1
     };
-    let files = &archive("Pictured.cadara").attachments;
+    let files = &archive("Pictured.hinagata").attachments;
     assert_eq!(files, &[(picture, b"a picture".to_vec())]);
-    let edited = &archive("New project.cadara").project_file;
+    let edited = &archive("New project.hinagata").project_file;
     let edited = storage::files::deserialize_project(edited, &reg).unwrap();
     let view = edited.create_view(&reg).unwrap();
     let names: Vec<_> = (view.documents())

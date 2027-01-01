@@ -99,8 +99,8 @@ without asking. `export.md` describes the notice.
   after that until a project was written since. When that was is
   in the library state (`saved-format.md` section 9).
 - `Export all projects` downloads `Hinagata projects <date>.zip`, which holds
-  a `.cadara` file for each project in a folder for each collection. Import
-  takes the `.cadara` files, not the zip file.
+  a `.hinagata` file for each project in a folder for each collection. Import
+  takes those files, not the zip file.
 - A project whose latest changes could not be saved goes along with them, and
   one that fails takes nothing from the others. A message says when a project
   is not in the file, when one that can't be opened went along as it is
