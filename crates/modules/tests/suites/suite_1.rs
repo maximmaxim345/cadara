@@ -3,6 +3,8 @@
 
 #[path = "../assigned_materials.rs"]
 mod assigned_materials;
+#[path = "../chained_faces.rs"]
+mod chained_faces;
 #[path = "../comments.rs"]
 mod comments;
 #[path = "../copy_to_project.rs"]

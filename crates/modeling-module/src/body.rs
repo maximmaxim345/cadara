@@ -235,17 +235,10 @@ fn alike(a: &[CurveFragmentKey], b: &[CurveFragmentKey]) -> bool {
 
 /// The name a face had before cuts gave parts of it to other pieces.
 fn uncut(name: &TopoName) -> TopoName {
-    if let (NameTag::SplitPiece { .. }, Some(whole)) = (&name.tag, name.parents.first()) {
-        return uncut(whole);
-    }
-    let mut parents: Vec<TopoName> = name.parents.iter().map(uncut).collect();
-    parents.sort_unstable();
-    TopoName {
-        step: name.step,
-        kind: name.kind,
-        tag: name.tag.clone(),
-        parents,
-    }
+    name.rebuilt(TopoName::uncut, |name, mut parents| {
+        parents.sort_unstable();
+        name.with(name.tag.clone(), parents)
+    })
 }
 
 fn all_uncut(faces: &[TopoName]) -> BTreeSet<TopoName> {
@@ -258,14 +251,14 @@ fn share_uncut(a: &[TopoName], b: &[TopoName]) -> bool {
 }
 
 /// Whether `face` or a parent of it passes `test`.
-fn descends(face: &TopoName, test: &impl Fn(&TopoName) -> bool) -> bool {
-    test(face) || face.parents.iter().any(|parent| descends(parent, test))
+fn descends(face: &TopoName, test: impl Fn(&TopoName) -> bool) -> bool {
+    face.names().any(test)
 }
 
 impl Outline {
     /// Whether `face` or a parent of it was swept from this region.
     fn swept_to(&self, face: &TopoName) -> bool {
-        descends(face, &|face| {
+        descends(face, |face| {
             face.step == self.step
                 && swept(&face.tag).map_or_else(
                     || matches!(&face.tag, NameTag::ExtrudeCap { region, .. } if *region == self.picked),
@@ -277,55 +270,85 @@ impl Outline {
     /// Whether `old` or a parent of it named a face of this region that got another name when the
     /// region was redrawn or picked again.
     fn lost(&self, old: &TopoName) -> bool {
-        if old.step == self.step {
-            if let Some((gone, _)) = swept(&old.tag) {
-                return self.picked.boundary.contains(gone)
-                    && !self.now.contains(gone)
-                    && alike(&self.picked.boundary, &self.now);
-            }
-            if let NameTag::ExtrudeCap { region, .. } = &old.tag {
-                return *region != self.picked
-                    && region.sketch == self.picked.sketch
-                    && region.ordinal == self.picked.ordinal
-                    && alike(&region.boundary, &self.now)
-                    && !self.neighbors.iter().any(|other| {
-                        alike(&region.boundary, &other.boundary)
-                            || shared(&region.boundary, &other.boundary)
-                                >= shared(&region.boundary, &self.now)
-                    });
+        let mut left = vec![old];
+        while let Some(old) = left.pop() {
+            match self.lost_itself(old) {
+                Some(true) => return true,
+                Some(false) => {}
+                None => left.extend(&old.parents),
             }
         }
-        old.parents.iter().any(|parent| self.lost(parent))
+        false
+    }
+
+    /// [`Self::lost`] for `old` alone, `None` when its parents tell.
+    fn lost_itself(&self, old: &TopoName) -> Option<bool> {
+        if old.step != self.step {
+            return None;
+        }
+        if let Some((gone, _)) = swept(&old.tag) {
+            return Some(
+                self.picked.boundary.contains(gone)
+                    && !self.now.contains(gone)
+                    && alike(&self.picked.boundary, &self.now),
+            );
+        }
+        let NameTag::ExtrudeCap { region, .. } = &old.tag else {
+            return None;
+        };
+        Some(
+            *region != self.picked
+                && region.sketch == self.picked.sketch
+                && region.ordinal == self.picked.ordinal
+                && alike(&region.boundary, &self.now)
+                && !self.neighbors.iter().any(|other| {
+                    alike(&region.boundary, &other.boundary)
+                        || shared(&region.boundary, &other.boundary)
+                            >= shared(&region.boundary, &self.now)
+                }),
+        )
     }
 
     /// Whether `now` is the face `old` named before this region was redrawn or picked again:
     /// the cap of its outline, or a side swept from its other curves in place of one that is gone.
     fn renames(&self, old: &TopoName, now: &TopoName) -> bool {
-        if old.step != now.step || old.kind != now.kind {
-            return false;
-        }
-        if let (Some((_, path)), Some((curve, held_path))) = (swept(&old.tag), swept(&now.tag)) {
-            return path == held_path && self.now.contains(curve) && self.lost(old);
-        }
-        match (&old.tag, &now.tag) {
-            (
-                NameTag::ExtrudeCap { side, .. },
-                NameTag::ExtrudeCap {
-                    region: held,
-                    side: held_side,
-                },
-            ) => *held == self.picked && side == held_side && self.lost(old),
-            (a, b) if a == b && old.parents.len() == now.parents.len() => {
-                let mut renamed = false;
-                old.parents.iter().zip(&now.parents).all(|(old, now)| {
-                    old == now || {
-                        renamed = self.renames(old, now);
-                        renamed
-                    }
-                }) && renamed
+        // The parents that differ, each of which has to be such a face too.
+        let mut left = vec![(old, now)];
+        while let Some((old, now)) = left.pop() {
+            if old.step != now.step || old.kind != now.kind {
+                return false;
             }
-            _ => false,
+            if let (Some((_, path)), Some((curve, held_path))) = (swept(&old.tag), swept(&now.tag))
+            {
+                if path == held_path && self.now.contains(curve) && self.lost(old) {
+                    continue;
+                }
+                return false;
+            }
+            match (&old.tag, &now.tag) {
+                (
+                    NameTag::ExtrudeCap { side, .. },
+                    NameTag::ExtrudeCap {
+                        region: held,
+                        side: held_side,
+                    },
+                ) => {
+                    if *held != self.picked || side != held_side || !self.lost(old) {
+                        return false;
+                    }
+                }
+                (a, b) if a == b && old.parents.len() == now.parents.len() => {
+                    let differ = old.parents.iter().zip(&now.parents);
+                    let before = left.len();
+                    left.extend(differ.filter(|(old, now)| old != now));
+                    if left.len() == before {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
         }
+        true
     }
 }
 
@@ -376,7 +399,7 @@ impl ChangedRegion {
         let first = |piece: &Ranked, of: &dyn Fn(&TopoName) -> bool| {
             let mut faces = piece.faces.iter();
             faces
-                .find(|(_, face)| descends(face, &of))
+                .find(|(_, face)| descends(face, of))
                 .map_or(usize::MAX, |(at, _)| *at)
         };
         let mut bodies: BTreeMap<usize, CutBody> = BTreeMap::new();
@@ -436,7 +459,7 @@ impl ChangedRegion {
                     .faces
                     .iter()
                     .filter(|(at, _)| !first_at.contains(at))
-                    .all(|(_, face)| !descends(face, &added))
+                    .all(|(_, face)| !descends(face, added))
     }
 }
 

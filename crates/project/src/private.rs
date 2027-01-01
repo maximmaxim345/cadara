@@ -42,6 +42,9 @@ pub enum WriteRefusal {
     SharedByBranches,
     #[error("The history of this project is full, so it can't take another change. Save a copy of the project to go on working.")]
     ClocksUsedUp,
+    /// The names in the change nest deeper than [`MAX_NESTED`](crate::deep::MAX_NESTED).
+    #[error("This part is built on its own faces too many times in a row. Start from a plane or an earlier face instead.")]
+    NestedTooDeep,
 }
 
 /// Clocks kept free below [`MAX_CLOCK`], more than one action writes entries.

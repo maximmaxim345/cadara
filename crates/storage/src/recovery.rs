@@ -75,6 +75,8 @@ pub enum ReadRecoveryError {
     Version(#[from] project::VersionError),
     #[error("The kept drafts are damaged: {0}.")]
     Json(#[from] serde_json::Error),
+    #[error("The kept drafts are damaged: their data is nested too deeply.")]
+    TooDeep(#[from] project::deep::TooDeep),
 }
 
 /// The JSON body of a recovery file holding `drafts`.
@@ -109,7 +111,7 @@ fn json(
         json.push(b'}');
     }
     json.extend_from_slice(b"]}");
-    Ok(json)
+    Ok(project::deep::unfold(json))
 }
 
 /// `drafts` in the saved format.
@@ -139,6 +141,7 @@ pub fn decode(
     registry: &project::ModuleRegistry,
 ) -> Result<Vec<KeptDraft>, ReadRecoveryError> {
     let json = project::format::decode(bytes)?;
+    let json = project::deep::fold(&json)?;
     let header: Header = serde_json::from_slice(&json)?;
     registry.check_versions(&header.modules)?;
     let mut drafts = serde_json::from_slice::<Body>(&json)?.drafts;

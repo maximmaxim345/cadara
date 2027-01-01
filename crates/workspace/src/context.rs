@@ -153,13 +153,18 @@ impl<S> Context<'_, S> {
     }
 
     /// Applies `cb`, holding only user state, outside every undo history and refreshes `view`.
+    /// Shows the reason and applies nothing when the project does not take it.
     ///
     /// # Panics
     /// Panics when `cb` holds more than user state or uses an unregistered module.
     pub fn commit_user_state(&mut self, cb: ChangeBuilder) {
-        self.project
-            .apply_user_state(cb, self.reg)
-            .expect("user state of a registered module applies");
+        match self.project.apply_user_state(cb, self.reg) {
+            Err(ApplyError::Refused(refusal)) => {
+                self.request(Request::FileError(refusal.to_string()));
+                return;
+            }
+            applied => applied.expect("user state of a registered module applies"),
+        }
         self.refresh_view();
     }
 

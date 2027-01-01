@@ -122,9 +122,7 @@ impl App {
         for (from, to) in &pairs {
             kinds.copy_user_state([&made, &made], *from, *to, &mut cb);
         }
-        project
-            .apply_user_state(cb, reg)
-            .expect("user state of a registered module applies");
+        copy_user_state(project, cb, reg);
         *shown = Arc::new(
             project
                 .create_view(reg)
@@ -168,6 +166,21 @@ impl App {
         }
         self.home.selected = Some(Item::Document(copy));
         iced::advanced::widget::operate(Reveal::default()).discard()
+    }
+}
+
+/// Gives a copy of a document the user state in `cb`, or none of it where the project does not take
+/// it, as with a Section on a face whose name nests too deeply to be shared.
+pub fn copy_user_state(
+    project: &mut project::Project,
+    cb: project::ChangeBuilder,
+    reg: &project::ModuleRegistry,
+) {
+    match project.apply_user_state(cb, reg) {
+        Err(project::ApplyError::Refused(refusal)) => {
+            log::warn!("a copy starts without the user state of its original: {refusal}");
+        }
+        applied => applied.expect("user state of a registered module applies"),
     }
 }
 

@@ -3,8 +3,12 @@
 use project::{ModuleRegistry, ModuleVersions};
 use serde::{Deserialize, Serialize};
 
-/// Version of the messages of this crate.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// Version of the messages of this crate, and of what every entry in them may hold where the
+/// project file did not change with it.
+///
+/// Version 2 brought names of faces nested up to [`project::deep::MAX_NESTED`] levels, which builds
+/// before it end the connection over.
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Version of what the unsaved channel carries.
 pub const UNSAVED_VERSION: u32 = 1;

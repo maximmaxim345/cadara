@@ -429,9 +429,7 @@ impl App {
             for (from, to) in &made.data {
                 kinds.copy_user_state([&source, &view], *from, *to, &mut cb);
             }
-            project
-                .apply_user_state(cb, reg)
-                .expect("user state of a registered module applies");
+            crate::duplicate::copy_user_state(project, cb, reg);
             copied = Some(made);
             Ok::<(), CopyDocumentError>(())
         });

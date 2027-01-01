@@ -2,6 +2,7 @@
 //! entry alone. Every text and number of an entry is looked at as it serializes, so the args of
 //! every module, also of a later one, keep to the same bounds.
 
+use crate::deep;
 use crate::oplog::{Change, LogEntry};
 use crate::receive::{changes, Invalid};
 use crate::ModuleRegistry;
@@ -35,6 +36,8 @@ enum Passed {
     Text,
     #[error("A number is not finite.")]
     NotFinite,
+    #[error("Names nest deeper than a receiver takes.")]
+    Nested,
     /// The entry does not serialize, so no peer can send it.
     #[error("The entry does not serialize.")]
     Unserializable,
@@ -46,9 +49,10 @@ pub fn past_bounds(entry: &LogEntry, reg: &ModuleRegistry) -> Option<Invalid> {
     if entry.wall_clock > MAX_WALL_CLOCK {
         return Some(Invalid::TimeTooLate);
     }
-    if let Err(passed) = entry.serialize(Look) {
+    if let Err(passed) = entry.serialize(Look::ALL) {
         return Some(match passed {
             Passed::Text => Invalid::TextTooLong,
+            Passed::Nested => Invalid::NestedTooDeep,
             Passed::NotFinite | Passed::Unserializable => Invalid::NumberNotFinite,
         });
     }
@@ -75,17 +79,46 @@ impl ser::Error for Passed {
     }
 }
 
+/// Whether names in `change` nest deeper than a file is sure to open with ([`deep::MAX_NESTED`]).
+pub fn nests_too_deep(change: &Change) -> bool {
+    let look = Look {
+        only_nesting: true,
+        ..Look::ALL
+    };
+    change.serialize(look) == Err(Passed::Nested)
+}
+
 /// Walks a value without writing it.
 #[derive(Clone, Copy)]
-struct Look;
+struct Look {
+    /// Looks for [`Passed::Nested`] alone.
+    only_nesting: bool,
+    /// Whether the value stands at the key `parents`, where names may be folded to a text.
+    in_parents: bool,
+}
 
 type Looked = Result<(), Passed>;
 
-const fn finite(number: bool) -> Looked {
-    if number {
-        Ok(())
-    } else {
-        Err(Passed::NotFinite)
+impl Look {
+    const ALL: Self = Self {
+        only_nesting: false,
+        in_parents: false,
+    };
+
+    /// For the value at `key`.
+    fn at(self, key: &str) -> Self {
+        Self {
+            in_parents: key == "parents",
+            ..self
+        }
+    }
+
+    const fn finite(self, number: bool) -> Looked {
+        if number || self.only_nesting {
+            Ok(())
+        } else {
+            Err(Passed::NotFinite)
+        }
     }
 }
 
@@ -116,18 +149,21 @@ impl ser::Serializer for Look {
     );
 
     fn serialize_f32(self, v: f32) -> Looked {
-        finite(v.is_finite())
+        self.finite(v.is_finite())
     }
 
     fn serialize_f64(self, v: f64) -> Looked {
-        finite(v.is_finite())
+        self.finite(v.is_finite())
     }
 
     fn serialize_str(self, v: &str) -> Looked {
-        if v.len() > MAX_TEXT {
-            Err(Passed::Text)
-        } else {
+        let names = deep::marked(v).filter(|_| self.in_parents);
+        if names.is_some_and(deep::is_past_nesting) {
+            Err(Passed::Nested)
+        } else if self.only_nesting || v.len() <= MAX_TEXT || names.is_some_and(deep::folds_whole) {
             Ok(())
+        } else {
+            Err(Passed::Text)
         }
     }
 
@@ -203,13 +239,18 @@ impl ser::Serializer for Look {
 }
 
 macro_rules! look_at_each {
-    ($($trait:ident: $method:ident($($name:ty)?)),*) => {
+    ($($trait:ident: $method:ident($($key:ident)?)),*) => {
         $(impl ser::$trait for Look {
             type Ok = ();
             type Error = Passed;
 
-            fn $method<T: ?Sized + Serialize>(&mut self, $(_: $name,)? value: &T) -> Looked {
-                value.serialize(*self)
+            fn $method<T: ?Sized + Serialize>(
+                &mut self,
+                $($key: &'static str,)?
+                value: &T,
+            ) -> Looked {
+                let key = [$($key,)? ""][0];
+                value.serialize(self.at(key))
             }
 
             fn end(self) -> Looked {
@@ -224,8 +265,8 @@ look_at_each!(
     SerializeTuple: serialize_element(),
     SerializeTupleStruct: serialize_field(),
     SerializeTupleVariant: serialize_field(),
-    SerializeStruct: serialize_field(&'static str),
-    SerializeStructVariant: serialize_field(&'static str)
+    SerializeStruct: serialize_field(name),
+    SerializeStructVariant: serialize_field(name)
 );
 
 impl ser::SerializeMap for Look {
@@ -233,7 +274,11 @@ impl ser::SerializeMap for Look {
     type Error = Passed;
 
     fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Looked {
-        key.serialize(*self)
+        self.in_parents = false;
+        key.serialize(*self)?;
+        let key = serde_json::to_string(key).map_err(|_| Passed::Unserializable)?;
+        self.in_parents = key == "\"parents\"";
+        Ok(())
     }
 
     fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Looked {

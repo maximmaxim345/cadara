@@ -602,6 +602,33 @@ decompress call.
   friendly body (compressed chunks of entries, new entries appended as a
   chunk) avoids that under a new format version.
 
+### Names that nest deeply
+
+The name of a face holds the names of the faces it was made from. A part
+whose steps are each built on the last one's end face nests its names one
+level deeper with every step, two levels of JSON for each. The file holds
+them nested, whatever their depth.
+
+- A reader that recurses into them needs more stack than a browser has, and
+  `serde_json` stops at 128 levels, after about 54 such Extrudes. So between
+  the file and the app the outermost `parents` of a name that nests more than
+  24 levels becomes a text of the JSON it stands for (`project::deep`). That
+  text is read, written, copied and moved through migrations without
+  recursion. It never reaches a file: writing puts the JSON back in place.
+- An edit whose names nest more than 1,000 levels is refused with a message
+  before anything is stored, and an open draft stays open. So nothing is
+  saved that does not open again. User state counts too, such as a Section on
+  such a face, since a live session sends it and would end over it.
+- A file reads up to 1,200 levels, since a build makes names from others.
+  One that nests deeper, in names or anything else, does not open and says
+  so. No build can have made one in practice: a part of 300 such Extrudes
+  already takes minutes to build.
+- A migration of a module sees a deep `parents` as such a text. One that
+  changes names has to change it there as well.
+
+Builds before this read such a file no further than 128 levels of JSON and
+say it is not valid. They leave it as it is.
+
 ## 5. One stored change per drag
 
 Every drag already previews in session state and undoes as one step:

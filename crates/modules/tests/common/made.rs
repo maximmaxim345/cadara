@@ -3,8 +3,8 @@
 
 use serde::de::value::StrDeserializer;
 use serde::de::{
-    DeserializeOwned, DeserializeSeed, Deserializer, EnumAccess, Error as _, MapAccess, SeqAccess,
-    VariantAccess, Visitor,
+    DeserializeOwned, DeserializeSeed, Deserializer, EnumAccess, Error as _, Expected, MapAccess,
+    SeqAccess, VariantAccess, Visitor,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -259,6 +259,11 @@ impl<'de> Deserializer<'de> for &mut Making<'_> {
     );
 
     fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Error> {
+        // Names of faces read from a list, or from a text which nobody makes by chance.
+        let wanted = (&visitor as &dyn Expected).to_string();
+        if wanted == "a list of names" {
+            return self.deserialize_seq(visitor);
+        }
         match self.rng.below(4) {
             0 => visitor.visit_unit(),
             1 => visitor.visit_bool(true),

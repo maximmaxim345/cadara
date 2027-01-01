@@ -4,6 +4,7 @@
 #![allow(clippy::future_not_send)]
 
 use crate::branch::BranchId;
+use crate::deep;
 use crate::history::LogKey;
 use crate::hooks::FieldHooks;
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
@@ -281,7 +282,7 @@ async fn writes(by: &Repairs<'_>, state: &State, pause: &mut impl AsyncFnMut()) 
                     };
                     let chosen = (fields.writes)(args)
                         .iter()
-                        .position(|w| w.target == *target);
+                        .position(|w| deep::is_same(&w.target, target));
                     let stored = |value| {
                         let settles = Some(settles.clone());
                         let whole = chosen.is_none();

@@ -375,13 +375,12 @@ impl NameRegistry {
 
     /// Whether `name` is of a body a damaged file left out, or comes from one.
     fn is_left_out(&self, name: &TopoName) -> bool {
-        let own = match name.tag {
+        name.names().any(|name| match name.tag {
             NameTag::Imported { body, .. } => {
                 (self.damaged.get(&name.step)).is_some_and(|brought_in| !brought_in.contains(&body))
             }
             _ => false,
-        };
-        own || name.parents.iter().any(|parent| self.is_left_out(parent))
+        })
     }
 
     /// Notes the lofts and damaged files `other` knows, whose names are copied into this one.

@@ -1,6 +1,7 @@
 //! Topological naming: persistent references to subshapes of the built model.
 
 pub mod cut_thread;
+mod deep_names;
 pub mod name;
 pub mod pieces;
 pub mod place;

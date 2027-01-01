@@ -125,6 +125,9 @@ pub enum Invalid {
     DocumentWithoutName,
     /// A text is longer than [`MAX_TEXT`](crate::MAX_TEXT).
     TextTooLong,
+    /// The names of faces, edges or corners nest deeper than
+    /// [`MAX_NESTED`](crate::deep::MAX_NESTED).
+    NestedTooDeep,
     /// A number is infinite or none.
     NumberNotFinite,
     /// The time it was written is past the year 9999.
@@ -355,7 +358,7 @@ pub fn content_hash(entry: &LogEntry) -> blake3::Hash {
 }
 
 fn json(entry: &LogEntry) -> Vec<u8> {
-    serde_json::to_vec(entry).expect("a log entry serializes")
+    entry.to_json().expect("a log entry serializes")
 }
 
 impl Project {

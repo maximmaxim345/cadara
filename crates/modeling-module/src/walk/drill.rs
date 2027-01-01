@@ -373,11 +373,8 @@ impl WalkState<'_> {
 
     /// The name of a suppressed step that `name` or one of its parents comes from.
     fn suppressed_under(&self, name: &TopoName) -> Option<&String> {
-        self.suppressed.get(&name.step).or_else(|| {
-            name.parents
-                .iter()
-                .find_map(|parent| self.suppressed_under(parent))
-        })
+        name.names()
+            .find_map(|name| self.suppressed.get(&name.step))
     }
 
     /// Whether `hole` drilled with `drill` at `centers` would reach a body.
@@ -1393,19 +1390,23 @@ pub fn outward(names: &NameRegistry, face: &TopoRef, at: &Point3<f64>) -> Option
 
 /// The sketch points of the hole among `steps` that `name` or one of its parents is a wall or floor of.
 pub fn drilled_points<'s>(name: &TopoName, steps: &'s [Step]) -> Option<&'s SketchPoints> {
-    if matches!(
-        name.tag,
-        NameTag::HoleWall { .. } | NameTag::HoleFloor { .. }
-    ) {
-        let step = steps.iter().find(|step| step.id == name.step)?;
-        return match &step.operation {
-            ModelingOperation::Hole(hole) => hole.points.as_ref(),
-            _ => None,
-        };
+    let mut left = vec![name];
+    while let Some(name) = left.pop() {
+        if !matches!(
+            name.tag,
+            NameTag::HoleWall { .. } | NameTag::HoleFloor { .. }
+        ) {
+            left.extend(name.parents.iter().rev());
+            continue;
+        }
+        let step = steps.iter().find(|step| step.id == name.step);
+        if let Some(ModelingOperation::Hole(hole)) = step.map(|step| &step.operation) {
+            if hole.points.is_some() {
+                return hole.points.as_ref();
+            }
+        }
     }
-    name.parents
-        .iter()
-        .find_map(|parent| drilled_points(parent, steps))
+    None
 }
 
 /// Where the round edge `hole` follows puts its center in the plane of `frame`, `None` when it follows none.

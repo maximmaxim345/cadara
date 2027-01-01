@@ -58,6 +58,14 @@ impl LogEntry {
         }
     }
 
+    /// The entry as the file holds it.
+    ///
+    /// # Errors
+    /// Returns the [`serde_json::Error`] of an entry that fails to serialize.
+    pub fn to_json(&self) -> Result<Vec<u8>, serde_json::Error> {
+        crate::deep::to_vec(self)
+    }
+
     /// The entries of `json`, an array as the log of a file of this build holds them.
     ///
     /// # Errors
@@ -66,7 +74,8 @@ impl LogEntry {
         json: &[u8],
         reg: &crate::ModuleRegistry,
     ) -> Result<Vec<Self>, serde_json::Error> {
-        crate::saved::with_registry(reg, || serde_json::from_slice(json))
+        let json = crate::deep::fold(json).map_err(serde::de::Error::custom)?;
+        crate::saved::with_registry(reg, || serde_json::from_slice(&json))
     }
 
     /// Whether it changes what everybody sees of the project, unlike a session, a checkpoint or
@@ -117,7 +126,8 @@ impl LogEntry {
     }
 
     /// The bound of what another peer takes that this entry passes: a text longer than
-    /// [`MAX_TEXT`](crate::MAX_TEXT), a number that is not finite, or args their module refuses
+    /// [`MAX_TEXT`](crate::MAX_TEXT), names nested deeper than
+    /// [`MAX_NESTED`](crate::deep::MAX_NESTED), a number that is not finite, or args their module refuses
     /// (`module::DataSection::check`).
     #[must_use]
     pub fn past_bounds(&self, reg: &crate::ModuleRegistry) -> Option<crate::Invalid> {

@@ -1,5 +1,6 @@
 //! Saving and loading a [`Project`] in the saved [format](mod@crate::format).
 
+use crate::deep::{self, TooDeep};
 use crate::format::{self, DecodeError};
 use crate::given::Given;
 use crate::migration;
@@ -45,11 +46,35 @@ pub enum FromBytesError {
     #[error(transparent)]
     Version(#[from] VersionError),
     #[error("The file is not a valid Hinagata project: {0}.")]
-    Json(#[from] serde_json::Error),
+    Json(#[source] serde_json::Error),
+    /// Its data nests deeper than any project this app saves.
+    #[error("This project can't be opened, since its data is nested too deeply.")]
+    TooDeep,
     /// The entry at this key names one with no lower key, which no build writes and no replay
     /// can follow.
     #[error("The project file is damaged: an entry of its history names a later one.")]
     NamesAhead(LogKey),
+}
+
+impl From<serde_json::Error> for FromBytesError {
+    fn from(error: serde_json::Error) -> Self {
+        if nests_too_deep(&error) {
+            Self::TooDeep
+        } else {
+            Self::Json(error)
+        }
+    }
+}
+
+impl From<TooDeep> for FromBytesError {
+    fn from(_: TooDeep) -> Self {
+        Self::TooDeep
+    }
+}
+
+/// Whether the reader stopped at data nested deeper than its limit, which only its message says.
+pub fn nests_too_deep(error: &serde_json::Error) -> bool {
+    error.is_syntax() && error.to_string().starts_with("recursion limit exceeded")
 }
 
 impl Project {
@@ -65,7 +90,7 @@ impl Project {
                 .ok_or(ToBytesError::UnknownModule(module))?;
             modules.insert(module, version);
         }
-        let json = serde_json::to_vec(&BodyRef {
+        let json = deep::to_vec(&BodyRef {
             modules,
             uuid: self.uuid,
             log: &self.log,
@@ -150,6 +175,7 @@ pub fn read_body<T: serde::de::DeserializeOwned>(
     reg: &ModuleRegistry,
 ) -> Result<(T, bool), FromBytesError> {
     let (version, json) = format::decode_with_version(bytes)?;
+    let json = deep::fold(&json)?;
     let current = version == format::FORMAT_VERSION && {
         let modules = saved_modules(&json)?;
         reg.check_versions(&modules)?;

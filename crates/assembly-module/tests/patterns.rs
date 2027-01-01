@@ -817,6 +817,50 @@ fn copy_ids_never_change() {
     assert_eq!(ids, PINNED);
 }
 
+/// The id of a copy at a hole is made of the JSON of its name as a file holds it, nested however deep.
+#[test]
+fn copies_at_holes_keep_their_ids_on_deep_names() {
+    use modeling_module::holes::HoleKey;
+    use modeling_module::topo::name::{CapSide, NameTag, SubshapeKind, TopoName};
+    for levels in [1, 23, 24, 25, 50, 300] {
+        let name = |step: u128, tag, parents| TopoName {
+            step: Uuid::from_u128(step),
+            kind: SubshapeKind::Face,
+            tag,
+            parents,
+        };
+        let end = || NameTag::FaceExtrudeCap { side: CapSide::End };
+        let below = (1..levels).fold(name(0, end(), vec![]), |below, step| {
+            name(step, end(), vec![below])
+        });
+        let bore = NameTag::HoleWall {
+            center: 0,
+            section: 0,
+        };
+        let key = CopyKey::Hole(HoleKey {
+            wall: name(900, bore, vec![below]),
+            point: None,
+        });
+        let head = |step: u128, tag: &str| {
+            let step = Uuid::from_u128(step);
+            format!("{{\"step\":\"{step}\",\"kind\":\"Face\",\"tag\":{{{tag}}},\"parents\":[")
+        };
+        let mut json = String::from("{\"wall\":");
+        json += &head(900, "\"HoleWall\":{\"center\":0,\"section\":0}");
+        for step in (0..levels).rev() {
+            json += &head(step, "\"FaceExtrudeCap\":{\"side\":\"End\"}");
+        }
+        json += &"]}".repeat(usize::try_from(levels).unwrap() + 1);
+        json.push('}');
+        let hashed = [leg().as_bytes(), &[1][..], json.as_bytes()].concat();
+        assert_eq!(
+            copy_id(PATTERN, &key, leg()),
+            Uuid::new_v5(&PATTERN, &hashed),
+            "{levels}"
+        );
+    }
+}
+
 const PINNED: [&str; 3] = [
     "2bac4fc3-f848-5148-b476-90223fd9a605",
     "4ae1afbb-91af-57d9-ac5d-f2dfee11399d",

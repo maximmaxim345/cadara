@@ -251,7 +251,7 @@ fn raw(kind: u8, body: &[u8]) -> Vec<u8> {
 
 /// The JSON of an entry as the file holds it.
 pub fn entry_json(entry: &LogEntry) -> Vec<u8> {
-    serde_json::to_vec(entry).expect("a log entry serializes")
+    entry.to_json().expect("a log entry serializes")
 }
 
 /// The message holding the entries whose JSON is `entries`.

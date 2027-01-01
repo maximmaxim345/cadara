@@ -86,11 +86,12 @@ impl RegionKey {
 /// `step` is the feature step whose operation first created the subshape. `tag` encodes
 /// why it exists within that step. `parents` are the named inputs that caused this
 /// topology to exist. Names never encode B-Rep indices or coordinates.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TopoName {
     pub step: Uuid,
     pub kind: SubshapeKind,
     pub tag: NameTag,
+    #[serde(with = "super::deep_names")]
     pub parents: Vec<Self>,
 }
 
@@ -434,7 +435,7 @@ impl NameTag {
     }
 
     /// Whether each parent has a meaning by its place, so two names with swapped parents differ.
-    const fn orders_parents(&self) -> bool {
+    pub(super) const fn orders_parents(&self) -> bool {
         matches!(
             self,
             Self::Twin { .. } | Self::SplitCut { .. } | Self::SplitOff { .. }
@@ -447,13 +448,14 @@ impl TopoName {
     /// of the region an extrude cap names.
     #[must_use]
     pub fn heap_size(&self) -> usize {
-        let outline = match &self.tag {
-            NameTag::ExtrudeCap { region, .. } => size_of_val(&region.boundary[..]),
-            _ => 0,
+        let own = |name: &Self| {
+            let outline = match &name.tag {
+                NameTag::ExtrudeCap { region, .. } => size_of_val(&region.boundary[..]),
+                _ => 0,
+            };
+            outline + size_of_val(&name.parents[..])
         };
-        outline
-            + size_of_val(&self.parents[..])
-            + self.parents.iter().map(Self::heap_size).sum::<usize>()
+        self.names().map(own).sum()
     }
 
     /// This name told apart from the other subshapes it names by `index`.
@@ -486,36 +488,36 @@ impl TopoName {
     /// Whether this name or one of its parents is numbered from [`LATER_TWIN`] on.
     #[must_use]
     pub(crate) fn holds_later_twin(&self) -> bool {
-        matches!(self.tag, NameTag::Twin { index } if index >= LATER_TWIN)
-            || self.parents.iter().any(Self::holds_later_twin)
+        self.names()
+            .any(|name| matches!(name.tag, NameTag::Twin { index } if index >= LATER_TWIN))
     }
 
     /// This name with every later twin replaced by its shared name and the parents in the order
     /// that gives them, equal for all names that were one before later twins had names of their own.
     #[must_use]
     pub(crate) fn before_later_twins(&self) -> Self {
-        if let (NameTag::Twin { index }, Some(shared)) = (&self.tag, self.parents.first()) {
-            if *index >= LATER_TWIN {
-                return shared.before_later_twins();
+        let shared = borrows(|mut name| {
+            while let (NameTag::Twin { index }, Some(shared)) = (&name.tag, name.parents.first()) {
+                if *index < LATER_TWIN {
+                    break;
+                }
+                name = shared;
             }
-        }
-        let mut parents: Vec<Self> = self.parents.iter().map(Self::before_later_twins).collect();
-        // The first parent of these is the extruded face, whatever the others are.
-        let fixed = usize::from(matches!(
-            self.tag,
-            NameTag::FaceExtrudeSide { .. }
-                | NameTag::FaceExtrudeCapEdge { .. }
-                | NameTag::FaceExtrudeSpineEdge { .. }
-        ));
-        if let Some(sorted) = parents.get_mut(fixed..) {
-            sorted.sort_unstable();
-        }
-        Self {
-            step: self.step,
-            kind: self.kind,
-            tag: self.tag.clone(),
-            parents,
-        }
+            name
+        });
+        self.rebuilt(shared, |name, mut parents| {
+            // The first parent of these is the extruded face, whatever the others are.
+            let fixed = usize::from(matches!(
+                name.tag,
+                NameTag::FaceExtrudeSide { .. }
+                    | NameTag::FaceExtrudeCapEdge { .. }
+                    | NameTag::FaceExtrudeSpineEdge { .. }
+            ));
+            if let Some(sorted) = parents.get_mut(fixed..) {
+                sorted.sort_unstable();
+            }
+            name.with(name.tag.clone(), parents)
+        })
     }
 
     /// The name a piece a split or a Split step left on another solid had before it, `None` for
@@ -651,41 +653,18 @@ impl TopoName {
     /// a pick made without that Split holds.
     #[must_use]
     pub fn untwins_to(&self, shared: &Self) -> bool {
-        if let NameTag::Twin { .. } = self.tag {
-            return self.parents.first().is_some_and(|p| p.untwins_to(shared));
-        }
-        if matches!(self.tag, NameTag::SplitOff { .. }) && self.step != shared.step {
-            return self.parents.first().is_some_and(|p| p.untwins_to(shared));
-        }
-        if self.step != shared.step
-            || self.kind != shared.kind
-            || self.tag != shared.tag
-            || self.parents.len() != shared.parents.len()
-        {
-            return false;
-        }
         // Parents sort by name, so a twin may sit elsewhere than its shared name did.
-        self.parents_match(shared, Self::untwins_to)
-    }
-
-    /// Whether each parent of this name `matches` another one of `other`, in any order unless
-    /// [`NameTag::orders_parents`].
-    fn parents_match(&self, other: &Self, matches: impl Fn(&Self, &Self) -> bool) -> bool {
-        if self.tag.orders_parents() {
-            let mut pairs = self.parents.iter().zip(&other.parents);
-            return pairs.all(|(a, b)| matches(a, b));
-        }
-        let mut taken = vec![false; other.parents.len()];
-        self.parents.iter().all(|parent| {
-            let found = other
-                .parents
-                .iter()
-                .zip(&mut taken)
-                .find(|(other, taken)| !**taken && matches(parent, other));
-            found.is_some_and(|(_, taken)| {
-                *taken = true;
-                true
-            })
+        self.matches_by(shared, |mut name, shared| {
+            while matches!(name.tag, NameTag::Twin { .. })
+                || matches!(name.tag, NameTag::SplitOff { .. }) && name.step != shared.step
+            {
+                name = name.parents.first()?;
+            }
+            let same = name.step == shared.step
+                && name.kind == shared.kind
+                && name.tag == shared.tag
+                && name.parents.len() == shared.parents.len();
+            same.then_some((name, shared))
         })
     }
 
@@ -749,22 +728,18 @@ impl TopoName {
     /// Whether this name or one of its parents is numbered by its place among others.
     #[must_use]
     pub fn holds_order_index(&self) -> bool {
-        self.tag.unordered().is_some() || self.parents.iter().any(Self::holds_order_index)
+        self.names().any(|name| name.tag.unordered().is_some())
     }
 
     /// Whether this name or one of its parents is a face numbered among others of one name.
     pub(crate) fn holds_side_number(&self) -> bool {
-        matches!(self.tag, NameTag::FaceAmong { .. } | NameTag::Twin { .. })
-            || self.parents.iter().any(Self::holds_side_number)
+        self.names()
+            .any(|name| matches!(name.tag, NameTag::FaceAmong { .. } | NameTag::Twin { .. }))
     }
 
     /// Whether one of `steps` made what this name holds or comes from.
     pub(crate) fn holds_step_of(&self, steps: &BTreeSet<Uuid>) -> bool {
-        steps.contains(&self.step)
-            || self
-                .parents
-                .iter()
-                .any(|parent| parent.holds_step_of(steps))
+        self.names().any(|name| steps.contains(&name.step))
     }
 
     /// Whether this name or one of its parents numbers a piece of a Split without anything of its
@@ -772,14 +747,13 @@ impl TopoName {
     /// tells those apart.
     #[must_use]
     pub fn numbered_by_split(&self) -> bool {
-        let numbered = match &self.tag {
+        self.names().any(|name| match &name.tag {
             NameTag::SplitCut { index, .. } | NameTag::SplitOff { index, .. } => index.is_some(),
             NameTag::Twin { .. } => {
-                matches!(&self.parents[..], [cut] if matches!(cut.tag, NameTag::SplitCut { .. }))
+                matches!(&name.parents[..], [cut] if matches!(cut.tag, NameTag::SplitCut { .. }))
             }
             _ => false,
-        };
-        numbered || self.parents.iter().any(Self::numbered_by_split)
+        })
     }
 
     /// Whether `other` is this name with other indices numbered by fingerprint order, twins counting as their shared name.
@@ -800,38 +774,36 @@ impl TopoName {
     /// Whether `other` is this name but for indices numbered by fingerprint order, names with a tag
     /// `skipped` passes counting as their first parent.
     fn alike(&self, other: &Self, skipped: fn(&NameTag) -> bool) -> bool {
-        if skipped(&self.tag) {
-            let shared = self.parents.first();
-            return shared.is_some_and(|shared| shared.alike(other, skipped));
-        }
-        if skipped(&other.tag) {
-            let shared = other.parents.first();
-            return shared.is_some_and(|shared| self.alike(shared, skipped));
-        }
-        let same_tag = match (self.tag.unordered(), other.tag.unordered()) {
-            (Some(a), Some(b)) => a == b,
-            _ => self.tag == other.tag,
-        };
-        if !same_tag
-            || self.step != other.step
-            || self.kind != other.kind
-            || self.parents.len() != other.parents.len()
-        {
-            return false;
-        }
         // Parents sort by name, so a renumbered parent may sit elsewhere.
-        self.parents_match(other, |a, b| a.alike(b, skipped))
+        self.matches_by(other, |mut name, mut other| {
+            while skipped(&name.tag) {
+                name = name.parents.first()?;
+            }
+            while skipped(&other.tag) {
+                other = other.parents.first()?;
+            }
+            let same_tag = match (name.tag.unordered(), other.tag.unordered()) {
+                (Some(a), Some(b)) => a == b,
+                _ => name.tag == other.tag,
+            };
+            let same = same_tag
+                && name.step == other.step
+                && name.kind == other.kind
+                && name.parents.len() == other.parents.len();
+            same.then_some((name, other))
+        })
     }
 
     /// The name the subshape had before any Split took its piece off, without numbered twins.
     #[must_use]
     pub fn unsplit(&self) -> Self {
-        match (&self.tag, &self.parents[..]) {
-            (NameTag::SplitOff { .. }, [whole, ..]) | (NameTag::Twin { .. }, [whole]) => {
-                whole.unsplit()
-            }
-            _ => self.untwine(false),
+        let mut name = self;
+        while let (NameTag::SplitOff { .. }, [whole, ..]) | (NameTag::Twin { .. }, [whole]) =
+            (&name.tag, &name.parents[..])
+        {
+            name = whole;
         }
+        name.untwine(false)
     }
 
     /// This name without what tells it apart only by a number or a cut: pieces, twins and
@@ -842,37 +814,26 @@ impl TopoName {
     /// format change (`docs/specs/saved-format.md` section 14.18).
     #[must_use]
     pub fn unnumbered(&self) -> Self {
-        if let (
-            NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. },
-            Some(first),
-        ) = (&self.tag, self.parents.first())
-        {
-            return first.unnumbered();
-        }
         let uncut = |fragment: CurveFragmentKey| CurveFragmentKey {
             start: FragmentStart::Own,
             ..fragment
         };
-        let tag = match self.tag {
-            NameTag::HoleWall { section, .. } => NameTag::HoleWall { center: 0, section },
-            NameTag::HoleFloor { section, .. } => NameTag::HoleFloor { center: 0, section },
-            NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
-                boundary: uncut(boundary),
-            },
-            NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
-                boundary: uncut(boundary),
-                side,
-            },
-            _ => self.tag.unordered().unwrap_or_else(|| self.tag.clone()),
-        };
-        let mut parents: Vec<Self> = self.parents.iter().map(Self::unnumbered).collect();
-        parents.sort_unstable();
-        Self {
-            step: self.step,
-            kind: self.kind,
-            tag,
-            parents,
-        }
+        self.rebuilt(Self::whole, |name, mut parents| {
+            let tag = match name.tag {
+                NameTag::HoleWall { section, .. } => NameTag::HoleWall { center: 0, section },
+                NameTag::HoleFloor { section, .. } => NameTag::HoleFloor { center: 0, section },
+                NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
+                    boundary: uncut(boundary),
+                },
+                NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
+                    boundary: uncut(boundary),
+                    side,
+                },
+                _ => name.tag.unordered().unwrap_or_else(|| name.tag.clone()),
+            };
+            parents.sort_unstable();
+            name.with(tag, parents)
+        })
     }
 
     /// This name without its positions in an order, with pieces, twins and fragments of a curve
@@ -880,63 +841,54 @@ impl TopoName {
     /// but for the positions of holes, which [`Self::holes`] tells.
     #[must_use]
     pub fn without_order(&self) -> Self {
-        if let NameTag::Twin { .. } | NameTag::SplitPiece { .. } | NameTag::SplitOff { .. } =
-            self.tag
-        {
-            return self.whole().without_order();
-        }
         let uncut = |fragment: CurveFragmentKey| CurveFragmentKey {
             start: FragmentStart::Own,
             ..fragment
         };
-        let tag = match self.tag {
-            NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
-                boundary: uncut(boundary),
-            },
-            NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
-                boundary: uncut(boundary),
-                side,
-            },
-            NameTag::ExtrudeSpineEdge { incident } => NameTag::ExtrudeSpineEdge {
-                incident: incident.map(uncut),
-            },
-            _ => self.tag.unordered().unwrap_or_else(|| self.tag.clone()),
-        };
-        let mut parents: Vec<Self> = self.parents.iter().map(Self::without_order).collect();
-        parents.sort_unstable();
-        Self {
-            step: self.step,
-            kind: self.kind,
-            tag,
-            parents,
-        }
+        self.rebuilt(Self::whole, |name, mut parents| {
+            let tag = match name.tag {
+                NameTag::ExtrudeSide { boundary } => NameTag::ExtrudeSide {
+                    boundary: uncut(boundary),
+                },
+                NameTag::ExtrudeCapEdge { boundary, side } => NameTag::ExtrudeCapEdge {
+                    boundary: uncut(boundary),
+                    side,
+                },
+                NameTag::ExtrudeSpineEdge { incident } => NameTag::ExtrudeSpineEdge {
+                    incident: incident.map(uncut),
+                },
+                _ => name.tag.unordered().unwrap_or_else(|| name.tag.clone()),
+            };
+            parents.sort_unstable();
+            name.with(tag, parents)
+        })
     }
 
     /// This name with every copy of a pattern in it counted as the first.
     #[must_use]
     pub fn first_copy(&self) -> Self {
-        Self {
-            step: self.step,
-            kind: self.kind,
-            tag: match self.tag {
-                NameTag::PatternInstance { .. } => NameTag::PatternInstance { index: 1 },
-                _ => self.tag.clone(),
+        self.rebuilt(
+            |name| name,
+            |name, parents| {
+                let tag = match name.tag {
+                    NameTag::PatternInstance { .. } => NameTag::PatternInstance { index: 1 },
+                    _ => name.tag.clone(),
+                };
+                name.with(tag, parents)
             },
-            parents: self.parents.iter().map(Self::first_copy).collect(),
-        }
+        )
     }
 
     /// The patterns whose copies it is part of or borders on, each with the number of the copy,
     /// its own before those of its parents. Saved comment pins keep this order.
     #[must_use]
     pub fn copies(&self) -> Vec<(Uuid, u32)> {
-        let mut copies: Vec<(Uuid, u32)> = match self.tag {
-            NameTag::PatternInstance { index } => vec![(self.step, index)],
-            _ => Vec::new(),
-        };
-        for (step, index) in self.parents.iter().flat_map(Self::copies) {
-            if copies.iter().all(|(of, _)| *of != step) {
-                copies.push((step, index));
+        let mut copies: Vec<(Uuid, u32)> = Vec::new();
+        for name in self.names() {
+            if let NameTag::PatternInstance { index } = name.tag {
+                if copies.iter().all(|(of, _)| *of != name.step) {
+                    copies.push((name.step, index));
+                }
             }
         }
         copies
@@ -946,19 +898,24 @@ impl TopoName {
     /// pins depend on it like on [`Self::unnumbered`].
     #[must_use]
     pub fn hole(&self) -> Option<&Self> {
-        self.parents.iter().find_map(|parent| match parent.tag {
-            NameTag::HoleWall { .. } | NameTag::HoleFloor { .. } => Some(parent),
-            _ => parent.hole(),
+        self.names().skip(1).find(|name| {
+            matches!(
+                name.tag,
+                NameTag::HoleWall { .. } | NameTag::HoleFloor { .. }
+            )
         })
     }
 
     /// The holes this name counts, each once: their step and their position among its centers.
     #[must_use]
     pub fn holes(&self) -> Vec<(Uuid, u32)> {
-        let mut holes: Vec<_> = self.parents.iter().flat_map(Self::holes).collect();
-        if let NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } = self.tag {
-            holes.push((self.step, center));
-        }
+        let counted = |name: &Self| match name.tag {
+            NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } => {
+                Some((name.step, center))
+            }
+            _ => None,
+        };
+        let mut holes: Vec<_> = self.names().filter_map(counted).collect();
         holes.sort_unstable();
         holes.dedup();
         holes
@@ -967,27 +924,30 @@ impl TopoName {
     /// This name with the position `other` gives for each of its [`Self::holes`].
     #[must_use]
     pub fn with_holes(&self, other: &impl Fn(Uuid, u32) -> u32) -> Self {
-        let mut name = self.clone();
-        for parent in &mut name.parents {
-            *parent = parent.with_holes(other);
-        }
-        match &mut name.tag {
-            NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } => {
-                *center = other(name.step, *center);
-            }
-            // Only these list their parents by name.
-            NameTag::FaceAmong { .. } | NameTag::EdgeBetween { .. } | NameTag::VertexOf { .. } => {
-                name.parents.sort_unstable();
-            }
-            _ => {}
-        }
-        name
+        self.rebuilt(
+            |name| name,
+            |name, mut parents| {
+                let mut tag = name.tag.clone();
+                match &mut tag {
+                    NameTag::HoleWall { center, .. } | NameTag::HoleFloor { center, .. } => {
+                        *center = other(name.step, *center);
+                    }
+                    // Only these list their parents by name.
+                    NameTag::FaceAmong { .. }
+                    | NameTag::EdgeBetween { .. }
+                    | NameTag::VertexOf { .. } => parents.sort_unstable(),
+                    _ => {}
+                }
+                name.with(tag, parents)
+            },
+        )
     }
 
     /// Whether this name or one of its parents is a [`NameTag::Twin`].
     #[must_use]
     pub fn holds_twin(&self) -> bool {
-        matches!(self.tag, NameTag::Twin { .. }) || self.parents.iter().any(Self::holds_twin)
+        self.names()
+            .any(|name| matches!(name.tag, NameTag::Twin { .. }))
     }
 
     /// The step and the part of the snap of a lid the face is, also one that rounds or cuts off an
@@ -1026,22 +986,29 @@ impl TopoName {
 
     /// [`Self::untwined`], leaving the twins a neighbor tells apart unless `told` is set.
     fn untwine(&self, told: bool) -> Self {
-        if let (NameTag::Twin { .. }, [shared, neighbor @ ..]) = (&self.tag, &self.parents[..]) {
-            if told || neighbor.is_empty() {
-                return shared.untwine(told);
+        let shared = borrows(|mut name| {
+            while let (NameTag::Twin { .. }, [shared, neighbor @ ..]) =
+                (&name.tag, &name.parents[..])
+            {
+                if !told && !neighbor.is_empty() {
+                    break;
+                }
+                name = shared;
             }
-        }
-        let mut parents: Vec<Self> = self.parents.iter().map(|p| p.untwine(told)).collect();
-        if !self.tag.orders_parents() {
-            parents.sort_unstable();
-        }
-        Self {
-            step: self.step,
-            kind: self.kind,
-            tag: self.tag.clone(),
-            parents,
-        }
+            name
+        });
+        self.rebuilt(shared, |name, mut parents| {
+            if !name.tag.orders_parents() {
+                parents.sort_unstable();
+            }
+            name.with(name.tag.clone(), parents)
+        })
     }
+}
+
+/// Has the compiler take `f` for a function whose name lives as long as the one it is given.
+const fn borrows<F: Fn(&TopoName) -> &TopoName>(f: F) -> F {
+    f
 }
 
 /// `parents` untwined and sorted, so subshapes numbered among equal parents

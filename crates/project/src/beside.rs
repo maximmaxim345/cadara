@@ -256,7 +256,7 @@ fn versions(
 }
 
 pub fn encode(body: &impl Serialize) -> Result<Vec<u8>, ToBytesError> {
-    Ok(format::encode(&serde_json::to_vec(body)?))
+    Ok(format::encode(&crate::deep::to_vec(body)?))
 }
 
 pub fn read<T: serde::de::DeserializeOwned>(

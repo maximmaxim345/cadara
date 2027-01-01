@@ -1229,7 +1229,7 @@ fn rim_openers(steps: &[Step], index: usize) -> Vec<usize> {
 
 /// Whether the step `id` made what `name` names, or something it was made from.
 fn made_by(name: &TopoName, id: Uuid) -> bool {
-    name.step == id || name.parents.iter().any(|parent| made_by(parent, id))
+    name.names().any(|name| name.step == id)
 }
 
 /// The places of the cuts all around an opening in `rim`, else of the holes in it. `None` unless every other wall beside the

@@ -57,6 +57,8 @@ mod running_saves;
 mod saved_projection;
 #[path = "../sealed_box.rs"]
 mod sealed_box;
+#[path = "../section_past_the_limit.rs"]
+mod section_past_the_limit;
 #[path = "../selection_chips.rs"]
 mod selection_chips;
 #[path = "../session_boxes.rs"]
