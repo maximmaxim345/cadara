@@ -678,6 +678,10 @@ the model fails the check or the project changed during the rebuild,
 Hinagata reports a conflict and leaves the design alone. Revert does not
 restore an assistant connection.
 
+The red message of a refused Revert stays until the person closes it, goes to
+another page, presses Revert again, or changes or undoes something. What an
+assistant changes meanwhile leaves it on screen.
+
 Revert also protects picks that a later edit or a pending Redo needs.
 For example, it cannot remove an Extrude whose cap sets the end of
 another feature, or shrink a flange if Redo would then cut only one of

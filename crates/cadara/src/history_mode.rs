@@ -1317,12 +1317,11 @@ impl App {
                 if history.and_then(HistoryMode::assistant_change) != Some(key) {
                     return;
                 }
+                self.end_revert_error();
                 if self.revert_assistant(key).is_ok() {
                     self.leave_history(index);
                 } else {
-                    self.report_file_error(
-                        crate::assistants::words::assistants_conflict().to_owned(),
-                    );
+                    self.report_revert_error();
                 }
             }
             HistoryMessage::Open => self.open_history(index),

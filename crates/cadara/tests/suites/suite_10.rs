@@ -7,6 +7,8 @@ mod calm_interface;
 mod drawn_contrast;
 #[path = "../interface_size.rs"]
 mod interface_size;
+#[path = "../revert_message.rs"]
+mod revert_message;
 #[path = "../thumbnail.rs"]
 mod thumbnail;
 #[path = "../thumbnail_colors.rs"]
