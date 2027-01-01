@@ -1051,12 +1051,33 @@ pub fn run_cadara() {
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        tracing_subscriber::fmt::init();
+        init_log();
         install_store(storage::fs::platform());
         std::thread::spawn(sweep_unused);
         run_app();
         workspace_kit::background::exit();
     }
+}
+
+/// Logs what `RUST_LOG` asks for, and without it everything from info on.
+///
+/// Of `iced_winit` only warnings then, since it logs every pixel of the window's icon, 262,000 lines a start.
+#[cfg(not(target_arch = "wasm32"))]
+fn init_log() {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+    use tracing_subscriber::prelude::*;
+
+    if std::env::var_os("RUST_LOG").is_some() {
+        tracing_subscriber::fmt::init();
+        return;
+    }
+    let levels = Targets::new()
+        .with_default(LevelFilter::INFO)
+        .with_target("iced_winit", LevelFilter::WARN);
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer())
+        .with(levels)
+        .init();
 }
 
 /// Makes `store` the one the projects root is read from and written to.
