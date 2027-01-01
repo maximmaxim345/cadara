@@ -205,7 +205,8 @@ proposal: where the text below depends on one, it names the open point.
   one that is 0 not at all:
   - In a Part, the numbers of the one step it changed, a sketch's distance
     from its plane and its dimension where it changed one, and the one
-    parameter whose value it set ("Length 650 to 680 mm").
+    parameter whose value it set ("Length 650 to 680 mm"). A dimension that
+    the sketch shows as a diameter is one here too ("Diameter 6 to 8 mm").
   - In an Assembly, a joint's offset and angle, a moved part's position
     where the change set one or two of its numbers, as typing does and a
     drag doesn't, and the one parameter whose value it set.

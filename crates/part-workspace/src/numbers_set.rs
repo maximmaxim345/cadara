@@ -66,14 +66,14 @@ pub fn numbers_set(before: &ProjectView, after: &ProjectView, data: DataId) -> O
 
 /// How far the sketch sits from its plane and its one changed dimension. Several changed
 /// dimensions would read alike, so none of them is named.
-fn sketch_numbers(units: Units, from: &Sketch, to: &Sketch) -> Vec<String> {
+fn sketch_numbers(units: Units, from: &Sketch, sketch: &Sketch) -> Vec<String> {
     let old = |id| {
         from.constraints
             .iter()
             .find(|(i, _)| *i == id)
             .and_then(|(_, constraint)| constraint_value(constraint))
     };
-    let dimensions: Vec<String> = to
+    let dimensions: Vec<String> = sketch
         .constraints
         .iter()
         .filter_map(|(id, constraint)| {
@@ -81,6 +81,12 @@ fn sketch_numbers(units: Units, from: &Sketch, to: &Sketch) -> Vec<String> {
             let (label, unit, shown): (_, _, fn(f64) -> f64) = match constraint {
                 SketchConstraint::Angle { .. } => {
                     ("Angle", Unit::Degree, |radians| radians.abs().to_degrees())
+                }
+                // As its dimension in the sketch shows it.
+                _ if sketch.shows_diameter(*id) => {
+                    (Number::Diameter.label(), Unit::Millimeter, |value| {
+                        value * 2.0
+                    })
                 }
                 SketchConstraint::Radius { .. } => ("Radius", Unit::Millimeter, |value| value),
                 _ => ("Dimension", Unit::Millimeter, |value| value),
@@ -93,7 +99,7 @@ fn sketch_numbers(units: Units, from: &Sketch, to: &Sketch) -> Vec<String> {
         Unit::Millimeter,
         "Offset",
         Some(from.plane.offset()),
-        to.plane.offset(),
+        sketch.plane.offset(),
     );
     let dimensions = if dimensions.len() == 1 {
         dimensions
