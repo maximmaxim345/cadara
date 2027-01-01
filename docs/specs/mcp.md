@@ -672,6 +672,12 @@ any order. An `offset` above 0 without a snapshot is refused as `invalid`,
 one of an older snapshot as `stale`, and both messages say so. Keep that
 snapshot when picking a second item.
 
+One branch holds up to 4,096 picks of a snapshot, from `geometry`,
+`drawing_items` and `snapshot` together, and 8 MiB of what they stand for. An
+answer that would go over is refused with `stale`. The message says that the
+next call without `snapshot` and `offset` begins a new snapshot, which ends all
+picks so far, also those of a staged batch. Nothing ends before that call.
+
 To find one edge or face in one call, pass a `filter` with `bodies`, `faces`,
 `edges` or `vertices`. A row has to match every field given. `step` is the
 step that made it, `body_step` the step of the body that holds it, `type` the

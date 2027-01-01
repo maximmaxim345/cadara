@@ -134,7 +134,7 @@ impl Scope {
     // from a page with another filter or offset, keeps it in its row and
     // leaves `picks`. Returns what the new ones make the scope retain.
     pub(super) fn publish_geometry(
-        &self,
+        &mut self,
         tool: &Tool,
         result: &mut Value,
         picks: &mut Vec<(Selection, Evidence)>,
@@ -186,7 +186,7 @@ impl Scope {
             fresh.push((selection, evidence));
         }
         if bytes > MAX_RETAINED {
-            return Err(Error::TooLarge);
+            return Err(self.no_room());
         }
         *picks = fresh;
         Ok(bytes)

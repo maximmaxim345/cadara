@@ -374,6 +374,62 @@ fn any_page_of_the_current_snapshot_can_be_read_in_any_order() {
     );
 }
 
+/// A branch holds 4,096 picks. The one after them says how to go on, and nothing is lost before
+/// the caller does.
+#[test]
+fn a_snapshot_full_of_picks_makes_room_when_the_caller_begins_a_new_one() {
+    let mut f = Fixture::new();
+    // 26 picks for each cube.
+    let parts: Vec<_> = (0..16)
+        .map(|_| {
+            let (root, part) = f.part(0.);
+            for n in 1..10_u8 {
+                f.cube(part, 3. * f64::from(n), 1 + u128::from(n) * 2);
+            }
+            root
+        })
+        .collect();
+    let mut w = Window::for_fixture(&f);
+    let channel = w.view("A");
+    let mut first = None;
+    let mut refused = None;
+    'all: for root in &parts {
+        for query in ["faces", "edges", "vertices"] {
+            let mut args = json!({"document":root,"query":query});
+            loop {
+                let page = match w.read(channel, args.clone()) {
+                    Ok(page) => page,
+                    Err(error) => {
+                        refused = Some((error, args));
+                        break 'all;
+                    }
+                };
+                first.get_or_insert_with(|| page["result"]["items"][0]["selection"].clone());
+                args["snapshot"] = page["snapshot"].clone();
+                args["offset"] = page["result"]["next_offset"].clone();
+                if args["offset"].is_null() {
+                    break;
+                }
+            }
+        }
+    }
+    let (error, args) = refused.expect("16 parts have more elements than fit");
+    assert!(matches!(error, Error::Outdated(_)), "{error:?}");
+    let first = first.unwrap();
+    let measure = json!({"document":parts[0],"query":"measure",
+        "snapshot":first["snapshot"],"first":first});
+    w.read(channel, measure.clone()).unwrap();
+
+    let fresh = json!({"document":args["document"],"query":args["query"]});
+    let page = w.read(channel, fresh).unwrap();
+    assert_ne!(page["snapshot"], first["snapshot"]);
+    assert!(w.read(channel, measure).is_err());
+    // The page it was at is there right away.
+    let mut next = args;
+    next["snapshot"] = page["snapshot"].clone();
+    w.read(channel, next).unwrap();
+}
+
 #[test]
 fn a_filter_finds_one_edge_in_one_call() {
     let mut f = Fixture::new();
