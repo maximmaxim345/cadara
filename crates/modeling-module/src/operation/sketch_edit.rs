@@ -737,6 +737,7 @@ pub struct Extension {
 impl Extension {
     /// The edit only if the solve lets the end stay at the hit. A fixed curve takes
     /// its new position as fixed, so the end alone cannot tell whether it solved.
+    /// A sketch that did not solve before keeps its error, and no solve moves the end.
     ///
     /// # Errors
     /// An [`ExtendError`] if the sketch does not solve at the hit.
@@ -750,8 +751,12 @@ impl Extension {
             .positions
             .iter()
             .any(|(id, pos)| *id == self.tip && pos.distance(self.target) <= super::JOIN_DISTANCE);
+        let solved_before = || solve_sketch(sketch, None).status == SolveStatus::Converged;
         match solved.status {
             SolveStatus::Converged if hit => Ok(self.changes),
+            SolveStatus::Inconsistent | SolveStatus::TooLarge if !solved_before() => {
+                Ok(self.changes)
+            }
             SolveStatus::TooLarge => Err(ExtendError::TooLarge),
             _ => Err(ExtendError::Blocked),
         }

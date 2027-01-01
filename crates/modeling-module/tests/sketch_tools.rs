@@ -1355,6 +1355,71 @@ fn extend_preserves_a_driving_length_and_leaves_the_tip_alone() {
 }
 
 #[test]
+fn extend_still_works_beside_a_contradiction() {
+    let id = Uuid::from_u128;
+    let mut sketch = dimensioned_line(true);
+    sketch.constraints = vec![
+        (id(21), distance(3, 4, 10.0)),
+        (id(22), distance(3, 4, 12.0)),
+    ];
+    assert_ne!(solve_sketch(&sketch, None).status, SolveStatus::Converged);
+    let changes = extend_changes(&sketch, id(11), id(2), Uuid::new_v4).unwrap();
+    let after = applied(sketch, changes);
+    assert!(position(&after, id(2)).distance(Point2D::new(20.0, 0.0)) < 1e-7);
+}
+
+#[test]
+fn an_arc_and_a_spline_reach_the_next_curve_through_the_solve() {
+    use modeling_module::operation::sketch_spline::SplinePoint;
+
+    let id = Uuid::from_u128;
+    let mut sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (10.0, 0.0)),
+            (3, (0.0, 10.0)),
+            (4, (-20.0, 5.0)),
+            (5, (0.0, 5.0)),
+            (6, (30.0, 0.0)),
+            (7, (35.0, 4.0)),
+            (8, (40.0, 0.0)),
+            (9, (60.0, -40.0)),
+            (10, (60.0, 40.0)),
+        ],
+        &[(22, (4, 5)), (23, (9, 10))],
+    );
+    sketch.entities.push((
+        id(21),
+        SketchEntity::Arc {
+            center: id(1),
+            start: id(2),
+            end: id(3),
+        },
+    ));
+    sketch.entities.push((
+        id(24),
+        SketchEntity::Spline {
+            through: [6, 7, 8].map(|n| SplinePoint::new(id(n))).to_vec(),
+            closed: false,
+        },
+    ));
+    for (curve, end) in [(21, 3), (24, 8)] {
+        let hit = extension(&sketch, id(curve), id(end), Uuid::new_v4).unwrap();
+        let target = hit.target;
+        let changes = hit.changes(&sketch).expect("nothing holds the end");
+        let step = common::dialog::sketch_edit(&sketch, changes, vec![]);
+        let ModelingOperation::Sketch(after) = step.operation else {
+            panic!("the step stays a sketch");
+        };
+        let reached = after
+            .points
+            .iter()
+            .any(|(_, p)| p.pos.distance(target) < 1e-7);
+        assert!(reached, "{curve} ends at {target:?}");
+    }
+}
+
+#[test]
 fn extend_of_a_fixed_line_with_a_driven_length_reaches_the_hit() {
     let id = Uuid::from_u128;
     let mut sketch = dimensioned_line(true);

@@ -48,7 +48,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   shorter loses its length dimension, as in Trim.
 - If the constraints conflict or pull the end away from the hit, Extend
   leaves the sketch and undo history alone and says why. A driven
-  measurement follows the new length.
+  measurement follows the new length. In a sketch that already fails to
+  solve the end goes to the curve, and the sketch keeps its error.
 - While Extend is armed the piece a click adds draws like a drawing
   preview (`sketch_mode::edit_preview`).
 
