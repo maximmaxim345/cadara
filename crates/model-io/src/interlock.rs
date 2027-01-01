@@ -73,7 +73,7 @@ pub fn held(bodies: &[&Printable], snapped: &[Snap], work: usize) -> Held {
 }
 
 /// Like [`held`], awaiting what `pause` returns before each piece of work. A piece looks at every
-/// point and face of two bodies once at most, or compares about [`COMPARED`] faces.
+/// point and face of two bodies once at most, or compares about `COMPARED` faces.
 pub async fn held_in_slices(
     bodies: &[&Printable],
     snapped: &[Snap],
