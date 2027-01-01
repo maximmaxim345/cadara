@@ -45,8 +45,10 @@ pub fn heading(views: &[&ProjectView], data: DataId) -> Option<&'static str> {
 }
 
 /// The changes of the library among `entries`.
-fn library_changes<'e>(entries: &'e [&LogEntry]) -> impl Iterator<Item = &'e LibraryChange> {
-    let written = entries.iter().flat_map(|entry| changes(entry));
+fn library_changes<'e>(
+    entries: impl IntoIterator<Item = &'e LogEntry>,
+) -> impl Iterator<Item = &'e LibraryChange> {
+    let written = entries.into_iter().flat_map(changes);
     written.filter_map(|change| Some(change.transaction::<MaterialsModule>()?.1))
 }
 
@@ -63,7 +65,8 @@ fn bodies_with(view: &ProjectView, material: Uuid) -> BTreeSet<(DataId, BodyId)>
 
 /// The materials one branch deleted while the other one changed, added or used them, one item
 /// for each. A deleted material keeps its values, so neither shows as a field with two inputs.
-pub fn deleted(states: &States) -> Vec<Item> {
+/// A delete the merge takes back, as its writer undid it since an earlier merge took it, is none.
+pub fn deleted(states: &States, reg: &ModuleRegistry) -> Vec<Item> {
     let Some(data) = materials::library_in(states.result) else {
         return Vec::new();
     };
@@ -73,6 +76,16 @@ pub fn deleted(states: &States) -> Vec<Item> {
         held.is_some_and(|material| !material.deleted)
     };
     let [into, from] = states.apart();
+    let gone = |change: &LibraryChange| match change {
+        LibraryChange::Delete(id) => Some(*id),
+        _ => None,
+    };
+    let mut both = into.iter().chain(&from).copied();
+    if !both.any(|entry| library_changes([entry]).any(|change| gone(change).is_some())) {
+        return Vec::new();
+    }
+    let merge = states.proposal;
+    let applied = merge.result().applied_changes(reg, merge.into());
     let sides = [
         (
             (MergeSide::Into, states.before, &into),
@@ -85,11 +98,9 @@ pub fn deleted(states: &States) -> Vec<Item> {
     ];
     let mut items = Vec::new();
     for ((side, view, own), (other_side, other_view, others)) in sides {
-        let deleted = library_changes(own).filter_map(|change| match change {
-            LibraryChange::Delete(id) => Some(*id),
-            _ => None,
-        });
-        let deleted: BTreeSet<Uuid> = deleted.collect();
+        let own = own.iter().copied();
+        let own = own.filter(|entry| applied.contains(&entry.key()));
+        let deleted: BTreeSet<Uuid> = library_changes(own).filter_map(gone).collect();
         for id in deleted {
             if lists(view, id) || !lists(other_view, id) {
                 continue;
@@ -101,7 +112,7 @@ pub fn deleted(states: &States) -> Vec<Item> {
             let given = bodies_with(states.result, id);
             let given = given.difference(&known).count();
             let did = |is: fn(&LibraryChange) -> Option<Uuid>| {
-                library_changes(others).any(|change| is(change) == Some(id))
+                library_changes(others.iter().copied()).any(|change| is(change) == Some(id))
             };
             let added = did(|change| match change {
                 LibraryChange::Add(material) => Some(material.id),

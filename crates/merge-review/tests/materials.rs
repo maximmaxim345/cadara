@@ -542,3 +542,37 @@ fn someone_who_may_only_edit_their_branch_chooses_nothing_for_a_material() {
     shop.accept(&session).unwrap();
     assert_eq!(shop.weighed(&shop.peer.project).unwrap().0, "Steel");
 }
+
+#[test]
+fn a_delete_its_writer_took_back_since_an_earlier_merge_is_no_item() {
+    let pla = built_in("PLA");
+    let mut shop = Workshop::new();
+    let (main, tall, part) = (BranchId::main(), shop.tall, shop.peer.part);
+    shop.use_material(pla);
+    shop.bring_to_tall();
+    shop.on(tall, |shop| shop.delete(pla));
+    shop.on(main, |shop| {
+        shop.peer.project.merge_branch(tall, main);
+    });
+    shop.on(tall, |shop| {
+        shop.peer.project.undo_in(part);
+        shop.set_density(pla, 1300.0);
+    });
+    let held = |session: &Session| {
+        let view = session.result();
+        let library = materials::library(view, materials::library_in(view).unwrap());
+        library.unwrap().get(pla).unwrap().clone()
+    };
+    shop.peer.project.open_branch(main);
+    let session = shop.review_of(tall);
+    let now = held(&session);
+    assert!(!now.deleted);
+    assert_eq!(now.density, Some(1300.0));
+    assert_eq!(session.review().groups, []);
+
+    // The other way around the item says what the result has.
+    shop.peer.project.open_branch(tall);
+    let session = shop.review_of(main);
+    let told = !session.review().groups.is_empty();
+    assert_eq!(told, held(&session).deleted);
+}

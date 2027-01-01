@@ -658,6 +658,7 @@ the review come from plan step 21 and 22):
 | A deletes PLA (setting body X to no material), B sets X to Steel | The change of X with the higher key wins, so X can end with no material although B chose Steel | Yes |
 | A renames PLA, B renames it otherwise | The rename with the higher key wins | Yes |
 | A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes: "PLA was deleted on Main and changed on Tall. It stays deleted." |
+| A deletes PLA, B merges that, A undoes the delete and merges again | PLA is listed again | No |
 | A deletes PLA, B uses built in PLA again (an `Add`) | By key order (section 2): the higher `Add` brings it back with its stored values, the higher `Delete` leaves it deleted and still resolving | Yes, with which of the two holds |
 | A assigns PLA to a body B's edit removed | The assignment stays stored and has no effect | No |
 | A and B each cut the same body, and A sets a material on a piece its cut made | When B's cut comes first in the steps, the piece can get another id and show the material of the body it came from, see "Steps are reordered" above. Both sides show the same | No |
