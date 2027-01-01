@@ -743,6 +743,36 @@ fn a_parameter_both_branches_renamed_is_not_mistaken_for_one_with_the_name_that_
 }
 
 #[test]
+fn a_parameter_both_branches_renamed_shows_when_its_old_name_was_used_again() {
+    let again = || ModelingTransaction::SetParameter(Parameter::new("w", "7"));
+    for main_first in [true, false] {
+        let mut shop = Workshop::new();
+        let on_main = |shop: &mut Workshop| {
+            shop.part(rename("w", "width"));
+            shop.part(again());
+            shop.part(rename("w", "spare"));
+        };
+        if main_first {
+            on_main(&mut shop);
+        }
+        shop.on_tall(|shop| shop.part(rename("w", "span")));
+        if !main_first {
+            on_main(&mut shop);
+        }
+        let holds = if main_first { "width" } else { "span" };
+        for [into, from] in [[BranchId::main(), shop.tall], [shop.tall, BranchId::main()]] {
+            let review = review_into(&mut shop, into, from);
+            let mut items = review.items().filter(|item| item.about == About::Renamed);
+            let item = items.next().unwrap();
+            let text = format!("Both branches renamed w. The result names it {holds}.");
+            assert_eq!(item.text, text);
+            assert_eq!(item.object, Some(json!({ "parameter": holds })));
+            assert_eq!(items.next(), None);
+        }
+    }
+}
+
+#[test]
 fn names_and_folders_that_met_show_with_the_document_they_changed() {
     let mut shop = Workshop::new();
     new_part(&mut shop.peer, &shop.reg, "/Pin");

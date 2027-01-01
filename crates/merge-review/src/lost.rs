@@ -236,6 +236,10 @@ fn renamed_on(entries: &[&LogEntry]) -> BTreeMap<(DataId, String), Renamed> {
             .iter()
             .find(|((d, _), now)| *d == data && now.last == *from);
         let first = known.map_or_else(|| from.clone(), |((_, first), _)| first.clone());
+        if known.is_none() && all.contains_key(&(data, first.clone())) {
+            // Made under the name the other one gave up, which only this branch knows.
+            continue;
+        }
         let renamed = all.entry((data, first)).or_default();
         renamed.last.clone_from(to);
         renamed.typed.extend([from.clone(), to.clone()]);
