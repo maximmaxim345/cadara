@@ -199,10 +199,15 @@ page and opening as "Leg (in Table (2))".
 - Undo takes the copy back only while nothing the copy owns has changed:
   its primary data, each of its inline parts, its render setup and its
   comments. A change still in effect, by anyone, that this device holds
-  counts, and so does a draft open on any of them that this device knows: in a tab, kept in the
-  recovery file, or another person's draft it shows (`sessions.md`
-  section 4). The view seeded with the copy (section 4) and later camera,
-  section and eye changes are user state and don't count.
+  counts, also one made in another document, such as deleting a material
+  that a body of the copy has. An edit of the material itself does not, as
+  the library is the project's. A change counts too that a merge brought to
+  the open branch and its writer undid only on their own branch since, as
+  the copy still shows it here. And so does a draft open on any of them
+  that this device knows: in a tab, kept in the recovery file, or another
+  person's draft it shows (`sessions.md` section 4). The view seeded with
+  the copy (section 4) and later camera, section and eye changes are user
+  state and don't count.
 - Otherwise that Undo takes nothing back, the copy stays, and the page
   says "Table (2) was changed since it was made, so Undo can't take it
   back. Delete it instead.". Delete then removes it like any document,
