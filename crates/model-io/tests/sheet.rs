@@ -749,3 +749,33 @@ fn hatching_is_thin_and_on_a_layer_of_its_own_and_not_in_the_file_of_a_view() {
     };
     assert_eq!(file(&lines), file(&lines[1..]), "only the outline");
 }
+
+#[test]
+fn literal_codes_and_letters_stay_distinct_in_dxf_text() {
+    let mut page = sheet::blank(&drawing(Paper::A4, &[]).sheets()[0]);
+    for (x, words) in [(10., "Ø"), (50., r"\U+00D8"), (90., r"C:\Parts\Up")] {
+        page.texts
+            .push(Text::new([x, 70.], 3.5, words).turned(0., Pen::Dimension));
+    }
+    let file = page.dxf(TextAs::Text).unwrap();
+    let decoded: Vec<_> = file
+        .split("\nENTITIES\n")
+        .nth(1)
+        .unwrap()
+        .split("\nTEXT\n")
+        .skip(1)
+        .map(|entity| {
+            let (_, word) = entity.split_once("\n  1\n").unwrap();
+            let mut rest = word.lines().next().unwrap();
+            let mut out = String::new();
+            while let Some((before, code)) = rest.split_once(r"\U+") {
+                out.push_str(before);
+                out.push(char::from_u32(u32::from_str_radix(&code[..4], 16).unwrap()).unwrap());
+                rest = &code[4..];
+            }
+            out + rest
+        })
+        .collect();
+    assert_eq!(decoded, ["Ø", r"\U+00D8", r"C:\Parts\Up"]);
+    assert!(file.contains(r"C:\Parts\Up"), "a path stays readable");
+}

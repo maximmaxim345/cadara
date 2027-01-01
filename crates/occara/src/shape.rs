@@ -2350,6 +2350,17 @@ impl Edge {
         })
     }
 
+    /// Chord endpoints in parameter order, empty for an edge other than a spline or Bezier and for one
+    /// that can't be split at its knots.
+    /// The control polygon of each piece lies within `gap` of its chord.
+    ///
+    /// # Errors
+    /// Returns [`EdgeError`] if the bound cannot be met within 8192 chords.
+    pub fn spline_chords(&self, gap: f64) -> Result<Vec<[f64; 3]>, EdgeError> {
+        let points = ffi::Edge_spline_chords(&self.0, gap).map_err(KernelError::from)?;
+        Ok(points.as_chunks::<3>().0.to_vec())
+    }
+
     /// Cubic Bezier pieces within `gap` of the edge, joined end to end from its curve's first parameter to its last, as [`Edge::spline`] takes them.
     ///
     /// A curve of cubic pieces comes back as it is. Empty when the edge has no curve of finite length.

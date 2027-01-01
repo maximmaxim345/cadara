@@ -3,17 +3,16 @@
 use super::{charge_name, ExportError, Progress};
 use model_io::mesh_export::{Base, Body, Object, Refinement, Triangles};
 use model_io::together::{bounds, overlapping};
-use occara::shape::Shape;
 use occara::step::{compose, Content, Location, Product};
 
 /// Most bodies an object is named after before the rest is counted.
 const NAMED_BODIES: usize = 3;
 
-// Grouping can reorder bodies. Keep the source of each mesh with it until
+// Grouping can reorder bodies. Keep the original volume of each mesh with it until
 // the last placement, when the check can see the exact file coordinates.
-struct Pending<'a> {
+struct Pending {
     name: String,
-    bodies: Vec<(&'a Shape, Body)>,
+    bodies: Vec<(f64, Body)>,
 }
 
 /// The objects of `product`, one per body. Only the bodies of one part whose boxes overlap, like
@@ -23,7 +22,7 @@ pub(super) fn of(
     refinement: Refinement,
     progress: &Progress,
     mut extra_name_bytes: usize,
-    mut check: impl FnMut(&Shape, &Triangles) -> Result<(), ExportError>,
+    mut check: impl FnMut(&str, f64, &Triangles) -> Result<(), ExportError>,
 ) -> Result<Vec<Object>, ExportError> {
     let mut objects = Vec::new();
     add(
@@ -38,8 +37,8 @@ pub(super) fn of(
         .into_iter()
         .map(|object| {
             let mut bodies = Vec::with_capacity(object.bodies.len());
-            for (shape, body) in object.bodies {
-                check(shape, &body.triangles)?;
+            for (volume, body) in object.bodies {
+                check(&body.name, volume, &body.triangles)?;
                 bodies.push(body);
             }
             Ok(Object {
@@ -51,19 +50,19 @@ pub(super) fn of(
 }
 
 /// Adds the objects of `product`, which lies at `at` in an assembly.
-fn add<'a>(
-    product: &'a Product,
+fn add(
+    product: &Product,
     at: Option<&Location>,
     refinement: Refinement,
     progress: &Progress,
-    objects: &mut Vec<Pending<'a>>,
+    objects: &mut Vec<Pending>,
     extra_name_bytes: &mut usize,
 ) -> Result<(), ExportError> {
     let within = |inner: &Location| at.map_or(*inner, |outer| compose(outer, inner));
     match &product.content {
         Content::Part(shape, material) => {
             progress.go_on()?;
-            let mut mesh = Triangles::of(shape, refinement)?;
+            let (mut mesh, volume) = Triangles::of_with_volume(shape, refinement)?;
             if let Some(at) = at {
                 mesh = mesh.placed(at);
             }
@@ -78,7 +77,7 @@ fn add<'a>(
             };
             objects.push(Pending {
                 name: body.name.clone(),
-                bodies: vec![(shape, body)],
+                bodies: vec![(volume, body)],
             });
         }
         Content::Bodies { placed, bodies } => {

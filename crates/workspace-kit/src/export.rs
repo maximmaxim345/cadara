@@ -28,6 +28,8 @@ pub use outline::{counted, flat_notes, Outline, OutlineCache, OutlineError, Pick
 pub use print::{laying, PrintMessage, Solids};
 pub use view_lines::Direction;
 
+texts::area!(words, "export");
+
 use materials::{Look, Source};
 use model_io::mesh_export::{self, Refinement, ShadedTriangles, Triangles, TrianglesError};
 use modeling_module::body::FileColor;
@@ -139,6 +141,8 @@ pub enum ExportError {
     Mesh(#[from] TrianglesError),
     #[error("{}", texts::untranslated("The mesh exceeds the export limit."))]
     TooLarge,
+    #[error("{}", words::export_bad_mesh())]
+    BadMesh,
     #[error("The model is still building. Export again once it shows.")]
     Building,
     #[error("The model failed to build.")]
@@ -676,25 +680,30 @@ fn check_mesh_source(
 // Check each body in the coordinates the file will actually contain. Welding
 // the source to f32 can discard the sides of a thin solid. Moving it again
 // can collapse triangles whose indices are still distinct.
-fn check_solid(shape: &Shape, mesh: &Triangles) -> Result<(), ExportError> {
-    use nalgebra::Vector3;
+fn check_solid(volume: f64, mesh: &Triangles, normals: &[[f32; 3]]) -> Result<(), ExportError> {
+    use glam::DVec3;
 
-    let point = |index: u32| Vector3::from(mesh.vertices[index as usize].map(f64::from));
+    let point = |index: u32| DVec3::from(mesh.vertices[index as usize].map(f64::from));
     if mesh.vertices.len() < 4 || mesh.triangles.len() < 4 {
         return Err(ExportError::Failed);
     }
-    // The source check guarantees this reads the prepared triangulation.
-    let source = shape
-        .mesh_mapped(Refinement::Medium.deflection())
-        .map_err(TrianglesError::Mesh)?;
-    if !mesh_export::volume_error(&source, mesh).is_some_and(|e| e <= MAX_VOLUME_ERROR) {
+    if !mesh
+        .vertices
+        .iter()
+        .chain(normals)
+        .flatten()
+        .all(|v| v.is_finite())
+        || !mesh
+            .volume_error(volume)
+            .is_some_and(|e| e <= MAX_VOLUME_ERROR)
+    {
         return Err(ExportError::Failed);
     }
     let mut sides = Vec::with_capacity(3 * mesh.triangles.len());
     for &triangle in &mesh.triangles {
         let [first, second, third] = triangle.map(point);
-        let normal = (second - first).cross(&(third - first));
-        if normal.norm_squared() == 0. {
+        let normal = (second - first).cross(third - first);
+        if normal.length_squared() == 0. {
             return Err(ExportError::Failed);
         }
         let [a, b, c] = triangle;
@@ -752,27 +761,51 @@ pub fn mesh_bytes(
         choices,
         &Progress::default(),
         name_bytes,
-        |shape, mesh, normals| {
+        |_, volume, mesh, normals| {
             for count in [mesh.vertices.len(), mesh.triangles.len(), normals.len()] {
                 remaining = remaining.checked_sub(count).ok_or(ExportError::TooLarge)?;
             }
-            if !mesh
-                .vertices
-                .iter()
-                .chain(normals)
-                .flatten()
-                .all(|v| v.is_finite())
-            {
-                return Err(ExportError::Failed);
-            }
-            check_solid(shape, mesh)
+            check_solid(volume, mesh, normals)
         },
     )
 }
 
+/// How much of a body a file may lose or gain by rounding, as a share of its volume. A foil far
+/// out in a large assembly is still a useful file while its thickness is a little off.
+const MOST_ROUNDED: f64 = 0.05;
+
 /// The file of `product` in the format `choices` names, unless `progress` is stopped.
 fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec<u8>, ExportError> {
-    checked_bytes(product, choices, progress, usize::MAX, |_, _, _| Ok(()))
+    let several = product.parts().len() > 1;
+    checked_bytes(
+        product,
+        choices,
+        progress,
+        usize::MAX,
+        |name, volume, mesh, _| match check_rounding(volume, mesh) {
+            Err(source) if several => Err(ExportError::Part {
+                part: name.to_owned(),
+                source: Box::new(source),
+            }),
+            checked => checked,
+        },
+    )
+}
+
+// Only what the numbers of the file take away. Slicers take a body that touches itself along an
+// edge, a flat triangle or a small gap, so none of those keeps a person from the file.
+fn check_rounding(volume: f64, mesh: &Triangles) -> Result<(), ExportError> {
+    let finite = mesh.vertices.iter().flatten().all(|v| v.is_finite());
+    // A body that is open or inside out has no volume to compare.
+    let kept = volume <= 0.
+        || mesh
+            .volume_error(volume)
+            .is_some_and(|error| error <= MOST_ROUNDED);
+    if finite && kept {
+        Ok(())
+    } else {
+        Err(ExportError::BadMesh)
+    }
 }
 
 // Check placed triangles (and OBJ normals) before allocating the encoded file.
@@ -781,7 +814,7 @@ fn checked_bytes(
     choices: Choices,
     progress: &Progress,
     extra_name_bytes: usize,
-    mut check: impl FnMut(&Shape, &Triangles, &[[f32; 3]]) -> Result<(), ExportError>,
+    mut check: impl FnMut(&str, f64, &Triangles, &[[f32; 3]]) -> Result<(), ExportError>,
 ) -> Result<Vec<u8>, ExportError> {
     progress.go_on()?;
     Ok(match choices.format {
@@ -791,9 +824,10 @@ fn checked_bytes(
             file
         }
         Format::Stl => {
-            let triangles = each_solid(product, progress, |location, _, shape, _| {
-                let mesh = Triangles::of(shape, choices.refinement)?.placed(location);
-                check(shape, &mesh, &[])?;
+            let triangles = each_solid(product, progress, |location, name, shape, _| {
+                let (mesh, volume) = Triangles::of_with_volume(shape, choices.refinement)?;
+                let mesh = mesh.placed(location);
+                check(name, volume, &mesh, &[])?;
                 Ok(mesh)
             });
             mesh_export::stl(&triangles?)
@@ -804,14 +838,15 @@ fn checked_bytes(
                 choices.refinement,
                 progress,
                 extra_name_bytes,
-                |shape, mesh| check(shape, mesh, &[]),
+                |name, volume, mesh| check(name, volume, mesh, &[]),
             )?;
             mesh_export::three_mf(&objects)
         }
         Format::Obj => {
             let shaded = each_solid(product, progress, |location, name, shape, _| {
-                let mesh = ShadedTriangles::of(shape, choices.refinement)?.placed(location);
-                check(shape, &mesh.mesh, &mesh.normals)?;
+                let (mesh, volume) = ShadedTriangles::of_with_volume(shape, choices.refinement)?;
+                let mesh = mesh.placed(location);
+                check(name, volume, &mesh.mesh, &mesh.normals)?;
                 Ok((name.to_owned(), mesh))
             });
             mesh_export::obj_with_suffix_limit(&shaded?, extra_name_bytes)

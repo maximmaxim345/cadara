@@ -292,3 +292,44 @@ fn a_write_during_a_read_says_so_without_a_wait() {
     reads.join().unwrap();
     assert!(write(&rod).is_ok());
 }
+
+#[wasm_bindgen_test(unsupported = test)]
+fn literal_codes_and_letters_stay_distinct_in_step_names() {
+    use occara::geom::{Direction, Point};
+    use occara::shape::Shape;
+    use occara::step::{read, write, Content, Product, IDENTITY};
+
+    wasm_libc::init();
+    let names = ["Ø", r"\X2\00D8\X0\"];
+    let parts = names
+        .into_iter()
+        .zip([0., 10.])
+        .map(|(name, x)| {
+            let base = Point::new(x, 0., 0.).plane_axis_with(&Direction::z());
+            let solid = Shape::cylinder(&base, 1., 2.).unwrap();
+            (
+                IDENTITY,
+                Product {
+                    name: name.into(),
+                    content: Content::Part(solid, None),
+                },
+            )
+        })
+        .collect();
+    let bytes = write(&Product {
+        name: "Pair".into(),
+        content: Content::Assembly(parts),
+    })
+    .unwrap();
+    let model = read(&bytes).unwrap();
+    assert_eq!(model.solids.len(), 2);
+    for name in names {
+        assert!(
+            model
+                .solids
+                .iter()
+                .any(|solid| solid.name.as_deref() == Some(name)),
+            "lost {name}"
+        );
+    }
+}

@@ -644,7 +644,7 @@ they are made of, with a number for each that stands at the part in the view too
   something lies on it. Dimensions and notes are lines, filled arrows and text, no DXF
   dimensions. `Text` is written `As text`, which the program
   opening the file draws in a font of its own, or `As lines`, the outlines of its
-  letters.
+  letters. A typed character code such as `\U+00D8` stays as typed in both.
 - A view has `VISIBLE`, `HIDDEN` when it shows hidden lines, and `TRAIL` for
   the trails of an exploded view. Tangent edges, center marks, center lines, hatching, the lines of
   sections and dimensions are left out, since a cutter would follow them.

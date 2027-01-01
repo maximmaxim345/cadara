@@ -171,6 +171,27 @@ impl Curve2 {
                     && (sweep.abs() - s.abs()).abs() * radius < LEVEL
                     && (self.closed() || turned.min(TAU - turned) * radius < LEVEL)
             }
+            (Self::Polyline(a), Self::Polyline(b)) if a.len() == b.len() => {
+                if !self.closed() || !other.closed() {
+                    return a.iter().zip(b).all(|(&p, &q)| near(p, q))
+                        || a.iter().rev().zip(b).all(|(&p, &q)| near(p, q));
+                }
+                // Omit the repeated last point so a loop may start at any vertex.
+                let a = &a[..a.len() - 1];
+                let b = &b[..b.len() - 1];
+                b.iter().enumerate().any(|(i, &start)| {
+                    if !near(a[0], start) {
+                        return false;
+                    }
+                    let cycle = b[i..].iter().chain(&b[..i]);
+                    a.iter().zip(cycle.clone()).all(|(&p, &q)| near(p, q))
+                        || a[1..]
+                            .iter()
+                            .rev()
+                            .zip(cycle.skip(1))
+                            .all(|(&p, &q)| near(p, q))
+                })
+            }
             _ => false,
         }
     }

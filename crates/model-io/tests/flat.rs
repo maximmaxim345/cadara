@@ -1256,6 +1256,46 @@ mod sketches {
     }
 
     #[test]
+    fn copied_ellipses_cut_once_and_retraced_splines_stay_open() {
+        use modeling_module::operation::sketch_spline::SplinePoint;
+
+        let ellipse = |center, major| SketchEntity::Ellipse {
+            center: id(center),
+            major: id(major),
+            minor: 10.,
+        };
+        let sketch = sketch(
+            &[
+                [0., 0.],
+                [20.5, 0.],
+                [0., 0.],
+                [-20.5, 0.],
+                [50., 0.],
+                [60., 10.],
+                [70., 0.],
+            ],
+            vec![
+                ellipse(0, 1),
+                ellipse(0, 1),
+                ellipse(2, 3),
+                SketchEntity::Spline {
+                    through: [4, 5, 6].map(|i| SplinePoint::new(id(i))).to_vec(),
+                    closed: false,
+                },
+                SketchEntity::Spline {
+                    through: [6, 5, 4].map(|i| SplinePoint::new(id(i))).to_vec(),
+                    closed: false,
+                },
+            ],
+        );
+        let flat = Flat::of_sketch(&sketch, &NoProject);
+        assert_eq!(flat.cut.len(), 2);
+        assert_eq!(flat.sampled(), 2);
+        assert_eq!(flat.cut.iter().filter(|path| path.closed()).count(), 1);
+        assert_eq!(flat.notes, [FlatNote::Open(1)]);
+    }
+
+    #[test]
     fn curves_drawn_in_any_order_and_direction_join_into_one_outline() {
         // A slot: two lines and two arcs around its ends, and a circle in it.
         let points = [
@@ -1335,4 +1375,103 @@ mod sketches {
         let ends = [path.curves[0].start(), path.curves[2].end()];
         assert!(ends == [points[0], points[3]] || ends == [points[3], points[0]]);
     }
+}
+
+#[test]
+fn a_step_face_keeps_each_wave_between_the_knots_of_one_edge() {
+    use occara::step::{read, write, Content, Product};
+
+    // Each quadratic spans 10 mm with a middle pole at +/-2 mm. Raise its
+    // degree to three for Edge::spline without changing the curve.
+    let point = |x, y| Point::new(x, y, 0.);
+    let height = |i| if i % 2 == 0 { 1. } else { -1. };
+    let waves: Vec<_> = (0..16)
+        .map(|i| {
+            let x = 10. * f64::from(i);
+            let y = height(i) * 4. / 3.;
+            (
+                [
+                    point(x, 0.),
+                    point(x + 10. / 3., y),
+                    point(x + 20. / 3., y),
+                    point(x + 10., 0.),
+                ],
+                1.,
+            )
+        })
+        .collect();
+    let file = write(&Product {
+        name: "Wave".into(),
+        content: Content::Part(plate_along(&Edge::spline(&waves).unwrap()), None),
+    })
+    .unwrap();
+    // Other programs write corners a little off the ends of their edges.
+    let file = String::from_utf8(file).unwrap();
+    let at = |id: &str, y: &str| format!("{id} = CARTESIAN_POINT('',(0.,{y},2.));");
+    let mut corners = file.lines().filter_map(|line| {
+        let (_, id) = line.split_once("VERTEX_POINT('',")?;
+        id.strip_suffix(");")
+    });
+    let corner = corners.find(|id| file.contains(&at(id, "0."))).unwrap();
+    let off = file.replace(&at(corner, "0."), &at(corner, "-4.E-03"));
+    for (file, corner) in [(file, 0.), (off, -0.004)] {
+        waves_of(&read(file.as_bytes()).unwrap().solids[0].shape, corner);
+    }
+}
+
+/// Checks the face of a plate whose near side waves up and down by a millimeter every 10 mm.
+fn waves_of(plate: &Shape, corner: f64) {
+    let height = |i| if i % 2 == 0 { 1. } else { -1. };
+    assert_eq!(facing(plate, UP).edges().count(), 4);
+    let top = flat(plate, UP);
+    assert_eq!(top.sampled(), 1);
+    near(bounds(&top.cut).unwrap()[0][0], 0., 1e-6);
+    let mut starts = top.cut[0].curves.iter().map(Curve2::start);
+    assert!(
+        starts.any(|[x, y]| x.abs() < 1e-6 && (y - corner).abs() < 1e-6),
+        "the corner lies at {corner}"
+    );
+    let points = top.cut[0]
+        .curves
+        .iter()
+        .find_map(|curve| match curve {
+            Curve2::Polyline(points) => Some(points),
+            _ => None,
+        })
+        .unwrap();
+    for i in 0..16 {
+        let x = 10. * f64::from(i) + 5.;
+        assert!(
+            points
+                .iter()
+                .any(|p| (p[0] - x).hypot(p[1] - height(i)) < CURVE_TOLERANCE),
+            "wave {i}"
+        );
+    }
+}
+
+/// A plate 2 mm thick from `edge`, which runs from X = 0 to 160 along Y = 0, to Y = 15.
+fn plate_along(edge: &Edge) -> Shape {
+    let line = |[a, b]: [[f64; 2]; 2]| {
+        let [a, b] = [a, b].map(|[x, y]| Point::new(x, y, 0.));
+        Edge::line(&a, &b).unwrap()
+    };
+    let right = line([[160., 0.], [160., 15.]]);
+    let back = line([[160., 15.], [0., 15.]]);
+    let left = line([[0., 15.], [0., 0.]]);
+    let face = Wire::new(&[edge, &right, &back, &left])
+        .unwrap()
+        .face()
+        .unwrap();
+    face.extrude(&Vector::new(0., 0., 2.)).unwrap()
+}
+
+#[test]
+fn a_straight_edge_written_as_a_spline_is_one_line() {
+    let at = |x| Point::new(x, 0., 0.);
+    let piece = |from: f64| ([0., 10., 50., 80.].map(|x| at(from + x)), 1.);
+    let edge = Edge::spline(&[piece(0.), piece(80.)]).unwrap();
+    assert!(!edge.is_line());
+    let top = flat(&plate_along(&edge), UP);
+    assert_eq!((top.cut[0].curves.len(), top.sampled()), (4, 0));
 }

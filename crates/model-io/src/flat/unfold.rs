@@ -155,7 +155,7 @@ pub enum Refused {
     Closed,
     #[error("This bend is only on one side of the sheet.")]
     OneSided,
-    #[error("These parts of the sheet overlap once unfolded.")]
+    #[error("{}", super::words::export_overlap())]
     Overlap,
     #[error("This rim is rounded on both sides. Suppress this rounding first.")]
     RoundedRim,
@@ -561,19 +561,33 @@ fn overlap(a: &[Ring], b: &[Ring]) -> bool {
         let mut points = a[0].points.iter().copied().chain([a[0].middle()]);
         points.any(|p| deep(p, b))
     };
-    let crosses = || {
-        first.sides().any(|(a, b)| {
-            second.sides().any(|(c, d)| {
-                let far = |p, [q, r]: [[f64; 2]; 2]| to_segment(p, q, r) > SAME;
-                segments_cross(a, b, c, d)
-                    && far(a, [c, d])
-                    && far(b, [c, d])
-                    && far(c, [a, b])
-                    && far(d, [a, b])
-            })
-        })
+    let crosses = |(a, b), (c, d)| {
+        let far = |p, [q, r]: [[f64; 2]; 2]| to_segment(p, q, r) > SAME;
+        segments_cross(a, b, c, d)
+            && far(a, [c, d])
+            && far(b, [c, d])
+            && far(c, [a, b])
+            && far(d, [a, b])
     };
-    within(a, b) || within(b, a) || crosses()
+    // A crossing can fall exactly on a point added inside each straight
+    // side. Only real corners can end a shared rim there.
+    let straight = |curve: &Curve2| match curve {
+        Curve2::Line([a, b]) => Some((*a, *b)),
+        _ => None,
+    };
+    within(a, b)
+        || within(b, a)
+        || first.path.curves.iter().filter_map(straight).any(|side| {
+            second
+                .path
+                .curves
+                .iter()
+                .filter_map(straight)
+                .any(|other| crosses(side, other))
+        })
+        || first
+            .sides()
+            .any(|side| second.sides().any(|other| crosses(side, other)))
 }
 
 /// The number of the opening at each edge.

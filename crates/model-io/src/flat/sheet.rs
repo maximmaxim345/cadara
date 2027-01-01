@@ -1348,7 +1348,34 @@ pub(super) fn edge_curve(edge: &Edge, frame: &ResolvedFrame) -> Option<Curve2> {
             sweep,
         });
     }
-    sampled(sample, start, end)
+    // Leave room for meeting the vertices of the edge and joining its neighbors.
+    let chords = edge
+        .spline_chords((-2.0_f64).mul_add(JOIN, CURVE_TOLERANCE))
+        .ok()?;
+    if chords.is_empty() {
+        return sampled(sample, start, end);
+    }
+    let mut points: Vec<_> = chords.into_iter().map(flat).collect();
+    let last = points.len() - 1;
+    if apart(points[0], start) > apart(points[last], start) {
+        points.reverse();
+    }
+    // An imported corner may lie off the ends of its edges, which all move onto it.
+    points[0] = start;
+    points[last] = end;
+    Some(line_or_polyline(points))
+}
+
+/// A line where all of `points` lie on one, as many programs write a straight edge as a spline.
+fn line_or_polyline(points: Vec<[f64; 2]>) -> Curve2 {
+    let (start, end) = (points[0], points[points.len() - 1]);
+    let straight =
+        apart(start, end) > LEVEL && points.iter().all(|p| to_segment(*p, start, end) < LEVEL);
+    if straight {
+        Curve2::Line([start, end])
+    } else {
+        Curve2::Polyline(points)
+    }
 }
 
 /// The curve `sample` gives any number of points of, as lines from `start` to `end`.
@@ -1372,7 +1399,10 @@ pub(super) fn sampled(
                     .map(|p| to_segment(*p, piece[0], piece[BETWEEN]))
             })
             .fold(0.0, f64::max);
-        if off > 0.9 * CURVE_TOLERANCE && lines < MOST {
+        if off > 0.9 * CURVE_TOLERANCE {
+            if lines >= MOST {
+                return None;
+            }
             lines *= 2;
             continue;
         }
@@ -1383,13 +1413,7 @@ pub(super) fn sampled(
         points[0] = start;
         let last = points.len() - 1;
         points[last] = end;
-        let straight =
-            apart(start, end) > LEVEL && points.iter().all(|p| to_segment(*p, start, end) < LEVEL);
-        return Some(if straight {
-            Curve2::Line([start, end])
-        } else {
-            Curve2::Polyline(points)
-        });
+        return Some(line_or_polyline(points));
     }
 }
 

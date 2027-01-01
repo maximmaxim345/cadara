@@ -47,12 +47,23 @@ impl Triangles {
     /// # Errors
     /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
     pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
+        Ok(Self::of_with_volume(shape, refinement)?.0)
+    }
+
+    /// The file mesh and the signed volume of its tessellation before rounding, in cubic millimeters.
+    ///
+    /// # Errors
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    pub fn of_with_volume(
+        shape: &Shape,
+        refinement: Refinement,
+    ) -> Result<(Self, f64), TrianglesError> {
         // A copy has no triangulation yet, so a finer one from the viewport cannot win.
         let mesh = shape
             .deep_copy()
             .map_err(TrianglesError::Copy)?
             .mesh_mapped(refinement.deflection())?;
-        Ok(Self::welded(&mesh, |_| ()))
+        Ok((Self::welded(&mesh, |_| ()), source_volume(&mesh)))
     }
 
     /// The triangles of `mesh` with one vertex per place, calling `keep` with the vertices in
@@ -101,32 +112,59 @@ impl Triangles {
 /// Returns `None` for invalid file indices or a missing, nonpositive or non-finite volume.
 #[must_use]
 pub fn volume_error(mesh: &MappedMesh, placed: &Triangles) -> Option<f64> {
+    placed.volume_error(source_volume(mesh))
+}
+
+// Keep only the volume while 3MF groups the bodies, not another copy of every vertex.
+fn source_volume(mesh: &MappedMesh) -> f64 {
     use glam::DVec3;
 
-    // Measure both about a nearby vertex. Use the actual file triangles so
-    // rounding during nested placement and welding is included exactly.
     let vertices = mesh.vertices();
-    let source_origin = DVec3::from(*vertices.first()?);
-    let file_origin = DVec3::from(placed.vertices.first()?.map(f64::from));
-    let signed = |[a, b, c]: [DVec3; 3]| a.dot(b.cross(c));
-    let source: f64 = mesh
-        .indices()
+    let Some(&first) = vertices.first() else {
+        return 0.;
+    };
+    let origin = DVec3::from(first);
+    mesh.indices()
         .as_chunks::<3>()
         .0
         .iter()
-        .map(|triangle| signed(triangle.map(|i| DVec3::from(vertices[i]) - source_origin)))
-        .sum();
-    let point = |index: u32| {
-        let vertex = placed.vertices.get(index as usize)?;
-        Some(DVec3::from(vertex.map(f64::from)) - file_origin)
-    };
-    let mut file = 0.;
-    for triangle in &placed.triangles {
-        let [a, b, c] = triangle.map(point);
-        file += signed([a?, b?, c?]);
+        .map(|triangle| {
+            let [a, b, c] = triangle.map(|i| DVec3::from(vertices[i]) - origin);
+            a.dot(b.cross(c))
+        })
+        .sum::<f64>()
+        / 6.
+}
+
+impl Triangles {
+    /// The signed volume inside, in cubic millimeters. `None` without vertices, for invalid indices
+    /// and where it is not finite.
+    #[must_use]
+    pub fn volume(&self) -> Option<f64> {
+        use glam::DVec3;
+
+        // Measured about a nearby vertex, also after a large translation.
+        let origin = DVec3::from(self.vertices.first()?.map(f64::from));
+        let point = |index: u32| {
+            let vertex = self.vertices.get(index as usize)?;
+            Some(DVec3::from(vertex.map(f64::from)) - origin)
+        };
+        let mut volume = 0.;
+        for triangle in &self.triangles {
+            let [a, b, c] = triangle.map(point);
+            volume += a?.dot(b?.cross(c?));
+        }
+        volume /= 6.;
+        volume.is_finite().then_some(volume)
     }
-    (source > 0. && source.is_finite() && file > 0. && file.is_finite())
-        .then(|| (file - source).abs() / source)
+
+    /// Relative change from the volume returned by [`Self::of_with_volume`], after placement.
+    /// Returns `None` for invalid indices or a missing, nonpositive or non-finite volume.
+    #[must_use]
+    pub fn volume_error(&self, source: f64) -> Option<f64> {
+        let file = self.volume()?;
+        (source > 0. && source.is_finite() && file > 0.).then(|| (file - source).abs() / source)
+    }
 }
 
 /// [`Triangles`] with the surface's normal at every corner, so curved faces shade smooth while
@@ -146,6 +184,17 @@ impl ShadedTriangles {
     /// # Errors
     /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
     pub fn of(shape: &Shape, refinement: Refinement) -> Result<Self, TrianglesError> {
+        Ok(Self::of_with_volume(shape, refinement)?.0)
+    }
+
+    /// The file mesh and the signed volume of its tessellation before rounding, in cubic millimeters.
+    ///
+    /// # Errors
+    /// Returns [`TrianglesError`] when the kernel can't copy or triangulate the shape.
+    pub fn of_with_volume(
+        shape: &Shape,
+        refinement: Refinement,
+    ) -> Result<(Self, f64), TrianglesError> {
         let mapped = shape
             .deep_copy()
             .map_err(TrianglesError::Copy)?
@@ -173,11 +222,14 @@ impl ShadedTriangles {
                 })
             })
             .collect();
-        Ok(Self {
-            mesh,
-            normals,
-            corners,
-        })
+        Ok((
+            Self {
+                mesh,
+                normals,
+                corners,
+            },
+            source_volume(&mapped),
+        ))
     }
 
     /// These triangles and their normals moved by `location`.

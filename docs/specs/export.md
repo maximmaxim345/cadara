@@ -329,6 +329,16 @@ Splitting an object into its parts is one command in a slicer and the user
 sees the need for it. Bodies wrongly taken apart have lost where they
 belong, and nothing in the slicer brings that back.
 
+## Mesh accuracy
+
+The numbers in STL, 3MF and OBJ files get coarser the farther a body lies from
+the origin, so a thin part far out can lose its thickness. STL, 3MF, OBJ and 3D
+print compare the volume of each body before and after that rounding. A change
+above 5% stops the export before it replaces a file, and the message names the
+body when there are several. A body that touches itself along an edge, a flat
+triangle or a small gap does not stop it, since slicers take those. Assistants
+are held to more: a closed mesh without flat triangles, off by at most 0.1%.
+
 ## OBJ
 
 - OBJ is for renderers, game engines and the slicers that take it. Each body
@@ -402,7 +412,8 @@ What the file of a face or sketch holds:
   outline. Any other curve, like an ellipse or a spline, becomes short lines
   at most 0.01 mm off, and a note counts them ("1 curve is written as short
   lines, at most 0.01 mm off.", in inches "0.0004 in"). There is no choice
-  for it.
+  for it. A spline of a face is split at its knots. If the short lines
+  cannot follow it closely enough, Export refuses the face.
 - DXF R2000, the oldest version that says its unit, which is always
   millimeters.
 - A face as seen from outside the part, with up where the part has it. The
@@ -411,7 +422,8 @@ What the file of a face or sketch holds:
   written as its own part has it, however the Assembly turns it, so both
   files are the same.
 - A sketch in its own coordinates, without construction geometry. A curve
-  drawn twice is written once. Two lines that lie on each other only in part
+  drawn twice is written once, also an ellipse or a spline traced in reverse.
+  Two lines that lie on each other only in part
   are both written, so a machine runs along that stretch twice.
 - A text of a sketch is written as the outlines of its letters.
 - Open curves of a sketch are written too, with a warning ("1 line or outline
@@ -548,4 +560,5 @@ independently of the selection in the geometry export dialog.
   product of its own named after it, the assembly, a Part with several
   bodies and the body of a one-body Part a product named after the
   document, an instance of a Part with several bodies one holding them.
+  STEP keeps a literal backslash even in a name that looks like a character code.
   OBJ objects take the same names, spelled as OBJ above says.
