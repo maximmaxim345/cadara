@@ -325,3 +325,42 @@ fn the_system_keyboard_gets_back_what_the_boxes_hold() {
         assert_eq!(last, synced(held, caret), "after {edited}");
     }
 }
+
+#[test]
+fn the_canvas_clipboard_keeps_a_selection_on_failure_and_takes_a_whole_code() {
+    use icara::canvas_clipboard as page;
+    page::install();
+    let mut field = Field::holding("4K7PWQ2M");
+    field.clicks(3);
+    field.command("a");
+    assert!(page::copy(false, |text| text == "4K7PWQ2M"));
+    assert!(!page::copy(true, |_| false));
+    assert!(!page::paste(String::new()));
+    field.moves(Point::ORIGIN);
+    assert_eq!(field.value, "4K7PWQ2M");
+    assert!(page::copy(true, |text| text == "4K7PWQ2M"));
+    field.moves(Point::ORIGIN);
+    assert_eq!(field.value, "");
+    field.types("ABC");
+    assert!(page::paste("4K7P-WQ2M, over wss://meet.example".into()));
+    field.moves(Point::ORIGIN);
+    assert_eq!(field.value, "4K7PWQ2M");
+    assert!(field
+        .typed
+        .last()
+        .unwrap()
+        .ends_with(", over wss://meet.example"));
+    drop(field);
+    assert!(!page::active());
+
+    // The first group read out and typed, then the whole invitation pasted over it.
+    let mut field = Field::holding("4K7P");
+    field.clicks(3);
+    field.command("a");
+    let invitation = "4K7P-WQ2M, signaling service wss://meet.example";
+    field.moves(Point::ORIGIN);
+    assert!(page::paste(invitation.into()));
+    field.moves(Point::ORIGIN);
+    assert_eq!(field.value, "4K7PWQ2M");
+    assert_eq!(field.typed.last().unwrap(), invitation);
+}

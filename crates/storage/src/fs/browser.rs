@@ -46,8 +46,8 @@ struct State {
     unreadable_connection: Option<UnreadableConnection>,
     /// Message for the file error banner not shown yet.
     failure: Option<String>,
-    /// Retried writes all went through since the last poll.
-    recovered: bool,
+    /// A failed write was scheduled again and its recovery has not been reported.
+    recovering: bool,
     /// Paths whose last write failed, written again once `next_retry` passes.
     retry: BTreeSet<PathBuf>,
     /// Blobs whose last write failed, with the value to write again.
@@ -141,7 +141,7 @@ impl State {
             db: None,
             unreadable_connection: None,
             failure: None,
-            recovered: false,
+            recovering: false,
             retry: BTreeSet::new(),
             blob_retry: Vec::new(),
             unstored_blobs: BTreeSet::new(),
@@ -341,24 +341,22 @@ async fn open(tab: u32) -> Result<(IdbDatabase, MemoryFs, Option<UnreadableConne
         }
     });
     request.set_onupgradeneeded(Some(upgrade.unchecked_ref()));
-    let notice = std::rc::Rc::new(RefCell::new(None::<web_sys::Element>));
-    let showing = notice.clone();
-    // The app starts only after the open, so the page shows the notice itself.
-    let blocked = wasm_bindgen::closure::Closure::once_into_js(move || {
-        let document = web_sys::window().and_then(|w| w.document());
-        *showing.borrow_mut() = document.and_then(|document| {
-            let paragraph = document.create_element("p").ok()?;
-            paragraph.set_text_content(Some(
-                "Close other Hinagata tabs so browser storage can be upgraded.",
-            ));
-            document.body()?.append_child(&paragraph).ok()?;
-            Some(paragraph)
-        });
+    // The editor starts only after the open. Let the loading page show
+    // why it waits, above its canvas and in place of the download status.
+    let loading = window
+        .document()
+        .and_then(|d| d.get_element_by_id("loading"));
+    let showing = loading.clone();
+    let blocked = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
+        if let Some(loading) = &showing {
+            let _ = loading.set_attribute("data-storage-blocked", "");
+        }
     });
-    request.set_onblocked(Some(blocked.unchecked_ref()));
+    request.set_onblocked(Some(blocked.as_ref().unchecked_ref()));
     let opened = finish(&request).await;
-    if let Some(notice) = notice.take() {
-        notice.remove();
+    request.set_onblocked(None);
+    if let Some(loading) = loading {
+        let _ = loading.remove_attribute("data-storage-blocked");
     }
     let db: IdbDatabase = opened?.dyn_into()?;
     let closing = db.clone();
@@ -505,20 +503,29 @@ fn failed(state: &mut State, paths: Vec<PathBuf>, error: &str, retry: bool) {
     schedule_retry(state, error, retry);
 }
 
-fn retry_succeeded(state: &mut State) {
+const fn retry_succeeded(state: &mut State) {
     state.retries_in_flight -= 1;
-    if state.retries_in_flight == 0
+}
+
+/// A guarded write may start again outside the retry loop, including after a
+/// folder move or a blob write. Check after those callbacks have run too.
+fn recovered(state: &State) -> bool {
+    state.recovering
+        && state.db.is_some()
+        && state.next_retry.is_none()
+        && state.retries_in_flight == 0
         && state.retry.is_empty()
         && state.blob_retry.is_empty()
+        && state.held.is_empty()
         && !folders::is_due(state)
-    {
-        state.recovered = true;
-        state.retry_wait = FIRST_RETRY_WAIT;
-    }
+        && state
+            .guarded
+            .values()
+            .all(|guard| !guard.in_flight && guard.next.is_none())
 }
 
 fn schedule_retry(state: &mut State, error: &str, retry: bool) {
-    state.recovered = false;
+    state.recovering = true;
     state.failure = Some(format!(
         "Saving to browser storage failed, retrying. {error}"
     ));
@@ -564,7 +571,7 @@ fn busy() -> bool {
         state.writes_in_flight > 0
             || state.next_retry.is_some()
             || state.failure.is_some()
-            || state.recovered
+            || recovered(state)
             || !state.changed.is_empty()
             || !state.folders.is_empty()
     })
@@ -593,7 +600,11 @@ fn poll_writes() -> Option<Result<(), String>> {
         if let Some(failure) = state.failure.take() {
             return Some(Err(failure));
         }
-        std::mem::take(&mut state.recovered).then_some(Ok(()))
+        recovered(state).then(|| {
+            state.recovering = false;
+            state.retry_wait = FIRST_RETRY_WAIT;
+            Ok(())
+        })
     })
 }
 
@@ -740,15 +751,18 @@ fn release_held(state: &mut State) {
     let (rewritten, held): (BTreeSet<_>, BTreeSet<_>) = held
         .into_iter()
         .partition(|path| state.rewrites.contains_key(path));
+    // A retry can itself have been held. It still has to land before
+    // poll_writes can report a recovery.
+    let retry = state.recovering;
     if !held.is_empty() {
         let changes: Vec<Change> = held
             .into_iter()
             .map(|path| current_change(&state.fs, path))
             .collect();
-        persist(state, &changes, false);
+        persist(state, &changes, retry);
     }
     for path in rewritten {
-        settle(state, path, false);
+        settle(state, path, retry);
     }
 }
 
@@ -1527,17 +1541,32 @@ fn drop_aside(path: &Path, name: &str) {
 }
 
 /// Follows what is set aside for the file `from` as `name` to the file `to`.
-fn move_aside(from: &Path, to: &Path, name: &str) {
+fn move_aside(from: &Path, to: &Path, name: &str) -> bool {
     let Ok(storage) = local_storage() else {
-        return;
+        return false;
     };
-    let kept = storage.get_item(&aside_key(from, name)).ok().flatten();
-    drop_aside(from, name);
-    if let Some(kept) = kept {
-        if let Err(e) = storage.set_item(&aside_key(to, name), &kept) {
+    let old = aside_key(from, name);
+    let Ok(Some(kept)) = storage.get_item(&old) else {
+        return false;
+    };
+    let new = aside_key(to, name);
+    if from == to {
+        return true;
+    }
+    // It may be the only copy, so it stays until the new key holds it. A long log
+    // only fits once its own room is free, and goes back there should the longer key not fit.
+    let copied = storage.set_item(&new, &kept).is_ok();
+    let _ = storage.remove_item(&old);
+    if !copied {
+        if let Err(e) = storage.set_item(&new, &kept) {
             log::error!("moving what a tab set aside failed: {}", describe(&e));
+            if let Err(e) = storage.set_item(&old, &kept) {
+                log::error!("putting it back failed: {}", describe(&e));
+            }
+            return false;
         }
     }
+    true
 }
 
 /// The names and paths of what is set aside inside `folder`.

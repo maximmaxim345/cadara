@@ -14,6 +14,7 @@ mod branch_switch;
 mod build_notice;
 mod builds;
 mod card_facts;
+mod clipboard;
 mod copy_to_project;
 #[cfg(debug_driver)]
 mod debug_commands;
@@ -199,6 +200,8 @@ struct App {
     file_error: Option<(String, bool, project_io::ErrorOn)>,
     /// The last save failed, also while another error took its banner.
     saving_fails: bool,
+    /// A queued write failed after autosave handed it to the store.
+    store_write_failed: bool,
     /// Messages behind the later one in `file_error`, like it. The ones not dismissed show again
     /// as it ends.
     kept_messages: Vec<(String, bool, project_io::ErrorOn)>,
@@ -554,6 +557,7 @@ impl App {
             thumbnails: thumbnails::Thumbnails::default(),
             file_error: None,
             saving_fails: false,
+            store_write_failed: false,
             kept_messages: Vec::new(),
             message_page: None,
             close_refused: None,

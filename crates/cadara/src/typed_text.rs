@@ -32,7 +32,7 @@ pub struct TypedTexts {
     /// What the notice has to tell, one at a time.
     lost: VecDeque<Lost>,
     /// Whether the text in the notice was copied, `None` before a press on Copy.
-    copied: Option<bool>,
+    pub(crate) copy: crate::clipboard::CopyStatus,
 }
 
 /// What was typed into a project right before it takes in what was written elsewhere.
@@ -103,8 +103,7 @@ enum By {
 #[derive(Debug, Clone, Copy)]
 pub enum TypedMessage {
     Copy,
-    #[cfg(target_arch = "wasm32")]
-    Copied(bool),
+    Copied(u64, bool),
     Close,
 }
 
@@ -421,20 +420,14 @@ impl App {
                 let Some(text) = self.typed_texts.lost.front().map(|lost| lost.text.clone()) else {
                     return iced::Task::none();
                 };
-                #[cfg(target_arch = "wasm32")]
-                return iced::Task::future(crate::web::copy(text))
-                    .map(|done| Message::TypedText(TypedMessage::Copied(done)));
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    self.typed_texts.copied = Some(true);
-                    return iced::clipboard::write(text);
-                }
+                return self.typed_texts.copy.write(text, |request, done| {
+                    Message::TypedText(TypedMessage::Copied(request, done))
+                });
             }
-            #[cfg(target_arch = "wasm32")]
-            TypedMessage::Copied(done) => self.typed_texts.copied = Some(done),
+            TypedMessage::Copied(request, done) => self.typed_texts.copy.finish(request, done),
             TypedMessage::Close => {
                 self.typed_texts.lost.pop_front();
-                self.typed_texts.copied = None;
+                self.typed_texts.copy.clear();
             }
         }
         iced::Task::none()
@@ -448,7 +441,7 @@ impl App {
         let small = |words: Cow<'static, str>| text(words).size(TEXT_SMALL).color(DIMMED_INK);
         let button = |label, message| icara::pill_button(label, Some(Message::TypedText(message)));
         let close = button(texts::common::common_close(), TypedMessage::Close);
-        let copy = match self.typed_texts.copied {
+        let copy = match self.typed_texts.copy.result {
             Some(true) => words::sessions_typed_copied(),
             Some(false) => words::sessions_typed_not_copied(),
             None => words::sessions_typed_copy(),

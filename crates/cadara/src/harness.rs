@@ -5676,6 +5676,24 @@ impl ShellHarness {
         self.app.session_ticks().is_some()
     }
 
+    /// Delays the last press on Copy in a lost text notice until the returned reply runs.
+    pub fn delay_text_copy(&mut self) -> impl FnOnce(&mut Self, bool) {
+        let request = self.app.typed_texts.copy.delay();
+        move |shell, done| {
+            let reply = crate::typed_text::TypedMessage::Copied(request, done);
+            shell.run(crate::Message::TypedText(reply));
+        }
+    }
+
+    /// Delays the last press on Copy code until the returned reply runs.
+    pub fn delay_code_copy(&mut self) -> impl FnOnce(&mut Self, bool) {
+        let request = self.app.boxes.copy.delay();
+        move |shell, done| {
+            let reply = crate::session_boxes::BoxMessage::Copied(request, done);
+            shell.run(crate::Message::SessionBox(reply));
+        }
+    }
+
     /// What `Copy code` copies in the session box of the shown project.
     #[must_use]
     pub fn session_invitation(&self) -> Option<String> {

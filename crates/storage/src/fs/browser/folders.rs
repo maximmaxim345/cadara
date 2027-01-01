@@ -882,7 +882,12 @@ pub(super) fn retry(state: &mut State) {
 
 /// Whether a folder write failed and is not issued again yet.
 pub(super) fn is_due(state: &State) -> bool {
-    let due = |pending: &Pending| pending.status == Status::Due;
+    let due = |pending: &Pending| {
+        matches!(
+            pending.status,
+            Status::Due | Status::Waiting { again: true }
+        )
+    };
     state.folder_writes.iter().any(due)
 }
 
@@ -1180,19 +1185,29 @@ pub(super) fn remove_folder(path: &Path) -> io::Result<()> {
             return Err(io::Error::other("Browser storage is unavailable"));
         }
         let known = logs_of(&state.fs.inside(path), path);
+        let id = |log: PathBuf| {
+            let id = state.fs.read(&log).ok().and_then(|log| project_id(&log));
+            (log, id)
+        };
+        let ids: Vec<_> = known.keys().map(|log| id(path.join(log))).collect();
         state.fs.remove_dir_all(path)?;
         drop_waiting(state, path);
-        // What this tab set aside is still where the project was before a move that waits.
-        let moving = known
-            .keys()
-            .flat_map(|log| aside(&stored_at(state, &path.join(log))));
+        let mut aside = aside_inside(path);
+        for (log, id) in ids {
+            // What this tab set aside is still where the project was before a move that waits.
+            let at = stored_at(state, &log);
+            aside.extend(super::aside(&at).into_iter().map(|name| (name, at.clone())));
+            // That of another project that had the name before is not this one's to lose.
+            aside.retain(|(name, kept)| {
+                let other = || read_aside(kept, name).and_then(|log| project_id(&log));
+                (*kept != log && *kept != at)
+                    || id.is_none()
+                    || other().is_none_or(|o| Some(o) == id)
+            });
+        }
         let write = Remove {
             path: path.to_path_buf(),
-            aside: aside_inside(path)
-                .into_iter()
-                .map(|(name, _)| name)
-                .chain(moving)
-                .collect(),
+            aside: aside.into_iter().map(|(name, _)| name).collect(),
             known,
             bare: false,
         };
@@ -1609,8 +1624,7 @@ async fn fate(stores: &Stores, project: &Path, name: &str) -> Result<Option<Fate
 fn settle_aside(state: &mut State, project: &Path, name: &str, fate: Fate) -> Option<PathBuf> {
     match fate {
         Fate::Moved(to) => {
-            move_aside(&log_path(project), &log_path(&to), name);
-            return Some(to);
+            return move_aside(&log_path(project), &log_path(&to), name).then_some(to);
         }
         Fate::Restored(at, records) => {
             drop_aside(&log_path(project), name);

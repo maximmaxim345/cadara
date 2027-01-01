@@ -2790,8 +2790,10 @@ instances.
     attachment that is not there.
   - A write that lands later returns once issued, keeps `busy` true until
     it landed or failed, retries a failed write itself and reports the
-    failure and the recovery through `poll_writes`. Nothing in the app
-    awaits a write. `busy` also stays true until `take_changed` gave what
+    failure and the recovery through `poll_writes`. The shell remembers
+    that failure separately from the result of a synchronous flush, since
+    a browser flush can succeed before the transaction lands. Nothing in
+    the app awaits a write. `busy` also stays true until `take_changed` gave what
     the write found.
   - What `set_aside` keeps is there for other windows when it returns, at the
     place storage has the project at, and follows it once a move of that
@@ -3042,8 +3044,12 @@ types into one of them. `pointer.rs` and `system_keyboard.rs` keep
 thread locals. `one_line.rs` keeps the characters that end a paragraph out
 of every text field: the fields build their input with its `line_input`,
 and `system_keyboard.rs`, which wraps each of them, cleans what is typed and
-pasted. Every field stops at a length (`MAX_INPUT`, and `MAX_NAME` for a
-name), below what other peers refuse. `rows_in_view.rs` builds only the rows
+pasted. On the web, `canvas_clipboard.rs` gives the clipboard events in
+`web.rs` a weak reference to the mouse-focused field's selection. The
+field takes the edit on its next update if the selection still matches.
+Password selections give the page no text. Every field stops at a length
+(`MAX_INPUT`, and `MAX_NAME` for a name), below what other peers refuse.
+`rows_in_view.rs` builds only the rows
 of a long list that its scrollable shows, as the unfolded rows of a placed
 assembly need, which may hold a thousand parts. Few tests cover the crate.
 
@@ -3240,8 +3246,10 @@ share the page's memory and take the `Arc<ProjectView>` and the built
 models directly. `crates/cadara/index.html` refuses browsers without
 wasm exception handling (exnref) or WebGL 2 or WebGPU. It sends download
 progress and the position of the mark in the first frame to `loading.js`,
-which draws the loading animation in its own worker. The website, web
-package and single HTML build all inline that script. CI runs
+which draws the loading animation in its own worker. While another tab
+blocks the database upgrade, the browser store marks the loading page
+with `data-storage-blocked` to show the instruction set by `web::install`.
+The website, web package and single HTML build all inline that script. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
 
 A [release](release-workflow.md) builds every package and the web app from

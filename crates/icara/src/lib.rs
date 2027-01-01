@@ -11,6 +11,7 @@
 
 mod action_row;
 pub mod button;
+pub mod canvas_clipboard;
 pub mod card;
 pub mod card_row;
 pub mod choice_field;

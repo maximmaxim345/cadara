@@ -116,6 +116,8 @@ web-sys = { workspace = true, features = [
   "Blob",
   "BlobPropertyBag",
   "Clipboard",
+  "ClipboardEvent",
+  "DataTransfer",
   "CssStyleDeclaration",
   "CustomEvent",
   "CustomEventInit",

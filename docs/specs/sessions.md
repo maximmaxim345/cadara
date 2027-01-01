@@ -71,7 +71,8 @@ word.
   person on their own (section 2).
 - `End session`, left in the box's footer beside `Close`, ends the session
   for everyone, and `Replace code` beside `Copy code` makes a new code (open
-  point 10). The host stops listening on the old code immediately and
+  point 10). A late reply to Copy never marks the new code as copied.
+  The host stops listening on the old code immediately and
   never listens for the guests of an ended session. A later attempt
   normally finds no open session (`joining.md` section 6).
 - If saving `End session` fails, the host keeps trying. Until it succeeds,
@@ -460,7 +461,8 @@ connected, with `Disconnect` and `Connect`.
     and of the one about another window.
   - The notice stays at the bottom of every page until `Close`, and a tap on it
     never reaches what lies under it. A long text scrolls and is copied whole.
-    Several show one after the other, with "1 more" beside the buttons. In a
+    Several show one after the other, with "1 more" beside the buttons. A
+    reply to Copy applies only to the last press in the same notice. In a
     window under 300 px high, as on a phone on its side with the keyboard open,
     it shows the sentence and the buttons in one row, without the text. Closing
     Hinagata drops them.
