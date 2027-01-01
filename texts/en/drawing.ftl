@@ -410,10 +410,10 @@ drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a la
 
 ## A drawing in the review of a merge
 
-# Name of a view where the drawing has several sheets, to find the view.
-# $view: the name of the view, for example Front.
+# Name of a view or a note where the drawing has several sheets, to find it.
+# $name: the name of the view or the note, for example Front.
 # $sheet: the name of its sheet, for example "Sheet 2".
-drawing-view-on-sheet = { $view } on { $sheet }
+drawing-on-sheet = { $name } on { $sheet }
 
 # Name of a dimension of a view in the review of a merge. A click on its row selects the dimension.
 # $view: the name of the view, for example Front or "Front on Sheet 2".

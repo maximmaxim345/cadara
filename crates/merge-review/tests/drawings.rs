@@ -857,7 +857,36 @@ fn a_change_of_what_the_other_branch_deleted_is_listed_once_with_what_was_delete
         id: id(8),
         change: NoteChange::SetText("Paint black".into()),
     };
-    assert_eq!(told(gone, vec![written]), changes("Note “Paint black”"));
+    let note = "Note “Paint black” on Sheet 2";
+    assert_eq!(told(gone, vec![written]), changes(note));
+}
+
+#[test]
+fn notes_that_read_alike_are_named_with_their_sheets() {
+    let (mut shop, drawing, _) = drawn();
+    let second = Uuid::from_u128(0x702);
+    let alike = [
+        sheet(second, "Sheet 2"),
+        note(8, second, "Deburr"),
+        note(9, SHEET, "Deburr"),
+    ];
+    draw(&mut shop, drawing, alike);
+    shop.bring_to_tall();
+    let moved = |x| {
+        [8, 9].map(|id| DrawingTransaction::EditNote {
+            id: Uuid::from_u128(id),
+            change: NoteChange::SetPlace(at(x, 30.0)),
+        })
+    };
+    draw(&mut shop, drawing, moved(10.0));
+    shop.on_tall(|shop| draw(shop, drawing, moved(15.0)));
+    let session = shop.session();
+    let items = session
+        .review()
+        .items()
+        .map(|item| item.name.clone().unwrap());
+    let names = ["Note “Deburr” on Sheet 1", "Note “Deburr” on Sheet 2"];
+    assert_eq!(items.collect::<Vec<_>>(), names);
 }
 
 #[test]

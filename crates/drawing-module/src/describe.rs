@@ -18,15 +18,19 @@ use uuid::Uuid;
 /// The letters of a note that name it.
 const NAMING_LETTERS: usize = 32;
 
-/// The name of the view `id`, with its sheet where there are several.
-fn view(data: &Drawing, id: Uuid) -> Option<String> {
-    let (sheet, view) = data.view(id)?;
-    let name = view_name(data, view);
+/// `name` of the view or note `id`, with its sheet where there are several.
+fn on_sheet(data: &Drawing, id: Uuid, name: String) -> Option<String> {
+    let sheet = data.sheet_with(id)?;
     Some(if data.sheets().len() > 1 {
-        words::drawing_view_on_sheet(name, &sheet.name)
+        words::drawing_on_sheet(name, &sheet.name)
     } else {
-        name.into_owned()
+        name
     })
+}
+
+fn view(data: &Drawing, id: Uuid) -> Option<String> {
+    let name = view_name(data, data.view(id)?.1);
+    on_sheet(data, id, name.into_owned())
 }
 
 /// `text` in one line, cut between two words after about `letters`.
@@ -54,7 +58,7 @@ pub fn object_name(data: &Drawing, object: &Value) -> Option<String> {
     }
     if let Some(note) = id(object, "note") {
         let text = shortened(&data.note(note)?.text, NAMING_LETTERS);
-        return Some(words::drawing_note_named(text));
+        return on_sheet(data, note, words::drawing_note_named(text));
     }
     let list = data.parts_table(id(object, "parts_list")?)?;
     Some(words::drawing_parts_list_of(view(data, list.view)?))
