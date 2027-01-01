@@ -77,7 +77,7 @@ fn the_dependency_warning_scrolls_above_the_delete_buttons() {
     shell.resize(640.0, 360.0);
     shell.msg("newproject:Personal");
     shell.msg("newdoc");
-    let name = format!("{}Arm", "Wide ".repeat(140));
+    let name = format!("{}Arm", "Wide ".repeat(300));
     shell.msg(&format!("docname:{name}"));
     shell.msg("doccommit");
     shell.msg("newassembly");

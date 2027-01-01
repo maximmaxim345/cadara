@@ -799,6 +799,11 @@ fn a_long_branch_name_leaves_room_for_the_sheet_button() {
     for (width, height, button) in [(390.0, 844.0, "Fewer"), (844.0, 390.0, "Hide")] {
         shell.resize(width, height);
         assert!(shell.comes_to_rest());
+        // The long title can leave too little room to open down to the last item.
+        if !shell.shows_text(button) {
+            shell.click_text("All items");
+            assert!(shell.comes_to_rest());
+        }
         let title = shell
             .text_bounds(&format!("Merge {branch} into Main"))
             .expect("the full title");

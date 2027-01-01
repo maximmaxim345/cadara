@@ -784,7 +784,7 @@ fn a_long_branch_name_leaves_the_selected_rename_field_in_reach() {
 fn a_long_branch_name_leaves_the_delete_question_and_its_buttons_in_reach() {
     let _serial = serial();
     let mut shell = with_tall();
-    let branch = format!("{}End", "Wide ".repeat(100));
+    let branch = format!("{}End", "Wide ".repeat(300));
     shell.msg(&format!("branch:rename:Tall={branch}"));
     shell.resize(640.0, 360.0);
     shell.msg("history");
