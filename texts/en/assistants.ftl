@@ -124,8 +124,6 @@ assistants-see-changes = See changes
 
 ## The box where the user connects assistants
 
-# Hint in the box while connections are on and nobody is connected yet.
-assistants-waiting = Now start your assistant app and ask it to connect to this project. A card then asks what it may do.
 # State in the box for a connected assistant that has not asked for anything yet.
 assistants-quiet = Connected, but it has not asked for anything yet.
 # Button in the box for an assistant that waits for access. It shows the card with its request.
@@ -137,14 +135,31 @@ assistants-unknown = It gave no name.
 assistants-reported = It calls itself “{ $name }”.
 # State for the access of an assistant that only looks. Two short words.
 assistants-view = View only
-# Hint in the desktop connection box before the user turns it on.
-assistants-setup = Open a project here. Add this command to your assistant’s local MCP settings, turn on connections and restart the assistant’s connection.
-# Label under the hint about the setup. The person enters it in their assistant.
-# $command: a program or its path, for example /opt/hinagata/hinagata-mcp.
-assistants-command = Command: { $command }
-# Label under the command. The person enters it in their assistant, each word as one argument.
-# $arguments: what goes after the command, for example run --command=hinagata-mcp app.hinagata.Hinagata.
-assistants-arguments = Arguments: { $arguments }
+# Heading of the first of three steps in the box while nobody is connected. An assistant app is a
+# program like a chat that runs an AI assistant.
+assistants-step-add = 1. Add Hinagata to your assistant app
+# Hint below that heading, above the command. MCP is a name and stays as it is.
+assistants-step-add-hint = Look for “MCP” in its settings and add a local server with this command.
+# Label over the command the user enters in their assistant app. One word.
+assistants-command = Command
+# Label over what goes after the command, which some apps have a field of its own for. One word.
+assistants-arguments = Arguments
+# Button beside the command that copies it. One short word.
+assistants-copy = Copy
+# Link that copies the command in the form of a settings file. JSON is a name and stays as it is.
+assistants-copy-settings = Copy as JSON for a settings file
+# Label of a button that copies, once it was pressed. One short word.
+assistants-copied = Copied
+# Heading of the second step. The button for it is below.
+assistants-step-on = 2. Turn on connections here
+# State below that heading in the place of the button.
+assistants-is-on = They are on until you close Hinagata.
+# Heading of the third step.
+assistants-step-ask = 3. Ask the assistant to look at your project
+# Hint below the heading of the third step.
+assistants-step-ask-hint = Restart the assistant app first if it was open. A card here then asks you what it may do.
+# Hint below the connected assistants, above the command.
+assistants-another = Another assistant app connects with the same command.
 # Button that starts accepting local desktop connections for this run.
 assistants-enable = Turn on connections
 # Button that disconnects every assistant and stops accepting connections.

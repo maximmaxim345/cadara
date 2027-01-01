@@ -6,27 +6,20 @@ connection gets its own choice of project and access.
 
 ## Set up a connection
 
-1. Use the desktop app and the `hinagata-mcp` helper from the same build.
-   The box **Assistants (MCP)** of step 2 shows the command for the way the
-   app is installed. The helper is beside the app, for example
+Press **Share** and choose **Connect an AI assistant**. The card **Work with
+an AI assistant** in the Learning Center and **AI assistants (MCP)** in **App
+settings** open the same box. While nobody is connected it shows three steps:
+
+1. **Add Hinagata to your assistant app.** The box shows the command for the
+   way the app is installed, with `Copy` beside it. It starts the helper
+   `hinagata-mcp`, which lies beside the app, for example
    `/Applications/Hinagata.app/Contents/MacOS/hinagata-mcp` on macOS and
    `hinagata-mcp.exe` on Windows. For the Flatpak the command is `flatpak`
    with the arguments `run --command=hinagata-mcp app.hinagata.Hinagata`,
    since an assistant can't start a program inside the sandbox by its path.
-   From source, follow the [build instructions](../../README.md) and run
-   `cargo build --release -p cadara -p desktop-mcp`. Both executables are in
-   `target/release` (with `.exe` on Windows).
-2. Open a local project in Hinagata. Press **Share**, choose **Connect an AI
-   assistant** and then **Turn on connections**. The card **Work with an AI
-   assistant** in the Learning Center and **AI assistants (MCP)** in **App
-   settings** open the same box. Only one window can accept connections at a
-   time.
-3. Add a local stdio server to the assistant's MCP settings. For clients
-   using `mcpServers`, copy the [example](../../crates/desktop-mcp/examples/client.json)
-   below and replace the command and arguments with the ones the box shows.
-   Use the client's command and arguments fields if it has a settings form.
-   In JSON every `\` of a Windows path is written twice, as `\\`.
-   Restart its connection after enabling Hinagata.
+   Add it as a local stdio server. `Copy as JSON for a settings file` copies
+   it as clients using `mcpServers` have it, like this
+   [example](../../crates/desktop-mcp/examples/client.json):
 
    ```json
    {
@@ -39,12 +32,22 @@ connection gets its own choice of project and access.
    }
    ```
 
-4. Ask the assistant to **call status and show its connection label**.
-   Hinagata then shows a card with that label. Compare the two, choose what
-   the assistant may do and press **Let it in**. The short label
-   distinguishes connections even if two clients report the same name. The
-   client supplies its own name. Hinagata cannot verify it or identify the
-   model.
+2. **Turn on connections here.** They stay on until Hinagata closes or `Turn
+   off and stop all`. Only one window can accept connections at a time.
+3. **Ask the assistant to look at your project.** A client that was open
+   before has to restart its connection first. Have a local project open, and
+   ask it to **call status and show its connection label**. Hinagata then
+   shows a card with that label. Compare the two, choose what the assistant
+   may do and press **Let it in**. The short label distinguishes connections
+   even if two clients report the same name. The client supplies its own
+   name. Hinagata cannot verify it or identify the model.
+
+Once an assistant is connected, the box lists it with what it may do and
+keeps the command for another one below.
+
+From source, follow the [build instructions](../../README.md) and run
+`cargo build --release -p cadara -p desktop-mcp`. Both executables are in
+`target/release` (with `.exe` on Windows). Use both from the same build.
 
 The assistant client launches the helper and talks to it over standard
 input and output. It never needs a project path, login, invitation code or

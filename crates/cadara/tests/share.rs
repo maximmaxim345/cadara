@@ -837,3 +837,32 @@ fn a_screen_reader_hears_the_button_and_the_card() {
     let done = told(&mut shell);
     assert!(done.contains(&button("See changes")), "{done:#?}");
 }
+
+#[test]
+fn the_box_leads_to_a_first_connection() {
+    for (width, height) in SIZES {
+        let socket = Socket::new();
+        let mut shell = window(width, height);
+        project(&mut shell, "Cabinet");
+        shell.msg("assistants");
+        for step in ["1. Add Hinagata", "2. Turn on", "3. Ask the assistant"] {
+            assert!(says(&shell, step), "{step} at {width}");
+        }
+        assert!(says(&shell, "hinagata-mcp"));
+        press(&mut shell, "Copy");
+        assert!(shell.shows_text("Copied"), "at {width}");
+        press(&mut shell, "Copy as JSON for a settings file");
+        assert!(shell.shows_text("Copy") && shell.shows_text("Copied"));
+        press(&mut shell, "Turn on connections");
+        assert!(says(&shell, "They are on"));
+
+        let mut studio = asking(&mut shell, &socket, "Studio");
+        assert!(!studio.is_in(&mut shell));
+        assert!(!says(&shell, "1. Add Hinagata"));
+        assert!(says(&shell, "Another assistant app") && says(&shell, "hinagata-mcp"));
+        // What was copied before stays no longer than the box.
+        shell.msg("settings:close");
+        shell.msg("assistants");
+        assert!(!shell.shows_text("Copied"));
+    }
+}

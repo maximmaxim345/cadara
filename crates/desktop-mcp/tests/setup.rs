@@ -48,3 +48,15 @@ fn a_sandbox_without_an_app_falls_back_to_the_path() {
         Path::new("/app/bin/hinagata-mcp")
     );
 }
+
+#[test]
+fn a_settings_file_takes_any_path() {
+    let launch = Launch {
+        command: r#"C:\My "tools"\hinagata-mcp.exe"#.into(),
+        arguments: vec!["run".into()],
+    };
+    let settings: serde_json::Value = serde_json::from_str(&launch.settings()).unwrap();
+    let server = &settings["mcpServers"]["hinagata"];
+    assert_eq!(server["command"], launch.command);
+    assert_eq!(server["args"][0], "run");
+}
