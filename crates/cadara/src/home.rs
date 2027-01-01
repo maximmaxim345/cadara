@@ -2,6 +2,8 @@
 //! collection pages, and project pages, per
 //! `docs/mockups/projects.png`, `collection.png` and `project.png`.
 
+mod delete;
+
 use crate::copy_to_project::{self, CopyMessage};
 use crate::explorer::Item;
 use crate::layout::{Page, SizeClass};
@@ -272,6 +274,8 @@ impl Rename {
 pub struct Menu {
     pub position: iced::Point,
     pub target: MenuTarget,
+    /// The folder of a project as the menu opened.
+    pub folder: Option<storage::fs::FolderId>,
     pub submenu: Option<usize>,
     /// When the open submenu closes, delayed so a diagonal path into it keeps it open.
     pub submenu_closes: Option<iced::time::Instant>,
@@ -284,6 +288,8 @@ const SUBMENU_CLOSE_DELAY: iced::time::Duration = iced::time::Duration::from_mil
 #[derive(Debug, Clone)]
 pub struct ProjectDrag {
     pub path: PathBuf,
+    /// Its folder as the drag began.
+    pub folder: Option<storage::fs::FolderId>,
     pub from: iced::Point,
     pub moved: bool,
     /// Collection card under the cursor.
@@ -315,9 +321,9 @@ pub struct HomeState {
     /// Item waiting for its delete confirmation.
     pub confirm_delete: Option<Item>,
     /// Project waiting for its delete confirmation.
-    pub confirm_delete_project: Option<PathBuf>,
+    pub confirm_delete_project: Option<delete::Project>,
     /// Collection waiting for its delete confirmation.
-    pub confirm_delete_collection: Option<String>,
+    pub confirm_delete_collection: Option<delete::Collection>,
     pub selected: Option<Item>,
     /// Expanded folders per project.
     pub expanded: std::collections::BTreeSet<(PathBuf, project::Path)>,
@@ -741,7 +747,7 @@ impl App {
             HomeMessage::CursorMoved(position) => {
                 self.home.cursor = position;
                 self.drag_to(position);
-                if let Some(drag) = &mut self.home.project_drag {
+                if let Some(mut drag) = self.home.project_drag.take() {
                     let threshold = if drag.touch {
                         icara::pointer::TAP_SLOP
                     } else {
@@ -749,10 +755,12 @@ impl App {
                     };
                     if !drag.moved && drag.from.distance(position) > threshold {
                         drag.moved = true;
+                        drag.folder = self.project_folder(&drag.path);
                         if drag.touch {
                             self.home.menu = None;
                         }
                     }
+                    self.home.project_drag = Some(drag);
                 }
             }
             HomeMessage::Resized(size) => self.home.window = size,
@@ -763,9 +771,14 @@ impl App {
                 if let MenuTarget::Item(item) = &target {
                     self.home.selected = Some(item.clone());
                 }
+                let folder = match &target {
+                    MenuTarget::Project(path) => self.project_folder(path),
+                    _ => None,
+                };
                 self.home.menu = Some(Menu {
                     position,
                     target,
+                    folder,
                     submenu: None,
                     submenu_closes: None,
                 });
@@ -799,8 +812,9 @@ impl App {
                 return self.start_draft(Draft::RenameProject { path, name });
             }
             HomeMessage::MoveToCollection(path, collection) => {
-                self.home.menu = None;
-                self.move_to_collection(&path, &collection);
+                let menu = self.home.menu.take();
+                let folder = menu.map_or_else(|| self.project_folder(&path), |menu| menu.folder);
+                self.move_to_collection(&path, folder, &collection);
             }
             HomeMessage::ForgetRecent(path) => {
                 self.home.menu = None;
@@ -811,12 +825,16 @@ impl App {
             }
             HomeMessage::AskDeleteProject(path) => {
                 self.home.menu = None;
-                self.home.confirm_delete_project = Some(path);
+                self.wait_for_saves();
+                self.home.confirm_delete_project = self.project_question(&path);
+                if self.home.confirm_delete_project.is_none() {
+                    self.delete_expired();
+                }
             }
             HomeMessage::CancelDeleteProject => self.home.confirm_delete_project = None,
             HomeMessage::DeleteProject => {
-                if let Some(path) = self.home.confirm_delete_project.take() {
-                    self.delete_project(&path);
+                if let Some(question) = self.home.confirm_delete_project.take() {
+                    self.delete_project(&question);
                 }
             }
             HomeMessage::StartRenameCollection(from) => {
@@ -863,12 +881,16 @@ impl App {
             }
             HomeMessage::AskDeleteCollection(name) => {
                 self.home.menu = None;
-                self.home.confirm_delete_collection = Some(name);
+                self.wait_for_saves();
+                self.home.confirm_delete_collection = Self::collection_question(&name);
+                if self.home.confirm_delete_collection.is_none() {
+                    self.delete_expired();
+                }
             }
             HomeMessage::CancelDeleteCollection => self.home.confirm_delete_collection = None,
             HomeMessage::DeleteCollection => {
-                if let Some(name) = self.home.confirm_delete_collection.take() {
-                    self.delete_collection(&name);
+                if let Some(question) = self.home.confirm_delete_collection.take() {
+                    self.delete_collection(&question);
                 }
             }
             HomeMessage::Explorer(message) => {
@@ -934,6 +956,7 @@ impl App {
                     MenuTarget::Project(path) => {
                         self.home.project_drag = Some(ProjectDrag {
                             path: path.clone(),
+                            folder: None,
                             from,
                             moved: false,
                             over: None,
@@ -955,6 +978,7 @@ impl App {
                     .filter(|p| on_cards && !renaming(p))
                     .map(|path| ProjectDrag {
                         path,
+                        folder: None,
                         from: self.home.cursor,
                         moved: false,
                         over: None,
@@ -1238,21 +1262,27 @@ impl App {
             self.report_file_error(words::projects_invalid_name().to_string());
             return;
         }
-        if let Some(path) = self.create_project(collection, name) {
+        if let Some((path, _)) = self.create_project(collection, name) {
             self.open_project_file(&path);
         }
     }
 
-    /// Writes an empty project into the collection, with a suffix when `name` is taken.
-    pub(crate) fn create_project(&mut self, collection: &str, name: &str) -> Option<PathBuf> {
+    /// Writes an empty project into the collection, with a suffix when `name` is taken, and
+    /// returns its folder and its id.
+    pub(crate) fn create_project(
+        &mut self,
+        collection: &str,
+        name: &str,
+    ) -> Option<(PathBuf, uuid::Uuid)> {
         let root = storage::layout::projects_root();
         let dir = storage::layout::collection_dir(&root, collection);
-        match storage::files::create_project_folder(
-            &dir.join(name),
-            &project::Project::new(),
-            &self.reg,
-        ) {
-            Ok(path) => Some(path),
+        if storage::fs::store().exists(&storage::layout::log_path(&dir)) {
+            self.collection_gone(collection);
+            return None;
+        }
+        let project = project::Project::new();
+        match storage::files::create_project_folder(&dir.join(name), &project, &self.reg) {
+            Ok(path) => Some((path, project.root())),
             Err(e) => {
                 log::error!("saving new project failed: {e}");
                 self.report_file_error(words::projects_create_failed(e));
@@ -1306,8 +1336,13 @@ impl App {
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
-    fn delete_project(&mut self, path: &Path) {
+    fn delete_project(&mut self, question: &delete::Project) {
         self.wait_for_saves();
+        if self.project_question(&question.path).as_ref() != Some(question) {
+            self.delete_expired();
+            return;
+        }
+        let path = &question.path;
         if let Err(e) = storage::fs::store().discard_dir(path) {
             self.report_file_error(words::projects_delete_failed(e));
             return;
@@ -1315,9 +1350,15 @@ impl App {
         self.forget_project(path);
     }
 
-    /// Removes the project just made at `path` for something it then didn't get.
-    pub(crate) fn remove_new_project(&mut self, path: &Path) {
+    /// Removes the project `id` just made at `path` for something it then didn't get, unless
+    /// another window has put something else there.
+    pub(crate) fn remove_new_project(&mut self, path: &Path, id: uuid::Uuid) {
         self.wait_for_saves();
+        let log = storage::fs::store().read(&storage::layout::log_path(path));
+        if log.ok().and_then(|log| project::format::project_id(&log)) != Some(id) {
+            self.rescan();
+            return;
+        }
         if let Err(e) = storage::fs::store().remove_dir_all(path) {
             log::error!("removing the project made for a failed copy failed: {e}");
         }
@@ -1374,12 +1415,9 @@ impl App {
 
     /// The Delete confirm of a project, naming how many documents go with it.
     fn delete_project_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let path = self.home.confirm_delete_project.as_ref()?;
-        let name = project_name(path);
-        let documents = self
-            .home_listing
-            .project(path)
-            .map_or(0, |p| p.documents.len());
+        let pending = self.home.confirm_delete_project.as_ref()?;
+        let name = project_name(&pending.path);
+        let documents = pending.documents;
         let question = if cfg!(target_arch = "wasm32") {
             words::projects_delete_project_for_good(name, documents)
         } else {
@@ -1444,9 +1482,14 @@ impl App {
     }
 
     /// Moves a collection folder with its projects to the Trash, or removes it where there is none, closing the tabs of its projects.
-    fn delete_collection(&mut self, name: &str) {
-        let projects = self.collection_projects(name);
+    fn delete_collection(&mut self, question: &delete::Collection) {
         self.wait_for_saves();
+        if Self::collection_question(&question.name).as_ref() != Some(question) {
+            self.delete_expired();
+            return;
+        }
+        let name = question.name.as_str();
+        let projects = self.collection_projects(name);
         if let Err(e) = library::delete_collection(&storage::layout::projects_root(), name) {
             self.report_file_error(words::projects_delete_collection_failed(e));
             return;
@@ -1466,8 +1509,9 @@ impl App {
 
     /// The Delete confirm of a collection, naming how many projects go with it.
     fn delete_collection_dialog(&self) -> Option<iced::Element<'_, Message>> {
-        let name = self.home.confirm_delete_collection.as_ref()?;
-        let projects = self.collection_projects(name).len();
+        let pending = self.home.confirm_delete_collection.as_ref()?;
+        let name = &pending.name;
+        let projects = pending.projects.len();
         let question = if cfg!(target_arch = "wasm32") {
             words::projects_delete_collection_for_good(name, projects)
         } else {
@@ -1492,18 +1536,42 @@ impl App {
     fn drop_project(&mut self) {
         let target = self.collection_drop_target().map(str::to_string);
         if let (Some(drag), Some(collection)) = (self.home.project_drag.take(), target) {
-            self.move_to_collection(&drag.path, &collection);
+            self.move_to_collection(&drag.path, drag.folder, &collection);
         }
     }
 
-    fn move_to_collection(&mut self, from: &Path, collection: &str) {
+    /// Moves the project at `from`, which had the folder `folder` when it was picked.
+    fn move_to_collection(
+        &mut self,
+        from: &Path,
+        folder: Option<storage::fs::FolderId>,
+        collection: &str,
+    ) {
         if self.flush_autosave().is_err() {
             return;
         }
-        match library::move_project(&storage::layout::projects_root(), from, collection) {
+        if folder.is_none() || self.project_folder(from) != folder {
+            self.rescan();
+            self.report_file_error(words::projects_move_changed().to_string());
+            return;
+        }
+        let root = storage::layout::projects_root();
+        let dir = storage::layout::collection_dir(&root, collection);
+        match library::move_project(&root, from, collection) {
             Ok(to) => self.follow_project_move(from, &to),
+            Err(_) if storage::layout::check_collection(&root, &dir).is_err() => {
+                self.collection_gone(collection);
+            }
             Err(e) => self.report_file_error(words::projects_move_failed(e)),
         }
+    }
+
+    fn collection_gone(&mut self, collection: &str) {
+        self.rescan();
+        if matches!(&self.home_view, HomeView::Collection(name) if name == collection) {
+            self.navigate(HomeView::Overview);
+        }
+        self.report_file_error(words::projects_collection_gone(collection));
     }
 
     /// Moves open tabs, autosaves and pages of the project at `from` along to `to`.
@@ -1523,6 +1591,9 @@ impl App {
             if open.autosave.path() == from {
                 open.autosave.move_to(to.clone());
             }
+        }
+        if let Some(history) = self.released.remove(from) {
+            self.released.insert(to.clone(), history);
         }
         self.sessions.move_to(from, &to);
         self.move_step_reads(from, &to);

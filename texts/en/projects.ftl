@@ -340,6 +340,19 @@ projects-copy-failed = Couldn't save a copy of the project. { $reason }
 # $reason: what went wrong, for example "The file could not be read."
 projects-export-failed = Export failed. { $reason }
 
+# Error on the Projects page when the folder in a Delete question could not be verified.
+projects-delete-changed = Couldn't verify the folder. Check the list and choose { common-delete } again.
+
+# Error on the Projects page when another project may have taken the place of the one to move.
+projects-move-changed = Couldn't verify the project. Check the list and move it again.
+
+# Error on the Projects page when a move or a new project lost its collection.
+# $collection: the collection name, for example "Work".
+projects-collection-gone = Can't use “{ $collection }” as a collection. Choose another collection.
+
+# Error when another window saved the project during export. No archive was written.
+projects-export-changed = The project changed elsewhere. Reopen it before exporting.
+
 # Error after Import failed when the contents of a .cadara archive could not be read.
 projects-damaged = The file is damaged.
 

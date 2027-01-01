@@ -557,6 +557,16 @@ pub struct Project {
     whole_replays: std::sync::atomic::AtomicUsize,
 }
 
+/// Local editing sessions of a released project. Only the window that released
+/// it can resume them, once, on reopening the same saved revision.
+#[derive(Debug)]
+pub struct LocalSessions {
+    uuid: uuid::Uuid,
+    user: UserId,
+    heads: BTreeSet<LogKey>,
+    branches: HashMap<BranchId, SessionId>,
+}
+
 /// The walk of a session through the entries it has in the log.
 #[derive(Debug)]
 struct SessionHistory {
@@ -1007,6 +1017,42 @@ impl Project {
     pub fn reset_session(&mut self) {
         self.session = None;
         self.parked.clear();
+    }
+
+    /// Releases the replica, keeping just its local sessions for Undo and Redo.
+    /// Guest sessions and those of a version 1 writer cannot resume this way.
+    #[must_use]
+    pub fn into_local_sessions(mut self) -> Option<LocalSessions> {
+        if self.version_1_writer || self.private.key.is_some() || self.access() != Access::Edit {
+            return None;
+        }
+        if let Some(session) = self.session {
+            self.parked.insert(self.branch, session);
+        }
+        (!self.parked.is_empty()).then_some(LocalSessions {
+            uuid: self.uuid,
+            user: self.user,
+            heads: self.heads,
+            branches: self.parked,
+        })
+    }
+
+    /// Resumes the local sessions of the same window on a freshly reopened project.
+    /// The caller checks the folder and saved revision. Arrivals since opening,
+    /// another user or a changed grant also prevent resuming.
+    pub fn resume_local_sessions(&mut self, mut sessions: LocalSessions) {
+        if self.session.is_none()
+            && self.parked.is_empty()
+            && self.private.key.is_none()
+            && self.access() == Access::Edit
+            && !self.version_1_writer
+            && self.uuid == sessions.uuid
+            && self.user == sessions.user
+            && self.heads == sessions.heads
+        {
+            self.session = sessions.branches.remove(&self.branch);
+            self.parked = sessions.branches;
+        }
     }
 
     /// Current branch this replica is editing on.

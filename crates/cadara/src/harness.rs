@@ -3246,6 +3246,13 @@ impl ShellHarness {
         }
     }
 
+    /// Starts dragging the zero-based tab and presses Esc before crossing another tab.
+    pub fn cancel_drag_on_tab(&mut self, index: usize) {
+        use crate::tabs::TabMessage;
+        self.run(crate::Message::Tab(TabMessage::Press(index)));
+        self.run(crate::Message::Tab(TabMessage::CancelDrag));
+    }
+
     /// The names of the document tabs in their order.
     #[must_use]
     pub fn tab_names(&self) -> Vec<String> {

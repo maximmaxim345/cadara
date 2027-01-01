@@ -377,3 +377,100 @@ fn a_row_whose_part_was_deleted_names_undo_only_while_it_brings_the_part_back() 
     let error = row_error(&shell);
     assert!(!error.contains("can't be found"), "{error}");
 }
+
+fn home_and_back(shell: &mut ShellHarness) {
+    shell.msg("nav:0");
+    assert!(shell.project_view().is_none());
+    shell.event(&iced::Event::Mouse(iced::mouse::Event::ButtonPressed(
+        iced::mouse::Button::Back,
+    )));
+    assert_eq!(shell.tab_count(), 0);
+}
+
+#[test]
+fn undo_and_redo_survive_home_without_tabs_until_restart() {
+    let mut shell = page();
+    shell.msg("movedoc:0:Parts");
+    shell.msg("save");
+    shell.restart();
+    shell.msg(&format!(
+        "openproject:{}",
+        shell.project_index("New project")
+    ));
+    assert_eq!(shell.tab_count(), 0);
+    shell.msg("delfolder:Parts");
+    shell.msg("confirmdel");
+    assert_eq!(shell.document_names(), ["Untitled 2"]);
+
+    home_and_back(&mut shell);
+    shell.command_key("z");
+    assert_eq!(shell.document_names(), ["Untitled 1", "Untitled 2"]);
+    home_and_back(&mut shell);
+    shell.command_key("y");
+    assert_eq!(shell.document_names(), ["Untitled 2"]);
+
+    shell.msg("save");
+    shell.restart();
+    shell.msg(&format!(
+        "openproject:{}",
+        shell.project_index("New project")
+    ));
+    shell.command_key("z");
+    assert_eq!(shell.document_names(), ["Untitled 2"]);
+}
+
+#[test]
+fn an_identical_import_at_the_old_path_does_not_inherit_undo() {
+    let mut shell = page();
+    shell.msg("save");
+    shell.restart();
+    shell.msg(&format!(
+        "openproject:{}",
+        shell.project_index("New project")
+    ));
+    delete(&mut shell, 0);
+    shell.msg("nav:0");
+    let path = shell.projects_dir().join("New project");
+    let moved = shell.projects_dir().join("Original");
+    std::fs::rename(&path, &moved).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    std::fs::copy(
+        storage::layout::log_path(&moved),
+        storage::layout::log_path(&path),
+    )
+    .unwrap();
+    shell.msg(&format!(
+        "openproject:{}",
+        shell.project_index("New project")
+    ));
+    shell.command_key("z");
+    assert_eq!(shell.document_names(), ["Untitled 2"]);
+}
+
+#[test]
+fn another_windows_save_while_away_ends_page_undo() {
+    let mut shell = page();
+    shell.msg("save");
+    shell.restart();
+    shell.msg(&format!(
+        "openproject:{}",
+        shell.project_index("New project")
+    ));
+    delete(&mut shell, 0);
+    shell.msg("nav:0");
+
+    let mut other = shell.another_window();
+    other.msg(&format!(
+        "openproject:{}",
+        other.project_index("New project")
+    ));
+    other.msg("newfolder:Tools");
+    other.msg("save");
+
+    shell.msg(&format!(
+        "openproject:{}",
+        shell.project_index("New project")
+    ));
+    shell.command_key("z");
+    assert_eq!(shell.document_names(), ["Untitled 2"]);
+}

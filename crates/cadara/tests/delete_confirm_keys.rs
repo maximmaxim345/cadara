@@ -56,6 +56,7 @@ fn escape_on_the_delete_confirm_keeps_the_document() {
 fn enter_on_the_delete_confirm_of_a_project_deletes_it() {
     let mut shell = third_document_selected();
     shell.msg("delproject:0");
+    let folder = shell.projects_dir().join("New project");
     let question =
         "Delete the project New project and the 3 documents inside it? It will be moved to the Trash.";
     assert!(shell.shows_text(question), "the confirm opens");
@@ -65,4 +66,7 @@ fn enter_on_the_delete_confirm_of_a_project_deletes_it() {
     assert_eq!(shell.tab_kind(), None, "no document opens");
     assert!(!shell.shows_text(question), "the confirm closes");
     assert!(!shell.shows_text("3 documents"), "the project is deleted");
+    // Windows moves no folder to the Recycle Bin while a file in it is open.
+    assert_eq!(shell.file_banner(), None);
+    assert!(!folder.exists());
 }

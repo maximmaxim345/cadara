@@ -2557,7 +2557,9 @@ instances.
   or walk cache: those belong to the project and stay while the data does,
   until the project is released once no tab and no Projects page shows it
   (`release_unused_projects`, `project_io.rs`), which drops its model cache
-  and, on the web, ends its worker. An open draft also survives the closed tab
+  and, on the web, ends its worker. The window keeps the local session ids
+  per branch in `App::released` so Undo and Redo resume only for the same
+  folder, saved revision and user. An open draft also survives the closed tab
   in session data.
 - **Closed tabs.** `App::close_tab` keeps the project folder, document, data
   and index of each closed tab in `TabStrip::closed`, for the session only.
@@ -2797,6 +2799,10 @@ instances.
     that a write may not land, `join_aside` takes it in, and `Autosave`
     drops it once a log holding its edits landed. A store whose writes are
     over when they return keeps the defaults, which do nothing.
+  - `folder_id` tells a folder from another one that took its name.
+    Delete, Move, Export and `Copy to project` compare it with the folder
+    the user picked right before they act (`App::project_folder`), and Undo
+    after a visit to Home with the one it left.
   - `rename` and `remove_dir_all` of a folder act on what storage holds,
     also what another window wrote there that this one does not know. A
     guarded write to a folder another window moved or deleted leaves

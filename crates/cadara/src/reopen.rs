@@ -1,7 +1,7 @@
 //! Reopening the documents closed in this session, and the menu of the tab bar that offers it.
 
 use crate::home::words;
-use crate::tabs::TabMessage;
+use crate::tabs::{Shown, Tab, TabMessage};
 use crate::{App, Message};
 use std::path::{Path, PathBuf};
 
@@ -16,10 +16,10 @@ pub struct ClosedTab {
 }
 
 /// The open menu of the tab bar.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct TabMenu {
     /// The data of the tab it opened on, `None` beside the document tabs.
-    tab: Option<project::DataId>,
+    tab: Option<Shown>,
     position: iced::Point,
 }
 
@@ -112,16 +112,17 @@ impl App {
     pub(crate) fn open_tab_menu(&mut self, index: Option<usize>, position: iced::Point) {
         let tab = index
             .and_then(|index| self.tabs.get(index))
-            .map(|tab| tab.home().1);
+            .map(Tab::home_key);
         self.tab_strip.menu = Some(TabMenu { tab, position });
     }
 
     /// The menu of the tab bar as a layer over the whole window, `None` while it is closed.
     pub(crate) fn tab_menu(&self) -> Option<iced::Element<'_, Message>> {
-        let menu = self.tab_strip.menu?;
+        let menu = self.tab_strip.menu.as_ref()?;
         let on = menu
             .tab
-            .and_then(|data| self.tabs.iter().position(|tab| tab.home().1 == data));
+            .as_ref()
+            .and_then(|key| self.tabs.iter().position(|tab| tab.has_home(key)));
         // Browsers keep both keys for their own tabs.
         let primary = (!cfg!(target_arch = "wasm32")).then(icara::modifiers::primary_name);
         let mut items = Vec::new();

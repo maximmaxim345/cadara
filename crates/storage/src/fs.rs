@@ -265,6 +265,22 @@ pub trait Store: Send + Sync {
         Some(Hold::default())
     }
 
+    /// Identifies a directory across renames. Virtual stores can only see the project
+    /// in their mirror. Desktop stores distinguish even identical imports.
+    ///
+    /// # Errors
+    /// Returns the error of looking up the directory or reading its project id.
+    fn folder_id(&self, path: &Path) -> io::Result<FolderId> {
+        self.list(path)?;
+        let log = crate::layout::log_path(path);
+        let id = if self.exists(&log) {
+            project::format::project_id(&self.read(&log)?)
+        } else {
+            None
+        };
+        Ok(FolderId::Virtual(id))
+    }
+
     /// Whether a guarded write learned after it returned that no file was at `path`, as when
     /// another tab deleted it, until [`Store::forget_missing`].
     fn found_missing(&self, _path: &Path) -> bool {
@@ -401,6 +417,16 @@ pub enum Rewritten {
     Same,
     Bytes(Vec<u8>),
     Removed,
+}
+
+/// A folder chosen for an operation that might finish in another frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderId {
+    Virtual(Option<uuid::Uuid>),
+    #[cfg(unix)]
+    Unix(u64, u64, Option<std::time::SystemTime>),
+    #[cfg(not(any(unix, target_arch = "wasm32")))]
+    Created(std::time::SystemTime),
 }
 
 /// What [`Store::hold`] gives the only window that has it.

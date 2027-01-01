@@ -164,7 +164,7 @@ impl App {
         });
         let path = match known {
             Some(path) => path,
-            None => self.create_project(storage::layout::PERSONAL, PROJECT)?,
+            None => self.create_project(storage::layout::PERSONAL, PROJECT)?.0,
         };
         if !self.ensure_open(&path) {
             return None;

@@ -33,7 +33,9 @@ Builds on: the CRDT log of the `project` crate, attachments
 - `.cadara` is always the zip users share, import and open: `project.log`
   (stored without zip compression, it is compressed already) plus
   `attachments/<blake3>` for the attachments the log uses. Never a
-  `draft.recovery`. Opening a `.cadara` imports it like Import does.
+  `draft.recovery`. If the log read for export differs from the one this
+  window opened or saved, export stops and asks to reopen the project.
+  Opening a `.cadara` imports it like Import does.
 - In the projects folder each project is a folder `<name>/` holding
   `project.log` and, while a draft is open, `draft.recovery` (section 7).
   What waits for entries of others, what a viewer keeps to themselves and

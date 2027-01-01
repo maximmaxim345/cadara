@@ -111,6 +111,23 @@ pub struct OpenProject {
     pub compared: bool,
 }
 
+/// What this window keeps for Undo, without retaining the project, views or models.
+pub struct Released {
+    folder: storage::fs::FolderId,
+    revision: storage::fs::Revision,
+    sessions: project::LocalSessions,
+}
+
+impl Released {
+    fn from_open(open: OpenProject) -> Option<Self> {
+        Some(Self {
+            folder: open.autosave.folder()?,
+            revision: open.autosave.saved_revision(&open.project)?,
+            sessions: open.project.into_local_sessions()?,
+        })
+    }
+}
+
 /// File messages, see `App::update_files`.
 #[derive(Debug, Clone)]
 pub enum FileMessage {
@@ -121,6 +138,17 @@ pub enum FileMessage {
 impl App {
     pub(crate) fn project_path(&self) -> Option<&std::path::Path> {
         self.autosave.as_ref().map(storage::files::Autosave::path)
+    }
+
+    /// The folder now at `path`, `None` when it is gone or the open project there has another one.
+    /// Another window may put any folder under this name, so what acts on a project picked before
+    /// compares this right before it does.
+    pub(crate) fn project_folder(&self, path: &std::path::Path) -> Option<storage::fs::FolderId> {
+        let folder = storage::fs::store().folder_id(path).ok()?;
+        self.autosaves()
+            .filter(|save| save.path() == path)
+            .all(|save| save.folder() == Some(folder))
+            .then_some(folder)
     }
 
     /// Rescans the projects root for the Projects tab.
@@ -1020,6 +1048,14 @@ impl App {
                     .open_branch_of_user(&self.reg)
                     .expect("modules of a loaded project are registered");
                 project.switch_branch(open);
+                // Restoring a draft can start a session, so resume before recovery.
+                if let Some(released) = self.released.remove(path) {
+                    if storage::fs::store().folder_id(path).ok() == Some(released.folder)
+                        && storage::fs::Revision::of(&stored) == released.revision
+                    {
+                        project.resume_local_sessions(released.sessions);
+                    }
+                }
                 self.preview_guards.open_branch(path, open);
                 let mut kept = Vec::new();
                 let mut dropped = Vec::new();
@@ -1351,7 +1387,9 @@ impl App {
                 index += 1;
                 continue;
             }
-            self.open_projects.remove(index);
+            if let Some(history) = Released::from_open(self.open_projects.remove(index)) {
+                self.released.insert(path.clone(), history);
+            }
             released.push(path);
         }
         if !released.is_empty() {
@@ -1416,6 +1454,7 @@ impl App {
         self.home.menu = None;
         let name = workspace_kit::ui::library::project_name(path);
         let file_name = workspace_kit::export::file_name(&name, "cadara");
+        let folder = self.project_folder(path);
         #[cfg(not(target_arch = "wasm32"))]
         {
             if let Some(target) = rfd::FileDialog::new()
@@ -1424,13 +1463,13 @@ impl App {
                 .save_file()
             {
                 let target = workspace_kit::export::with_extension(target, &["cadara"]);
-                self.export_project_to(path, &target);
+                self.export_project_to(path, folder, &target);
             }
             iced::Task::none()
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let Some(contents) = self.export_contents(path) else {
+            let Some(contents) = self.export_contents(path, folder) else {
                 return iced::Task::none();
             };
             let root = storage::layout::projects_root();
@@ -1471,8 +1510,13 @@ impl App {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn export_project_to(&mut self, path: &std::path::Path, target: &std::path::Path) {
-        let Some(contents) = self.export_contents(path) else {
+    pub(crate) fn export_project_to(
+        &mut self,
+        path: &std::path::Path,
+        folder: Option<storage::fs::FolderId>,
+        target: &std::path::Path,
+    ) {
+        let Some(contents) = self.export_contents(path, folder) else {
             return;
         };
         let archived = storage::files::archive_project(
@@ -1530,7 +1574,12 @@ impl App {
     }
 
     /// What the project at `path` exports, with every pending change written, reporting failures.
-    fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
+    /// It had the folder `folder` when the user chose it.
+    fn export_contents(
+        &mut self,
+        path: &std::path::Path,
+        folder: Option<storage::fs::FolderId>,
+    ) -> Option<ExportContents> {
         self.flush_autosave().ok()?;
         if !self.ensure_open(path) {
             return None;
@@ -1544,6 +1593,17 @@ impl App {
                 return None;
             }
         };
+        // Attachment ownership and missing files below describe only our revision, and another
+        // window may have put another project here.
+        if folder.is_none()
+            || self.project_folder(path) != folder
+            || !self
+                .autosaves()
+                .any(|save| save.path() == path && save.matches_log(&project_file))
+        {
+            self.report_file_error(words::projects_export_changed().to_string());
+            return None;
+        }
         let (project, _) = self.project_of(path)?;
         let (loaded, foreign): (Vec<_>, Vec<_>) = project
             .attachments()

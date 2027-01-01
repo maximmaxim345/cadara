@@ -61,6 +61,8 @@ pub struct CopyDialog {
     comments: bool,
     filter: String,
     target: Option<Target>,
+    /// The last choice expired while the dialog was open.
+    expired: bool,
     /// The name of a new project, as typed so far.
     new_name: String,
     /// The collection of the document's own project, which gets the new one.
@@ -72,7 +74,22 @@ pub struct CopyDialog {
 enum Target {
     /// A project made for the copy.
     New,
-    Project(PathBuf),
+    Project(PathBuf, Option<storage::fs::FolderId>),
+}
+
+/// Which project the copy goes into, whatever is under its name by then.
+enum Into {
+    /// The one just made, by its id.
+    Made(uuid::Uuid),
+    /// The one chosen, by its folder.
+    Chosen(Option<storage::fs::FolderId>),
+}
+
+impl Target {
+    fn existing(path: PathBuf) -> Self {
+        let folder = storage::fs::store().folder_id(&path).ok();
+        Self::Project(path, folder)
+    }
 }
 
 /// Messages of the dialog, see `App::update_copy_dialog`.
@@ -126,7 +143,7 @@ impl App {
                 // Enter in the field is for the projects it lists, so a new one is no longer chosen.
                 if self.copy_target().is_none() {
                     let only = match self.copy_rows().as_slice() {
-                        [only] => Some(Target::Project(only.path.clone())),
+                        [only] => Some(Target::existing(only.path.clone())),
                         _ => None,
                     };
                     if let Some(dialog) = &mut self.copy_dialog {
@@ -136,11 +153,12 @@ impl App {
             }
             CopyMessage::Choose(target) => {
                 if let Some(dialog) = &mut self.copy_dialog {
-                    dialog.target = Some(Target::Project(target));
+                    dialog.choose(target);
                 }
             }
             CopyMessage::ChooseNew => {
                 if let Some(dialog) = &mut self.copy_dialog {
+                    dialog.expired = false;
                     dialog.target = Some(Target::New);
                     return name_new_project();
                 }
@@ -152,7 +170,7 @@ impl App {
             }
             CopyMessage::Into(target) => {
                 if let Some(dialog) = &mut self.copy_dialog {
-                    dialog.target = Some(Target::Project(target));
+                    dialog.choose(target);
                 }
                 return self.accept_copy();
             }
@@ -194,6 +212,7 @@ impl App {
             comments,
             filter: String::new(),
             target: None,
+            expired: false,
             new_name: String::new(),
             collection: storage::layout::PERSONAL.to_owned(),
         });
@@ -201,7 +220,9 @@ impl App {
         // One other project is the likely one, and without any there is only a new one.
         let target = match self.copy_targets().as_slice() {
             [] => Some(Target::New),
-            [only] if self.copy_blocked(only).is_none() => Some(Target::Project(only.path.clone())),
+            [only] if self.copy_blocked(only).is_none() => {
+                Some(Target::existing(only.path.clone()))
+            }
             _ => None,
         };
         let names_new = target == Some(Target::New);
@@ -282,7 +303,7 @@ impl App {
 
     /// The chosen project, while the list shows it.
     fn copy_target(&self) -> Option<&ProjectCard> {
-        let Target::Project(chosen) = self.copy_dialog.as_ref()?.target.as_ref()? else {
+        let Target::Project(chosen, _) = self.copy_dialog.as_ref()?.target.as_ref()? else {
             return None;
         };
         let mut rows = self.copy_rows().into_iter();
@@ -304,7 +325,7 @@ impl App {
             return Some((Target::New, blocked));
         }
         let project = self.copy_target()?;
-        let target = Target::Project(project.path.clone());
+        let target = dialog.target.clone()?;
         Some((target, self.copy_blocked(project)))
     }
 
@@ -314,6 +335,18 @@ impl App {
         let Some((target, None)) = self.copy_choice() else {
             return iced::Task::none();
         };
+        if let Target::Project(path, folder) = &target {
+            if folder.is_none() || self.project_folder(path) != *folder {
+                if let Some(dialog) = &mut self.copy_dialog {
+                    dialog.target = None;
+                    dialog.expired = true;
+                    // With fewer projects left the field for it may be gone.
+                    dialog.filter.clear();
+                }
+                self.rescan();
+                return iced::Task::none();
+            }
+        }
         let Some(dialog) = self.copy_dialog.take() else {
             return iced::Task::none();
         };
@@ -323,16 +356,17 @@ impl App {
         if from_tab {
             self.with_workspace(WorkspaceState::leave);
         }
-        let made = target == Target::New;
-        let target = match target {
-            Target::New => self.create_project(&dialog.collection, dialog.new_name.trim()),
-            Target::Project(path) => Some(path),
+        let into = match target {
+            Target::New => self
+                .create_project(&dialog.collection, dialog.new_name.trim())
+                .map(|(path, id)| (path, Into::Made(id))),
+            Target::Project(path, folder) => Some((path, Into::Chosen(folder))),
         };
-        let copied = target.and_then(|target| {
-            let copied = self.copy_into(&dialog, &target);
-            if made && copied.is_none() {
-                self.remove_new_project(&target);
-            } else if made {
+        let copied = into.and_then(|(target, into)| {
+            let copied = self.copy_into(&dialog, &target, &into);
+            if let (Into::Made(id), None) = (&into, &copied) {
+                self.remove_new_project(&target, *id);
+            } else if matches!(into, Into::Made(_)) {
                 // Were the app to end before the next save, the project would stay empty. A save
                 // that fails says so.
                 let _ = self.flush_autosave();
@@ -360,11 +394,25 @@ impl App {
 
     /// Writes the copy into the project at `target` with the user state and thumbnails of the
     /// original, saying whether a draft stayed with the original. `None` after saying why not.
-    fn copy_into(&mut self, dialog: &CopyDialog, target: &Path) -> Option<(Copied, bool)> {
+    fn copy_into(
+        &mut self,
+        dialog: &CopyDialog,
+        target: &Path,
+        into: &Into,
+    ) -> Option<(Copied, bool)> {
         let kinds = crate::workspaces::kinds();
         let (project, source) = self.project_of(&dialog.source)?;
         let (given, source) = (project.given().clone(), Arc::clone(source));
         if !self.ensure_open(target) {
+            return None;
+        }
+        // Another window may have put a project of its own there since.
+        let same = match into {
+            Into::Made(id) => (self.project_of(target)).is_some_and(|(p, _)| p.root() == *id),
+            Into::Chosen(folder) => self.project_folder(target) == *folder,
+        };
+        if !same {
+            self.report_file_error(words::copying_changed().to_string());
             return None;
         }
         let mut copied = None;
@@ -434,7 +482,10 @@ impl App {
             .spacing(2);
         let choice = self.copy_choice();
         let ready = matches!(choice, Some((_, None)));
-        let blocked = choice.and_then(|(_, blocked)| blocked);
+        let blocked = choice.and_then(|(_, blocked)| blocked).or_else(|| {
+            (dialog.expired && dialog.target.is_none())
+                .then(|| words::copying_changed().to_string())
+        });
         let content = icara::Dialog::new(words::copying_title(), list)
             .pinned(explained)
             .list()
@@ -506,7 +557,7 @@ impl App {
                 );
             }
             let selected =
-                matches!(&dialog.target, Some(Target::Project(path)) if *path == project.path);
+                matches!(&dialog.target, Some(Target::Project(path, _)) if *path == project.path);
             rows.push(project_row(
                 project,
                 selected,
@@ -543,6 +594,14 @@ impl App {
 }
 
 impl CopyDialog {
+    /// A second click on the same row must keep the first click's folder.
+    fn choose(&mut self, path: PathBuf) {
+        if !matches!(&self.target, Some(Target::Project(chosen, _)) if *chosen == path) {
+            self.target = Some(Target::existing(path));
+        }
+        self.expired = false;
+    }
+
     /// What comes along and what stays.
     fn explained(&self) -> String {
         let mut said = vec![words::copying_brings(&self.name, self.others)];

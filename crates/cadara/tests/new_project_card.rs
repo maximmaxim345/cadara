@@ -783,3 +783,28 @@ fn the_drawer_stays_closed_when_the_heading_rename_fails() {
     assert!(shell.projects_dir().join("Examples").is_dir());
     assert!(shell.projects_dir().join("New project").is_dir());
 }
+
+#[test]
+fn a_new_project_stops_if_the_collection_became_a_project() {
+    let mut shell = in_collection();
+    tap(&mut shell, CARD);
+    shell.page_type("Hook");
+
+    let mut other = shell.another_window();
+    other.msg("renamecollection:Shop");
+    other.msg("draft:Archive");
+    other.msg("submitdraft");
+    other.msg("newproject:Personal");
+    other.msg("renameproject:0");
+    other.msg("draft:Shop");
+    other.msg("submitdraft");
+    let shop = shell.projects_dir().join("Shop");
+    assert!(storage::layout::log_path(&shop).is_file());
+
+    shell.page_key("Enter");
+    assert!(!shop.join("Hook").exists());
+    assert!(shell
+        .file_banner()
+        .unwrap()
+        .contains("Choose another collection"));
+}

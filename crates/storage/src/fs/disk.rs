@@ -603,6 +603,24 @@ impl super::Store for DiskStore {
         hold(path)
     }
 
+    fn folder_id(&self, path: &Path) -> io::Result<super::FolderId> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        if !metadata.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Ok(super::FolderId::Unix(
+                metadata.dev(),
+                metadata.ino(),
+                metadata.created().ok(),
+            ))
+        }
+        #[cfg(not(unix))]
+        Ok(super::FolderId::Created(metadata.created()?))
+    }
+
     fn exists(&self, path: &Path) -> bool {
         exists(path)
     }

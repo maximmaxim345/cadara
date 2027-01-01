@@ -150,6 +150,8 @@ struct App {
     /// Other loaded projects, shown on the Projects tab or by background
     /// tabs.
     open_projects: Vec<project_io::OpenProject>,
+    /// Local Undo and Redo of projects this window no longer has open.
+    released: std::collections::HashMap<std::path::PathBuf, project_io::Released>,
     /// What others write into the open projects, by project folder.
     arrivals: std::collections::HashMap<std::path::PathBuf, arrivals::Arrivals>,
     sessions: sessions::Sessions,
@@ -526,6 +528,7 @@ impl App {
             home_listing_user: project::UserId::local(),
             autosave: None,
             open_projects: Vec::new(),
+            released: std::collections::HashMap::new(),
             arrivals: std::collections::HashMap::new(),
             sessions: sessions::Sessions::default(),
             others_drafts: others_drafts::OthersDrafts::default(),
@@ -825,7 +828,10 @@ impl App {
                 }
             }
             #[cfg(debug_driver)]
-            Message::ExportProjectTo(path, target) => self.export_project_to(&path, &target),
+            Message::ExportProjectTo(path, target) => {
+                let folder = self.project_folder(&path);
+                self.export_project_to(&path, folder, &target);
+            }
             #[cfg(target_arch = "wasm32")]
             Message::StepPicked(path, place, Some((name, bytes))) => {
                 self.read_step(&path, place, std::path::Path::new(&name), bytes);

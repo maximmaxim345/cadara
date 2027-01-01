@@ -316,6 +316,8 @@ pub type KeepDrafts = fn(
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug)]
 pub struct Autosave {
+    /// The folder opened, including across a rename, even when another import shares the log.
+    folder: Option<crate::fs::FolderId>,
     path: std::path::PathBuf,
     keep: KeepDrafts,
     /// Attachments already in the store, which the project file may reference.
@@ -423,6 +425,7 @@ impl Autosave {
         upgraded: bool,
     ) -> Self {
         Self {
+            folder: crate::fs::store().folder_id(&path).ok(),
             base: Some(crate::fs::Revision::of(stored)),
             backup_due: upgraded,
             backed_up: None,
@@ -486,6 +489,25 @@ impl Autosave {
         &self.path
     }
 
+    /// The folder opened, when the store could identify it.
+    #[must_use]
+    pub const fn folder(&self) -> Option<crate::fs::FolderId> {
+        self.folder
+    }
+
+    /// The saved revision when it covers the entire current log.
+    #[must_use]
+    pub fn saved_revision(&self, project: &project::Project) -> Option<crate::fs::Revision> {
+        self.base
+            .filter(|_| self.saved_len == project.log_len() && self.all_landed(project))
+    }
+
+    /// Whether these log bytes are the revision this window opened or last saved.
+    #[must_use]
+    pub fn matches_log(&self, bytes: &[u8]) -> bool {
+        self.base == Some(crate::fs::Revision::of(bytes))
+    }
+
     /// Follows the project folder to `path`, where it moved with everything in it.
     pub fn move_to(&mut self, path: std::path::PathBuf) {
         self.path = path;
@@ -523,9 +545,10 @@ impl Autosave {
         let log = crate::layout::log_path(&self.path);
         let store = crate::fs::store();
         // The page is going, so a log just handed to the store is not serialized again.
-        let issued = store.read(&log).ok().filter(|bytes| {
-            !self.log_due(project) && Some(crate::fs::Revision::of(bytes)) == self.base
-        });
+        let issued = store
+            .read(&log)
+            .ok()
+            .filter(|bytes| !self.log_due(project) && self.matches_log(bytes));
         let bytes = match issued {
             Some(bytes) => bytes,
             None => serialize_project(project, registry)?,

@@ -24,6 +24,8 @@ static LATE: Mutex<Option<PathBuf>> = Mutex::new(None);
 static FULL: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// The folder another tab removed, which this one still believes to have, as in a browser.
 static GONE: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The folder another window gives the name of the next one made.
+static SWAPPED: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// Whether nobody hears yet what is stored.
 static SILENT: AtomicBool = AtomicBool::new(false);
 static SYNCED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -128,7 +130,12 @@ impl Store for Slow {
     }
 
     fn create_folder(&self, path: &Path, files: &[(&str, &[u8])]) -> io::Result<PathBuf> {
-        DiskStore.create_folder(path, files)
+        let made = DiskStore.create_folder(path, files)?;
+        if let Some(other) = SWAPPED.lock().unwrap().take() {
+            std::fs::rename(&made, made.with_file_name("Shelf"))?;
+            std::fs::rename(other, &made)?;
+        }
+        Ok(made)
     }
 
     fn create_dir(&self, path: &Path) -> io::Result<()> {
@@ -265,6 +272,30 @@ fn a_completed_host_write_cannot_authorize_pending_work_after_takeover() {
     old.pump(None).unwrap();
     assert!(old.is_elsewhere() && !old.waits());
     assert!(old.services().next().is_none());
+}
+
+#[test]
+fn a_failed_copy_removes_no_folder_that_took_the_name_of_its_project() {
+    let _ = storage::fs::install(Box::new(Slow));
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Tools");
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("docname:Lamp");
+    shell.msg("doccommit");
+    shell.msg("save");
+    shell.msg("tab:0");
+    let root = shell.projects_dir().to_path_buf();
+    set(&SWAPPED, Some(&root.join("Tools")));
+    shell.msg("copyto:0");
+    shell.msg("copydialog:new");
+    shell.msg("copydialog:accept");
+    assert!(root.join("Shelf").is_dir());
+    assert!(storage::layout::log_path(&root.join("Lamp/New project")).is_file());
+    assert_eq!(
+        shell.shown_notice().as_deref(),
+        Some("Couldn't open the project. The file could not be read.")
+    );
 }
 
 /// The shell away from Robin's Shop with one part more, over the slow disk.
