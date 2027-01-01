@@ -728,6 +728,47 @@ fn two_export_names_pointing_to_one_file_leave_the_folder_unchanged() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// As in a shared folder whose files only their owner may move or remove.
+#[cfg(target_os = "macos")]
+#[test]
+fn files_nothing_may_be_moved_onto_are_written_into() {
+    let folder = folder("no-move");
+    let names = ["Base.step", "Lid.step"];
+    for name in names {
+        std::fs::write(folder.join(name), b"old").unwrap();
+    }
+    let access = |args: &[&str], path: &std::path::Path| {
+        let mut chmod = std::process::Command::new("chmod");
+        assert!(chmod.args(args).arg(path).status().unwrap().success());
+    };
+    for name in names {
+        access(&["+a", "everyone deny delete"], &folder.join(name));
+    }
+    access(&["+a", "everyone deny delete_child"], &folder);
+    let written = write_each(
+        parts(&["Base", "Lid"]),
+        None,
+        Choices::default(),
+        &folder,
+        &names.map(String::from),
+        &Progress::default(),
+    );
+    access(&["-N", "-R"], &folder);
+    assert_eq!(
+        written.unwrap(),
+        Written::Files(names.map(String::from).into())
+    );
+    for name in names {
+        let bytes = std::fs::read(folder.join(name)).unwrap();
+        assert!(
+            bytes.starts_with(b"ISO-10303-21"),
+            "{name}: {}",
+            bytes.len()
+        );
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn two_hard_links_to_one_file_get_a_file_each_unless_their_folder_takes_no_new_one() {
@@ -1051,6 +1092,17 @@ fn a_file_whose_folder_takes_no_other_is_written_into() {
     }
     assert_eq!(names_in(&folder), ["Base.step", "Lid.step"]);
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Two sandboxes give their programs the same process id, and both count their exports from 0.
+#[test]
+fn a_temporary_file_has_a_name_no_other_program_gives() {
+    let progress = Progress::default();
+    let staged = progress.staged(std::path::Path::new("folder"), 0);
+    let name = staged.file_name().unwrap().to_str().unwrap().to_owned();
+    assert!(name.starts_with(".cadara-export-"), "{name}");
+    let same = format!("-{}-", std::process::id());
+    assert!(!name.contains(&same), "{name}");
 }
 
 #[test]
