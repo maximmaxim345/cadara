@@ -174,6 +174,41 @@ async fn who_never_reads_loses_the_connection() {
     assert_eq!(host.event(), None);
 }
 
+/// A page that reads nothing keeps 64 MiB, where each message counts 64 bytes more.
+#[wasm_bindgen_test]
+async fn a_page_keeps_64_mib_unread_and_not_a_byte_more() {
+    const FULL: usize = 1022;
+    let left = 64 * 1024 * 1024 - FULL * (MAX_FRAME + 64) - (1 + 64) - 64;
+    for (last, stays) in [(left, true), (left + 1, false)] {
+        assert!(last <= MAX_FRAME);
+        let (network, bell) = network();
+        let mut both = pair(&network, &bell, &Ice::default(), |own| own).await;
+        open(&bell, &mut both).await;
+        let [mut guest, mut host] = both;
+        let lengths = std::iter::repeat_n(MAX_FRAME, FULL).chain([1, last]);
+        for length in lengths {
+            bell.wait("room", || guest.ready().then_some(())).await;
+            guest.send(Channel::Reliable, vec![7; length]).unwrap();
+        }
+        if stays {
+            // Long enough for all of it to arrive.
+            sleep(Duration::from_secs(2)).await;
+            assert_eq!((guest.event(), host.event()), (None, None));
+            let mut arrived = 0;
+            let read = || {
+                while host.receive().unwrap().is_some() {
+                    arrived += 1;
+                }
+                (arrived == FULL + 2).then_some(())
+            };
+            bell.wait("all of it", read).await;
+            assert_eq!((guest.event(), host.event()), (None, None));
+        } else {
+            assert_eq!(event(&bell, &mut guest).await, ConnectionEvent::Closed);
+        }
+    }
+}
+
 #[wasm_bindgen_test]
 async fn the_last_words_arrive_before_the_end() {
     let (network, bell) = network();

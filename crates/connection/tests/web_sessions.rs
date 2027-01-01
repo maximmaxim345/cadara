@@ -279,12 +279,11 @@ async fn a_page_visits_a_page_comes_back_and_hears_of_the_end() {
     }
 }
 
-#[wasm_bindgen_test]
-async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
-    let (network, bell) = network();
-    let mut host = host(&network, &bell).await;
+/// The direct connection of a guest `host` still has to let in. The page of the host is busy from
+/// now on, so it reads nothing.
+async fn stranger(network: &connection::Network, bell: &Bell, host: &mut Hosting) -> Connection {
     let way = Way::Code(host.host().code().unwrap().clone());
-    let visit = || Raw::new(&network, &service(), way.clone(), person());
+    let visit = || Raw::new(network, &service(), way.clone(), person());
     let mut guest = visit();
     let asked = || {
         // The socket can be ready before the service has registered the room.
@@ -314,8 +313,14 @@ async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
             .then_some(())
     })
     .await;
-    // The host's page is busy from now on.
-    let mut connection = guest.connection.take().unwrap();
+    guest.connection.take().unwrap()
+}
+
+#[wasm_bindgen_test]
+async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
+    let (network, bell) = network();
+    let mut host = host(&network, &bell).await;
+    let mut connection = stranger(&network, &bell, &mut host).await;
     let mut sent = 0;
     let end = || {
         while connection.ready() && sent < 64 {
@@ -331,6 +336,32 @@ async fn a_guest_that_floods_a_page_before_it_is_let_in_is_cut_off() {
     bell.wait("the end", end).await;
     assert!(host.pump(now()).is_empty());
     assert!(host.connection(ALEX).is_none());
+}
+
+/// Each message counts 64 bytes more.
+#[wasm_bindgen_test]
+async fn a_page_keeps_1_mib_of_a_guest_before_it_is_let_in_and_not_a_byte_more() {
+    const FULL: usize = 15;
+    let left = 1024 * 1024 - FULL * (MAX_FRAME + 64) - 64;
+    for (last, stays) in [(left, true), (left + 1, false)] {
+        assert!(last <= MAX_FRAME);
+        let (network, bell) = network();
+        let mut host = host(&network, &bell).await;
+        let mut connection = stranger(&network, &bell, &mut host).await;
+        for length in std::iter::repeat_n(MAX_FRAME, FULL).chain([last]) {
+            let frame = vec![0; length];
+            connection.send(Channel::Reliable, frame).unwrap();
+        }
+        if stays {
+            // Long enough for all of it to arrive.
+            sleep(Duration::from_secs(2)).await;
+            assert_eq!(connection.event(), None);
+        } else {
+            let end = event(&bell, &mut connection).await;
+            assert_eq!(end, ConnectionEvent::Closed);
+        }
+        drop(host);
+    }
 }
 
 fn said(console: &Function) -> String {
