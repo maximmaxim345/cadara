@@ -1,7 +1,7 @@
 //! Validate each planned group against its operation and the data it edits.
 use super::{
-    same, Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey,
-    ModelCache, ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
+    same, Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, ModelCache,
+    ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
 };
 #[path = "assembly.rs"]
 mod assembly;
@@ -26,12 +26,11 @@ use assembly_module::{
     assembly::{Instance, InstanceTarget},
     number::Expressions,
 };
-use design_tools::{part_edit::plan_library, BranchLibrary, LibraryWrite};
+use design_tools::{assembly_edit::Picked, part_edit::plan_library, BranchLibrary, LibraryWrite};
 use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
 use effects::Declared;
 use modeling_module::expression::ParameterOverrides;
 use project::{DataId, ModuleId};
-use std::collections::BTreeMap;
 use uuid::Uuid;
 
 fn permitted(change: &Change) -> bool {
@@ -309,7 +308,7 @@ pub(super) struct Before<'a> {
     pub project: &'a Project,
     pub view: &'a ProjectView,
     pub cache: &'a ModelCache,
-    pub keys: &'a BTreeMap<Uuid, GeometryKey>,
+    pub picked: Picked<'a>,
 }
 
 /// What a declaration cannot say about a group that keeps to it, which only
@@ -323,7 +322,7 @@ fn proven(
     seed: Uuid,
     group: &Declared,
 ) -> bool {
-    let (view, cache, keys) = (before.view, before.cache, before.keys);
+    let (view, cache, keys) = (before.view, before.cache, before.picked.keys);
     let group = group.changes();
     match op {
         Operation::AssemblyEdit { edit, .. } => {

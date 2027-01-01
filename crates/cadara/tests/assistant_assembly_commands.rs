@@ -20,7 +20,7 @@ use modeling_module::{
 };
 use project::{ChangeBuilder, DataId, DocumentId, Project};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
 const BASE: Uuid = Uuid::from_u128(10);
@@ -109,6 +109,7 @@ impl Pair {
 
     fn try_edit(&self, edit: Value) -> Result<design::assembly_edit::Plan, PlanError> {
         let edit: Edit = serde_json::from_value(edit).map_err(|_| PlanError::Invalid)?;
+        let view = Arc::new(self.f.project().create_view(self.f.registry()).unwrap());
         design::assembly_edit::plan_selected(
             self.f.project(),
             self.f.registry(),
@@ -116,7 +117,10 @@ impl Pair {
             self.doc.uuid(),
             &edit,
             Uuid::new_v4(),
-            &self.keys,
+            design::assembly_edit::Picked {
+                view: &view,
+                keys: &self.keys,
+            },
         )
     }
 

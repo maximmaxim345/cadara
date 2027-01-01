@@ -1249,6 +1249,9 @@ before the batch.
 - For `create_joint`, read the Assembly's faces or edges with the direct
   Part placement as the path. Supply one pick per selected side in `picks`.
   Omit a side to use its origin. Use `repick_snap` to change one side.
+  One batch can make many joints with picks of one snapshot. Its earlier
+  edits may move the placements. A pick is `stale` once the source of its
+  placement was edited, or an override moved what was picked.
   `set_override` and `reset_override` affect only the chosen placement.
   A parameter of the Part that such a value reads can't be renamed or
   removed, in whichever document the placement is. Give the placement

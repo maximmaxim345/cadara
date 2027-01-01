@@ -16,7 +16,7 @@ use permissions::{check_group, Before};
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
-use design_tools::{commands::Exposure, dependencies, BranchLibrary};
+use design_tools::{assembly_edit::Picked, commands::Exposure, dependencies, BranchLibrary};
 use desktop_mcp::policy::Operation;
 use drawing_module::DrawingModule;
 use materials::MaterialsModule;
@@ -163,7 +163,11 @@ pub(super) fn apply(
         }
     }
     let reg = modules::registry();
-    let before = project.create_view(&reg).map_err(|_| Error::Failed)?;
+    let before = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
+    let picked = Picked {
+        view: &before,
+        keys,
+    };
     // Capture the domain writes before they enter the combined plan. A solver
     // may move other placements, but only those exact corrections may travel.
     let mut writes = Vec::new();
@@ -186,7 +190,7 @@ pub(super) fn apply(
                 project: &checked,
                 view,
                 cache,
-                keys,
+                picked,
             };
             check_group(&before, op, seed, group)?;
             aliases.check(requested, op, seed, output)?;

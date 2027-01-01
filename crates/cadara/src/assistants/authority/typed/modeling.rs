@@ -2,10 +2,10 @@
 //! model. A step ID alone does not identify a piece or a sketch correction.
 #[path = "steps.rs"]
 mod steps;
-use super::super::PlacedSource;
+use super::super::{GeometryKey, PlacedSource};
 use super::{
-    AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
-    PartEdit, ProjectView, Uuid,
+    AssemblyModule, Change, Error, ModelCache, ModelingModule, Operation, Part, PartEdit,
+    ProjectView, Uuid,
 };
 use design_tools::{
     assembly_edit::{check_inline_budget, inline_part},

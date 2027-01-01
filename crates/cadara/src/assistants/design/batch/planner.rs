@@ -362,7 +362,10 @@ impl Trial<'_> {
                         doc,
                         edit,
                         seed,
-                        self.keys,
+                        assembly_edit::Picked {
+                            view: &self.original,
+                            keys: self.keys,
+                        },
                     )?
                 };
                 self.edited.insert(plan.data);

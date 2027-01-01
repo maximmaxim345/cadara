@@ -107,6 +107,26 @@ struct Context {
     inline_host_state: Option<[u8; 32]>,
 }
 
+impl Context {
+    /// Whether both look at the same placement of the same source, wherever it stands. The numbers
+    /// a placement gives its source can still differ.
+    fn same_source(&self, other: &Self) -> bool {
+        let placed = |context: &Self| {
+            let hops = context.path.iter();
+            hops.map(|hop| (hop.id, hop.copy, hop.source))
+                .collect::<Vec<_>>()
+        };
+        (self.document, self.source, self.stage, self.source_state)
+            == (
+                other.document,
+                other.source,
+                other.stage,
+                other.source_state,
+            )
+            && placed(self) == placed(other)
+    }
+}
+
 /// Kept only in the desktop. No kernel pointers or mesh ordinals cross calls.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeometryKey {

@@ -3577,6 +3577,7 @@ These descriptions never read a project or identify a connection. Only
    request. Finalization runs the same `design/batch.rs` as a direct call.
    It checks intermediate edits on a private trial, replays the ordered
    transactions into one change and compares dependent diagnostics.
+   Picks on placements are looked up in the state the batch started from.
    The worker checks the exact delta. The host checks the entire reply
    size and tries delivery on a replica before its final live check.
 7. For editor operations `design/batch/planner.rs` resolves aliases in the

@@ -48,6 +48,14 @@ use std::{
 use texts::untranslated;
 use uuid::Uuid;
 
+/// The selections an edit names, with the state of the project they were picked in. A batch runs
+/// its edits one after the other, so that is the one it starts from.
+#[derive(Clone, Copy)]
+pub struct Picked<'a> {
+    pub view: &'a Arc<ProjectView>,
+    pub keys: &'a BTreeMap<Uuid, GeometryKey>,
+}
+
 pub struct Plan {
     pub data: DataId,
     pub writes: Vec<Tx>,
@@ -154,21 +162,15 @@ pub fn plan(
     edit: &Edit,
     new_id: Uuid,
 ) -> Result<Plan, Error> {
-    plan_selected(
-        project,
-        reg,
-        cache,
-        document,
-        edit,
-        new_id,
-        &BTreeMap::new(),
-    )
+    let prepared = prepare(project, reg, cache, document, edit, new_id, None)?;
+    prepared.checked(reg, cache, document, edit)
 }
 
 /// Plan an assembly edit with the geometry keys the desktop bound to its selections.
 ///
 /// # Errors
-/// As for [`plan`]. A selected snap must still match exactly on its placement.
+/// As for [`plan`]. A selected snap must still match exactly on its placement, which other edits
+/// may have moved since it was picked.
 pub fn plan_selected(
     project: &Project,
     reg: &ModuleRegistry,
@@ -176,9 +178,9 @@ pub fn plan_selected(
     document: Uuid,
     edit: &Edit,
     new_id: Uuid,
-    keys: &BTreeMap<Uuid, GeometryKey>,
+    picked: Picked<'_>,
 ) -> Result<Plan, Error> {
-    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    let prepared = prepare(project, reg, cache, document, edit, new_id, Some(picked))?;
     prepared.checked(reg, cache, document, edit)
 }
 
@@ -197,9 +199,9 @@ pub fn writes(
     document: Uuid,
     edit: &Edit,
     new_id: Uuid,
-    keys: &BTreeMap<Uuid, GeometryKey>,
+    picked: Picked<'_>,
 ) -> Result<(DataId, Split), Error> {
-    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    let prepared = prepare(project, reg, cache, document, edit, new_id, Some(picked))?;
     Ok((prepared.data, (prepared.writes, prepared.parts)))
 }
 
@@ -222,7 +224,7 @@ fn prepare(
     document: Uuid,
     edit: &Edit,
     new_id: Uuid,
-    keys: &BTreeMap<Uuid, GeometryKey>,
+    picked: Option<Picked<'_>>,
 ) -> Result<Prepared, Error> {
     if !edit.valid() {
         return Err(Error::Invalid);
@@ -240,7 +242,7 @@ fn prepare(
         session: AssemblySession::default(),
         built: &before,
         failures: &previous,
-        snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
+        snaps: picks::resolve(&view, cache, document, &before, edit, picked)?,
         shown: (cache, &view),
         parts: Vec::new(),
     };
