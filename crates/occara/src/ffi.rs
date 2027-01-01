@@ -745,6 +745,8 @@ pub mod ffi {
         #[namespace = "occara::shape"]
         fn ShellBuilder_set_sharp_joins(shell_builder: Pin<&mut ShellBuilder>, sharp_joins: bool);
         #[namespace = "occara::shape"]
+        fn ShellBuilder_set_order(shell_builder: Pin<&mut ShellBuilder>, order: u32);
+        #[namespace = "occara::shape"]
         fn ShellBuilder_build(shell_builder: Pin<&mut ShellBuilder>) -> Result<UniquePtr<Shape>>;
         #[namespace = "occara::shape"]
         fn ShellBuilder_modified(

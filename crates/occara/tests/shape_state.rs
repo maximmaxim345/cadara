@@ -66,7 +66,7 @@ fn a_restored_solid_is_as_it_was_before_a_fillet() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
-fn a_restored_solid_is_as_it_was_before_a_shell() {
+fn a_shell_leaves_its_solid_as_it_was() {
     wasm_libc::init();
     let wrote = wrote_and_restored(|tee, edge| {
         let face = tee
@@ -80,7 +80,7 @@ fn a_restored_solid_is_as_it_was_before_a_shell() {
         builder.faces_to_remove(&[&face]).offset(-0.5);
         builder.build().unwrap();
     });
-    assert!(wrote > 0);
+    assert_eq!(wrote, 0);
 }
 
 #[wasm_bindgen_test(unsupported = test)]
