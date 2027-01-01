@@ -106,6 +106,22 @@ fn a_call_that_does_not_fit_its_schema_names_the_field() {
         let said = refused(&mut client, &mut window, "batch", arguments);
         assert!(said.starts_with(expected), "{said}");
     }
+    // No action is left out, or an assistant takes the nearest one it reads.
+    let unknown = batch(&[json!({"action":"drill"})]);
+    let said = refused(&mut client, &mut window, "batch", unknown);
+    let open = design_commands::part_edit::Action::ALL.iter();
+    let open = open.filter(|action| action.exposure().is_open());
+    let listed: Vec<String> = open.map(|action| format!("{:?}", action.name())).collect();
+    assert!(
+        said.ends_with(&format!(" {}.", listed.join(", "))),
+        "{said}"
+    );
+    let place = |name: &str| {
+        listed
+            .iter()
+            .position(|action| action.trim_matches('"') == name)
+    };
+    assert!(place("hole").is_some() && place("hole") < place("through_hole"));
     // Each side fits and the picture does not.
     let wide = json!({"grant":id,"document":id,"sheet":id,"width_px":1500,"height_px":1060});
     let said = refused(&mut client, &mut window, "render_sheet", wide);
