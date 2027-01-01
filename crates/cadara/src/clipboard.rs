@@ -3,7 +3,7 @@
 use crate::Message;
 
 #[derive(Default)]
-pub(crate) struct CopyStatus {
+pub struct CopyStatus {
     request: u64,
     pub result: Option<bool>,
 }
