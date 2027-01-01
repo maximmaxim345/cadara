@@ -109,14 +109,17 @@ request has `Answer its request`, which closes the box and shows the card.
 
 The app can't tell that an assistant finished while it stays connected. Once
 one that changed something ends its connection, a card says that it is done
-and where its changes are. `See changes` shows a document of the project with
-History open, at the assistant's own branch if it had one. `Later` hides the
-card.
+and where its changes are. `See changes` shows a document the assistant changed
+with History open, at the assistant's own branch if it had one. That is the
+document on screen when the assistant changed it, else the one it changed last.
+A document it made is only on its own branch and has no tab before you merge
+it, so if it changed nothing else, the document on screen stays. `Later` hides
+the card.
 
-An assistant that changed several branches gets one card that lists them all,
-the one it worked on last first. `See changes` opens that one, or the next of them
-when it was deleted meanwhile, and the others are in the list of branches in
-History. Branches it changed nothing on are left out.
+An assistant that changed several branches gets one card that says how many
+and lists them, the one it worked on last first. `See changes` opens that one,
+or the next of them when it was deleted meanwhile, and the others are in the
+list of branches in History. Branches it changed nothing on are left out.
 
 - No card comes for an assistant that only looked or changed nothing, nor
   after `Stop`, `Turn off and stop all`, or when the project closed or the
@@ -183,9 +186,10 @@ branches at a time. Look and Edit keep the one branch you approved.
   branch has is refused, ignoring case. You can rename a branch in History
   to anything. Where a name is too long there, its idea stays readable.
 - The connections box lists the branches of a connection and which one it
-  works on. The button Share and its menu have one line for the assistant,
-  however many branches it has, and ask for it when it wants a file from any of them. Your own open branch stays as it is. In History you find them
-  all, look at each, merge the one you want and delete the others.
+  works on. The menu of Share has one line for the assistant, which says
+  how many branches it has. The button and that line ask for it when it wants
+  a file from any of them. Your own open branch stays as it is. In History you find
+  them all, look at each, merge the one you want and delete the others.
 - When it answers a comment on its branches, the thread on your branch shows
   each answer under the name of its branch, so you can go to the one you like.
 - Deleting one of them ends the assistant’s access to that branch alone, and

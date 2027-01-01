@@ -14,7 +14,7 @@ use icara::theme::{self, TEXT_BODY, TEXT_HEADING, TEXT_ROW, TEXT_SMALL};
 use iced::time::{Duration, Instant};
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill};
-use project::BranchId;
+use project::{BranchId, Change, DocumentId, LogEntry, LogKey};
 use std::path::PathBuf;
 use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
@@ -118,7 +118,16 @@ pub struct Done {
     /// It worked on branches of its own, not on the main one.
     own: bool,
     /// The branches it changed, never empty. The one it worked on last comes first.
-    branches: Vec<(BranchId, String)>,
+    branches: Vec<Changed>,
+}
+
+/// A branch an assistant changed.
+#[derive(Clone)]
+struct Changed {
+    id: BranchId,
+    name: String,
+    /// Its changes there, the last one at the end.
+    writes: Vec<LogKey>,
 }
 
 /// What the button Share says of the assistants.
@@ -254,16 +263,18 @@ impl Assistants {
             let current = approval.current().map(|grant| grant.target.branch);
             wrote.sort_by_key(|grant| Some(grant.target.branch) != current);
             let first = wrote.first()?;
-            let branches = wrote.iter().map(|grant| &grant.target);
+            let branches = wrote.iter().map(|grant| Changed {
+                id: grant.target.branch,
+                name: grant.target.branch_name.clone(),
+                writes: grant.writes.clone(),
+            });
             Some(Done {
                 id: c.id,
                 client: c.client.clone(),
                 path: first.target.path.clone(),
                 project: first.target.name.clone(),
                 own: first.role == Role::Own,
-                branches: branches
-                    .map(|t| (t.branch, t.branch_name.clone()))
-                    .collect(),
+                branches: branches.collect(),
             })
         });
         let done: Vec<_> = done.collect();
@@ -409,6 +420,14 @@ impl App {
         let Some(done) = done.cloned() else {
             return;
         };
+        if !self.ensure_open(&done.path) {
+            self.assistants.dismiss(id);
+            return;
+        }
+        let changed = self.first_left(&done);
+        if let Some(document) = changed.and_then(|c| self.changed_document(&done.path, c)) {
+            self.open_tab(&done.path, document);
+        }
         if !self.show_document_of(&done.path) {
             self.assistants.dismiss(id);
             return;
@@ -418,15 +437,44 @@ impl App {
             // A notice says why, and the card comes back once History can open.
             return;
         }
-        if done.own {
-            // One may be deleted by now. The others of this assistant are in the list beside it.
-            let listed = self.project.branches(&self.reg).unwrap_or_default();
-            let mut ids = done.branches.iter().map(|(id, _)| *id);
-            if let Some(branch) = ids.find(|id| listed.iter().any(|b| b.id == *id)) {
-                self.update_history(HistoryMessage::Branch(branch));
-            }
+        if let Some(changed) = changed.filter(|_| done.own) {
+            self.update_history(HistoryMessage::Branch(changed.id));
         }
         self.assistants.dismiss(id);
+    }
+
+    /// The first branch `done` changed that is not deleted by now. The others are in the list of
+    /// History beside it.
+    fn first_left<'a>(&self, done: &'a Done) -> Option<&'a Changed> {
+        let (project, _) = self.project_of(&done.path)?;
+        let listed = project.branches(&self.reg).unwrap_or_default();
+        let mut all = done.branches.iter();
+        all.find(|changed| listed.iter().any(|b| b.id == changed.id))
+    }
+
+    /// The document on screen when it was changed there, else the one changed last. Only those of
+    /// the open branch have a tab, so one that the assistant made is left out until it is merged.
+    fn changed_document(&self, path: &std::path::Path, changed: &Changed) -> Option<DocumentId> {
+        let (project, open) = self.project_of(path)?;
+        let view = project.create_view_at(&self.reg, changed.id, u64::MAX);
+        let (view, log) = (view.ok()?, project.log());
+        let entries = changed.writes.iter().rev();
+        let documents: Vec<_> = entries
+            .filter_map(|key| log.get(log.binary_search_by_key(key, LogEntry::key).ok()?))
+            .flat_map(|entry| entry.changes().iter().rev())
+            .filter_map(|change| match change {
+                Change::RenameDocument { id, .. } | Change::MoveDocument { id, .. } => Some(*id),
+                Change::EnsureData { id, .. }
+                | Change::CreateData { id, .. }
+                | Change::Transaction { id, .. } => view.owner_of(*id),
+                _ => None,
+            })
+            .filter(|document| open.open_document(*document).is_some())
+            .collect();
+        let on_screen = self.on_screen().filter(|(at, ..)| at == path);
+        let shown = on_screen.map(|(_, document, ..)| document);
+        let shown = shown.filter(|document| documents.contains(document));
+        shown.or_else(|| documents.first().copied())
     }
 
     /// Brings a document of the project at `path` on screen, best the one that is, `false` when
@@ -441,9 +489,6 @@ impl App {
             let (document, data) = (tab.document, tab.data);
             self.open_data(path, document, data);
             return true;
-        }
-        if !self.ensure_open(path) {
-            return false;
         }
         let view = self.project_view_of(path);
         let first = view.and_then(|view| {
@@ -616,7 +661,6 @@ impl App {
         let empty = own && !target.has_documents;
         let counts = || hint(words::assistants_start_count(&target.branch_name));
         column![access.spacing(2), said(explained)]
-            .push(own.then(|| hint(words::assistants_own_branches())))
             .push(own.then(counts))
             .push(writes.then(|| hint(words::assistants_materials())))
             .push(empty.then(|| hint(words::assistants_first_document())))
@@ -667,17 +711,18 @@ impl App {
     fn done_card<'a>(&'a self, done: &'a Done) -> Element<'a, Message> {
         let title = words::assistants_is_done(quoted(done.client.as_ref()));
         let content = match done.branches.as_slice() {
-            [(_, branch)] if done.own => {
-                column![said(words::assistants_done_own(&done.project, branch))]
+            [one] if done.own => {
+                column![said(words::assistants_done_own(&done.project, &one.name))]
             }
-            [(_, branch)] => column![said(words::assistants_done_direct(branch, &done.project))],
+            [one] => column![said(words::assistants_done_direct(
+                &one.name,
+                &done.project
+            ))],
             several => {
-                let in_project = words::assistants_shared(words::assistants_own(), &done.project);
-                let names = several.iter().map(|(_, name)| said(name).into());
+                let names = several.iter().map(|changed| said(&changed.name).into());
                 column![
-                    said(in_project),
+                    said(words::assistants_done_several(&done.project, several.len())),
                     iced::widget::Column::from_iter(names).spacing(4),
-                    hint(words::assistants_review_several()),
                 ]
             }
         };
@@ -718,6 +763,9 @@ impl App {
             let says = match grant.role {
                 _ if asks => words::assistants_asks_export(project),
                 Role::View => words::assistants_looks_in(project),
+                Role::Own if approval.branches.len() > 1 => {
+                    words::assistants_works_on_several(approval.branches.len(), project)
+                }
                 Role::Own => words::assistants_works_in(project),
                 Role::Main => words::assistants_edits_in(project),
             };
@@ -790,7 +838,7 @@ impl App {
                 done.project,
                 done.branches
                     .iter()
-                    .map(|(_, name)| name)
+                    .map(|changed| &changed.name)
                     .collect::<Vec<_>>(),
                 !self.is_at_rest()
             ));

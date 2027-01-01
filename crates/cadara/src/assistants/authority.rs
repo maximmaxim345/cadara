@@ -211,6 +211,8 @@ pub struct Grant {
     // Replaying the latest response is sufficient. Earlier identical writes
     // necessarily carry an expired revision, so cannot be applied twice.
     last: Option<scope::Receipt>,
+    /// Its changes to the project, the last one at the end.
+    pub writes: Vec<LogKey>,
 }
 
 impl Grant {
@@ -254,6 +256,7 @@ impl Grant {
             read: None,
             expired: None,
             last: None,
+            writes: Vec::new(),
         })
     }
 
@@ -326,7 +329,7 @@ impl Grant {
 
     /// Whether it changed the project.
     pub const fn wrote(&self) -> bool {
-        self.last.is_some()
+        !self.writes.is_empty()
     }
 
     /// This runs on every window update. No disk or socket I/O, and only
@@ -919,6 +922,7 @@ impl Authority {
             grant.available = scope::available(host, &grant.files);
             grant.checked = host.log_len();
             grant.job = active;
+            grant.writes.push(entries[1].key());
             grant.last = Some(scope::Receipt {
                 call: done.call,
                 value: response.clone(),

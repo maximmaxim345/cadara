@@ -105,6 +105,19 @@ impl Assistant {
         assert!(made["result"].is_object(), "{made}");
     }
 
+    /// Comments on the document `name`, which changes it.
+    fn comment(&mut self, shell: &mut ShellHarness, name: &str) {
+        let read = self.call(shell, "documents", &json!({"grant": self.grant}));
+        let items = read["result"]["items"].as_array().unwrap();
+        let of = items.iter().find(|item| item["name"] == name);
+        let asks = json!({
+            "grant": self.grant, "revision": read["revision"], "request_id": Uuid::new_v4(),
+            "document": of.unwrap_or_else(|| panic!("{name} in {read}"))["document"],
+            "text": "Is it stiff enough?",
+        });
+        self.call(shell, "start_thread", &asks);
+    }
+
     fn leave(self, shell: &mut ShellHarness) {
         let label = self.label.clone();
         drop(self);
@@ -733,7 +746,7 @@ fn who_tried_several_ideas_leads_to_all_of_them() {
 
         // One line, however many branches.
         press_share(&mut shell);
-        assert!(shell.shows_text("works on its own branch in Cabinet"));
+        assert!(shell.shows_text("works on 4 branches of its own in Cabinet"));
         let stops = shell.ui_pressable().into_iter();
         assert_eq!(stops.filter(|(name, _)| name == "Stop").count(), 1);
         shell.ui_key("Escape");
@@ -741,7 +754,7 @@ fn who_tried_several_ideas_leads_to_all_of_them() {
         studio.leave(&mut shell);
         for text in [
             "“Studio” is done",
-            "Own branch · Cabinet",
+            "Its changes to Cabinet wait on 3 branches until you merge them.",
             &first,
             &round,
             &legs,
@@ -749,7 +762,6 @@ fn who_tried_several_ideas_leads_to_all_of_them() {
             assert!(shell.shows_text(text), "{text} at {width}");
         }
         assert!(!shell.shows_text(&unused), "at {width}");
-        assert!(says(&shell, "Merge the one you want"));
         shell.click_text("See changes");
         shell.settle_page();
         let shown = format!("Read only · {legs} · Present");
@@ -779,6 +791,51 @@ fn a_file_asked_for_on_any_branch_waits_for_the_person() {
     press_share(&mut shell);
     press(&mut shell, "Show");
     assert!(shell.shows_text("Choose file and allow once"));
+}
+
+/// Names the document on screen.
+fn name(shell: &mut ShellHarness, name: &str) {
+    shell.msg("docrename");
+    shell.msg(&format!("docname:{name}"));
+    shell.msg("doccommit");
+}
+
+/// A document only the assistant has can not open beside the branch of the person.
+#[test]
+fn see_changes_opens_a_document_the_assistant_changed() {
+    for (changed, shown) in [
+        (vec!["Leg", "Top"], "Top"),
+        (vec!["Top", "Leg"], "Leg"),
+        // The one on screen comes first, also when it was not the last.
+        (vec!["Shelf", "Leg"], "Shelf"),
+        (vec![], "Shelf"),
+    ] {
+        let (socket, mut shell) = open(1440.0, 900.0);
+        name(&mut shell, "Leg");
+        for other in ["Top", "Shelf"] {
+            shell.msg("newdoc");
+            name(&mut shell, other);
+        }
+        assert_eq!(shell.shown_document().as_deref(), Some("Shelf"));
+        let mut studio = asking(&mut shell, &socket, "Studio");
+        shell.click_text("Let it in");
+        assert!(studio.is_in(&mut shell));
+        for name in &changed {
+            studio.comment(&mut shell, name);
+        }
+        studio.work(&mut shell);
+        let branch = format!("Assistant {}", studio.label);
+        studio.leave(&mut shell);
+        shell.click_text("See changes");
+        shell.settle_page();
+        assert_eq!(
+            shell.shown_document().as_deref(),
+            Some(shown),
+            "{changed:?}"
+        );
+        let at = format!("Read only · {branch} · Present");
+        assert!(shell.shows_text(&at), "{changed:?}: {:?}", shell.texts());
+    }
 }
 
 /// What an approval covers stands on the card, before it is given.
