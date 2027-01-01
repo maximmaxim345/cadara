@@ -165,6 +165,9 @@ web-sys = { workspace = true, features = [
 drawing-module.workspace = true
 render-setup.workspace = true
 
+[target.'cfg(windows)'.build-dependencies]
+winresource.workspace = true
+
 [[bin]]
 name = "hinagata"
 path = "src/main.rs"

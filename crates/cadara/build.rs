@@ -16,6 +16,23 @@ fn main() {
         |(hash, date)| format!("{version} ({hash}, {date})"),
     );
     println!("cargo::rustc-env=CADARA_BUILD_ID={build_id}");
+    #[cfg(windows)]
+    describe_program();
+}
+
+/// Gives the Windows program its icon, and the name and version its properties show.
+#[cfg(windows)]
+fn describe_program() {
+    const ICON: &str = "../../packaging/icon/hinagata.ico";
+    println!("cargo::rerun-if-changed={ICON}");
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows") {
+        winresource::WindowsResource::new()
+            .set_icon(ICON)
+            .set("ProductName", "Hinagata")
+            .set("FileDescription", "Hinagata")
+            .compile_for("hinagata")
+            .expect("the resource compiler of the Windows SDK runs");
+    }
 }
 
 fn git(args: &[&str]) -> Option<String> {

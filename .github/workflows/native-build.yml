@@ -8,11 +8,11 @@ on:
         type: string
         default: ''
       version:
-        description: Version to package, empty to run the checks of a build on main instead
+        description: Version to release, empty to run the checks of a build on main and package it as 0.0.0
         type: string
         default: ''
       notices:
-        description: Artifact holding the license notices that go into each package
+        description: Artifact holding the license notices that go into each package, a stand-in when empty
         type: string
         default: ''
 
@@ -100,25 +100,27 @@ jobs:
         if: ${{ !cancelled() && steps.driver.outcome == 'success' }}
         shell: bash
         run: ${{ matrix.display }} ci/release-smoke.sh driver "$RUNNER_TEMP/bin/hinagata-driver${{ matrix.exe }}" "$RUNNER_TEMP/driver"
-      - name: Start the app that ships
-        if: ${{ !cancelled() && steps.ship.outcome == 'success' && inputs.version == '' }}
+      - name: Stand in for the license notices
+        if: ${{ !cancelled() && inputs.notices == '' }}
         shell: bash
-        run: ${{ matrix.display }} ci/release-smoke.sh start "$RUNNER_TEMP/bin/hinagata${{ matrix.exe }}" "$RUNNER_TEMP/start"
+        run: |
+          mkdir "$RUNNER_TEMP/notices"
+          echo "Not for release." > "$RUNNER_TEMP/notices/NOTICE.txt"
       - name: Download the license notices
-        if: inputs.version != ''
+        if: inputs.notices != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.notices }}
           path: ${{ runner.temp }}/notices
       - name: Package the app
         id: package
-        if: inputs.version != ''
+        if: ${{ !cancelled() && steps.ship.outcome == 'success' }}
         shell: bash
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ inputs.version || '0.0.0' }}
         run: ci/release-package.sh native "$VERSION" "$RUNNER_TEMP/bin/hinagata${{ matrix.exe }}" "$RUNNER_TEMP/notices" "$RUNNER_TEMP/dist"
       - name: Start the app from the package
-        if: inputs.version != ''
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         shell: bash
         env:
           ARCHIVE: ${{ steps.package.outputs.archive }}
@@ -126,6 +128,20 @@ jobs:
           bin=$(ci/release-package.sh unpack "$ARCHIVE" "$RUNNER_TEMP/unpacked")
           test -x "$(dirname "$bin")/hinagata-mcp${{ matrix.exe }}"
           ${{ matrix.display }} ci/release-smoke.sh start "$bin" "$RUNNER_TEMP/start"
+      - name: Make the installer
+        id: installer
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.package.outcome == 'success' }}
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version || '0.0.0' }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: ci/release-package.sh installer "$VERSION" "$ARCHIVE" "$RUNNER_TEMP/dist"
+      - name: Install, start, update and remove the app
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.installer.outcome == 'success' }}
+        shell: bash
+        env:
+          SETUP: ${{ steps.installer.outputs.archive }}
+        run: ci/release-installer-test.sh "$SETUP" "$RUNNER_TEMP/installer"
       - name: Upload the screenshot and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -135,13 +151,13 @@ jobs:
             ${{ runner.temp }}/driver/shot.png
             ${{ runner.temp }}/driver/app.log
             ${{ runner.temp }}/start/app.log
+            ${{ runner.temp }}/installer/*.log
           if-no-files-found: ignore
           retention-days: 14
-      - name: Upload the package
-        if: inputs.version != ''
+      - name: Upload the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.os }}
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ inputs.version != '' && 30 || 3 }}
