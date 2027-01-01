@@ -1,5 +1,7 @@
 //! The commands that change what a sketch holds, each where it writes the most.
-use super::{json, Bench, DocumentId, Inspection, Selection, Source, SubshapeKind, Uuid, Value};
+use super::{
+    json, part, Bench, DocumentId, Inspection, Selection, Source, SubshapeKind, Uuid, Value,
+};
 use modeling_module::{
     operation::{
         sketch::{Sketch, SketchChange},
@@ -138,14 +140,25 @@ impl<'a> Drawing<'a> {
     }
 }
 
-pub fn run(bench: &mut Bench, document: DocumentId) {
-    corners(&mut Drawing::new(bench, document, "Corners"));
-    moves(&mut Drawing::new(bench, document, "Moves"));
-    moved_sources(&mut Drawing::new(bench, document, "Moved sources"));
-    copies(&mut Drawing::new(bench, document, "Copies"));
-    patterns(&mut Drawing::new(bench, document, "Patterns"));
-    texts(&mut Drawing::new(bench, document, "Texts"));
-    deletes(&mut Drawing::new(bench, document, "Deletes"));
+/// A name and the commands that run on a drawing of that name.
+type Commands = (&'static str, fn(&mut Drawing<'_>));
+
+/// Each of them in a project of its own, as every command replays all that came before it.
+pub fn run(bench: &mut Bench) {
+    let drawings: [Commands; 7] = [
+        ("Corners", corners),
+        ("Moves", moves),
+        ("Moved sources", moved_sources),
+        ("Copies", copies),
+        ("Patterns", patterns),
+        ("Texts", texts),
+        ("Deletes", deletes),
+    ];
+    for (name, draw) in drawings {
+        let document = part::next(bench);
+        draw(&mut Drawing::new(bench, document, name));
+    }
+    let document = part::next(bench);
     projections(bench, document);
 }
 

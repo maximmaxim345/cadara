@@ -293,6 +293,6 @@ pub fn run() -> Bench {
     run(json!({"action":"extend","entity":extended,"endpoint":short[1]}));
     run(json!({"action":"plane","plane":"xz"}));
     run(json!({"action":"offset","offset_mm":5}));
-    sketch_modify::run(b, doc);
+    sketch_modify::run(b);
     bench
 }
