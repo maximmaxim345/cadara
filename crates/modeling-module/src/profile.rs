@@ -27,7 +27,7 @@ mod trim_gaps;
 pub use region_lookup::{PickedRegions, RegionLookup};
 
 /// Positions closer than this are the same profile vertex.
-const POINT_TOLERANCE: f64 = 1e-7;
+pub(crate) const POINT_TOLERANCE: f64 = 1e-7;
 
 /// Loops with absolute area below this are degenerate.
 const AREA_EPS: f64 = 1e-12;

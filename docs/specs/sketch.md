@@ -456,9 +456,11 @@ constraints that contradict each other (the sketch no longer solves) or
 repeat each other (one follows from the others). The sketch then names
 the constraints that cause it, so nobody searches the whole sketch.
 
-If following a parameter or a projected edge would give a drawn circle a
-negative radius, the sketch fails to solve. Its stored circles stay visible
-and their driven diameters keep measuring those circles.
+If following a parameter or a projected edge would leave a drawn circle
+without a radius, or with a negative one, the sketch fails to solve. Its
+stored circles stay visible and their driven diameters keep measuring those
+circles. Deleting the parameter with its value keeps the error. A circle a
+saved sketch had lost that way before doesn't count.
 
 19. The conflicting constraints are the constraints whose removal alone
     makes the sketch solve without repeats, like SolidWorks' conflicting

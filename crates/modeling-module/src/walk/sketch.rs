@@ -232,13 +232,7 @@ fn solve_moved(sketch: &mut Sketch, stored: &Sketch) -> SolveStatus {
     let solve = |sketch: &mut Sketch| {
         let solved = solve_typed(sketch);
         if solved.status == SolveStatus::Converged {
-            // External tangency can satisfy the equations with a negative radius.
-            // Offset copies have their own collapse warning when placed from the source.
-            if solved.radii.iter().any(|(id, radius)| {
-                *radius < 0.0
-                    && matches!(stored.entity(*id), Some(SketchEntity::Circle { .. }))
-                    && stored.pattern_copy(*id).is_none()
-            }) {
+            if stored.loses_circle(solved.radii.iter().copied()) {
                 return SolveStatus::Inconsistent;
             }
             apply_solution_from(sketch, &solved, stored);

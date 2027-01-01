@@ -397,8 +397,60 @@ fn a_parameter_cannot_give_a_tangent_circle_a_negative_radius() {
         Some(sketch.constraints[2].1.clone())
     );
 
+    // Deleting the parameter with its value keeps the error.
+    let mut without = pd.clone();
+    let delete = ModelingTransaction::DeleteParameter {
+        name: "d".into(),
+        value: Some("20".into()),
+        settled: None,
+    };
+    for recorded in pd.settled(vec![delete]) {
+        without.apply(recorded);
+    }
+    assert_eq!(without.build().errors, built.errors);
+
+    // At 14 mm the second circle would shrink to a point.
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new("d", "14")));
+    assert_eq!(pd.build().errors, built.errors);
+
     pd.apply(ModelingTransaction::SetParameter(Parameter::new("d", "10")));
     assert_eq!(walked(&pd).entities, sketch.entities);
+}
+
+#[test]
+fn a_sketch_with_a_circle_lost_before_still_follows_its_parameters() {
+    let id = Uuid::from_u128;
+    let circle = |center, radius| SketchEntity::Circle {
+        center: id(center),
+        radius,
+    };
+    let sketch = Sketch {
+        points: vec![point(1, 0.0, 0.0, true), point(2, 7.0, 0.0, true)],
+        entities: vec![(id(10), circle(1, 10.0)), (id(11), circle(2, -3.0))],
+        constraints: vec![
+            (
+                id(100),
+                SketchConstraint::Radius {
+                    entity: id(10),
+                    value: 10.0,
+                },
+            ),
+            (
+                id(101),
+                SketchConstraint::Tangent {
+                    a: id(10),
+                    b: id(11),
+                    internal: false,
+                },
+            ),
+        ],
+        ..Sketch::default()
+    };
+    let pd = dimensioned(sketch, "d", &[("d", "24")]);
+    let SketchEntity::Circle { radius, .. } = walked(&pd).entities[0].1 else {
+        panic!("the first curve is a circle");
+    };
+    assert!((radius - 12.0).abs() < 1e-9, "{radius}");
 }
 
 #[test]

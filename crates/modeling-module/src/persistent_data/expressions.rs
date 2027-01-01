@@ -501,7 +501,12 @@ impl Step {
     pub(crate) fn settle_plain_expressions(&mut self) -> Option<SettledStep> {
         let mut settled = self.clone();
         let moved = settled.settle_plain_expressions_to(None);
-        if moved.is_some() && !settled.solves_in_walk() && settled.contradicts_itself() {
+        let fails = |moved: &Settled| {
+            let radii = moved.radii.iter().map(|radius| (radius.0, radius.1));
+            settled.contradicts_itself()
+                || matches!(&self.operation, ModelingOperation::Sketch(sketch) if sketch.loses_circle(radii))
+        };
+        if !settled.solves_in_walk() && moved.as_ref().is_some_and(fails) {
             return Some(SettledStep::unsolved(self.id));
         }
         *self = settled;
