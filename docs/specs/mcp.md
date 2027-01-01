@@ -258,7 +258,7 @@ Quitting cancels unfinished exports and removes their temporary files.
   The assistant cannot specify a destination, receive file bytes or paths,
   import files or export a project archive.
 
-![The designer can choose a new file for one STL export of Enclosure or cancel the request.](../screenshots/assistant-export.png)
+![The designer can choose a new file for one STL export of Desk lamp or cancel the request.](../screenshots/assistant-export.png)
 
 ## Try it
 
