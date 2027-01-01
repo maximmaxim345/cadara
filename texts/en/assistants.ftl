@@ -234,10 +234,10 @@ assistants-review-several = Open a document’s History to look at each branch. 
 assistants-review = Open a document’s History to inspect this branch and merge it when ready.
 # Hint when starting an assistant branch from an empty project. Only a document has History.
 assistants-first-document = To review an assistant branch, create a document on your branch and open its History.
-# Button in History to undo one assistant batch across documents.
+# Button in History to take back one change an assistant made, across documents.
 assistants-revert = Revert
-# Error when a batch can no longer be reversed safely in History.
-assistants-conflict = Could not revert this batch. Check for later edits, changed references or a rebuild failure. Nothing was changed.
+# Error when a change of an assistant can no longer be taken back safely in History.
+assistants-conflict = Could not revert this change. Check for later edits, changed references or a rebuild failure. Nothing was changed.
 # Question under the assistant’s project and branch.
 # $name: the name of the Part or Assembly, for example Enclosure.
 assistants-step = Export “{ $name }” as STEP? This includes the complete model.

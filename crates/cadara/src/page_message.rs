@@ -4,6 +4,7 @@
 use crate::home::{words, ActiveTab, HomeView};
 use crate::project_io::{ErrorOn, Unsaved};
 use crate::App;
+use project::LogPayload;
 use workspace_kit::ui::library;
 
 /// A page a message of the file banner shows on.
@@ -42,8 +43,12 @@ impl App {
         if self.file_error.is_none() && !self.kept_messages.is_empty() {
             self.end_message();
         }
+        if matches!(self.file_error, Some((_, _, ErrorOn::Revert(len))) if self.person_changed_since(len))
+        {
+            self.end_message();
+        }
         let shown = match &self.file_error {
-            Some((_, _, ErrorOn::Shell | ErrorOn::Notice)) => true,
+            Some((_, _, ErrorOn::Shell | ErrorOn::Revert(_) | ErrorOn::Notice)) => true,
             Some((_, _, ErrorOn::Tab(on))) => {
                 self.active_tab == ActiveTab::Document
                     && self.tab().is_some_and(|tab| tab.shown() == *on)
@@ -54,6 +59,36 @@ impl App {
         if self.message_page.is_none() {
             self.message_page = shown.then_some(page);
         } else if self.message_page != Some(page) {
+            self.end_message();
+        }
+    }
+
+    /// Whether the log of the shown project got a change, an undo or a redo of this window past
+    /// its entry `len`. What an assistant or another person writes meanwhile doesn't count, or a
+    /// message would be gone before it is read.
+    fn person_changed_since(&self, len: usize) -> bool {
+        let own = self.project.current_session();
+        self.project.changes_since(len)
+            && self.project.log()[len..].iter().any(|entry| {
+                Some(entry.key().session) == own
+                    && !matches!(
+                        entry.payload(),
+                        LogPayload::UserState(_) | LogPayload::NewSession { .. }
+                    )
+            })
+    }
+
+    /// Says that a change of an assistant could not be taken back.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn report_revert_error(&mut self) {
+        let message = crate::assistants::words::assistants_conflict().to_owned();
+        self.report_error_on(message, ErrorOn::Revert(self.project.log_len()));
+    }
+
+    /// Ends what the last Revert said once another one starts.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn end_revert_error(&mut self) {
+        if matches!(self.file_error, Some((_, _, ErrorOn::Revert(_)))) {
             self.end_message();
         }
     }
@@ -74,7 +109,7 @@ impl App {
         if self.message_page.is_some()
             && matches!(
                 self.file_error,
-                Some((_, _, ErrorOn::Shell | ErrorOn::Notice))
+                Some((_, _, ErrorOn::Shell | ErrorOn::Revert(_) | ErrorOn::Notice))
             )
         {
             self.end_message();

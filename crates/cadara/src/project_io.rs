@@ -14,7 +14,7 @@ struct BeforeJoin {
 }
 
 /// Where a file error shows and what ends it. Another page showing ends the ones of a page too:
-/// `Shell`, `Tab` and `Notice` (`page_message.rs`).
+/// `Shell`, `Revert`, `Tab` and `Notice` (`page_message.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
@@ -27,6 +27,10 @@ pub enum ErrorOn {
     User,
     /// Every page, until dismissed or replaced.
     Shell,
+    /// Every page, like `Shell`, also until the next Revert of an assistant's change or until the
+    /// person changes the project, whose log was this long.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Revert(usize),
     /// The tab showing this, until its next notice or its closing.
     Tab(crate::tabs::Shown),
     /// Every page, until dismissed or replaced, telling of something that went well.
@@ -440,6 +444,7 @@ impl App {
                 true,
                 ErrorOn::SlowSave
                     | ErrorOn::Shell
+                    | ErrorOn::Revert(_)
                     | ErrorOn::Tab(_)
                     | ErrorOn::Notice
                     | ErrorOn::Copy

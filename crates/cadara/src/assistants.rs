@@ -144,7 +144,7 @@ impl App {
                 if let Some(revert) = state.revert.take() {
                     if let Some(result) = revert.poll() {
                         if self.finish_revert(&revert, result).is_err() {
-                            self.report_file_error(words::assistants_conflict().to_owned());
+                            self.report_revert_error();
                         }
                     } else {
                         state.revert = Some(revert);

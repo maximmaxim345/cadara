@@ -368,16 +368,6 @@ pub enum Edit {
         #[serde(deserialize_with = "crate::string_enum")]
         center: ScaleCenter,
     },
-    ThroughHole {
-        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
-        name: String,
-        plane: Plane,
-        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::centers))]
-        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64)))]
-        centers_mm: Vec<[f64; 2]>,
-        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
-        diameter_mm: f64,
-    },
     Fillet {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
@@ -681,6 +671,16 @@ pub enum Edit {
         /// Drills out of the face instead of into it.
         #[serde(default)]
         flip: bool,
+    },
+    ThroughHole {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        plane: Plane,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::centers))]
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 64)))]
+        centers_mm: Vec<[f64; 2]>,
+        #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+        diameter_mm: f64,
     },
     DeleteFace {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]

@@ -16,8 +16,6 @@ use uuid::Uuid;
 const SHOWN: usize = 60;
 /// The limit of the names whose bytes count.
 const LONG: u64 = 1024;
-/// How many choices a sentence lists.
-const LISTED: usize = 24;
 /// The pattern of the names a batch gives its outputs.
 const NAMES: &str = "^[a-zA-Z0-9_]{1,64}$";
 
@@ -114,7 +112,7 @@ fn fault(at: &str, schema: &Value, value: &Value) -> Option<String> {
     }
     if let Some(known) = schema["enum"].as_array() {
         if !known.contains(value) {
-            let listed: Vec<String> = known.iter().take(LISTED).map(Value::to_string).collect();
+            let listed: Vec<String> = known.iter().map(Value::to_string).collect();
             return say(&format!(
                 "{} {}.",
                 untranslated("has to be one of"),
@@ -164,7 +162,7 @@ fn fault(at: &str, schema: &Value, value: &Value) -> Option<String> {
                     Some(schema) => fault(&field(name), schema, value),
                     None if schema["additionalProperties"] == false => {
                         let names = known.into_iter().flatten().map(|(name, _)| name.as_str());
-                        let names: Vec<&str> = names.take(LISTED).collect();
+                        let names: Vec<&str> = names.collect();
                         Some(format!(
                             "{} {} {}.",
                             quoted(&field(name)),
@@ -225,11 +223,7 @@ fn choice(at: &str, choices: &[Value], value: &Value) -> Option<String> {
             |form| fault(at, form, value),
         );
     };
-    let known: Vec<String> = tags
-        .iter()
-        .take(LISTED)
-        .map(|(_, is)| is.to_string())
-        .collect();
+    let known: Vec<String> = tags.iter().map(|(_, is)| is.to_string()).collect();
     let place = if at.is_empty() {
         name.clone()
     } else {
