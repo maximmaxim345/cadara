@@ -355,6 +355,9 @@ fn a_sheet_with_too_many_lines_names_the_view_that_no_longer_fits() {
     assert_eq!(refused.code(), "too_large");
     let why = refused.to_string();
     assert!(views.iter().any(|id| why.contains(id)), "{why}");
+    // Finding the lines took too long here, they are far fewer than what fits.
+    assert!(why.contains("too detailed"), "{why}");
+    assert!(!why.contains("1048576"), "{why}");
 }
 
 #[test]

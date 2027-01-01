@@ -71,15 +71,21 @@ pub(super) struct Pages<'a> {
     drawn: Vec<(usize, Uuid)>,
 }
 
-/// The refusal of a drawing whose view `last` no longer fits after those `drawn`.
-fn too_many_lines(last: Uuid, drawn: &mut [(usize, Uuid)]) -> Error {
+/// The refusal of a drawing whose view `last` no longer fits after those `drawn`. The `lines` it
+/// draws can be too many, or the work to find them.
+fn too_detailed(last: Uuid, drawn: &mut [(usize, Uuid)], lines: bool) -> Error {
     drawn.sort_unstable_by(|a, b| b.cmp(a));
-    let limit = untranslated(
-        "The views drawn together have too many lines. At most this many straight pieces fit:",
-    );
+    let limit = if lines {
+        let most = untranslated(
+            "The views drawn together have too many lines. At most this many straight pieces fit:",
+        );
+        format!("{most} {MAX_SEGMENTS}.")
+    } else {
+        untranslated("The views drawn together are too detailed.").to_owned()
+    };
     let at = untranslated("No room was left for this view:");
     let help = untranslated("Put views on another sheet, leave parts out of them or show a simpler source. A smaller picture does not help.");
-    let mut why = format!("{limit} {MAX_SEGMENTS}. {at} {last}.");
+    let mut why = format!("{limit} {at} {last}.");
     if !drawn.is_empty() {
         let most = drawn.iter().take(LISTED_VIEWS);
         let most: Vec<_> = most
@@ -160,7 +166,10 @@ impl<'a> Pages<'a> {
                 &mut self.budget.segments,
             )
             .map_err(|error| match Error::from(error) {
-                error if error.code() == "too_large" => too_many_lines(v.id, &mut self.drawn),
+                // Only the lines themselves have a limit to name.
+                error if error.code() == "too_large" => {
+                    too_detailed(v.id, &mut self.drawn, error.limit().is_some())
+                }
                 error => error,
             })?;
             self.drawn.push((left - self.budget.segments, v.id));
