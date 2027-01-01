@@ -25,7 +25,7 @@ use occara::step::{Content, Product};
 use project::{Attachment, ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::sync::Arc;
 use uuid::Uuid;
-use workspace_kit::export::files::{archive, stems, write_each, Written};
+use workspace_kit::export::files::{archive, archive_within, stems, write_each, Written};
 use workspace_kit::export::{
     assembly_product, remote, write, Choices, ExportError, Files, Format, Progress,
 };
@@ -1126,6 +1126,30 @@ fn a_zip_holds_a_file_per_part_under_its_name() {
         assert_eq!(zipped, std::fs::read(folder.join(&name)).unwrap(), "{name}");
     }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_zip_that_outgrows_the_memory_ends_with_what_to_do_instead() {
+    let choices = Choices {
+        format: Format::Stl,
+        ..Choices::default()
+    };
+    let zipped = |most| {
+        let progress = Progress::default();
+        archive_within(
+            most,
+            parts(&["Base", "Lid", "Pin"]),
+            None,
+            choices,
+            &progress,
+        )
+    };
+    let whole = zipped(usize::MAX).unwrap();
+    assert!(zipped(whole.len()).unwrap() == whole);
+    let error = zipped(whole.len() / 4).unwrap_err().to_string();
+    let says = "All files together are too large for the browser. \
+                Export fewer parts at once or choose a lower quality.";
+    assert_eq!(error, says);
 }
 
 /// The model of a 3MF package.

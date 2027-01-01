@@ -578,6 +578,9 @@ kit-export-fewer = Export fewer parts at once or choose STEP.
 # Sentence in the same place when only one part is exported.
 kit-export-step = Choose STEP.
 
+# Error in the Export dialog in a browser, which packs the files of several parts into one zip file.
+kit-export-zip-too-large = All files together are too large for the browser. Export fewer parts at once or choose a lower quality.
+
 # Notice in the dialog of a step that was open when the app last ended by itself while it computed the
 # preview, the picture of what the step will make. "It" is the preview.
 kit-preview-held = The preview did not finish last time, so it starts off. Change a value to turn it back on.

@@ -126,12 +126,30 @@ fn content(
     super::rounded_bytes(product, choices, progress).map_err(|e| about(product, e))
 }
 
+/// The most bytes a zip may have before another file goes into it. It lies in memory whole, of
+/// which a browser gives at most 4 GB, and takes twice as much while it grows.
+const MOST_IN_ZIP: usize = 750_000_000;
+
 /// A zip file holding one file per part, their names ending in `stamp`.
 ///
 /// # Errors
-/// Returns [`ExportError`] when a part can not be written in the format of `choices` or
-/// `progress` was stopped.
+/// Returns [`ExportError`] when a part can not be written in the format of `choices`, the zip gets
+/// too large for the memory or `progress` was stopped.
 pub fn archive(
+    parts: Vec<Product>,
+    stamp: Option<&str>,
+    choices: Choices,
+    progress: &Progress,
+) -> Result<Vec<u8>, ExportError> {
+    archive_within(MOST_IN_ZIP, parts, stamp, choices, progress)
+}
+
+/// [`archive`] that takes no further file once it has more than `most` bytes.
+///
+/// # Errors
+/// Returns what [`archive`] does.
+pub fn archive_within(
+    most: usize,
     parts: Vec<Product>,
     stamp: Option<&str>,
     choices: Choices,
@@ -143,6 +161,9 @@ pub fn archive(
     let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     // One at a time, since all of them can take more memory than there is.
     for (name, product) in &files {
+        if zip.get_ref().is_some_and(|zip| zip.get_ref().len() > most) {
+            return Err(ExportError::ZipTooLarge);
+        }
         let bytes = content(product, choices, progress)?;
         zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default())?;
         zip.write_all(&bytes)?;

@@ -184,6 +184,8 @@ pub enum ExportError {
     Remote(String),
     #[error("A solid could not be handed to the export: {0}")]
     Shapes(#[from] occara::shape::OperationError),
+    #[error("{}", crate::words::kit_export_zip_too_large())]
+    ZipTooLarge,
     #[error("The zip file could not be made: {0}")]
     Archive(#[from] zip::result::ZipError),
     #[cfg(not(target_arch = "wasm32"))]
