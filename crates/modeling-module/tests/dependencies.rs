@@ -485,6 +485,7 @@ fn a_lid_depends_on_the_hole_that_opened_its_rim_and_on_no_notch() {
 fn a_cut_needs_its_import_unless_another_body_stays() {
     let (files, mut pd) = common::plates::imported(&common::plates::block([0.0; 3], [3.0; 3]));
     let import = pd.steps()[0].id;
+    assert_eq!(pd.steps()[0].operation.mode(), None, "it offers no choice");
     let [sketch, other, cut] = [2, 3, 4].map(Uuid::from_u128);
     add(
         &mut pd,

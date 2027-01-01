@@ -484,8 +484,8 @@ impl ModelingOperation {
     #[must_use]
     pub const fn mode(&self) -> Option<extrude::ExtrudeMode> {
         match self {
-            // A lid is always a body of its own.
-            Self::Lid(_) => None,
+            // These always make bodies of their own.
+            Self::Lid(_) | Self::Import(_) => None,
             operation => operation.material_mode(),
         }
     }
