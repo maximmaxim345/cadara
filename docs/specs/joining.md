@@ -130,7 +130,7 @@ project's files.
   guest is removed, the server can still carry encrypted edit IDs and delivery
   receipts." For another it is "The session server sees your IP address and the
   first half of the session code. After a guest is removed, it can still carry
-  encrypted edit IDs and delivery receipts."
+  encrypted edit IDs and delivery receipts." Without a server none of this shows.
 - The comparison with Hinagata's address ignores a URL fragment such as
   `#example`. A different port, path or query identifies a different address.
   An address the guest types or pastes with the code takes precedence over the

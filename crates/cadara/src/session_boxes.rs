@@ -1596,9 +1596,6 @@ impl App {
             "wss://",
         );
         let server = Server::typed(&form.service);
-        let service_hint = server
-            .notice()
-            .unwrap_or_else(words::sessions_server_notice);
         let relay = field(
             words::sessions_relay(),
             RELAY_ID,
@@ -1633,7 +1630,10 @@ impl App {
         let direct = form.relay.trim().is_empty() && server == Server::Hinagatas;
         let direct = direct.then(|| hint(words::sessions_direct_explained()));
         let fields = column![
-            column![service, hint(service_hint)].push(direct).spacing(4),
+            column![service]
+                .push(server.notice().map(hint))
+                .push(direct)
+                .spacing(4),
             column![relay, hint(relay_hint)].spacing(4),
             user,
             column![password]

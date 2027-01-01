@@ -495,8 +495,11 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
     fits(&shell, "Connection settings");
     shell.msg("boxtype:service:wss://signal.hinagata.app/#example");
     assert!(says(&shell, "Cloudflare may log"));
+    // Without a server nobody sees the code.
+    shell.msg("boxtype:service:");
+    assert!(!says(&shell, "session code"));
+    assert!(!says(&shell, "delivery receipts"));
     for address in [
-        "",
         "ws://127.0.0.1",
         "ws://signal.hinagata.app",
         "wss://signal.hinagata.app.example.com",
