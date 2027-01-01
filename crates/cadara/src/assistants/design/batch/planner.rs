@@ -536,8 +536,9 @@ pub fn plan_checked(
     let mut changed = BTreeSet::new();
     let mut results = Vec::new();
     let mut groups = Vec::new();
-    // The first operation that asked for what the design already is.
-    let mut idle = None;
+    // The first operation that asked for what the design already is, and the first joint that stays
+    // short of what was asked. That one did not get its way, so it speaks for a batch without effect.
+    let (mut idle, mut short) = (None, None);
     let mut combined = ChangeBuilder::from(original.as_ref());
     for (index, op) in operations.iter().enumerate() {
         // Nobody sees the Part between two edits of it, so it needs no triangles.
@@ -555,7 +556,7 @@ pub fn plan_checked(
         drop(between);
         if let Some(held) = next.held {
             check(&original, op, Uuid::nil(), &[]).map_err(|e| e.at(index))?;
-            idle.get_or_insert_with(|| held.at(index));
+            short.get_or_insert_with(|| held.at(index));
         }
         for write in &next.writes {
             combined.push(write.clone());
@@ -564,8 +565,8 @@ pub fn plan_checked(
         changed.extend(next.changed);
         results.push(next.result);
     }
-    if let Some(idle) = idle.filter(|_| groups.iter().all(Vec::is_empty)) {
-        return Err(idle);
+    if let Some(why) = short.or(idle).filter(|_| groups.iter().all(Vec::is_empty)) {
+        return Err(why);
     }
     let mut replay = project.fork_going_on(project.user());
     replay

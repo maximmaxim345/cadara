@@ -5,7 +5,7 @@ use super::{
         machine::{Machine, BLOCK, DOOR, HINGE, TURNS},
         Fixture,
     },
-    DrawingModule, ModelCache, ModelingModule, Project, Role, UserId, Window,
+    DrawingModule, Error, ModelCache, ModelingModule, Project, Role, UserId, Window,
 };
 use assembly_module::assembly::AssemblyTransaction as Tx;
 use assembly_module::joint::{JointChange, JointLimits, Limits};
@@ -115,6 +115,35 @@ fn a_drive_past_a_limit_says_so_each_time() {
     let rows = run(&mut w, doc, &[&drive(30.), &assembly_op(doc, &rename)]);
     assert_eq!(rows[0]["unchanged"], true, "{rows:?}");
     assert_eq!(assembly(&w, m.data).joint(turn).unwrap().angle_deg, 30.);
+}
+
+/// The joint that did not get its way is named, wherever it stands in the batch.
+#[test]
+fn a_held_joint_is_named_beside_an_unchanged_edit() {
+    let (m, mut w) = stopped();
+    let doc = m.document;
+    let limit =
+        json!({"action":"set_limit","joint":TURNS[0],"field":"angle_deg","bound":"max","value":45});
+    let drive = json!({"action":"drive_joint","joint":TURNS[0],"field":"angle_deg","value":90});
+    let same = json!({"action":"ground","instance":BLOCK,"grounded":false});
+    let [limit, drive, same] = [limit, drive, same].map(|edit| assembly_op(doc, &edit));
+    run(&mut w, doc, &[&limit, &drive]);
+    for (at, ops) in [json!([drive, same]), json!([same, drive])]
+        .iter()
+        .enumerate()
+    {
+        let refused = w.batch(doc.uuid(), ops, false, Uuid::new_v4()).unwrap_err();
+        assert!(
+            matches!(&refused, Error::Operation { index, .. } if *index == at),
+            "{refused:?}"
+        );
+        assert_ne!(refused.code(), "unchanged", "{ops}");
+        let said = refused.to_string();
+        assert!(
+            said.contains("at 45.") && said.contains("for 90."),
+            "{said}"
+        );
+    }
 }
 
 /// A limit the joint has passes, one its field never has is refused.
