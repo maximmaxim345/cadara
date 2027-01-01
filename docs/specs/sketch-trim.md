@@ -46,6 +46,8 @@ trimmed line keeps its id and constraints is in `naming.md` section 11.
   to the first curve it meets. A spline runs straight on from its nearer end to
   a new point there, and its old end stays one of its points. An arm that gets
   shorter loses its length dimension, as in Trim.
+- An end held on a curve, as Trim leaves it on the curve that cut it, lets go
+  of that curve when that keeps it from the hit.
 - If the constraints conflict or pull the end away from the hit, Extend
   leaves the sketch and undo history alone and says why. A driven
   measurement follows the new length. In a sketch that already fails to

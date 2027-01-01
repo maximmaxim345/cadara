@@ -1420,6 +1420,41 @@ fn an_arc_and_a_spline_reach_the_next_curve_through_the_solve() {
 }
 
 #[test]
+fn extend_takes_a_trimmed_end_back_past_the_curve_that_cut_it() {
+    use modeling_module::operation::sketch_edit::trim_changes;
+    let id = Uuid::from_u128;
+    let sketch = sketch_of(
+        &[
+            (1, (0.0, 0.0)),
+            (2, (30.0, 0.0)),
+            (3, (10.0, -5.0)),
+            (4, (10.0, 5.0)),
+            (5, (20.0, -5.0)),
+            (6, (20.0, 5.0)),
+        ],
+        &[(11, (1, 2)), (12, (3, 4)), (13, (5, 6))],
+    );
+    let edited = |sketch: &Sketch, changes| {
+        let step = common::dialog::sketch_edit(sketch, changes, vec![]);
+        let ModelingOperation::Sketch(after) = step.operation else {
+            panic!("the step stays a sketch");
+        };
+        after
+    };
+    let cut = trim_changes(&sketch, id(11), Point2D::new(15.0, 0.0), Uuid::new_v4).unwrap();
+    let trimmed = edited(&sketch, cut);
+    let Some(SketchEntity::Line { end, .. }) = trimmed.entity(id(11)) else {
+        panic!("the first piece is a line");
+    };
+    assert!(position(&trimmed, end).distance(Point2D::new(10.0, 0.0)) < 1e-7);
+    let changes = extend_changes(&trimmed, id(11), end, Uuid::new_v4).expect("it goes on");
+    let after = edited(&trimmed, changes);
+    for (point, x, y) in [(end, 20.0, 0.0), (id(3), 10.0, -5.0), (id(4), 10.0, 5.0)] {
+        assert!(position(&after, point).distance(Point2D::new(x, y)) < 1e-7);
+    }
+}
+
+#[test]
 fn extend_of_a_fixed_line_with_a_driven_length_reaches_the_hit() {
     let id = Uuid::from_u128;
     let mut sketch = dimensioned_line(true);

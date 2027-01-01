@@ -735,13 +735,32 @@ pub struct Extension {
 }
 
 impl Extension {
-    /// The edit only if the solve lets the end stay at the hit. A fixed curve takes
-    /// its new position as fixed, so the end alone cannot tell whether it solved.
-    /// A sketch that did not solve before keeps its error, and no solve moves the end.
+    /// The edit only if the solve lets the end stay at the hit. An end held on a curve, as Trim leaves it on the one
+    /// that cut it, lets go of that curve when nothing else holds it back.
     ///
     /// # Errors
     /// An [`ExtendError`] if the sketch does not solve at the hit.
-    pub fn changes(self, sketch: &Sketch) -> Result<Vec<SketchChange>, ExtendError> {
+    pub fn changes(mut self, sketch: &Sketch) -> Result<Vec<SketchChange>, ExtendError> {
+        let Err(blocked) = self.reaches(sketch) else {
+            return Ok(self.changes);
+        };
+        let held = sketch.constraints.iter().filter(
+            |(_, c)| matches!(c, SketchConstraint::PointOnEntity { point, .. } if *point == self.tip),
+        );
+        let held: Vec<_> = held
+            .map(|(id, _)| SketchChange::DeleteConstraint { id: *id })
+            .collect();
+        if held.is_empty() {
+            return Err(blocked);
+        }
+        self.changes.extend(held);
+        self.reaches(sketch)?;
+        Ok(self.changes)
+    }
+
+    /// Whether the end stays at the hit. A fixed curve takes its new position as fixed, so the end alone cannot tell
+    /// whether the sketch solved. One that did not solve before keeps its error, and no solve moves the end.
+    fn reaches(&self, sketch: &Sketch) -> Result<(), ExtendError> {
         let mut after = sketch.clone();
         for change in &self.changes {
             after.apply_change(change.clone());
@@ -753,10 +772,8 @@ impl Extension {
             .any(|(id, pos)| *id == self.tip && pos.distance(self.target) <= super::JOIN_DISTANCE);
         let solved_before = || solve_sketch(sketch, None).status == SolveStatus::Converged;
         match solved.status {
-            SolveStatus::Converged if hit => Ok(self.changes),
-            SolveStatus::Inconsistent | SolveStatus::TooLarge if !solved_before() => {
-                Ok(self.changes)
-            }
+            SolveStatus::Converged if hit => Ok(()),
+            SolveStatus::Inconsistent | SolveStatus::TooLarge if !solved_before() => Ok(()),
             SolveStatus::TooLarge => Err(ExtendError::TooLarge),
             _ => Err(ExtendError::Blocked),
         }
