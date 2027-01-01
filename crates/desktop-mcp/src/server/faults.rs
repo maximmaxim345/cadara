@@ -11,6 +11,8 @@ use uuid::Uuid;
 
 /// The longest value of the call a sentence repeats.
 const SHOWN: usize = 60;
+/// The limit of the names whose bytes count.
+const LONG: u64 = 1024;
 /// How many choices a sentence lists.
 const LISTED: usize = 24;
 /// The pattern of the names a batch gives its outputs.
@@ -160,6 +162,18 @@ fn choice(at: &str, choices: &[Value], value: &Value) -> Option<String> {
     if choices.iter().any(|c| fault(at, c, value).is_none()) {
         return None;
     }
+    // A number of either sign that is not nothing.
+    if let ([below, above], true) = (choices, value.is_number()) {
+        if below.get("maximum").is_some() {
+            if let Some(least) = above.get("minimum") {
+                return Some(format!(
+                    "{at} {} {least} {}",
+                    untranslated("has to be at least"),
+                    untranslated("above or below 0. Leave an optional field out for none."),
+                ));
+            }
+        }
+    }
     let fixed = |choice: &Value| {
         let fields = choice["properties"].as_object();
         let mut named = fields
@@ -256,6 +270,16 @@ fn string(at: &str, schema: &Value, text: &str) -> Option<String> {
     }
     if let Some(what) = size(schema, "minLength", "maxLength", text.chars().count()) {
         return Some(format!("{what} {}", untranslated("characters.")));
+    }
+    // A long name of an item is counted in bytes, a comment in characters.
+    let most = schema["maxLength"].as_u64().filter(|most| *most == LONG);
+    if at.starts_with("operations[") && most.is_some_and(|most| text.len() as u64 > most) {
+        return Some(format!(
+            "{} {LONG} {} {}.",
+            untranslated("takes at most"),
+            untranslated("bytes of UTF-8, where most letters beyond English take 2 to 4. This has"),
+            text.len()
+        ));
     }
     // A schema does not say these. Only a note and a comment have lines.
     let lines = at.ends_with("text");

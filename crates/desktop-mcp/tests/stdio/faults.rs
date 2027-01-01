@@ -83,6 +83,23 @@ fn a_call_that_does_not_fit_its_schema_names_the_field() {
             batch(&[json!({"action":"remove","step":Uuid::nil()})]),
             "operations[0].edit.step may not be all zeros.",
         ),
+        // A size of either sign that is next to nothing.
+        (
+            with("depth_mm", json!(0.0005)),
+            "operations[1].edit.depth_mm has to be at least 0.001 above or below 0.",
+        ),
+        (
+            batch(&[
+                json!({"action":"revolve","name":"Ring","sketch":id,"mode":"add","axis":"z",
+                "angle_deg":90,"second_angle_deg":0}),
+            ]),
+            "operations[0].edit.second_angle_deg has to be at least 0.001 above or below 0.",
+        ),
+        // 1,050 bytes in 350 characters.
+        (
+            with("name", json!("板".repeat(350))),
+            "operations[1].edit.name takes at most 1024 bytes",
+        ),
         (json!({"grant":id}), "revision is missing."),
     ];
     for (arguments, expected) in cases {
