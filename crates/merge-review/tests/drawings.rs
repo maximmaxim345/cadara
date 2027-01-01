@@ -353,7 +353,7 @@ fn competes(row: &str, main: DrawingTransaction, tall: DrawingTransaction, input
         assert_eq!(used.as_deref(), Some(&*input.text));
     }
     let chosen = shown(&session, drawing);
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
     let merged = shop.view();
     let merged = merged.open_data_by_id::<DrawingModule>(drawing).unwrap();
     assert_eq!(*merged.persistent, chosen);
@@ -687,7 +687,7 @@ fn a_chosen_model_brings_its_exploded_view_back_over_a_later_one_of_the_other_mo
         let choice = Some(frame_of.value.clone());
         session.choose(&shop.reg, &about.item, choice).unwrap();
         assert_eq!(held(&shown(&session, drawing)), (frame, tall));
-        session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        shop.accept(&session).unwrap();
         let now = |shop: &Workshop| {
             let view = shop.view();
             let data = view.open_data_by_id::<DrawingModule>(drawing);
@@ -1030,7 +1030,7 @@ fn a_field_of_a_view_that_is_gone_waits_for_no_choice() {
     shop.on_tall(|shop| draw(shop, drawing, [gone]));
     let session = shop.session();
     assert_eq!(session.review().left(), 0);
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
     let left = merge_review::review_left(&shop.peer.project, &shop.reg).unwrap();
     assert_eq!(left.left(), 0);
 }
@@ -1085,7 +1085,7 @@ fn a_choice_of_what_the_result_has_keeps_the_exploded_view() {
         draw(&mut shop, drawing, [scale(5)]);
         let mut session = shop.session();
         choose(&mut session, &shop, "Scale", text).unwrap();
-        session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        shop.accept(&session).unwrap();
         assert_eq!(
             merged(&shop, drawing).explosion(front),
             Some(APART),
@@ -1100,7 +1100,7 @@ fn a_choice_of_what_the_result_has_keeps_the_exploded_view() {
         choose(&mut session, &shop, "Exploded view", text).unwrap();
         assert_eq!(shown(&session, drawing).explosion(front), Some(id));
     }
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
     let left = merge_review::review_left(&shop.peer.project, &shop.reg).unwrap();
     assert_eq!(left.left(), 0);
 }
@@ -1193,7 +1193,7 @@ fn a_chosen_exploded_view_stays_when_a_model_is_chosen_after_it() {
         let [one, two] = if first { picks } else { [picks[1], picks[0]] };
         choose(&mut session, &shop, one.0, one.1).unwrap();
         choose(&mut session, &shop, two.0, two.1).unwrap();
-        session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        shop.accept(&session).unwrap();
         assert_eq!(
             held(&merged(&shop, drawing)),
             (source, None),
@@ -1204,7 +1204,7 @@ fn a_chosen_exploded_view_stays_when_a_model_is_chosen_after_it() {
     // Chosen after the merge, each as a change of its own.
     let (mut shop, drawing, _) = assembled_on_tall();
     let session = shop.session();
-    session.accept(&mut shop.peer.project, &shop.reg).unwrap();
+    shop.accept(&session).unwrap();
     let table = json!(on_view(1, ViewChange::SetSource(shop.table)));
     for (field, value) in [
         (
