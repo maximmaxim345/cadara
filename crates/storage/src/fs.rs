@@ -126,6 +126,17 @@ pub struct Blob {
     pub beside: Option<Vec<u8>>,
 }
 
+/// Why the writes of a store whose writes finish later have not landed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WriteTrouble {
+    /// They failed with this message, and the store tries again.
+    #[error("{0}")]
+    Retrying(String),
+    /// The store can't be reached from this window any more, so nothing it does is kept.
+    #[error("The connection to the browser storage is lost.")]
+    Lost,
+}
+
 /// Where the files of the projects root live: the disk, the browser's `IndexedDB` or memory.
 ///
 /// Paths are those of [`crate::layout`], under the projects root. A write may finish later, as
@@ -141,6 +152,12 @@ pub trait Store: Send + Sync {
     /// # Errors
     /// Returns [`io::ErrorKind::NotFound`] when `path` is no file, or the error of the read.
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
+
+    /// Whether what the store holds may be deleted without the user asking for it, as by a browser
+    /// that did not grant lasting storage. Learned some time after [`Store::load`].
+    fn may_be_deleted(&self) -> bool {
+        false
+    }
 
     /// Reads what the store really holds at `path`, also where [`Store::read`] gives what this
     /// window knows of it, as in the browser, where another tab may have changed it.
@@ -378,7 +395,7 @@ pub trait Store: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + 'a>>;
 
     /// Writes failed writes again when due, then reports new failures or a recovery.
-    fn poll_writes(&self) -> Option<Result<(), String>> {
+    fn poll_writes(&self) -> Option<Result<(), WriteTrouble>> {
         None
     }
 

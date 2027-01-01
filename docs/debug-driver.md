@@ -920,7 +920,10 @@ filled with `msg draft:<text>` and `msg submitdraft`), `msg removetag:<tag>`,
 `msg pagefilter:<text>` (the filter field of the shown page), `msg search:<text>`, `msg searchdown` and
 `msg searchenter` for the header search. `msg exportproject:<n>:<path>`
 writes the `.cadara` archive of the n-th listed project to `path` without
-the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, and
+the save dialog, `msg copyproject:<n>` chooses its `Save a copy`, `msg exportall:<path>` writes
+the zip file of `Export all projects`, `msg browserstorage:maygo`, `:lost` and `:back` have
+the app take its storage for one the browser may delete, lost or reached
+again (`web.md`), `msg dismissbackupnote` closes the note of the first, and
 `msg importproject:<path>` imports a `.cadara` archive
 without the picker and opens it once it is read, which `shot` and `dump` wait for. `msg quit` closes the window like the close button,
 writing pending changes and open drafts first. `msg importstep:<path>`

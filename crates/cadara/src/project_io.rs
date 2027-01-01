@@ -19,6 +19,8 @@ struct BeforeJoin {
 pub enum ErrorOn {
     /// Every page, until a write succeeds.
     Saving,
+    /// Every page, until the browser storage is reached again.
+    Lost,
     /// Every page, while a save runs for long.
     SlowSave,
     /// Every page, until the user of the install is stored.
@@ -82,8 +84,10 @@ pub enum EditProjectError<E> {
 
 /// What an export archives: the project file, the attachments the open
 /// project holds, and those it lacks.
-struct ExportContents {
+pub struct ExportContents {
     project_file: Vec<u8>,
+    /// The project can't be opened, so nobody knows which attachments it uses.
+    pub unopened: bool,
     loaded: Vec<(project::AttachmentId, Arc<project::Attachment>)>,
     /// Each with whether the project was given it, so that it goes along once it is read.
     missing: Vec<(project::AttachmentId, bool)>,
@@ -91,13 +95,85 @@ struct ExportContents {
     foreign: usize,
 }
 
+impl ExportContents {
+    /// Those of a project that can't be opened, whose attachments are unknown.
+    pub const fn unopened(project_file: Vec<u8>) -> Self {
+        Self {
+            project_file,
+            unopened: true,
+            loaded: Vec::new(),
+            missing: Vec::new(),
+            foreign: 0,
+        }
+    }
+
+    /// What `project` exports, whose log reads `project_file`.
+    fn of(project: &project::Project, project_file: Vec<u8>) -> Self {
+        let (loaded, foreign): (Vec<_>, Vec<_>) = project
+            .attachments()
+            .map(|(id, a)| (id, a.clone()))
+            .partition(|(id, _)| project.is_given(*id));
+        let missing = project.missing_attachments().into_iter();
+        Self {
+            project_file,
+            unopened: false,
+            loaded,
+            missing: missing.map(|id| (id, project.is_given(id))).collect(),
+            foreign: foreign.len(),
+        }
+    }
+
+    /// The archive, and what it lacks.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn archived(self) -> (Result<Vec<u8>, String>, LeftOut) {
+        iced::futures::FutureExt::now_or_never(self.packed()).expect("a disk answers at once")
+    }
+
+    /// The archive with the attachments only storage holds yet, and what it lacks.
+    #[allow(
+        clippy::future_not_send,
+        reason = "the browser's stores are bound to its thread"
+    )]
+    pub async fn packed(self) -> (Result<Vec<u8>, String>, LeftOut) {
+        let root = storage::layout::projects_root();
+        let mut read = Vec::new();
+        let mut left_out = LeftOut {
+            missing: 0,
+            foreign: self.foreign,
+        };
+        for (id, given) in self.missing {
+            let blob = storage::layout::read_attachment(&root, id).await;
+            match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
+                Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
+                    if given {
+                        read.push((id, bytes));
+                    } else {
+                        left_out.foreign += 1;
+                    }
+                }
+                Ok(_) => left_out.missing += 1,
+                Err(e) => {
+                    log::error!("reading the attachment {id} failed: {e}");
+                    left_out.missing += 1;
+                }
+            }
+        }
+        let attachments = self.loaded.iter().map(|(id, a)| (*id, &a[..]));
+        let archived = storage::files::archive_project(
+            &self.project_file,
+            attachments.chain(read.iter().map(|(id, bytes)| (*id, &bytes[..]))),
+        );
+        (archived.map_err(|e| e.to_string()), left_out)
+    }
+}
+
 /// How many attachments of its project an archive does not hold.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct LeftOut {
     /// Those that are not on this device.
-    missing: usize,
+    pub missing: usize,
     /// Those the project shows but was not given ([`project::Project::is_given`]).
-    foreign: usize,
+    pub foreign: usize,
 }
 
 /// A project loaded besides the one the App fields edit: shown on the
@@ -146,6 +222,7 @@ impl App {
         self.drop_stale_tag_filter();
         self.load_card_thumbnails();
         self.reload_lessons();
+        self.reload_backup_answered();
     }
 
     /// Has the store look for what other windows changed in the library state, which the Projects
@@ -419,8 +496,14 @@ impl App {
             let _ = self.flush_autosave();
         }
         match storage::fs::store().poll_writes() {
-            Some(Ok(())) => self.end_save_error(),
-            Some(Err(message)) => self.report_error_on(message, ErrorOn::Saving),
+            Some(Ok(())) => {
+                self.find_storage_again();
+                self.end_save_error();
+            }
+            Some(Err(storage::fs::WriteTrouble::Retrying(message))) => {
+                self.report_error_on(message, ErrorOn::Saving);
+            }
+            Some(Err(storage::fs::WriteTrouble::Lost)) => self.tell_of_lost_storage(),
             None => {}
         }
         let slow = self.autosaves().any(|autosave| autosave.slow(now));
@@ -1375,8 +1458,12 @@ impl App {
     /// Shows `message` where `on` says. A notice tells of something that just happened, so it
     /// shows again also after the same one was dismissed.
     pub(crate) fn report_error_on(&mut self, message: String, on: ErrorOn) {
-        if on == ErrorOn::Saving {
+        if matches!(on, ErrorOn::Saving | ErrorOn::Lost) {
             self.note_saving(true);
+        }
+        // Each write fails while the storage is lost, which the user heard of already.
+        if self.browser_storage.is_lost() && matches!(on, ErrorOn::Saving | ErrorOn::SlowSave) {
+            return;
         }
         if on != ErrorOn::Notice
             && self
@@ -1436,40 +1523,9 @@ impl App {
             let Some(contents) = self.export_contents(path) else {
                 return iced::Task::none();
             };
-            let root = storage::layout::projects_root();
-            iced::Task::perform(
-                async move {
-                    let mut read = Vec::new();
-                    let mut left_out = LeftOut {
-                        missing: 0,
-                        foreign: contents.foreign,
-                    };
-                    for (id, given) in contents.missing {
-                        let blob = storage::layout::read_attachment(&root, id).await;
-                        match blob.and_then(|stored| storage::layout::stored_attachment(&stored)) {
-                            Ok(bytes) if project::AttachmentId::of(&bytes) == id => {
-                                if given {
-                                    read.push((id, bytes));
-                                } else {
-                                    left_out.foreign += 1;
-                                }
-                            }
-                            Ok(_) => left_out.missing += 1,
-                            Err(e) => {
-                                log::error!("reading the attachment {id} failed: {e}");
-                                left_out.missing += 1;
-                            }
-                        }
-                    }
-                    let attachments = contents.loaded.iter().map(|(id, a)| (*id, &a[..]));
-                    let archived = storage::files::archive_project(
-                        &contents.project_file,
-                        attachments.chain(read.iter().map(|(id, bytes)| (*id, &bytes[..]))),
-                    );
-                    (archived.map_err(|e| e.to_string()), left_out)
-                },
-                move |(archived, left)| Message::ProjectArchived(file_name, archived, left),
-            )
+            iced::Task::perform(contents.packed(), move |(archived, left)| {
+                Message::ProjectArchived(file_name, archived, left)
+            })
         }
     }
 
@@ -1478,15 +1534,8 @@ impl App {
         let Some(contents) = self.export_contents(path) else {
             return;
         };
-        let archived = storage::files::archive_project(
-            &contents.project_file,
-            contents.loaded.iter().map(|(id, a)| (*id, &a[..])),
-        );
-        let left_out = LeftOut {
-            missing: contents.missing.len(),
-            foreign: contents.foreign,
-        };
-        let Some(bytes) = self.finish_export(archived.map_err(|e| e.to_string()), left_out) else {
+        let (archived, left_out) = contents.archived();
+        let Some(bytes) = self.finish_export(archived, left_out) else {
             return;
         };
         if let Err(e) = std::fs::write(target, bytes) {
@@ -1533,7 +1582,7 @@ impl App {
     }
 
     /// What the project at `path` exports, with every pending change written, reporting failures.
-    fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
+    pub(crate) fn export_contents(&mut self, path: &std::path::Path) -> Option<ExportContents> {
         self.flush_autosave().ok()?;
         if !self.ensure_open(path) {
             return None;
@@ -1548,17 +1597,55 @@ impl App {
             }
         };
         let (project, _) = self.project_of(path)?;
-        let (loaded, foreign): (Vec<_>, Vec<_>) = project
-            .attachments()
-            .map(|(id, a)| (id, a.clone()))
-            .partition(|(id, _)| project.is_given(*id));
-        let missing = project.missing_attachments().into_iter();
-        Some(ExportContents {
-            project_file,
-            loaded,
-            missing: missing.map(|id| (id, project.is_given(id))).collect(),
-            foreign: foreign.len(),
-        })
+        Some(ExportContents::of(project, project_file))
+    }
+
+    /// What the project at `path` exports as this window has it, also what it could not save, and
+    /// whether steps or sketches not finished yet stay out of it.
+    ///
+    /// One that isn't open is only read, so that it takes no memory after. `None` when nothing of
+    /// it can be read.
+    pub(crate) fn export_contents_at_hand(
+        &self,
+        path: &std::path::Path,
+    ) -> Option<(ExportContents, bool)> {
+        let stored = || storage::fs::store().read(&storage::layout::log_path(path));
+        let serialized = |project| {
+            storage::files::serialize_project(project, &self.reg)
+                .inspect_err(|e| log::error!("writing {} failed: {e}", path.display()))
+                .ok()
+        };
+        if let Some((project, view)) = self.project_of(path) {
+            let branch = project.current_branch();
+            let unfinished = crate::workspaces::shell_drafts(view, branch)
+                .map_or(true, |drafts| !drafts.is_empty())
+                || (self.autosaves().filter(|autosave| autosave.path() == path))
+                    .flat_map(storage::files::Autosave::kept)
+                    .any(|draft| draft.branch != branch);
+            let file = serialized(project).or_else(|| stored().ok())?;
+            return Some((ExportContents::of(project, file), unfinished));
+        }
+        let unfinished =
+            (self.home_listing.project(path)).is_some_and(|card| !card.kept.is_empty());
+        let contents = match self.read_project(path) {
+            Ok((mut project, _, stored, _)) => {
+                let joined = storage::files::join_aside(
+                    path,
+                    &mut project,
+                    &self.reg,
+                    &storage::files::Aside::new(),
+                );
+                let root = storage::layout::projects_root();
+                storage::beside::read(&root, path, &mut project, &self.reg);
+                let joined = joined.grew.then(|| serialized(&project)).flatten();
+                ExportContents::of(&project, joined.unwrap_or(stored))
+            }
+            Err(e) => {
+                log::error!("exporting {} as it is stored: {e}", path.display());
+                ExportContents::unopened(stored().ok()?)
+            }
+        };
+        Some((contents, unfinished))
     }
 
     /// The finished archive, reporting a failure or attachments it lacks.
@@ -1679,8 +1766,10 @@ impl App {
         .spacing(6)
         .align_y(iced::Alignment::Center);
         let notice = notice.map(|notice| self.staying(notice));
+        let export = (*on == ErrorOn::Lost)
+            .then(|| icara::shield(crate::browser_storage::export_all_button()));
         Some(
-            iced::widget::column![notice, icara::shield(banner)]
+            iced::widget::column![notice, icara::shield(banner), export]
                 .spacing(8)
                 .align_x(iced::Alignment::Center)
                 .into(),

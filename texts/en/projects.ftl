@@ -367,6 +367,52 @@ projects-export-incomplete-foreign = { $count ->
    *[other] { $missing } It also lacks { $count } files that somebody else added or another project uses. Add them again yourself to include them.
 }
 
+## Projects the browser may lose
+
+# Notice above the projects in a browser that did not promise to keep the data of the website. A
+# button that exports all projects and one that closes the notice follow it. Calm, since most
+# users never lose anything.
+projects-may-be-deleted = This browser may delete your projects when space runs low or when you don't visit for a while. Export them to keep a backup.
+
+# Error in the browser when the app can't store anything any more, on every page. A button that
+# exports all projects follows it. The order matters: reloading first would lose the latest changes.
+projects-storage-lost = This tab lost its connection to the browser's storage, so your latest changes aren't saved. Export your projects first, then reload this tab.
+
+# Button after both messages above. It saves one file with every project in it. Little room.
+projects-export-all = Export all projects
+
+# Name of the file the button "Export all projects" saves, before the date. No characters a file
+# name can't have.
+projects-export-all-file = Hinagata projects
+
+# Notice after exporting all projects, when some use files, such as pictures, that this device lacks
+# or that belong to somebody else.
+# $count (number): how many such files the export lacks, for example 2.
+projects-export-all-lacks-files = { $count ->
+    [one] Projects exported without 1 attached file that is missing here or belongs to somebody else.
+   *[other] Projects exported without { $count } attached files that are missing here or belong to somebody else.
+}
+
+# Error after exporting all projects, when some could not be read at all. The others were exported.
+# $count (number): how many projects are not in the export, for example 2.
+projects-export-all-lacks-projects = { $count ->
+    [one] 1 project could not be read and is not in the export.
+   *[other] { $count } projects could not be read and are not in the export.
+}
+
+# Error after exporting all projects, when some can't be opened, for example since a newer version
+# of the app saved them. They are in the export as they are stored, but nobody knows which files,
+# such as pictures, they use.
+# $count (number): how many such projects there are, for example 2.
+projects-export-all-unopened = { $count ->
+    [one] 1 project can't be opened here and was exported without its attached files.
+   *[other] { $count } projects can't be opened here and were exported without their attached files.
+}
+
+# Notice after exporting all projects, when a dialog of a step or a sketch is still open in one of
+# them. The sentence after the first says how to get them into the export.
+projects-export-all-unfinished = Steps and sketches you haven't finished are not in the export. Finish them and export again.
+
 ## Backups and unsaved changes
 
 # Notice in the browser after the project was saved in a newer format. The original is kept too.

@@ -12,7 +12,7 @@ use project::{
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use storage::files::{create_project_folder, Autosave};
-use storage::fs::{self, FolderChange, OtherTab, Revision};
+use storage::fs::{self, FolderChange, OtherTab, Revision, WriteTrouble};
 use storage::layout::{
     attachment_path, backups_dir, card_cache_path, card_key_path, library_dir, log_path,
     projects_root, recovery_path,
@@ -159,6 +159,176 @@ async fn stored() {
         pause().await;
     }
     panic!("writes still in flight after 5 s");
+}
+
+/// Polls the current tab until its storage is quiet again, and gives what it was told on the way.
+async fn outcomes() -> Vec<Result<(), WriteTrouble>> {
+    let mut told = Vec::new();
+    for _ in 0..1000 {
+        told.extend(fs::store().poll_writes());
+        if !fs::store().busy() || told.contains(&Err(WriteTrouble::Lost)) {
+            return told;
+        }
+        pause().await;
+    }
+    panic!("nothing settled after 10 s, only {told:?}");
+}
+
+/// A tab on a project folder of its own whose log is stored.
+async fn tab_with_a_log() -> (OtherTab, PathBuf) {
+    wasm_libc::init();
+    let mut tab = OtherTab::new();
+    fs::swap_tab(&mut tab);
+    fs::store().load().await;
+    let log = log_path(Path::new(&format!("/Personal/Lost {}", Uuid::new_v4())));
+    fs::store().create_dir_all(log.parent().unwrap()).unwrap();
+    fs::store().write_atomic(&log, b"first").unwrap();
+    stored().await;
+    (tab, log)
+}
+
+/// As after `WebKit` ended its storage process.
+#[wasm_bindgen_test]
+async fn a_closed_connection_is_opened_again_and_stores_what_waited() {
+    let (mut tab, log) = tab_with_a_log().await;
+    let other = log.with_file_name("other");
+    let base = Revision::of(b"first");
+
+    fs::close_storage();
+    fs::store()
+        .write_guarded(&log, b"second", Some(base), None)
+        .unwrap();
+    fs::store().write_atomic(&other, b"beside").unwrap();
+
+    let told = outcomes().await;
+    assert!(told.contains(&Ok(())), "{told:?}");
+    assert!(!told.contains(&Err(WriteTrouble::Lost)), "{told:?}");
+    let read = |path: PathBuf| fs::store().read_stored(path);
+    assert_eq!(read(log).await.unwrap(), b"second");
+    assert_eq!(read(other).await.unwrap(), b"beside");
+    fs::swap_tab(&mut tab);
+}
+
+/// Another tab may have saved the project while this one had no connection.
+#[wasm_bindgen_test]
+async fn opening_again_overwrites_no_log_another_tab_stored_meanwhile() {
+    let (mut tab, log) = tab_with_a_log().await;
+    let base = Revision::of(b"first");
+    fs::close_storage();
+    let mut other = OtherTab::new();
+    fs::swap_tab(&mut other);
+    fs::store().load().await;
+    fs::store()
+        .write_guarded(&log, b"theirs", Some(base), None)
+        .unwrap();
+    stored().await;
+    fs::swap_tab(&mut other);
+
+    fs::store()
+        .write_guarded(&log, b"mine", Some(base), None)
+        .unwrap();
+    let mut changed = Vec::new();
+    for _ in 0..500 {
+        let _ = fs::store().poll_writes();
+        changed.extend(fs::store().take_changed());
+        if !changed.is_empty() {
+            break;
+        }
+        pause().await;
+    }
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].stored, b"theirs");
+    let read = fs::store().read_stored(log).await.unwrap();
+    assert_eq!(read, b"theirs");
+    fs::swap_tab(&mut tab);
+}
+
+async fn delete_storage() {
+    script(
+        "await new Promise((resolve, reject) => {
+            const deleted = indexedDB.deleteDatabase('cadara');
+            deleted.onsuccess = resolve;
+            deleted.onerror = reject;
+        });",
+    )
+    .await;
+}
+
+/// As when the user deletes the data of the website while the app is open.
+#[wasm_bindgen_test]
+async fn deleted_storage_is_told_once_and_gets_no_half_a_project() {
+    let (mut tab, log) = tab_with_a_log().await;
+    fs::close_storage();
+    delete_storage().await;
+
+    fs::store().write_atomic(&log, b"second").unwrap();
+    assert!(outcomes().await.contains(&Err(WriteTrouble::Lost)));
+    fs::store().write_atomic(&log, b"third").unwrap();
+    for _ in 0..50 {
+        assert_eq!(fs::store().poll_writes(), None);
+        pause().await;
+    }
+    assert!(fs::store().busy(), "nothing counts as saved");
+    assert_eq!(fs::store().read(&log).unwrap(), b"third", "to export it");
+
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    assert!(!fs::store().exists(&log));
+    fs::swap_tab(&mut next);
+    fs::swap_tab(&mut tab);
+    // The tab the other tests share lost its storage as well.
+    fs::swap_tab(&mut OtherTab::new());
+    fs::store().load().await;
+}
+
+/// Each start on empty storage puts an example project of its own at the same place.
+#[wasm_bindgen_test]
+async fn storage_holding_another_project_at_the_same_place_is_not_the_one_lost() {
+    delete_storage().await;
+    let (mut tab, log) = tab_with_a_log().await;
+    let reg = registry(false);
+    let example = || Project::new().to_bytes(&reg).unwrap();
+    fs::store().write_atomic(&log, &example()).unwrap();
+    stored().await;
+    fs::close_storage();
+    let mut next = OtherTab::new();
+    fs::swap_tab(&mut next);
+    fs::store().load().await;
+    let theirs = example();
+    fs::store().write_atomic(&log, &theirs).unwrap();
+    stored().await;
+    fs::swap_tab(&mut next);
+
+    fs::store()
+        .write_atomic(&log.with_file_name("other"), b"beside")
+        .unwrap();
+    assert!(outcomes().await.contains(&Err(WriteTrouble::Lost)));
+
+    fs::swap_tab(&mut tab);
+    // The tab the other tests share lost its storage as well.
+    fs::swap_tab(&mut OtherTab::new());
+    fs::store().load().await;
+    assert_eq!(fs::store().read(&log).unwrap(), theirs);
+}
+
+/// Browsers without a promise to keep the data may delete it.
+#[wasm_bindgen_test]
+async fn the_browsers_answer_to_lasting_storage_is_known() {
+    wasm_libc::init();
+    for (answer, may_be_deleted) in [("false", true), ("true", false)] {
+        script(&format!(
+            "navigator.storage.persist = () => Promise.resolve({answer});"
+        ))
+        .await;
+        let mut tab = OtherTab::new();
+        fs::swap_tab(&mut tab);
+        fs::store().load().await;
+        pause().await;
+        assert_eq!(fs::store().may_be_deleted(), may_be_deleted, "{answer}");
+        fs::swap_tab(&mut tab);
+    }
+    script("delete navigator.storage.persist;").await;
 }
 
 /// Waits for the current tab to learn that another one replaced what it wrote over.

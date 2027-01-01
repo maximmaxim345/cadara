@@ -74,6 +74,8 @@ responsive grid (3 columns on Wide, 2 on Medium and Compact, 1 on Phone,
  ┌ Personal  (icon) ┐ ┌ Experiments (icon)┐ ┌ Education (icon) ┐
 ```
 
+- In a browser that may delete the projects a note above them says so, with
+  `Export all projects` (`web.md`, "Storage the browser may delete").
 - Recent projects: up to 5 most recently opened projects and, always last, a
   `+ New project` card with the line "Holds parts and assemblies.", which
   starts the New project flow below for Personal. While there are no projects

@@ -108,7 +108,7 @@ impl App {
                 self.file_error
                     .take()
                     .filter(|(_, dismissed, shown_on)| match shown_on {
-                        ErrorOn::Copy | ErrorOn::Reset => !dismissed,
+                        ErrorOn::Copy | ErrorOn::Reset | ErrorOn::Lost => !dismissed,
                         ErrorOn::Saving | ErrorOn::SlowSave => *dismissed && on != shown_on,
                         _ => false,
                     }),

@@ -590,11 +590,7 @@ impl App {
     /// Whether this user has drawn a sketch, a document of the example counting only when the
     /// offer showed in it.
     fn knows_sketching(&self, facts: &Facts, data: DataId) -> bool {
-        let example = storage::layout::collection_dir(
-            &storage::layout::projects_root(),
-            storage::layout::PERSONAL,
-        )
-        .join(crate::example::PROJECT);
+        let example = crate::example::first_path();
         let own = self.tab().is_some_and(|tab| tab.path != example);
         let finished = facts.sketches > 0 && !facts.sketching;
         finished && (own || self.lessons.offered.contains(&data))
