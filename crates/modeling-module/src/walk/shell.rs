@@ -1,3 +1,4 @@
+use super::moved_faces::sample;
 use super::split_face::SplitWords;
 use super::{body_is_empty, WalkState};
 use crate::operation::shell::{Shell, ShellChange};
@@ -5,6 +6,8 @@ use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
 use crate::step_error::ShellError;
 use crate::topo::name::{NameTag, SubshapeKind, ThreadFace, TopoName};
+use crate::VIEW_DEFLECTION;
+use occara::geom::Point;
 use occara::shape::{Compound, Face, Shape, ShapeHistory, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
@@ -16,6 +19,10 @@ const SWALLOWED: f64 = 3.0;
 /// In how many orders the kernel crosses all walls of a body it does not hollow otherwise. Of 14 threaded rods that
 /// hollow in any of 8 orders, 13 do in the first 3, and a try can take seconds.
 const ORDERS: u32 = 3;
+/// How far the first mesh that looks for gaps may lie beside the walls, as a share of the thickness.
+const COARSE: f64 = 0.05;
+/// How much of an opened face the walls leave uncovered at least, as a share of its area.
+const LEAST_OPENING: f64 = 1e-6;
 
 impl WalkState<'_> {
     #[allow(clippy::too_many_lines)]
@@ -192,7 +199,7 @@ fn joined(
         .offset(thickness)
         .sharp_joins(sharp_joins)
         .order(order);
-    hollowed(builder, solid, thickness)
+    hollowed(builder, solid, faces, thickness)
 }
 
 /// `solid` hollowed inward with `faces` opened by crossing all its walls in the given `order`, which decides on some
@@ -212,7 +219,7 @@ fn crossed(
         .offset(thickness)
         .intersect_all(true)
         .order(order);
-    let (builder, hollow) = hollowed(builder, solid, thickness)?;
+    let (builder, hollow) = hollowed(builder, solid, faces, thickness)?;
     // Only intersecting all walls can leave out the wall of a rounded edge that the thickness swallows.
     let left_out = left_out(&builder, solid, faces);
     (left_out.is_empty() || swallowed(&left_out, &builder, solid, thickness))
@@ -296,6 +303,7 @@ fn corners_or_whole(wall: &Shape) -> Vec<Shape> {
 fn hollowed(
     mut builder: ShellBuilder,
     solid: &Shape,
+    faces: &[&Face],
     thickness: f64,
 ) -> Option<(ShellBuilder, Shape)> {
     let result = builder.build().ok()?;
@@ -305,9 +313,54 @@ fn hollowed(
     let sized = result.solids().iter().all(|s| s.volume() > 0.0)
         && volume > 0.0
         && (thickness > 0.0 || volume < solid.volume());
+    let open = || {
+        let mut faces = faces.iter();
+        faces.all(|face| is_open(&builder, face, thickness))
+    };
     // The kernel's checks can crash on a solid without volume, so they run only on one that passed the others.
-    (offset && sized && result.is_valid() && walls_at_thickness(&builder, solid, thickness))
-        .then_some((builder, result))
+    (offset
+        && sized
+        && open()
+        && result.is_valid()
+        && walls_at_thickness(&builder, solid, thickness)
+        && is_closed(&builder, &result, thickness))
+    .then_some((builder, result))
+}
+
+/// Whether `builder` left an opening in the opened `face`. Where the face runs smoothly into another the kernel builds no
+/// rim and can hand out the hollow with the face still over it, and walls too thick for the part behind it fill it.
+fn is_open(builder: &ShellBuilder, face: &Face, thickness: f64) -> bool {
+    // The walls that cover a part of the face face its way inside the solid and against it outside. A rim that stands
+    // beside the face, as where it meets a wall in an inward corner, faces the other way.
+    let covers = |rim: &Face| {
+        let facing = sample(rim).and_then(|(at, normal)| {
+            let own = face.normal_at(&Point::new(at[0], at[1], at[2]))?;
+            let own: [f64; 3] = own.get_components().into();
+            Some(own.iter().zip(normal).map(|(a, b)| a * b).sum::<f64>())
+        });
+        facing.is_none_or(|facing| (facing > 0.0) == (thickness < 0.0))
+    };
+    let rims = builder.modified(&Shape::from_face(face));
+    let rims = rims.iter().filter_map(Shape::as_face).filter(covers);
+    let covered: f64 = rims.filter_map(|rim| rim.area()).sum();
+    face.area()
+        .is_none_or(|area| area - covered > area * LEAST_OPENING)
+}
+
+/// Whether the mesh of `result` closes, as an export needs it. The kernel's checks pass a round wall whose outline lacks
+/// an end, as they compare only where the outline starts and stops, and its triangles leave a gap there. Only the faces
+/// `builder` made are meshed, as the others are those of `solid`.
+fn is_closed(builder: &ShellBuilder, result: &Shape, thickness: f64) -> bool {
+    let mut made = Compound::builder();
+    for face in builder.made_faces() {
+        made.add(&face);
+    }
+    let made = made.build();
+    // A missing end shows in a mesh of any fineness, so the finer one only decides where the coarse one has a gap.
+    let coarse = (thickness.abs() * COARSE).max(VIEW_DEFLECTION);
+    result.shells_are_closed()
+        && (made.meshes_to_edges(coarse)
+            || (coarse > VIEW_DEFLECTION && made.meshes_to_edges(VIEW_DEFLECTION)))
 }
 
 /// Whether no inner wall `builder` made of a face of `solid` comes nearer to that face than

@@ -27,6 +27,8 @@ mod small_parts;
 mod smooth_edges;
 #[path = "../snap.rs"]
 mod snap;
+#[path = "../sound_shell.rs"]
+mod sound_shell;
 #[path = "../spline_names.rs"]
 mod spline_names;
 #[path = "../spline_search.rs"]

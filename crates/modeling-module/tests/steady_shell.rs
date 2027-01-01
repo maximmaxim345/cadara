@@ -103,11 +103,13 @@ fn a_part_with_a_lid_hollows_in_the_same_order_every_time() {
 }
 
 #[test]
-fn a_cup_hollowed_again_from_its_floor_builds_every_time() {
+fn a_cup_hollowed_again_from_its_floor_fails_every_time() {
     let mut pd = rod(10.0, 12.0);
     shell(&mut pd, 300, 0.0, 2.0);
     shell(&mut pd, 400, 10.0, 0.4);
-    assert_all_alike(&answers(|| named_faces(&pd.build())));
+    let failures = answers(|| pd.build().errors.iter().map(|e| e.to_string()).collect());
+    assert_eq!(failures[0].len(), 1);
+    assert_all_alike(&failures);
 }
 
 /// A rod with the thread of a jar lid on its round side.
