@@ -248,7 +248,9 @@ Rules:
   its part there. A placement with an expression stays as it is, and Accept
   stores nothing while the view still shows an older build.
 - Editing a joint (double-click its row) reopens the dialog with both snaps
-  filled. Its Angle and Offset are those at which
+  filled. A snap whose edge, face or corner is gone from its part is empty,
+  the next click picks it, and the dialog says what was lost until then. Its
+  Angle and Offset are those at which
   the joint stands, which a loop may have changed since they were stored, so
   opening the dialog moves nothing. Accept stores them.
 - A joint between parts other joints already hold closes a loop: the motion

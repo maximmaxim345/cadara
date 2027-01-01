@@ -431,10 +431,16 @@ impl AssemblyWorkspace {
 
     /// The errors of the drafted joint in the last build that held it. While a field picks, the
     /// view builds without the joint, so they hold only as long as the joint stands as it did then.
+    /// A snap the joint lost says so until it is picked again.
     pub(crate) fn drafted_joint_errors(&self, cx: &ViewCx<'_>) -> Vec<JointError> {
         let (Some(joint), Some(draft)) = (Self::draft_joint(cx), Self::draft(cx)) else {
             return Vec::new();
         };
+        let built = self.built(cx);
+        let lost = built.map_or_default(|built| Self::tool(cx).lost_snap_errors(&built.model));
+        if !lost.is_empty() {
+            return lost;
+        }
         self.checked_now(cx)
             .or_else(|| self.checked_joint.clone())
             .filter(|(checked, _)| {

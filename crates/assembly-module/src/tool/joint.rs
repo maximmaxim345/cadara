@@ -2,7 +2,7 @@
 //! snaps it refuses and what blocks its Accept.
 
 use crate::assembly::{Assembly, AssemblyTransaction};
-use crate::build::BuiltAssembly;
+use crate::build::{BuiltAssembly, JointError};
 use crate::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
 use crate::number::{axis_index, Number};
 use crate::session::{DraftItem, SessionChange};
@@ -10,7 +10,7 @@ use crate::swing::Swing;
 use crate::tool::{ItemTool, Writes};
 use modeling_module::operation::pattern::WorldAxis;
 use modeling_module::persistent_data::BuiltModel;
-use modeling_module::snap::SnapGeometry;
+use modeling_module::snap::{SnapError, SnapGeometry};
 use modeling_module::topo::name::TopoRef;
 use occara::shape::Shape;
 use uuid::Uuid;
@@ -280,16 +280,15 @@ pub fn faces_along(model: &BuiltModel, instance: Uuid, edge: &TopoRef) -> Vec<To
         .collect()
 }
 
-/// The snap inputs of `joint` whose point its part in `model` no longer has.
-fn lost_snaps(joint: &Joint, model: &BuiltModel) -> Vec<SnapField> {
-    let lost = |field: &SnapField| {
-        field.snap(joint).is_some_and(|snap| {
-            let part = model.occurrences.iter().find(|o| o.id == snap.instance);
-            part.is_some_and(|part| snap.frame_on(part).is_err())
-        })
+/// The snap inputs of `joint` whose point its part in `model` no longer has, and what is gone.
+fn lost_snaps(joint: &Joint, model: &BuiltModel) -> Vec<(SnapField, SnapError)> {
+    let lost = |field: SnapField| {
+        let snap = field.snap(joint)?;
+        let part = model.occurrences.iter().find(|o| o.id == snap.instance)?;
+        Some((field, snap.frame_on(part).err()?))
     };
     let fields = [SnapField::First, SnapField::Second].into_iter();
-    fields.filter(lost).collect()
+    fields.filter_map(lost).collect()
 }
 
 impl ItemTool<'_> {
@@ -373,11 +372,34 @@ impl ItemTool<'_> {
         let mut writes = self.open_joint(id, built)?;
         let joint = self.assembly.joint(id)?;
         let lost = built.map_or_else(Vec::new, |built| lost_snaps(joint, &built.model));
-        for field in &lost {
+        for (field, _) in &lost {
             let empty = edit_joint(joint, field.change(None));
             writes.session(SessionChange::EditDraft(empty));
         }
-        Some((writes, lost.first().copied()))
+        Some((writes, lost.first().map(|(field, _)| *field)))
+    }
+
+    /// What the committed joint lost in `model`, for each snap the dialog opened empty because of
+    /// it ([`Self::open_joint_dialog`]) and has no pick for yet.
+    #[must_use]
+    pub fn lost_snap_errors(&self, model: &BuiltModel) -> Vec<JointError> {
+        let draft = self.joint();
+        let Some((draft, joint)) = draft.and_then(|d| Some((d, self.assembly.joint(d.id)?))) else {
+            return Vec::new();
+        };
+        let empty = |field: SnapField| field.snap(draft).is_none();
+        if !empty(SnapField::First) && !empty(SnapField::Second) {
+            return Vec::new();
+        }
+        let lost = lost_snaps(joint, model).into_iter();
+        let mut errors: Vec<JointError> = Vec::new();
+        for (_, error) in lost.filter(|(field, _)| empty(*field)) {
+            let error = JointError::from(error);
+            if !errors.contains(&error) {
+                errors.push(error);
+            }
+        }
+        errors
     }
 
     /// Why `field` of the drafted joint takes no snap on `instance`: the other snap is on it too, or

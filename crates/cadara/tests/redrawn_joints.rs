@@ -298,6 +298,12 @@ fn the_dialog_of_a_joint_that_lost_its_edge_opens_on_that_snap_empty() {
     tabs.msg("editjoint:0");
     assert_eq!(snaps(&mut tabs), ["Lid: edge midpoint"]);
     assert!(!tabs.can_undo(), "opening the dialog is no step of it");
+    let says = |tabs: &mut WorkspaceHarness| {
+        let texts = tabs.ui_texts().into_iter();
+        texts.filter(|(text, _)| text.starts_with(gone)).count()
+    };
+    let asked = says(&mut tabs);
+    assert!(asked > 0, "the dialog says why the snap is empty");
 
     // The next click picks into the empty field. The lid still covers the top of the plate.
     tabs.click_world([0.0, -25.0, 0.0]);
@@ -306,6 +312,7 @@ fn the_dialog_of_a_joint_that_lost_its_edge_opens_on_that_snap_empty() {
         snaps.len() == 2 && snaps[1].starts_with("Untitled 1: edge"),
         "{snaps:?}"
     );
+    assert!(says(&mut tabs) < asked, "the picked snap is not lost");
     tabs.msg("accept");
     let joint = dumped(&tabs, "joint").remove(0);
     assert!(joint.contains("error=None"), "{joint}");
