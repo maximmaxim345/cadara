@@ -8,7 +8,8 @@ use crate::{App, Message};
 use iced::time::{Duration, Instant};
 use iced::widget::{column, container, row, text};
 use iced::Length::Fill;
-use project::{Access, BranchId, ChangeBuilder, DataId, LogEntry, LogKey, ModuleId, ProjectView};
+use project::{Access, BranchId, ChangeBuilder, DataId, LogEntry, LogKey, ModuleId};
+use project::{Project, ProjectView};
 use serde::{Deserialize, Serialize};
 use session::Name;
 use std::collections::hash_map::DefaultHasher;
@@ -151,6 +152,19 @@ fn pace(bytes: usize) -> Duration {
 /// The id of what the peer `origin` has open in the data of `slot`.
 fn draft_id(origin: Origin, slot: Uuid) -> Uuid {
     Uuid::new_v5(&origin.uuid(), slot.as_bytes())
+}
+
+/// Whether a draft of `data` is meant for what the project shows and its entry did not arrive yet.
+fn is_open(
+    project: &Project,
+    view: &ProjectView,
+    data: DataId,
+    (branch, module, accepted): (BranchId, ModuleId, Option<LogKey>),
+) -> bool {
+    let is_in = |key: LogKey| project.log().iter().rev().any(|entry| entry.key() == key);
+    branch == project.current_branch()
+        && view.module_of(data) == Some(module)
+        && !accepted.is_some_and(is_in)
 }
 
 fn hash(text: &str) -> u64 {
@@ -413,11 +427,12 @@ impl App {
             let Some(shown) = shown else {
                 continue;
             };
-            let is_in = |key: LogKey| project.log().iter().rev().any(|entry| entry.key() == key);
-            if shown.branch != drawn.branch
-                || view.module_of(data) != Some(shown.module)
-                || shown.accepted.is_some_and(is_in)
-            {
+            if !is_open(
+                project,
+                view,
+                data,
+                (shown.branch, shown.module, shown.accepted),
+            ) {
                 continue;
             }
             let draft = workspace::OthersDraft {
@@ -428,6 +443,28 @@ impl App {
             of_data.push((shown.by.clone(), draft));
         }
         drafts
+    }
+
+    /// Whether somebody else has a draft of one of `data` open, also one hidden here or too large
+    /// to show.
+    pub(crate) fn others_have_draft_in(&self, path: &Path, data: &BTreeSet<DataId>) -> bool {
+        let (Some(peer), Some((project, view))) = (self.sessions.peer(path), self.project_of(path))
+        else {
+            return false;
+        };
+        let open = |one: sync::Unsaved<'_>| {
+            let at = DataId::from_uuid(one.slot);
+            data.contains(&at)
+                && serde_json::from_str::<Shown>(one.json).is_ok_and(|shown| {
+                    is_open(
+                        project,
+                        view,
+                        at,
+                        (shown.branch, shown.module, shown.accepted),
+                    )
+                })
+        };
+        peer.unsaved().any(open)
     }
 
     pub(crate) fn toggle_others_draft(&mut self, id: Uuid) {

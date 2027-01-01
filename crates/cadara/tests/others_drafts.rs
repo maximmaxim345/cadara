@@ -6,14 +6,13 @@ use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use iced::mouse::{Button, Event};
 use modeling_module::persistent_data::{Create, ModelingTransaction, Step};
-use modeling_module::session_data::{Draft, DraftOrigin};
 use modeling_module::shared_data::OthersDraft;
 use modeling_module::ModelingModule;
 use project::{Access, ChangeBuilder, DataId, LogKey, ProjectView};
 use serde_json::{json, Value};
 use session::GuestSession;
 use session_shells::common::App;
-use session_shells::{dumped, is_all_stored, Hosted, Joining};
+use session_shells::{coil, draft_value, dumped, is_all_stored, open_coil, Hosted, Joining};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -42,43 +41,9 @@ fn values(guest: &GuestSession) -> Vec<Value> {
         .collect()
 }
 
-/// Opens the dialog of a coil in the shell.
-fn open_coil(shell: &mut ShellHarness) {
-    shell.workspace_msg("add:coil");
-    shell.workspace_msg("axis:z");
-}
-
-/// The coil the dialog of the shell makes, as a new step of its own.
-fn coil() -> Step {
-    let mut shell = ShellHarness::new();
-    shell.msg("newproject:Personal");
-    shell.msg("newdoc");
-    open_coil(&mut shell);
-    let view = shell.project_view().unwrap();
-    let part = view.open_data_by_id::<ModelingModule>(part_of(&view));
-    part.unwrap().session_data.draft.clone().unwrap().item
-}
-
 /// What an app sends of a new step.
 fn value(app: &App, step: &Step, accepted: Option<LogKey>) -> Value {
-    let draft = Draft {
-        item: step.clone(),
-        origin: DraftOrigin::New(None),
-        preview: true,
-        history: vec![],
-        redo: vec![],
-    };
-    let view = app.project().create_view(&app.reg).unwrap();
-    let mut value = json!({
-        "by": "Alex",
-        "branch": app.project().current_branch(),
-        "module": view.module_of(part_of(&view)),
-        "draft": OthersDraft::from(&draft),
-    });
-    if let Some(key) = accepted {
-        value["accepted"] = json!(key);
-    }
-    value
+    draft_value(app, shown_part(app), step, accepted)
 }
 
 fn shown_part(app: &App) -> DataId {

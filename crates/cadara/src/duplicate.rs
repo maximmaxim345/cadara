@@ -188,7 +188,8 @@ impl App {
             let document = view.open_document(copy)?;
             let owned: BTreeSet<_> = document.data().iter().copied().collect();
             (project.edited_in(&self.reg, &owned)
-                || owned.iter().any(|d| kinds.has_draft(view, *d)))
+                || owned.iter().any(|d| kinds.has_draft(view, *d))
+                || self.others_have_draft_in(path, &owned))
             .then(|| document.name().into_owned())
         })
     }

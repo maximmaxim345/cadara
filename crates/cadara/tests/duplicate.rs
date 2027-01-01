@@ -13,7 +13,7 @@ use modeling_module::persistent_data::{ModelingTransaction, SetBodyMaterial};
 use modeling_module::ModelingModule;
 use project::{BranchId, ChangeBuilder, DataId, Project, ProjectView};
 use session_shells::common::App;
-use session_shells::{is_all_stored, Hosted};
+use session_shells::{dumped, Hosted};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 fn serial() -> MutexGuard<'static, ()> {
@@ -296,15 +296,8 @@ fn copy_edited_through_a_merge(test: &str) -> (Hosted, DataId, BranchId) {
     project.open_branch(tall);
     project.undo_in(copy);
     both.alex.save();
-    arrived(&mut both);
+    both.arrived();
     (both, copy, tall)
-}
-
-/// Waits until the shell has everything Alex wrote.
-fn arrived(both: &mut Hosted) {
-    both.until("the work of Alex", |_, alex, guest| {
-        is_all_stored(alex, guest)
-    });
 }
 
 #[test]
@@ -324,7 +317,7 @@ fn undo_on_the_page_keeps_a_copy_with_work_of_another_person_that_a_merge_brough
         .merge_branch_at(tall, BranchId::main(), taken)
         .unwrap();
     both.alex.save();
-    arrived(&mut both);
+    both.arrived();
     assert_eq!(width(&both.shell), None);
     assert!(!is_kept(&mut both.shell));
 }
@@ -361,17 +354,10 @@ fn alex_writes(
     scope: Option<DataId>,
     plan: impl FnOnce(&ProjectView, DataId, &mut ChangeBuilder),
 ) {
-    let reg = modules::registry();
-    let project = guest(&mut both.alex);
-    let library = materials::library_id(project);
-    let view = project.create_view(&reg).unwrap();
-    let mut changes = ChangeBuilder::from(&view);
-    plan(&view, library, &mut changes);
-    project
-        .apply_changes_in(changes, scope.unwrap_or(library), &reg)
-        .unwrap();
-    both.alex.save();
-    arrived(both);
+    let library = materials::library_id(guest(&mut both.alex));
+    both.alex_writes(scope.unwrap_or(library), |view, changes| {
+        plan(view, library, changes);
+    });
 }
 
 /// The shell hosts a Part with a body of PLA and its copy. Gives both.
@@ -422,7 +408,7 @@ fn undo_on_the_page_keeps_a_copy_somebody_changed_from_another_part() {
 
     guest(&mut both.alex).undo_in(original);
     both.alex.save();
-    arrived(&mut both);
+    both.arrived();
     assert_eq!(with_material(&both.shell, copy), 1);
     assert!(!is_kept(&mut both.shell), "nothing changed the copy");
 }
@@ -435,6 +421,29 @@ fn undo_on_the_page_takes_back_a_copy_whose_tab_only_changed_a_material() {
     alex_writes(&mut both, Some(copy), |view, library, changes| {
         let density = MaterialChange::SetDensity(Some(1300.0));
         materials::plan_edit(view, library, pla, density, changes).unwrap();
+    });
+    assert!(!is_kept(&mut both.shell));
+}
+
+#[test]
+fn undo_on_the_page_keeps_a_copy_somebody_else_has_a_draft_of() {
+    let _serial = serial();
+    let mut both = Hosted::joined("duplicate-draft-of-alex", "shared");
+    duplicated(&mut both);
+    both.shell.msg("opendoc:1");
+    let copy = primary_of(guest(&mut both.alex), COPY);
+    both.alex_drafts_a_coil(copy);
+    assert!(is_kept(&mut both.shell));
+    both.shell.msg("closetab:2");
+    assert!(is_kept(&mut both.shell), "its tab is closed");
+
+    both.shell.msg("opendoc:1");
+    both.until("the draft", |shell, _, _| {
+        dumped(shell, "draft 0 Alex") == 1
+    });
+    both.guest.peer_mut().clear_unsaved(copy.uuid());
+    both.until("the cancel", |shell, _, _| {
+        dumped(shell, "draft 0 Alex") == 0
     });
     assert!(!is_kept(&mut both.shell));
 }
