@@ -12,6 +12,26 @@ pub fn hit_area<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> El
     laid_out(content, Size::ZERO)
 }
 
+/// Like [`hit_area`], but a press outside `content` goes on to what lies below where `nearer`
+/// says that something else lies closer. It gets the point of the press and how far `content` lies
+/// from it.
+pub fn hit_area_unless<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    nearer: impl Fn(Point, f32) -> bool + 'a,
+) -> Element<'a, Message> {
+    let content = content.into();
+    if crate::density::touch() {
+        Element::new(HitArea {
+            content,
+            min: Size::ZERO,
+            over_label: false,
+            nearer: Some(Box::new(nearer)),
+        })
+    } else {
+        content
+    }
+}
+
 /// Wraps `content` so under touch density it takes at least a [`TOUCH_TARGET`] square of the
 /// layout, drawn as it is in the middle, and a press anywhere in the square hits it.
 ///
@@ -34,6 +54,7 @@ pub(crate) fn touch_tall<'a, Message: 'a>(
             content,
             min: Size::new(0.0, TOUCH_TARGET),
             over_label: true,
+            nearer: None,
         })
     } else {
         content
@@ -62,6 +83,7 @@ fn laid_out<'a, Message: 'a>(
             content,
             min,
             over_label: false,
+            nearer: None,
         })
     } else {
         content
@@ -74,6 +96,8 @@ struct HitArea<'a, Message> {
     min: Size,
     /// Whether a label that takes no press follows the content.
     over_label: bool,
+    /// Whether something else lies closer to a point than the content, which lies this far from it.
+    nearer: Option<Box<dyn Fn(Point, f32) -> bool + 'a>>,
 }
 
 fn content_of(layout: Layout<'_>) -> Layout<'_> {
@@ -83,30 +107,36 @@ fn content_of(layout: Layout<'_>) -> Layout<'_> {
         .expect("a hit area lays out its content as its one child")
 }
 
-/// The cursor the content sees: a cursor in the reach of the hit area at `layout` but outside its
-/// content moves onto the content's nearest point, by the returned shift.
-fn reach(cursor: mouse::Cursor, layout: Layout<'_>, over_label: bool) -> (mouse::Cursor, Vector) {
-    let Some(at) = cursor.position() else {
-        return (cursor, Vector::ZERO);
-    };
-    let grow = |side: f32| ((TOUCH_TARGET - side) / 2.0).max(0.0);
-    let (outer, bounds) = (layout.bounds(), content_of(layout).bounds());
-    let mut around = iced::Padding::from([grow(outer.height), grow(outer.width)]);
-    if over_label {
-        let left = around.left.min(crate::panel::CONTENT_INSET);
-        around.right = (TOUCH_TARGET - outer.width - left).max(0.0);
+impl<Message> HitArea<'_, Message> {
+    /// The cursor the content sees: a cursor in the reach of the hit area at `layout` but outside
+    /// its content moves onto the content's nearest point, by the returned shift.
+    fn reach(&self, cursor: mouse::Cursor, layout: Layout<'_>) -> (mouse::Cursor, Vector) {
+        let Some(at) = cursor.position() else {
+            return (cursor, Vector::ZERO);
+        };
+        let grow = |side: f32| ((TOUCH_TARGET - side) / 2.0).max(0.0);
+        let (outer, bounds) = (layout.bounds(), content_of(layout).bounds());
+        let mut around = iced::Padding::from([grow(outer.height), grow(outer.width)]);
+        if self.over_label {
+            let left = around.left.min(crate::panel::CONTENT_INSET);
+            around.right = (TOUCH_TARGET - outer.width - left).max(0.0);
+        }
+        let reach = outer.expand(around);
+        let squeezed = bounds.width < 1.0 || bounds.height < 1.0;
+        if squeezed || bounds.contains(at) || !reach.contains(at) {
+            return (cursor, Vector::ZERO);
+        }
+        let nearer = self.nearer.as_ref();
+        if nearer.is_some_and(|nearer| nearer(at, bounds.distance(at))) {
+            return (cursor, Vector::ZERO);
+        }
+        let inner = bounds.shrink(0.5);
+        let near = Point::new(
+            at.x.clamp(inner.x, inner.x + inner.width),
+            at.y.clamp(inner.y, inner.y + inner.height),
+        );
+        (mouse::Cursor::Available(near), near - at)
     }
-    let reach = outer.expand(around);
-    let squeezed = bounds.width < 1.0 || bounds.height < 1.0;
-    if squeezed || bounds.contains(at) || !reach.contains(at) {
-        return (cursor, Vector::ZERO);
-    }
-    let inner = bounds.shrink(0.5);
-    let near = Point::new(
-        at.x.clamp(inner.x, inner.x + inner.width),
-        at.y.clamp(inner.y, inner.y + inner.height),
-    );
-    (mouse::Cursor::Available(near), near - at)
 }
 
 fn shifted(event: &Event, shift: Vector) -> Event {
@@ -183,7 +213,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        let (cursor, _) = reach(cursor, layout, self.over_label);
+        let (cursor, _) = self.reach(cursor, layout);
         self.content.as_widget().draw(
             tree,
             renderer,
@@ -222,7 +252,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         let (cursor, shift) = if shell.is_event_captured() {
             (cursor, Vector::ZERO)
         } else {
-            reach(cursor, layout, self.over_label)
+            self.reach(cursor, layout)
         };
         let event = shifted(event, shift);
         self.content.as_widget_mut().update(
@@ -245,7 +275,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for HitArea<'_, Messa
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        let (cursor, _) = reach(cursor, layout, self.over_label);
+        let (cursor, _) = self.reach(cursor, layout);
         self.content.as_widget().mouse_interaction(
             tree,
             content_of(layout),

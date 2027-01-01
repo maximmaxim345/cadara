@@ -1133,6 +1133,22 @@ impl ModelingViewportState {
             super::manipulator::GRAB_PX
         }
     }
+
+    /// Whether a handle a press can drag lies within `reach` of `at` in a view of `bounds`.
+    #[must_use]
+    pub fn handle_within(&self, at: iced::Point, bounds: iced::Rectangle, reach: f32) -> bool {
+        let camera = &self.view.camera;
+        self.inbox.manipulator.is_some_and(|m| {
+            let scale = self.manipulator_scale(&m);
+            super::manipulator::handle_at(camera, bounds, &m, at, reach, scale).is_some()
+        }) || self.inbox.joint_handles.is_some_and(|h| {
+            h.handle_at(camera, bounds, at, reach, self.handle_scale())
+                .is_some()
+        }) || (self.tools.value_handle.iter())
+            .chain(&self.tools.pattern_handles)
+            .any(|h| h.grabs(camera, bounds, at, reach))
+    }
+
     /// Drops a point or curve drag without committing it, ending its press. `false` when neither is live.
     pub fn cancel_sketch_drag(&mut self) -> bool {
         if !self.view.dragging {

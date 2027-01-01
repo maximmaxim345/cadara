@@ -1366,10 +1366,13 @@ switcher next to the panel button, on the Projects page too (5.6).
   turns on for Compact and Phone windows, and the `Touch-sized controls`
   setting of the app (`settings.md`), saved in the library state, forces it.
 - It raises rows, buttons, menu rows and pick chips to 44 px both ways, the
-  edge pick radius to 20 px and the handle grab radius to 22 px. Eye toggles
-  and tabs take fingers within 44 px (`icara::hit_area`) while they draw
-  smaller. The `View` menu then opens below its taller button and scrolls when
-  the window is short.
+  edge pick radius to 20 px and the handle grab radius to 22 px. Eye toggles,
+  tabs, value boxes and the open size field of a shape being drawn take
+  fingers within 44 px (`icara::hit_area`) while they draw smaller, so a tap
+  right beside a value box opens it and never changes what is picked. Where the
+  reaches of two boxes, or of a box and a handle, overlap, the nearer one gets
+  the finger, and a panel keeps every press on it. The `View` menu then opens
+  below its taller button and scrolls when the window is short.
 - A small control right beside others, like the `▾` of a tool, a checkbox, the
   ✕ of a pick chip or a tab, or a value in the Parameters panel, takes its
   44 px in the layout (`icara::touch_target`, `density::padding`), so a near

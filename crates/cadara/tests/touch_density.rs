@@ -166,7 +166,7 @@ fn box_reaches(part: &mut WorkspaceHarness, below: f32) -> bool {
 }
 
 #[test]
-fn touch_density_grows_the_dialog_field_and_keeps_the_value_box() {
+fn touch_density_grows_the_dialog_field_and_the_reach_of_the_value_box() {
     let _serial = serial();
     let mut shell = wide_shell();
     let mut part = extrude_typing();
@@ -184,8 +184,8 @@ fn touch_density_grows_the_dialog_field_and_keeps_the_value_box() {
         .ui_field("step-number-Depth")
         .expect("the dialog shows Depth");
     assert!((dialog.height - 41.6).abs() < 0.5, "touch field {dialog:?}");
-    assert!(box_reaches(&mut part, 13.0), "the box stays 28 px tall");
-    assert!(!box_reaches(&mut part, 15.0), "the box stays 28 px tall");
+    assert!(box_reaches(&mut part, 21.0), "the box takes 44 px");
+    assert!(!box_reaches(&mut part, 23.0), "the box takes 44 px");
 }
 
 #[test]

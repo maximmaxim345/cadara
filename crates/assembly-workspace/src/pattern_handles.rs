@@ -270,13 +270,32 @@ impl AssemblyWorkspace {
         &'a self,
         cx: &ViewCx<'a>,
     ) -> Option<iced::Element<'a, Message>> {
-        let boxes: Vec<iced::Element<'a, Message>> = self
-            .pattern_boxes_at(cx)
-            .into_iter()
-            .map(|(number, center)| {
+        let shown = self.pattern_boxes_at(cx);
+        let covers =
+            workspace_kit::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height);
+        let place = |number| {
+            let (_, center) = *shown.iter().find(|(n, _)| *n == number)?;
+            let half = workspace_kit::value_box::half(self.pattern_box(cx, number).width());
+            Some((center - half, center + half))
+        };
+        let boxes: Vec<iced::Element<'a, Message>> = shown
+            .iter()
+            .map(|&(number, center)| {
                 let value_box = self.pattern_box(cx, number);
                 let width = value_box.width();
-                workspace_kit::value_box::placed(center, width, value_box)
+                let others = shown
+                    .iter()
+                    .filter(|(other, _)| *other != number)
+                    .filter_map(|(other, _)| place(*other))
+                    .collect();
+                workspace_kit::value_box::placed(
+                    cx.viewport,
+                    covers.clone(),
+                    others,
+                    center,
+                    width,
+                    value_box,
+                )
             })
             .collect();
         (!boxes.is_empty()).then(|| {

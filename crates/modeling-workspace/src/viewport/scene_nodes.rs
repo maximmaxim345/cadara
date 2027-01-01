@@ -1316,19 +1316,7 @@ fn sync_box_hold(
 /// Whether no handle and no view cube lies at `at`.
 fn clear_at(state: &ModelingViewportState, at: iced::Point, bounds: iced::Rectangle) -> bool {
     let grab = state.grab_px(state.view.pointer_touch);
-    let on_handle = state.inbox.manipulator.is_some_and(|m| {
-        let scale = state.manipulator_scale(&m);
-        super::manipulator::handle_at(&state.view.camera, bounds, &m, at, grab, scale).is_some()
-    }) || state.inbox.joint_handles.is_some_and(|h| {
-        h.handle_at(&state.view.camera, bounds, at, grab, state.handle_scale())
-            .is_some()
-    }) || state
-        .tools
-        .value_handle
-        .iter()
-        .chain(&state.tools.pattern_handles)
-        .any(|h| h.grabs(&state.view.camera, bounds, at, grab));
-    !on_handle && !state.view_cube_rect(bounds).contains(at)
+    !state.handle_within(at, bounds, grab) && !state.view_cube_rect(bounds).contains(at)
 }
 
 /// Whether nothing a click picks lies at `at`.

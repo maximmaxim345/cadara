@@ -190,7 +190,8 @@ impl AssemblyWorkspace {
                 move |text| Message::Draft(DraftMessage::Number(number, text)),
                 Message::Draft(DraftMessage::CommitBox),
                 Message::Draft(DraftMessage::CancelBox),
-            );
+            )
+            .keyboard_on_box();
         }
         // A held drag names its limit after the unit, as the part drag's label does.
         icara::ValueBox::reading(
@@ -227,7 +228,14 @@ impl AssemblyWorkspace {
         let ready = self.focused_number.is_none() && self.typing_target(cx) == Some(number);
         let value_box = self.number_box(units, number, value, held).ready(ready);
         let width = value_box.width();
-        Some(workspace_kit::value_box::placed(center, width, value_box))
+        Some(workspace_kit::value_box::placed(
+            cx.viewport,
+            workspace_kit::view_frame::box_covers(cx.viewport, &cx.layout, self.dialog_height),
+            Vec::new(),
+            center,
+            width,
+            value_box,
+        ))
     }
 
     /// Turns the box of `number` into a text field holding it, `text` replacing it when given.

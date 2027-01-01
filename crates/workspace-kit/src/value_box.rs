@@ -45,14 +45,37 @@ pub fn beside_tip(
     [1.0, -1.0].map(|s| (tip + direction * ALONG_PX + beside * s).clamp(low, high))
 }
 
+/// A box or a panel in the window: its top left and its bottom right corner.
+type Span = (glam::Vec2, glam::Vec2);
+
 /// `content`, a box `width` wide, centered on `center` in the window.
+///
+/// A finger hits it within 44 px, unless it lands on one of the `panels` or nearer to a handle of
+/// the view or to one of the `others`, the boxes of other values.
 pub fn placed<'a, Message: 'a>(
+    viewport: &viewport::Viewport,
+    panels: Vec<Span>,
+    others: Vec<Span>,
     center: glam::Vec2,
     width: f32,
     content: impl Into<iced::Element<'a, Message>>,
 ) -> iced::Element<'a, Message> {
     let half = half(width);
-    iced::widget::container(icara::shield(content))
+    let bounds = viewport.bounds();
+    let state = viewport.state.plugin_state::<ModelingViewportState>();
+    let nearer = move |at: iced::Point, distance: f32| {
+        let away = |&(min, max): &Span| {
+            let size = iced::Size::new(max.x - min.x, max.y - min.y);
+            iced::Rectangle::new(iced::Point::new(min.x, min.y), size).distance(at)
+        };
+        panels.iter().any(|panel| away(panel) <= 0.0)
+            || others.iter().any(|other| away(other) < distance)
+            || state.as_ref().is_some_and(|state| {
+                let at = at - iced::Vector::new(bounds.x, bounds.y);
+                state.handle_within(at, local(bounds), distance)
+            })
+    };
+    iced::widget::container(icara::hit_area_unless(icara::shield(content), nearer))
         .padding(iced::Padding {
             top: center.y - half.y,
             left: center.x - half.x,

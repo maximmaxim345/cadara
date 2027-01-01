@@ -85,7 +85,8 @@ impl PartWorkspace {
                 },
                 Message::SketchPattern(PatternMessage::CommitBox),
                 Message::Number(NumberMessage::CancelTyping),
-            );
+            )
+            .keyboard_on_box();
         }
         let shown = Self::pattern_draft(cx)
             .and_then(|edit| value.get(&edit.pattern.kind))
@@ -136,9 +137,19 @@ impl PartWorkspace {
         let typing = self.pattern_box_typing();
         let mut reading: Vec<iced::Element<'a, Message>> = Vec::new();
         let mut typed = None;
-        for b in self.pattern_box_spots(cx) {
+        let boxes = self.pattern_box_spots(cx);
+        let places: Vec<_> = boxes
+            .iter()
+            .map(|b| (b.value, (b.center, b.value_box.width())))
+            .collect();
+        for b in boxes {
             let width = b.value_box.width();
-            let layer = placed(cx, b.center, width, b.value_box);
+            let others: Vec<_> = places
+                .iter()
+                .filter(|(value, _)| *value != b.value)
+                .map(|(_, place)| *place)
+                .collect();
+            let layer = placed(cx, &others, b.center, width, b.value_box);
             if typing == Some(b.value) {
                 typed = Some(layer);
                 // Keeps the places of the other boxes, so a press on one survives the end of typing.

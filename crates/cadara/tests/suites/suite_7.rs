@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod, clippy::module_inception)]
 
+#[path = "../near_a_value_box.rs"]
+mod near_a_value_box;
 #[path = "../outdated_thumbnails.rs"]
 mod outdated_thumbnails;
 #[path = "../outside_tool.rs"]

@@ -758,7 +758,7 @@ impl PartWorkspace {
                 let y = (height - icara::VALUE_BOX_HEIGHT) / 2.0;
                 field = Some(crate::dimension::inside_view(
                     cx,
-                    icara::shield(editor),
+                    icara::hit_area(icara::shield(editor)),
                     at(y),
                     width,
                     height - y,
@@ -902,9 +902,14 @@ impl PartWorkspace {
             } else {
                 0.0
             };
+            let content = icara::shield(content);
             let layer = crate::dimension::inside_view(
                 cx,
-                icara::shield(content),
+                if typing.is_some() {
+                    icara::hit_area(content)
+                } else {
+                    content
+                },
                 top_left,
                 width,
                 pill_height + below,
