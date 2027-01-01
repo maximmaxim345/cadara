@@ -142,24 +142,27 @@ fn compare_placed(a: &Shape, a_at: &Isometry3<f64>, b: &Shape, b_at: &Isometry3<
     }
     match closest(&a, &b) {
         // The boolean loses what two threads share at some angles, and a contact would be a wrong answer.
-        Some(Overlap::Contact(_)) if area <= 0.0 && (cuts_into(&a, &b) || cuts_into(&b, &a)) => {
+        Some(Overlap::Contact(_))
+            if area <= 0.0
+                && [(&a, &b), (&b, &a)].map(|(a, b)| cuts_into(a, b)) != [Some(false); 2] =>
+        {
             Overlap::Failed
         }
         found => found.unwrap_or(Overlap::Failed),
     }
 }
 
-/// Whether a point of the surface of `a` lies clearly deeper in `b` than a contact reaches.
-fn cuts_into(a: &Shape, b: &Shape) -> bool {
+/// Whether a point of the surface of `a` lies clearly deeper in `b` than a contact reaches, `None`
+/// when that can't be checked.
+fn cuts_into(a: &Shape, b: &Shape) -> Option<bool> {
     /// How far around the point `b` has to reach, in millimeters.
     const DEPTH: f64 = 0.01;
     /// Points looked at, spread over the surface.
     const POINTS: usize = 1000;
     /// Points inside looked at again with what lies around them.
     const INSIDE: usize = 50;
-    let (Ok(mesh), Some((min, max))) = (a.mesh_mapped(VIEW_DEFLECTION), b.bounding_box()) else {
-        return false;
-    };
+    let mesh = a.mesh_mapped(VIEW_DEFLECTION).ok()?;
+    let (min, max) = b.bounding_box()?;
     let near = |p: &[f64; 3]| (0..3).all(|axis| min[axis] <= p[axis] && p[axis] <= max[axis]);
     let near: Vec<[f64; 3]> = mesh.vertices().iter().copied().filter(near).collect();
     let spread = |points: Vec<[f64; 3]>, most: usize| {
@@ -167,14 +170,15 @@ fn cuts_into(a: &Shape, b: &Shape) -> bool {
         points.into_iter().step_by(step).collect::<Vec<_>>()
     };
     let inside = |points: &[[f64; 3]]| {
-        b.classify_points(points, CONTACT_TOLERANCE)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|state| state == PointState::Inside)
-            .collect::<Vec<_>>()
+        let states = b.classify_points(points, CONTACT_TOLERANCE)?;
+        let inside = states.into_iter().map(|state| state == PointState::Inside);
+        Some(inside.collect::<Vec<_>>())
     };
     let near = spread(near, POINTS);
-    let deep = near.iter().zip(inside(&near)).filter(|(_, inside)| *inside);
+    let deep = near
+        .iter()
+        .zip(inside(&near)?)
+        .filter(|(_, inside)| *inside);
     let deep = spread(deep.map(|(point, _)| *point).collect(), INSIDE);
     let around: Vec<[f64; 3]> = deep
         .iter()
@@ -186,9 +190,9 @@ fn cuts_into(a: &Shape, b: &Shape) -> bool {
             })
         })
         .collect();
-    inside(&around)
-        .chunks(6)
-        .any(|sides| sides.iter().all(|inside| *inside))
+    let around = inside(&around)?;
+    let mut around = around.chunks(6);
+    Some(around.any(|sides| sides.iter().all(|inside| *inside)))
 }
 
 /// Whether two placed shapes that share no solid touch, and how far apart they are if not.
