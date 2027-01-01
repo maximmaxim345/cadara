@@ -975,8 +975,8 @@ inline std::unique_ptr<PipeShell> Face_pipe_shell(const Face& f, const Wire& spi
     return std::make_unique<PipeShell>(PipeShell::sweep(f, spine, parallel, twist, taper));
 }
 
-inline std::unique_ptr<PipeShell> Face_guided_pipe_shell(const Face& f, const Wire& spine, const Wire& guide, bool scale) {
-    return std::make_unique<PipeShell>(PipeShell::guided(f, spine, guide, scale));
+inline std::unique_ptr<PipeShell> Face_guided_pipe_shell(const Face& f, const Wire& spine, const Wire& guide, bool scale, bool from_profile) {
+    return std::make_unique<PipeShell>(PipeShell::guided(f, spine, guide, scale, from_profile));
 }
 
 inline std::unique_ptr<PipeShell> Face_coil(const Face& f, const geom::Axis& axis, const geom::Direction& start, double radius, double pitch, double turns) {

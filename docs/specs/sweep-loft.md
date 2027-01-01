@@ -34,7 +34,8 @@ The line `More options` under them (`steps.md`) holds the rest:
    sketch or in another one.
 6. With `Path + guide rail`: Profile scaling, `None` (the rail only turns
    the profile about the path) or `Scale` (the profile also grows or shrinks
-   so it keeps touching the rail).
+   so it keeps touching the rail). The profile keeps the size it was drawn
+   with where it lies, whichever way the path and the rail were drawn.
 7. With `Path`: Orientation, `Perpendicular` (the profile turns with the
    path, as every sweep did so far) or `Parallel` (the profile keeps the
    orientation it was drawn in and only moves along the path, like
@@ -190,9 +191,10 @@ for its section, like Fusion's Pipe. The dialog then reads:
 - `orientation: SweepOrientation` (`Perpendicular` or `Parallel`),
 - `twist: f64` and `taper: f64`, radians,
 - `guide: Option<SweepGuide>`, where `SweepGuide { rail: CurveChain, scale:
-  bool }` and `CurveChain { sketch: Uuid, curves: Vec<Uuid> }` (the sketch
-  and its entities, end to end, empty until picked). `None` is the Path
-  type,
+  bool, scales_from_profile: bool }` and `CurveChain { sketch: Uuid, curves:
+  Vec<Uuid> }` (the sketch and its entities, end to end, empty until picked).
+  `None` is the Path type. `scales_from_profile` is set for every new guide
+  rail and missing in sweeps saved before it (`saved-format.md` section 11),
 - `round: Option<RoundProfile>`, where `RoundProfile { diameter: f64, wall:
   Option<f64> }`. `None` is a profile from a sketch. With it the sweep reads
   neither `profile_sketch` and `regions` nor the three fields above, and does
@@ -225,8 +227,10 @@ pipe's normal follows the ribbon (OCCT's Darboux mode). An auxiliary spine
 beside the path, OCCT's other way, made false self intersections through
 tight bends. Taper is a linear scaling law. A guide rail is the
 auxiliary spine itself, and Scale a scaling law from the rail's distance to
-the path in each plane across it (OCCT's own contact modes either keep the
-width or scale from zero). Side faces
+the path in each plane across it, relative to that distance at the end of the
+path the profile lies at (OCCT's own contact modes either keep the
+width or scale from zero). Without `scales_from_profile` it is relative to the
+distance at the path's first end. Side faces
 keep their `SweepSide` names from the profile edge and the path curve.
 
 A sweep along part of its path (`walk/path_part.rs`) cuts the path's edges to

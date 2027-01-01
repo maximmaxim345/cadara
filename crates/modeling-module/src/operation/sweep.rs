@@ -177,6 +177,21 @@ pub struct SweepGuide {
     pub rail: CurveChain,
     /// Scales the profile to keep touching the rail.
     pub scale: bool,
+    /// Scales from the end of the path at the profile, which keeps its size there, as every guide picked since does. One
+    /// saved without it scales from the first end of the path and keeps the size it had.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scales_from_profile: bool,
+}
+
+impl SweepGuide {
+    /// A guide rail still to be picked.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            scales_from_profile: true,
+            ..Self::default()
+        }
+    }
 }
 
 impl Sweep {

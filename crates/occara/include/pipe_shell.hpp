@@ -29,9 +29,10 @@ struct PipeShell {
   // Sweeps the face along the spine, turned by `twist` unless `parallel`, grown at `taper`.
   static PipeShell sweep(const Face &profile, const Wire &spine, bool parallel,
                          double twist, double taper);
-  // Sweeps the face along the spine turned toward the guide, scaled by it when `scale` is set.
+  // Sweeps the face along the spine turned toward the guide, scaled by it when `scale` is set, from
+  // the end of the spine at the face for `from_profile` and else from the spine's start.
   static PipeShell guided(const Face &profile, const Wire &spine,
-                          const Wire &guide, bool scale);
+                          const Wire &guide, bool scale, bool from_profile);
   // Sweeps the face along a right handed helix of `turns` turns about `axis`, starting
   // `radius` from it toward `start`, keeping the face's angle to the axis.
   static PipeShell coil(const Face &profile, const geom::Axis &axis,

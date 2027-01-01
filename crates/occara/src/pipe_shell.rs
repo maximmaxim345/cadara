@@ -28,6 +28,16 @@ pub enum PipeShellError {
     ClosedSpine,
 }
 
+/// How a guide scales a profile by its distance from the spine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuideScale {
+    Off,
+    /// Relative to the distance where the spine starts, so the profile changes its own size when it lies at the other end.
+    FromSpineStart,
+    /// Relative to the distance at the end of the spine nearest to the profile, which keeps its own size there.
+    FromProfile,
+}
+
 /// A sweep or loft along a spine, with the faces each profile edge swept.
 pub struct PipeShell(Result<cxx::UniquePtr<ffi::PipeShell>, KernelError>);
 
@@ -53,13 +63,18 @@ impl PipeShell {
         )
     }
 
-    /// Sweeps `profile` along `spine`, turned to face `guide`, and scaled by
-    /// the guide's distance from the spine when `scale` is set.
+    /// Sweeps `profile` along `spine`, turned to face `guide` and scaled by it as `scale` says.
     #[must_use]
-    pub fn guided(profile: &Face, spine: &Wire, guide: &Wire, scale: bool) -> Self {
+    pub fn guided(profile: &Face, spine: &Wire, guide: &Wire, scale: GuideScale) -> Self {
         Self(
-            ffi::Face_guided_pipe_shell(&profile.0, &spine.0, &guide.0, scale)
-                .map_err(KernelError::from),
+            ffi::Face_guided_pipe_shell(
+                &profile.0,
+                &spine.0,
+                &guide.0,
+                scale != GuideScale::Off,
+                scale == GuideScale::FromProfile,
+            )
+            .map_err(KernelError::from),
         )
     }
 

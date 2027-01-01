@@ -292,8 +292,8 @@ bool helix(const gp_Ax3 &frame, double radius, double pitch, double turns,
   return true;
 }
 
-// Scales by the rail's distance from the spine relative to that distance at the spine's start.
-Handle(Law_Interpol) rail_law(const TopoDS_Wire &spine, const TopoDS_Wire &rail) {
+// Scales by the rail's distance from the spine relative to that distance at the spine's start, or its end for `from_end`.
+Handle(Law_Interpol) rail_law(const TopoDS_Wire &spine, const TopoDS_Wire &rail, bool from_end) {
   double length = 0.0;
   double min_radius = HUGE_VAL;
   const auto edges = sample_spine(spine, 0.0, length, min_radius);
@@ -333,8 +333,11 @@ Handle(Law_Interpol) rail_law(const TopoDS_Wire &spine, const TopoDS_Wire &rail)
       distances.emplace_back(sample.along, nearest);
     }
   }
-  const double start = distances.front().second;
-  if (distances.size() < 2 || start <= Precision::Confusion()) {
+  if (distances.size() < 2) {
+    return {};
+  }
+  const double own = (from_end ? distances.back() : distances.front()).second;
+  if (own <= Precision::Confusion()) {
     return {};
   }
   NCollection_Array1<gp_Pnt2d> points(1, static_cast<int>(distances.size()));
@@ -343,7 +346,7 @@ Handle(Law_Interpol) rail_law(const TopoDS_Wire &spine, const TopoDS_Wire &rail)
     if (distance <= Precision::Confusion()) {
       return {};
     }
-    points.SetValue(index++, gp_Pnt2d(along / length, distance / start));
+    points.SetValue(index++, gp_Pnt2d(along / length, distance / own));
   }
   Handle(Law_Interpol) law = new Law_Interpol();
   law->Set(points, false);
@@ -509,12 +512,12 @@ PipeShell PipeShell::sweep(const Face &profile, const Wire &spine,
 }
 
 PipeShell PipeShell::guided(const Face &profile, const Wire &spine,
-                            const Wire &guide, bool scale) {
+                            const Wire &guide, bool scale, bool from_profile) {
   PipeShell shell;
   try {
     Handle(Law_Interpol) law;
     if (scale) {
-      law = rail_law(spine.wire, guide.wire);
+      law = rail_law(spine.wire, guide.wire, from_profile && at_spine_end(profile.face, spine.wire));
       if (law.IsNull()) {
         return shell;
       }

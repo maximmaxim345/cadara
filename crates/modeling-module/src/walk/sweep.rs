@@ -11,7 +11,7 @@ use crate::step_error::{Length, ProfileError, ProfileFeature, StepWarning};
 use crate::topo::name::{CapSide, CurveFragmentKey, NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
 use nalgebra::Point3;
-use occara::pipe_shell::{Orientation, PipeShell, PipeShellError};
+use occara::pipe_shell::{GuideScale, Orientation, PipeShell, PipeShellError};
 use occara::shape::{AddableToWire, Edge, OperationError, Shape, Wire};
 use std::cmp::Ordering;
 use std::f64::consts::TAU;
@@ -218,8 +218,8 @@ pub(super) enum ChainError {
 }
 
 impl WalkState<'_> {
-    /// The guide rail wire of the sweep and whether it scales the profile.
-    fn sweep_guide(&self, sweep: &Sweep) -> Result<Option<(Wire, bool)>, ProfileError> {
+    /// The guide rail wire of the sweep and how it scales the profile.
+    fn sweep_guide(&self, sweep: &Sweep) -> Result<Option<(Wire, GuideScale)>, ProfileError> {
         let Some(guide) = &sweep.guide else {
             return Ok(None);
         };
@@ -227,7 +227,12 @@ impl WalkState<'_> {
             ChainError::Missing => ProfileError::MissingGuide,
             ChainError::Wire => ProfileError::GuideWire,
         })?;
-        Ok(Some((wire, guide.scale)))
+        let scale = match (guide.scale, guide.scales_from_profile) {
+            (false, _) => GuideScale::Off,
+            (true, false) => GuideScale::FromSpineStart,
+            (true, true) => GuideScale::FromProfile,
+        };
+        Ok(Some((wire, scale)))
     }
 
     /// The wire through the chain's curves, joined end to end.
@@ -262,7 +267,7 @@ impl WalkState<'_> {
 }
 
 /// The sweep's options and guide rail, for a sweep that needs more than a plain pipe.
-pub(super) type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, bool)>)>;
+pub(super) type Options<'a> = Option<(&'a Sweep, Option<&'a (Wire, GuideScale)>)>;
 
 /// Which end of a swept solid is its start.
 #[derive(Clone, Copy)]
@@ -576,7 +581,7 @@ fn sweep_pipe(
     region: &SketchRegion,
     spine: &Wire,
     sweep: &Sweep,
-    guide: Option<&(Wire, bool)>,
+    guide: Option<&(Wire, GuideScale)>,
 ) -> PipeShell {
     if let Some((rail, scale)) = guide {
         return PipeShell::guided(&region.face, spine, rail, *scale);

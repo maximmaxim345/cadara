@@ -1225,9 +1225,11 @@ impl PickField {
                 read_path(s, state, context);
             }
             (Self::GuideRail, ModelingOperation::Sweep(s)) => {
-                if let Some(guide) = &mut s.guide {
-                    let rail = (&mut guide.rail.sketch, &mut guide.rail.curves);
-                    read_chain(rail, tangent(s.chain), state, steps);
+                if let Some(guide) = &s.guide {
+                    let mut rail = guide.rail.clone();
+                    let curves = (&mut rail.sketch, &mut rail.curves);
+                    read_chain(curves, tangent(s.chain), state, steps);
+                    sweep::take_rail(s, rail);
                 }
             }
             (Self::Centerline, ModelingOperation::Loft(l)) => read_chain(

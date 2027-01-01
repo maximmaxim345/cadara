@@ -3,8 +3,9 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use modeling_module::operation::sketch::Point2D;
-use modeling_module::operation::sweep::{PathCurve, RoundProfile, Sweep};
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::sweep::{PathCurve, RoundProfile, Sweep, SweepChange, SweepGuide};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::Draft;
 use modeling_module::ModelingModule;
 use modeling_workspace::viewport::state::PickRole;
@@ -342,4 +343,88 @@ fn a_round_sweep_with_a_guide_rail_asks_for_what_accept_waits_for() {
         part.msg(message);
     }
     assert!(part.ui_text("Pick the path to sweep along.").is_some());
+}
+
+/// The guide rail of the saved Sweep, the last step, and the volume it builds.
+fn guided(part: &WorkspaceHarness) -> (SweepGuide, f64) {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    let Some(ModelingOperation::Sweep(sweep)) =
+        data.persistent.steps().last().map(|s| &s.operation)
+    else {
+        panic!("the last step is the sweep");
+    };
+    let built = data.persistent.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let guide = sweep.guide.clone().expect("the sweep has a guide rail");
+    (guide, built.shape.volume())
+}
+
+#[test]
+fn a_guide_rail_saved_before_keeps_its_size_until_it_is_picked_again() {
+    let mut part = WorkspaceHarness::part();
+    // The path is drawn toward the profile, and the rail is twice as far from it at the other end.
+    for [a, b] in [[(60.0, 0.0), (0.0, 0.0)], [(0.0, 15.0), (60.0, 30.0)]] {
+        part.msg("add:sketch");
+        part.msg("plane:xy");
+        part.msg("tool:line");
+        part.click_sketch(a.0, a.1);
+        part.click_sketch(b.0, b.1);
+        part.msg("escape");
+        part.msg("finish");
+    }
+    part.msg("add:sketch");
+    part.msg("plane:yz");
+    part.msg("tool:rect");
+    part.click_sketch(-5.0, -5.0);
+    part.click_sketch(5.0, 5.0);
+    part.msg("finish");
+    part.msg("view:iso");
+    part.msg("fit");
+    part.msg("add:sweep");
+    part.msg("field:path");
+    part.click_world([20.0, 0.0, 0.0]);
+    part.msg("sweeptype:guide");
+    part.click_world([30.0, 22.5, 0.0]);
+    part.msg("scaling:scale");
+    part.msg("accept");
+    // 10 mm wide at the profile and 20 mm at the far end.
+    let new = 100.0 * 60.0 * 7.0 / 3.0;
+    let (guide, volume) = guided(&part);
+    assert!(guide.scale && guide.scales_from_profile);
+    assert!((volume - new).abs() < 1.0, "{volume}");
+
+    let saved_before = SweepGuide {
+        scales_from_profile: false,
+        ..guide
+    };
+    let step_id = {
+        let view = part.view();
+        let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+        data.persistent.steps()[3].id
+    };
+    part.change_part(ModelingTransaction::Edit {
+        step_id,
+        change: ModelingChange::Sweep(SweepChange::SetGuide(Some(saved_before.clone()))),
+    });
+    for change in [None, Some("field:guide"), Some("emode:newbody")] {
+        part.msg("edit:3");
+        if let Some(change) = change {
+            part.msg(change);
+        }
+        part.msg("accept");
+        let (guide, volume) = guided(&part);
+        assert_eq!(guide, saved_before, "after {change:?}");
+        assert!((volume - new / 4.0).abs() < 1.0, "{volume}");
+    }
+
+    part.msg("edit:3");
+    part.msg("clear:guide");
+    part.msg("field:guide");
+    part.click_world([30.0, 22.5, 0.0]);
+    part.msg("accept");
+    let (guide, volume) = guided(&part);
+    assert!(guide.scale && guide.scales_from_profile);
+    assert_eq!(guide.rail, saved_before.rail);
+    assert!((volume - new).abs() < 1.0, "{volume}");
 }
