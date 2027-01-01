@@ -613,12 +613,21 @@ impl Tool {
 
 /// A checked operation. A write always carries both a revision from a read
 /// and a retry ID, a read neither. Status is the only call without a grant.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Call {
     grant: Uuid,
     branch: Option<Uuid>,
     tool: Tool,
     edit: Option<(Uuid, Uuid)>,
+    sent: Vec<Value>,
+}
+
+/// Two calls that ask for the same are the same, however each spelled its operations.
+impl PartialEq for Call {
+    fn eq(&self, other: &Self) -> bool {
+        (self.grant, self.branch, self.edit) == (other.grant, other.branch, other.edit)
+            && self.tool == other.tool
+    }
 }
 
 impl Call {
@@ -661,6 +670,8 @@ impl Call {
             fields.remove("revision")
         };
         let request = fields.remove("request_id");
+        let sent = fields.get("operations").and_then(Value::as_array);
+        let sent = sent.cloned().unwrap_or_default();
         let mut tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
         if let Tool::CreateBranch { name, .. } = &mut tool {
             *name = idea(name)?;
@@ -682,7 +693,14 @@ impl Call {
             branch,
             tool,
             edit,
+            sent,
         })
+    }
+
+    /// The operations of a batch or a chunk in the words of the client, for its receipt.
+    #[must_use]
+    pub fn sent(&self) -> &[Value] {
+        &self.sent
     }
 
     /// The branch this call names, or the one the window fixed for it.

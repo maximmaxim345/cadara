@@ -2,7 +2,7 @@
 //! after the slot expires or is cancelled, even if the kernel finishes later.
 use super::super::design::inspection::GeometryKey;
 use super::{Call, Error, Grant, Tool};
-use desktop_mcp::policy::{Operation, MAX_OPERATIONS};
+use desktop_mcp::policy::{Operation, ThreadReply, MAX_OPERATIONS};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -14,6 +14,10 @@ pub(super) struct Job {
     preview: bool,
     started: Instant,
     chunks: Vec<Vec<Operation>>,
+    /// The operations of all chunks as the client sent them.
+    sent: Vec<Value>,
+    /// What it was finalized with, which another finalize has to repeat.
+    replies: Vec<ThreadReply>,
     state: State,
 }
 enum State {
@@ -29,6 +33,14 @@ impl Job {
     fn count(&self) -> usize {
         self.chunks.iter().map(Vec::len).sum()
     }
+    /// Ends it, unless it is done already.
+    fn cancel(&mut self) {
+        if !matches!(self.state, State::Done(_)) {
+            self.chunks.clear();
+            self.sent.clear();
+            self.state = State::Done(Err(Error::Cancelled));
+        }
+    }
     fn status(&self) -> Value {
         let state = match self.state {
             State::Staging => "staging",
@@ -37,7 +49,16 @@ impl Job {
             State::Done(Err(Error::Cancelled)) => "cancelled",
             State::Done(Err(_)) => "failed",
         };
-        json!({"job":self.id,"state":state,"chunks":self.chunks.len(),"operations":self.count()})
+        let mut status = json!({"job":self.id,"state":state,"chunks":self.chunks.len(),"operations":self.count()});
+        if let State::Done(Err(error)) = &self.state {
+            status["error"] = json!(error.to_string());
+            status["code"] = json!(error.code());
+            status["next"] = json!(error.next());
+            if let Error::Operation { index, .. } = error {
+                status["operation_index"] = json!(index);
+            }
+        }
+        status
     }
 }
 
@@ -100,6 +121,8 @@ impl Grant {
                             preview: *preview,
                             started: Instant::now(),
                             chunks: vec![],
+                            sent: vec![],
+                            replies: vec![],
                             state: State::Staging,
                         });
                     }
@@ -115,6 +138,7 @@ impl Grant {
                             return Err(Error::TooLarge);
                         }
                         j.chunks.push(operations.clone());
+                        j.sent.extend_from_slice(call.sent());
                     } else if j.chunks.get(*index) != Some(operations) {
                         return Err(Error::Reused);
                     }
@@ -132,11 +156,8 @@ impl Grant {
                             _ => Err(Error::Busy),
                         };
                     }
-                    if matches!(call.tool(), Tool::CancelJob { .. })
-                        && !matches!(j.state, State::Done(_))
-                    {
-                        j.chunks.clear();
-                        j.state = State::Done(Err(Error::Cancelled));
+                    if matches!(call.tool(), Tool::CancelJob { .. }) {
+                        j.cancel();
                     }
                     j.status()
                 }
@@ -144,7 +165,7 @@ impl Grant {
                     job,
                     chunks,
                     preview,
-                    ..
+                    replies,
                 } => {
                     let j = self
                         .job
@@ -159,6 +180,9 @@ impl Grant {
                     }
                     if matches!(j.state, State::Staging) {
                         return Ok(None);
+                    }
+                    if j.replies != *replies {
+                        return Err(Error::Reused);
                     }
                     j.status()
                 }
@@ -190,17 +214,39 @@ impl Grant {
         } else {
             call.tool().clone()
         };
-        let keys = if let Tool::Batch { operations, .. } = &mut tool {
-            let keys = self.scope.bind(operations)?;
+        let keys = if let Tool::Batch {
+            operations,
+            replies,
+            ..
+        } = &mut tool
+        {
+            let bound = self.scope.bind(operations);
+            // No other chunk can mend these operations, so the job ends and the next one can start.
+            if let (Err(error), Tool::FinalizeBatch { .. }, Some(job)) =
+                (&bound, call.tool(), &mut self.job)
+            {
+                job.replies = std::mem::take(replies);
+                job.state = State::Done(Err(error.clone()));
+            }
+            let keys = bound?;
             self.reserved.insert(call.edit().ok_or(Error::Invalid)?.1);
             keys
         } else {
             BTreeMap::new()
         };
         if matches!(call.tool(), Tool::FinalizeBatch { .. }) {
-            self.job.as_mut().ok_or(Error::Stale)?.state = State::Running;
+            let job = self.job.as_mut().ok_or(Error::Stale)?;
+            job.state = State::Running;
+            job.replies = tool.replies().to_vec();
         }
         Ok((tool, keys))
+    }
+    /// The operations of `call`, or of the job it finalizes, as the client sent them.
+    pub(super) fn sent(&self, call: &Call) -> Vec<Value> {
+        match (call.tool(), &self.job) {
+            (Tool::FinalizeBatch { .. }, Some(job)) => job.sent.clone(),
+            _ => call.sent().to_vec(),
+        }
     }
     pub(super) fn has_job(&self, id: Uuid) -> bool {
         let job = self.job.as_ref();

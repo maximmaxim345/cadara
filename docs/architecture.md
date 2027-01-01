@@ -3555,7 +3555,8 @@ These descriptions never read a project or identify a connection. Only
    ended a revision and words the refusal. A retry of the latest successful
    write can return its result without adding entries. The replies of a batch
    follow it in a session of the assistant itself (`authority/replies.rs`),
-   part of the same delivery. `authority/unread.rs` counts the open threads
+   part of the same delivery, and `authority/review.rs` puts what was asked
+   beside each result. `authority/unread.rs` counts the open threads
    with something the assistant has not read, per branch, and what it read on
    one branch counts on all of the `Approval`. `authority/start.rs` counts the
    comments people add to the shared branch since the approval, the only

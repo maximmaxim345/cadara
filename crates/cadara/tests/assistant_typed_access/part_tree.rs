@@ -48,7 +48,12 @@ impl Part {
         let id = self.document.uuid();
         let reply = self.window.batch(id, &json!(ops), false, Uuid::new_v4())?;
         let key = self.window.project.log().last().unwrap().key();
-        Ok((key, reply["result"]["operations"].clone()))
+        let mut rows = reply["result"]["operations"].clone();
+        for row in rows.as_array_mut().into_iter().flatten() {
+            let asked = row.as_object_mut().and_then(|row| row.remove("request"));
+            assert!(asked.is_some(), "{row}");
+        }
+        Ok((key, rows))
     }
 
     /// Commits `edits`, reverts them and checks that nothing is left of them. The names and flat

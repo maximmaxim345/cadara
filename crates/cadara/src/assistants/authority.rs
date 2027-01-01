@@ -14,6 +14,8 @@ mod jobs;
 mod replies;
 #[path = "authority/revert.rs"]
 pub mod revert;
+#[path = "authority/review.rs"]
+mod review;
 #[path = "authority/scope.rs"]
 mod scope;
 #[path = "authority/start.rs"]
@@ -693,6 +695,7 @@ impl Authority {
             other,
             listed,
             channel,
+            sent: grant.sent(&call),
             call,
             tool,
             geometry,
@@ -903,6 +906,8 @@ pub struct Work {
     other: Option<Other>,
     listed: Option<Listed>,
     tool: Tool,
+    /// The operations of `tool` in the words of the client.
+    sent: Vec<Value>,
     geometry: Option<scope::Geometry>,
     keys: BTreeMap<Uuid, GeometryKey>,
     token: Option<Uuid>,
@@ -1127,6 +1132,9 @@ impl Work {
             };
             if !tool.replies().is_empty() {
                 value["replies"] = tool.replies().iter().map(|r| json!(r.thread)).collect();
+            }
+            if matches!(tool, Tool::Batch { .. }) {
+                review::describe(&mut value, &self.sent, tool);
             }
             if tool.writes() {
                 let replies = tool.replies();

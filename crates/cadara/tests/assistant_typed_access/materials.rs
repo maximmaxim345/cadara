@@ -71,7 +71,12 @@ impl Lamp {
             .window
             .batch(document, &json!(ops), false, Uuid::new_v4())?;
         let key = self.window.project.log().last().unwrap().key();
-        Ok((key, reply["result"].clone()))
+        let mut reply = reply["result"].clone();
+        for row in reply["operations"].as_array_mut().into_iter().flatten() {
+            let asked = row.as_object_mut().and_then(|row| row.remove("request"));
+            assert!(asked.is_some(), "{row}");
+        }
+        Ok((key, reply))
     }
 
     fn one(&mut self, edit: Value) -> Result<(LogKey, Value), Error> {

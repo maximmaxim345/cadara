@@ -1316,6 +1316,12 @@ is saved like any other. Change its inputs or remove it. The rows are about
 the Part as the whole batch leaves it, so a later operation can give a step
 an effect or take it away.
 
+Each row of `operations` has under `request` the `op`, the `document`, the
+`inline_part` and the action in `edit`, so a deletion shows as one. A trial
+repeats the whole operation as it was sent, for whoever decides on it. With
+more than 64 KiB of operations, and with `detail` `compact`, it has the action
+alone, and `values_left_out` says so in the first case.
+
 `diagnostics` lists what the affected documents report after the batch. For a
 Part the batch edits, the row of a step has the `message` its dialog shows.
 Its `severity` is `error`, `warning` or, for a step the batch made, `note`:
@@ -1355,13 +1361,21 @@ For a request too large for one 64 KiB input, stage up to 256 operations
 in total. Keep one job per branch. Repeat a chunk only with identical
 contents. Finalizing starts a background check and commits on success
 unless this was a trial. Read status until the job finishes, then get
-the result. The job expires five minutes after the first chunk. Stopping
+the result. The status of a job that failed has the `error`, `code`, `next` and
+`operation_index` its result has. Finalizing again answers with the status, and is refused as
+`reused` with other `replies`. Operations that can never go together, such as
+two of one name in different chunks, end the job, so the corrected ones can be
+staged under a new `request_id` right away. A wrong count of chunks does not.
+The job expires five minutes after the first chunk. Stopping
 access discards pending work. Cancelling, expiry and stopping access also
 end the build before its next step. One step that is being built, such as a
 large cut, still runs to its end and counts as a running request until then.
 A lost reply can also mean the change already committed. Retry the last
-write verbatim on the same connection or use `snapshot` with `lookup` after
-reconnecting. A committed receipt carries the past `request_id` and the
+write verbatim on the same connection. After reconnecting with View or Main
+access to the same branch use `snapshot` with `lookup`. A new grant with Own
+branch starts another branch, where `committed: false` says nothing about the
+old one, which it can't read. Then the assistant names the old branch and asks
+the person to check it in History before it does the work again. A committed receipt carries the past `request_id` and the
 `revision` for the next edit. After another edit only the acknowledgement
 remains, without a revision.
 
@@ -1381,6 +1395,9 @@ asked for that in the chat, or pointed to the comment there.
   before it is built, and a trial checks the threads and writes nothing.
   Revert takes the edits back and leaves the replies, as Undo does with every
   comment.
+- The answer has the IDs of the threads in `replies` and each reply in full in
+  `reply_texts`, with `document`, `thread` and `text`, also for a trial. The
+  document need not be among `affected_documents`.
 
   ```json
   {"operations":[{"op":"part_edit","document":"<part UUID>","edit":{"action":"edit_parameter","parameter":"<parameter UUID>","expression":"30 mm"}}],
