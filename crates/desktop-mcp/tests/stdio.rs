@@ -3,6 +3,8 @@
 
 #[path = "stdio/compact.rs"]
 mod compact;
+#[path = "stdio/private.rs"]
+mod private;
 #[path = "stdio/read_policy.rs"]
 mod read_policy;
 #[path = "stdio/relation.rs"]
@@ -15,6 +17,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
+
+const WAIT: Duration = Duration::from_secs(8);
 
 struct Client {
     child: Child,
@@ -29,6 +33,7 @@ impl Client {
             .env("CADARA_MCP_DIR", dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let (sender, replies) = mpsc::channel();
@@ -75,6 +80,30 @@ impl Client {
         self.send(json!({"jsonrpc":"2.0","id":self.request_id,"method":method,"params":params}));
     }
 
+    /// The next call of the helper. Fails when the helper ends or stays silent instead.
+    fn request(&mut self, window: &mut Listener) -> Request {
+        let until = Instant::now() + WAIT;
+        loop {
+            if let Some(request) = window.poll().pop() {
+                return request;
+            }
+            if let Some(status) = self.child.try_wait().unwrap() {
+                panic!("the helper ended before its call: {status}");
+            }
+            assert!(Instant::now() < until, "timed out waiting for a call");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// Waits for the helper to end. Fails when it keeps running.
+    fn ended(&mut self) {
+        let until = Instant::now() + WAIT;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "the helper keeps running");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     fn receive(&self, window: &mut Listener) -> Value {
         self.receive_with(window, |request| {
             match request.value["name"].as_str().unwrap() {
@@ -86,7 +115,7 @@ impl Client {
     }
 
     fn receive_with(&self, window: &mut Listener, respond: impl Fn(&Request) -> Value) -> Value {
-        let until = Instant::now() + Duration::from_secs(8);
+        let until = Instant::now() + WAIT;
         loop {
             assert!(
                 Instant::now() < until,

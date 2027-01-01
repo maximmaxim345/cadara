@@ -271,8 +271,9 @@ word.
 
 - After admission the guest sees the project arrive: "Receiving Workshop:
   320 of 840 changes, 4 of 12 files". A change counts as received only
-  once the files it needs are stored and checked. The project opens when
-  everything has arrived, in the guest's Personal collection (open
+  once the files it needs are stored and checked. If the host also lacks a
+  file, the change arrives with that file marked missing. The project opens
+  when everything has arrived, in the guest's Personal collection (open
   point 6).
 - An interrupted transfer resumes where it stopped the next time the guest
   connects, also after a restart. A change that arrives twice is stored

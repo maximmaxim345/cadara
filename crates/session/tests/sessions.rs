@@ -2002,3 +2002,138 @@ fn a_host_hears_once_that_its_guests_added_all_the_files_it_takes() {
     until_quiet(&mut table);
     assert_eq!(table.host_news.iter().filter(told).count(), 1);
 }
+
+/// The project of `app` as it is on its disk.
+fn on_disk(app: &App) -> Project {
+    let log = std::fs::read(storage::layout::log_path(&app.folder)).unwrap();
+    Project::from_bytes(&log, &app.reg).unwrap()
+}
+
+fn log_of(project: &Project) -> std::collections::BTreeSet<project::LogKey> {
+    project.log().iter().map(project::LogEntry::key).collect()
+}
+
+/// Starts `app` again, which reads the files of its project that are on its disk.
+fn start_again(app: &mut App) {
+    app.restart();
+    let project = app.project.as_mut().unwrap();
+    for file in project.attachment_ids() {
+        let path = storage::layout::attachment_path(&app.root, file);
+        if let Ok(stored) = std::fs::read(path) {
+            let bytes = storage::layout::stored_attachment(&stored).unwrap();
+            project.insert_attachment(file, bytes).unwrap();
+        }
+    }
+}
+
+/// Whether `app` has `file` in its project and on its disk, which agree.
+fn has(app: &App, file: AttachmentId) -> bool {
+    let project = app.project();
+    assert!(project.attachment_ids().contains(&file));
+    let here = project.attachment(file).is_some();
+    assert_eq!(!project.missing_attachments().contains(&file), here);
+    let path = storage::layout::attachment_path(&app.root, file);
+    assert_eq!(path.exists(), here);
+    here
+}
+
+/// Robin's project has a second branch, work somebody took back, a file and one that Robin's device
+/// lost. Alex joins as a viewer. Then Robin removes Alex if `removes`, and later finds the file.
+fn a_viewer_and_a_lost_file(test: &str, removes: bool) {
+    let mut table = Table::new(test);
+    let robin = &mut table.robin;
+    let branch = BranchId::new();
+    let project = robin.project.as_mut().unwrap();
+    project.create_branch(branch, "Idea", &robin.reg).unwrap();
+    robin.draw("/Lid");
+    robin
+        .project
+        .as_mut()
+        .unwrap()
+        .switch_branch(BranchId::main());
+    robin.draw("/Box");
+    robin.draw("/Mistake");
+    robin.project.as_mut().unwrap().undo();
+    let mut changes = ChangeBuilder::from(robin.project());
+    let bytes = b"a file Robin has";
+    let present = changes.add_attachment(bytes.to_vec());
+    storage::layout::store_attachment(&robin.root, present, bytes).unwrap();
+    let project = robin.project.as_mut().unwrap();
+    project.apply_changes(changes, &robin.reg).unwrap();
+    let lost = AttachmentId::of(b"a file Robin lost");
+    robin.name_file(lost);
+    assert_eq!((has(robin, present), has(robin, lost)), (true, false));
+
+    // All of it arrives, and what the host lacks too is marked missing.
+    table.admit(Access::View, false).unwrap();
+    table.until("the project", |table| table.guest.has_arrived());
+    until_quiet(&mut table);
+    let (robin, alex) = (&table.robin, &table.alex);
+    assert_eq!(alex.project().access(), Access::View);
+    let joined = log_of(alex.project());
+    assert_eq!(joined, log_of(robin.project()));
+    assert_eq!(joined, log_of(&on_disk(alex)));
+    let branches = |app: &App| {
+        let branches = app.project().branches(&app.reg).unwrap();
+        let names = branches.into_iter().map(|branch| branch.name);
+        names.collect::<Vec<_>>()
+    };
+    assert_eq!(branches(alex), branches(robin));
+    assert_eq!(branches(alex).len(), 2);
+    let mut idea = on_disk(alex);
+    idea.switch_branch(branch);
+    let documents = |project: &Project| {
+        let view = project.create_view(&alex.reg).unwrap();
+        view.documents().count()
+    };
+    assert_eq!((documents(&idea), alex.parts().len()), (2, 2));
+    assert_eq!((has(alex, present), has(alex, lost)), (true, false));
+
+    if removes {
+        let id = table.host.participants()[0].id;
+        let host = &mut table.host;
+        table.robin.lend(|_, local| host.remove(id, local.unwrap()));
+        table.until("the answer", |table| {
+            matches!(table.guest.stage(), Stage::Over(Over::Removed))
+        });
+    }
+    // The file is back when Robin's app starts the next time. Alex's starts again too.
+    table.close_host();
+    let robin = &mut table.robin;
+    storage::layout::store_attachment(&robin.root, lost, b"a file Robin lost").unwrap();
+    start_again(robin);
+    robin.draw("/Later");
+    table.host = table.robin.host_again();
+    start_again(&mut table.alex);
+    let me = table.alex.me.clone();
+    let resumed = GuestSession::resume(&table.alex.folder, me, &table.alex.reg);
+    table.guest = resumed.unwrap().unwrap();
+    table.guest.connect();
+    if removes {
+        let robin = &mut table.robin;
+        robin.until_found(&mut table.host);
+        until_quiet(&mut table);
+        assert!(matches!(table.guest.stage(), Stage::Over(Over::Removed)));
+    } else {
+        table.until("the file", |table| {
+            table.alex.project().missing_attachments().is_empty()
+        });
+        table.until_alike();
+    }
+    let (robin, alex) = (&table.robin, &table.alex);
+    assert_eq!((has(alex, present), has(alex, lost)), (true, !removes));
+    let now = log_of(alex.project());
+    assert_eq!(now, log_of(&on_disk(alex)));
+    assert_eq!(now == joined, removes);
+    assert_eq!(now == log_of(robin.project()), !removes);
+}
+
+#[test]
+fn a_viewer_gets_every_branch_and_a_lost_file_once_it_is_back() {
+    a_viewer_and_a_lost_file("viewer-stays", false);
+}
+
+#[test]
+fn a_removed_viewer_keeps_what_arrived_and_gets_nothing_more() {
+    a_viewer_and_a_lost_file("viewer-removed", true);
+}

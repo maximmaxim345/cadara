@@ -35,6 +35,29 @@ async fn stdio_allows_fragmented_and_coalesced_lines_at_the_limit() {
     assert_eq!(input.read(&mut out).await.unwrap(), 0);
 }
 
+/// The length of a line with its newline, on stdin and to the window.
+#[tokio::test]
+async fn stdin_takes_a_line_of_64_kib_and_not_a_byte_more() {
+    for (length, taken) in [(65_536, true), (65_537, false)] {
+        let line = format!("{{}}{}\n", " ".repeat(length - 3)).into_bytes();
+        let mut out = Vec::new();
+        let read = BoundedInput::new(line.as_slice())
+            .read_to_end(&mut out)
+            .await;
+        assert_eq!(read.is_ok(), taken, "{length}");
+        assert_eq!(out.len(), if taken { length } else { 0 });
+    }
+}
+
+#[test]
+fn a_reply_of_2_mib_fits_and_not_a_byte_more() {
+    let overhead = b"{\"text\":\"\"}\n".len();
+    for (length, fits) in [(2_097_152, true), (2_097_153, false)] {
+        let reply = serde_json::json!({"text":"x".repeat(length - overhead)});
+        assert_eq!(desktop_mcp::transport::fits_reply(&reply), fits, "{length}");
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod local {
     #[cfg(unix)]
@@ -348,6 +371,69 @@ mod local {
                 stream.read_exact(&mut [0; 3]).await.unwrap();
                 stream.write_all(&bad).await.unwrap();
                 assert_eq!(stream.read(&mut [0]).await.unwrap(), 0);
+            };
+            timeout(WAIT, async { tokio::join!(client, window) })
+                .await
+                .unwrap();
+        }
+    }
+
+    /// What the helper sends, and what the window takes of one that keeps to no limit.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_call_of_64_kib_reaches_the_window_and_not_a_byte_more() {
+        let scratch = Scratch::new();
+        let mut listener = scratch.listen();
+        let client = scratch.connect(&mut listener).await;
+        let overhead = b"{\"text\":\"\"}\n".len();
+        let text = |length: usize| json!({"text":"x".repeat(length - overhead)});
+        let long = timeout(WAIT, client.request(text(65_537))).await.unwrap();
+        assert_eq!(long.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+        let sent = call(&client, text(65_536));
+        let request = receive(&mut listener).await;
+        assert_eq!(request.value, text(65_536));
+        assert!(listener.respond(request.channel.id, json!({})));
+        sent.await.unwrap().unwrap();
+
+        for (length, taken) in [(65_536, true), (65_537, false)] {
+            let mut socket = scratch.raw(&mut listener);
+            let id = listener.channels().last().unwrap().id;
+            let line = format!("{{}}{}\n", " ".repeat(length - 3));
+            let mut requests = Vec::new();
+            for part in line.as_bytes().chunks(4096) {
+                // The window may have closed the socket by the last byte.
+                let sent = socket.write_all(part);
+                assert!(sent.is_ok() || !taken);
+                requests.extend(listener.poll());
+            }
+            assert_eq!(requests.len(), usize::from(taken), "{length}");
+            assert_eq!(listener.is_live(id), taken, "{length}");
+        }
+    }
+
+    /// The window sends no longer one, so the helper takes no longer one either.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn the_helper_takes_a_reply_of_2_mib_and_not_a_byte_more() {
+        use tokio::io::AsyncWriteExt;
+        let scratch = Scratch::new();
+        drop(scratch.listen());
+        let server = tokio::net::UnixListener::bind(scratch.socket()).unwrap();
+        for (length, taken) in [(2_097_152, true), (2_097_153, false)] {
+            let client = async {
+                let helper = Client::connect_in(&scratch.0).await.unwrap();
+                let reply = helper.request(json!({})).await;
+                assert_eq!(reply.is_ok(), taken, "{length}");
+            };
+            let window = async {
+                let (mut stream, _) = server.accept().await.unwrap();
+                stream.read_exact(&mut [0; 9]).await.unwrap();
+                stream.write_all(b"1234-ABCD\n").await.unwrap();
+                stream.read_exact(&mut [0; 3]).await.unwrap();
+                let reply = format!("{{}}{}\n", " ".repeat(length - 3));
+                // The helper closes the socket before the last byte of one too long.
+                let sent = stream.write_all(reply.as_bytes()).await;
+                assert!(sent.is_ok() || !taken);
             };
             timeout(WAIT, async { tokio::join!(client, window) })
                 .await

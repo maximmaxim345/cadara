@@ -5480,6 +5480,13 @@ impl ShellHarness {
         self.frame();
     }
 
+    /// Lets the window read what its assistants sent and answer them, as its timer does.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn poll_assistants(&mut self) {
+        self.run(crate::Message::Assistant(crate::assistants::Action::Tick));
+        self.frame();
+    }
+
     /// Keeps the buttons of a request to join grey for `time` after it shows something new.
     pub fn settle_requests_for(&mut self, time: std::time::Duration) {
         self.app.boxes.settle_for(time);
