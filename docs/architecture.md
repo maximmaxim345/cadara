@@ -3133,7 +3133,10 @@ which draws the loading animation in its own worker. The website, web
 package and single HTML build all inline that script. CI runs
 `cargo make test-wasm` (`.github/workflows/test.yml`).
 
-The editor Pages workflow passes `--site` to `ci/assemble-web.py` to add
+A [release](release-workflow.md) builds every package and the web app from
+one commit and deploys the web app to cad.hinagata.app, together with the
+Flatpak repository and `release.json`, the list of downloads the website
+reads. For that deploy `ci/assemble-web.py` gets `--site` to add
 the website's Privacy and Impressum links. App settings offers the links
 when `web.rs` finds them. The [website repository](https://github.com/maximmaxim345/hinagata-site)
 assembles assets from `site/` at a selected revision and renders the

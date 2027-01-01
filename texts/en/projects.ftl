@@ -73,6 +73,11 @@ projects-recent = Recent projects
 # Heading above the cards that group projects by topic.
 projects-collections = Collections
 
+# Label at the bottom of the page, naming the app when it is no release but built from its source.
+# "Hinagata" is the name of the app and stays as it is.
+# $commit: the commit it was built from and its day, for example "(b587a80fc, 2026-12-12)".
+projects-development-build = Hinagata development build { $commit }
+
 # Placeholder in the search field above the projects. On a phone it names the search button.
 projects-search = Search
 

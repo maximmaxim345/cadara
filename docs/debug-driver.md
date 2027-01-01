@@ -100,8 +100,8 @@ those lines drawn):
   u32le height, pixels`). A shot holds physical pixels, so divide a point
   read from it by its width over the window width the layout dump logs (2
   on a Retina screen) before a `move` or `uimove` to it.
-- `dump`: log the build id the Projects page shows (`debug dump build:
-  0.1.0 (b587a80fc, 2026-12-12)`), the data of the tab on screen and its
+- `dump`: log the version and commit of the build (`debug dump build:
+  0.0.0-dev (b587a80fc, 2026-12-12)`), the data of the tab on screen and its
   kind, the material library of the shown project (Materials), pick and selection state (`active_field`, `pick_mode`, selection
   count) and the open draft's undo and redo depth at ERROR level. It logs the camera of
   the view (`debug dump camera: pos=(...) target=(...) yaw=... pitch=...
@@ -496,7 +496,7 @@ lines cut short here):
 
 ```
 # CADara frame timing
-build: 0.1.0 (8f1dccfd4-dirty, 2026-12-16) release
+build: 0.0.0-dev (8f1dccfd4-dirty, 2026-12-16) release
 document: Untitled 1 (Part)
 measured: 61 frames, 124 events in 1.228 s
 window: 2800x1800 physical, scale factor 2, viewport 1400x900 logical

@@ -203,7 +203,7 @@ checksum = "4b46cbb362ab8752921c97e041f5e366ee6297bd428a31275b9fcf1e380f7299"
 
 [[package]]
 name = "annotations"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "modeling-module",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "assembly-module"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "modeling-module",
  "module",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "assembly-workspace"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "annotations",
  "assembly-module",
@@ -740,7 +740,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cadara"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "computegraph"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "anyhow",
  "computegraph_macros",
@@ -1148,7 +1148,7 @@ dependencies = [
 
 [[package]]
 name = "computegraph_macros"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1166,7 +1166,7 @@ dependencies = [
 
 [[package]]
 name = "connection"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1618,7 +1618,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "design-commands"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "schemars",
  "serde",
@@ -1630,7 +1630,7 @@ dependencies = [
 
 [[package]]
 name = "design-tools"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "design-commands",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-mcp"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "design-commands",
  "libc",
@@ -1752,7 +1752,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "drawing-module"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "modeling-module",
  "module",
@@ -1766,7 +1766,7 @@ dependencies = [
 
 [[package]]
 name = "drawing-workspace"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "bytemuck",
@@ -2566,7 +2566,7 @@ checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
 
 [[package]]
 name = "icara"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "i_overlay",
  "iced",
@@ -3081,7 +3081,7 @@ dependencies = [
 
 [[package]]
 name = "joining"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "blake3",
  "chacha20poly1305",
@@ -3331,7 +3331,7 @@ dependencies = [
 
 [[package]]
 name = "materials"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "modeling-module",
  "module",
@@ -3420,7 +3420,7 @@ dependencies = [
 
 [[package]]
 name = "merge-review"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "model-cache",
@@ -3529,7 +3529,7 @@ dependencies = [
 
 [[package]]
 name = "model-cache"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "blake3",
@@ -3554,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "model-io"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "drawing-module",
@@ -3585,7 +3585,7 @@ dependencies = [
 
 [[package]]
 name = "model-mesh"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "bytemuck",
@@ -3603,7 +3603,7 @@ dependencies = [
 
 [[package]]
 name = "modeling-module"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "blake3",
  "log",
@@ -3624,7 +3624,7 @@ dependencies = [
 
 [[package]]
 name = "modeling-workspace"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "block",
@@ -3662,7 +3662,7 @@ dependencies = [
 
 [[package]]
 name = "module"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -3672,7 +3672,7 @@ dependencies = [
 
 [[package]]
 name = "modules"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "annotations",
  "assembly-module",
@@ -4338,7 +4338,7 @@ dependencies = [
 
 [[package]]
 name = "occara"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "criterion",
  "cxx",
@@ -4381,7 +4381,7 @@ checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "opencascade-sys"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "cmake",
  "walkdir 3.1.1",
@@ -4478,7 +4478,7 @@ dependencies = [
 
 [[package]]
 name = "part-workspace"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "annotations",
  "assembly-module",
@@ -4783,7 +4783,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "project"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "adler2",
  "blake3",
@@ -4805,7 +4805,7 @@ dependencies = [
 
 [[package]]
 name = "project-info"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "module",
  "project",
@@ -5064,7 +5064,7 @@ dependencies = [
 
 [[package]]
 name = "render-setup"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "module",
  "project",
@@ -5082,7 +5082,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "replay-check"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "annotations",
  "assembly-module",
@@ -5621,7 +5621,7 @@ checksum = "c62751faa8bc286982334a082fe125184a29fc89d17775766e4f891b7d726980"
 
 [[package]]
 name = "scene"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
  "glam 0.34.4",
@@ -5808,7 +5808,7 @@ dependencies = [
 
 [[package]]
 name = "session"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "connection",
  "data-encoding",
@@ -5874,7 +5874,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "shots"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "png",
  "thiserror 2.0.21",
@@ -5892,7 +5892,7 @@ dependencies = [
 
 [[package]]
 name = "signaling"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "futures-util",
  "log",
@@ -5953,7 +5953,7 @@ checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
 name = "sketch-solver"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "libm",
  "nalgebra",
@@ -5962,7 +5962,7 @@ dependencies = [
 
 [[package]]
 name = "sketch-text"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "blake3",
  "harfrust",
@@ -6180,7 +6180,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "storage"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "blake3",
  "js-sys",
@@ -6302,7 +6302,7 @@ dependencies = [
 
 [[package]]
 name = "sync"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "modeling-module",
  "module",
@@ -6387,7 +6387,7 @@ dependencies = [
 
 [[package]]
 name = "text-catalog"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "fluent-syntax",
  "thiserror 2.0.21",
@@ -6395,7 +6395,7 @@ dependencies = [
 
 [[package]]
 name = "texts"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "proc-macro2",
  "text-catalog",
@@ -6404,7 +6404,7 @@ dependencies = [
 
 [[package]]
 name = "texts_macros"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6974,7 +6974,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "view-lines"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "libm",
  "model-cache",
@@ -6991,7 +6991,7 @@ dependencies = [
 
 [[package]]
 name = "viewport"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "computegraph",
  "iced",
@@ -7133,7 +7133,7 @@ checksum = "684365b586a9a6256c1cc3544eee8680de48d6041142f581776ec7b139622ae9"
 
 [[package]]
 name = "wasm-libc"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "js-sys",
  "libm",
@@ -7291,7 +7291,7 @@ dependencies = [
 
 [[package]]
 name = "web-check"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "cadara",
  "joining",
@@ -7910,7 +7910,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "workspace"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "icara",
  "iced",
@@ -7925,7 +7925,7 @@ dependencies = [
 
 [[package]]
 name = "workspace-kit"
-version = "0.1.0"
+version = "0.0.0-dev"
 dependencies = [
  "annotations",
  "assembly-module",

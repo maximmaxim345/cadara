@@ -30,7 +30,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          published=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq length)
+          published=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq length)
           if [ "$published" = 0 ]; then
             echo "version=$FIRST_VERSION" >> "$GITHUB_OUTPUT"
             echo "from=$FIRST_FROM" >> "$GITHUB_OUTPUT"

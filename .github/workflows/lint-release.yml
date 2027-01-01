@@ -6,11 +6,16 @@ on:
       - .github/workflows/release.yml
       - .github/workflows/release-builds.yml
       - .github/workflows/native-build.yml
+      - .github/workflows/pages.yml
       - .github/workflows/lint-release.yml
       - .github/workflows/release-drafter.yml
       - .github/release-drafter.yml
       - ci/release-*
+      - ci/tests/test_release_web_test.py
+      - crates/cadara/index.html
+      - crates/cadara/loading.js
       - ci/flatpak-key.sh
+      - Cargo.toml
       - packaging/**
       - about.*
 
@@ -34,11 +39,15 @@ jobs:
       - name: Lint the release workflows
         run: |
           "$(go env GOPATH)/bin/actionlint" .github/workflows/release.yml .github/workflows/release-builds.yml \
-            .github/workflows/native-build.yml .github/workflows/lint-release.yml
+            .github/workflows/native-build.yml .github/workflows/pages.yml .github/workflows/lint-release.yml
       - name: Check the release scripts
         run: shellcheck ci/release-*.sh ci/flatpak-key.sh
       - name: Rehearse the release scripts
         run: ci/release-rehearsal.sh
+      - name: Make the version commit on this commit
+        run: ci/release-version.sh 0.2.0
+      - name: Try the browser test on apps that stop
+        run: python3 ci/tests/test_release_web_test.py
       - name: Install Flatpak
         run: sudo apt-get update && sudo apt-get install -y flatpak ostree
       - name: Sign, install and update a Flatpak with a throwaway key

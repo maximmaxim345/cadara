@@ -241,9 +241,9 @@ the served app.
 - `site/` holds the website at `hinagata.app`. Run `cargo make site` for a
   local preview. The editor runs at `cad.hinagata.app`. The lamp link opens
   `https://cad.hinagata.app/?open=lamp`.
-- Deploy the editor manually from the tip of `main`. Automatic deployment
-  after a successful build of `main` requires the repository variable
-  `AUTO_DEPLOY_PAGES` to be set to `true`.
+- A release deploys the editor, so it is the same version as the desktop
+  app. "Deploy Web App" puts the tip of `main` there by hand, for
+  emergencies (`docs/release-workflow.md`).
 - The last two links in the footer and in the hosted editor's App settings
   open [Privacy](https://hinagata.app/privacy/) and
   [Impressum](https://hinagata.app/impressum/). The English privacy notice

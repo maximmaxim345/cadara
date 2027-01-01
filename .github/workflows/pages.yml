@@ -1,25 +1,14 @@
 name: Deploy Web App
 
+# A release deploys the web app itself. This puts the tip of main on cad.hinagata.app in an emergency.
 on:
-  workflow_run:
-    workflows: [Build and Test]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # Skipped upstream runs must not replace a pending deployment.
-  group: >-
-    ${{ github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-      (vars.AUTO_DEPLOY_PAGES == 'true' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))
-      && 'pages' || github.run_id }}
+  group: pages
   cancel-in-progress: false
 
 env:
@@ -27,56 +16,27 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  tip:
-    name: Check that the commit is the tip of main
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (vars.AUTO_DEPLOY_PAGES == 'true' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository)
-    runs-on: ubuntu-latest
-    outputs:
-      commit: ${{ steps.tip.outputs.commit }}
-    steps:
-      - name: Compare with the tip of main
-        id: tip
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
-        run: |
-          if [ "$GITHUB_REF" != refs/heads/main ]; then
-            echo "::error::Deploy the web app from main only."
-            exit 1
-          fi
-          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
-          if [ -n "$tip" ] && [ "$HEAD_SHA" = "$tip" ]; then
-            echo "commit=$tip" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::$HEAD_SHA is no longer the tip of main ($tip), so it deploys nothing."
-          fi
-
   build:
     name: Build the web app
-    needs: tip
-    if: needs.tip.outputs.commit != ''
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.site.outputs.tag }}
     env:
       CC_wasm32_unknown_unknown: clang-22
       CXX_wasm32_unknown_unknown: clang++-22
       AR_wasm32_unknown_unknown: llvm-ar-22
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.tip.outputs.commit }}
           persist-credentials: false
       - name: Test both web app packages
         run: python3 ci/tests/test_impressum.py
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: Install cargo-make and wasm-pack
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-make,wasm-pack
       - name: Look for prebuilt OpenCASCADE
@@ -89,14 +49,14 @@ jobs:
         run: ci/cargo-cache.sh
       - name: Restore the cargo cache
         id: cargo-cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.cargo.outputs.paths }}
           key: cargo-pages-v2-${{ runner.os }}-${{ steps.cargo.outputs.rustc }}-${{ hashFiles('Cargo.lock') }}
       - name: Restore OpenCASCADE
         id: occt-cache
         if: env.CADARA_OCCT_PREBUILT == ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             target/opencascade-sys/
@@ -116,15 +76,22 @@ jobs:
         run: if ls target/opencascade-sys/build-*/.built > /dev/null 2>&1; then echo built=true >> "$GITHUB_OUTPUT"; fi
       - name: Save OpenCASCADE
         if: always() && steps.occt-built.outputs.built == 'true' && steps.occt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             target/opencascade-sys/
           key: occt-src-${{ runner.os }}-clang22-release-${{ steps.occt.outputs.name }}
       - name: Assemble the hosted web app
         run: python3 ci/assemble-web.py _site --site
+      - name: Start it in a browser
+        run: python3 ci/release-web-test.py _site
+      - name: Add the Flatpak repository and downloads of the last release
+        id: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/release-github.sh site _site
       - name: Upload the web app
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
       - name: Prune the cargo cache
@@ -136,7 +103,7 @@ jobs:
           cargo clean --workspace --release --target wasm32-unknown-unknown
       - name: Save the cargo cache
         if: github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.cargo.outputs.paths }}
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
@@ -146,12 +113,24 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A repeated run brings the site it built back then.
+      - name: Check that the site is not an old one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REPEATED: ${{ github.run_attempt != '1' && github.sha || '' }}
+        run: ci/release-github.sh current "$TAG" ${REPEATED:+"$REPEATED"}
       - name: Deploy
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
