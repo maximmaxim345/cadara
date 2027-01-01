@@ -189,11 +189,9 @@ fn every_size_has_the_pixels_the_image_crate_would_give_it() {
         assert_eq!(levels.len(), expected.len(), "{kind:?}");
         for (level, expected) in levels.iter().zip(&expected) {
             assert_eq!(level.dimensions(), expected.dimensions(), "{kind:?}");
-            let differ = level
-                .pixels()
-                .zip(expected.pixels())
-                .filter(|(a, b)| a != b);
-            assert_eq!(differ.count(), 0, "{kind:?} {:?}", level.dimensions());
+            // Also nothing after the last row, which would count as memory.
+            let same = level.as_raw() == expected.as_raw();
+            assert!(same, "{kind:?} {:?}", level.dimensions());
         }
     }
 }

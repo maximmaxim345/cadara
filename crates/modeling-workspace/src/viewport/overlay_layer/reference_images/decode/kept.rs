@@ -72,7 +72,9 @@ impl KeptImages {
 }
 
 fn whole(level: Pixels) -> RgbaImage {
-    let pixels = rgba(level.bytes, level.channels).to_vec();
+    // One of 16 bits was narrowed in place, so its buffer goes on after the last row.
+    let size = 4 * level.width as usize * level.height as usize;
+    let pixels = rgba(level.bytes, level.channels)[..size].to_vec();
     RgbaImage::from_raw(level.width, level.height, pixels).expect("four bytes for each pixel")
 }
 
