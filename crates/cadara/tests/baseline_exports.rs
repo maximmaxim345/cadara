@@ -58,29 +58,6 @@ fn stl_volume(bytes: &[u8]) -> f64 {
         .sum()
 }
 
-/// The names of the objects of a 3MF package and how many triangles they hold.
-fn three_mf_objects(bytes: Vec<u8>) -> Vec<(String, usize)> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("a zip archive");
-    let mut model = String::new();
-    std::io::Read::read_to_string(
-        &mut archive.by_name("3D/3dmodel.model").expect("the model"),
-        &mut model,
-    )
-    .expect("UTF-8");
-    model
-        .split("<object ")
-        .skip(1)
-        .map(|object| {
-            let name = object
-                .split("name=\"")
-                .nth(1)
-                .and_then(|rest| rest.split('"').next())
-                .expect("a named object");
-            (name.to_owned(), object.matches("<triangle ").count())
-        })
-        .collect()
-}
-
 /// The signed volume the triangles of an OBJ file enclose. Panics unless it holds `count` of them
 /// and their normals have a length of 1 and nearly all point to their front.
 fn obj_volume(bytes: &[u8], count: usize, name: &str) -> f64 {
@@ -160,13 +137,15 @@ fn body_record(body: &Body) -> Value {
         base: None,
         triangles,
     };
-    assert_eq!(
-        three_mf_objects(three_mf(&[object.into()])),
-        [(name.clone(), count)]
-    );
+    let (faces, as_3mf) = common::three_mf::volume(&three_mf(&[object.into()]), &name);
+    assert_eq!(faces, count, "{name}");
 
     let shaded = ShadedTriangles::of(&body.shape, refinement).expect("the body meshes");
     let enclosed = stl_volume(&stl);
+    assert!(
+        (as_3mf - enclosed).abs() <= 1e-6 * enclosed.abs(),
+        "{name} encloses {as_3mf} as 3MF, {enclosed} as STL"
+    );
     let as_obj = obj_volume(&obj(&[(name.clone(), shaded)]), count, &name);
     assert!(
         (as_obj - enclosed).abs() <= 1e-6 * enclosed.abs(),

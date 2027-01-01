@@ -340,7 +340,7 @@ impl Sessions {
     }
 
     /// What all sessions share, made for the first one.
-    fn device(&mut self) -> std::io::Result<&mut Device> {
+    pub(crate) fn device(&mut self) -> std::io::Result<&mut Device> {
         if self.device.is_none() {
             let settings = self.settings();
             let wake = std::sync::Arc::new(workspace_kit::background::wake);

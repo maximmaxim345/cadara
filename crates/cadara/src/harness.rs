@@ -5437,6 +5437,15 @@ impl ShellHarness {
         project.map_or(&[], |(project, _)| project.log())
     }
 
+    /// Signals once the next replay of the shown project has sent its result to the window.
+    #[must_use]
+    pub fn next_replay_ready(&mut self) -> std::sync::mpsc::Receiver<()> {
+        let path = self.project_folder().to_path_buf();
+        let (ready, wait) = std::sync::mpsc::channel();
+        self.app.arrivals.entry(path).or_default().ready = Some(ready);
+        wait
+    }
+
     /// Hands the project on screen the `entries` another person wrote, as a session does. They
     /// show once a replay on another thread landed.
     pub fn entries_arrive(&mut self, entries: &[project::LogEntry]) {
@@ -5560,6 +5569,14 @@ impl ShellHarness {
     #[must_use]
     pub fn settings_dump(&self) -> Option<String> {
         self.app.debug_settings_dump()
+    }
+
+    /// The device the shell uses to look for local sessions.
+    ///
+    /// # Panics
+    /// Panics if the device cannot start its network thread.
+    pub fn session_device(&mut self) -> &mut session::Device {
+        self.app.sessions.device().expect("the network starts")
     }
 
     /// The lines the debug driver's `dump` logs of the sessions of the shown project.

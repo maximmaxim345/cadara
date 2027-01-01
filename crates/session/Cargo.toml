@@ -10,6 +10,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[features]
+test-discovery = []
+
 [dependencies]
 connection.workspace = true
 data-encoding.workspace = true

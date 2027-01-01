@@ -33,6 +33,9 @@ pub struct Arrivals {
     /// Away while it replays.
     follower: Option<Follower>,
     replaying: Option<Receiver<Landing>>,
+    /// Lets the harness release a drag after the next replay lands but before the shell sees it.
+    #[cfg(debug_driver)]
+    pub(crate) ready: Option<std::sync::mpsc::Sender<()>>,
     /// The mark of what waited and the time when the last replay started.
     started: Option<(u64, Instant)>,
     /// Since when the edits of the user threw every replay away.
@@ -206,10 +209,16 @@ impl App {
         let (mut follower, news) = arrivals.start(project);
         let reg = self.reg.clone();
         let (land, landing) = channel();
+        #[cfg(debug_driver)]
+        let ready = arrivals.ready.take();
         let replay = move || {
             let start = Instant::now();
             let caught_up = follower.catch_up(&news, &reg);
             let _ = land.send((follower, start.elapsed(), caught_up));
+            #[cfg(debug_driver)]
+            if let Some(ready) = ready {
+                let _ = ready.send(());
+            }
             workspace_kit::background::wake();
         };
         if let Err(e) = std::thread::Builder::new()

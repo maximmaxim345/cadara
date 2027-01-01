@@ -110,9 +110,9 @@ fn simple_through_hole_removes_cylinder_volume() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI.mul_add(-(0.1 * 0.1 * 0.5), 0.5);
     assert!(
-        (pd.shape().volume() - expected).abs() < 1e-3,
+        (built.shape.volume() - expected).abs() < 1e-3,
         "mass: {}",
-        pd.shape().volume()
+        built.shape.volume()
     );
     // The drilled wall is semantically named.
     assert!(built
@@ -140,9 +140,9 @@ fn blind_hole_stops_at_depth() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI.mul_add(-(0.1 * 0.1 * 0.3), 0.5);
     assert!(
-        (pd.shape().volume() - expected).abs() < 1e-3,
+        (built.shape.volume() - expected).abs() < 1e-3,
         "mass: {}",
-        pd.shape().volume()
+        built.shape.volume()
     );
 }
 
@@ -167,9 +167,9 @@ fn counterbore_removes_both_bores() {
     let bore_extra = PI * (0.1 * 0.1 - 0.05 * 0.05) * 0.1;
     let expected = 0.5 - through - bore_extra;
     assert!(
-        (pd.shape().volume() - expected).abs() < 1e-3,
+        (built.shape.volume() - expected).abs() < 1e-3,
         "mass: {} vs {expected}",
-        pd.shape().volume()
+        built.shape.volume()
     );
 }
 
@@ -190,9 +190,20 @@ fn countersink_removes_cone_volume() {
     );
     let built = pd.build();
     assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // The 90 degree recess widens from radius 0.05 to 0.1 over the first 0.05.
+    let bore = PI * 0.05 * 0.05 * 0.45;
+    let recess = PI * 0.05 * (0.1 * 0.1 + 0.1 * 0.05 + 0.05 * 0.05) / 3.0;
+    let expected = 0.5 - bore - recess;
+    let volume = built.shape.volume();
+    assert!((volume - expected).abs() < 1e-6, "{volume} vs {expected}");
     assert!(
-        pd.shape().volume() < 0.5 - PI * 0.05 * 0.05 * 0.5 + 1e-6,
-        "the countersink removes more than the plain bore"
+        built.shape.edges().any(|edge| {
+            edge.circle_radius().is_some_and(|r| (r - 0.1).abs() < 1e-6)
+                && edge
+                    .circle_axis()
+                    .is_some_and(|axis| axis.location().z().abs() < 1e-6)
+        }),
+        "the wide mouth is on the sketch plane"
     );
 }
 
@@ -220,9 +231,9 @@ fn hole_follows_upstream_plane_edit() {
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let expected = PI.mul_add(-(0.1 * 0.1), 1.0);
     assert!(
-        (pd.shape().volume() - expected).abs() < 1e-3,
+        (built.shape.volume() - expected).abs() < 1e-3,
         "mass: {}",
-        pd.shape().volume()
+        built.shape.volume()
     );
 }
 

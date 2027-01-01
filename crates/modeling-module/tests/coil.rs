@@ -541,9 +541,11 @@ fn every_sample_of_a_coil_lies_inside_it() {
     for section in [CoilSection::Circle, CoilSection::Square] {
         let coil = spring(section, CoilSize::Pitch { pitch: 5.0 });
         let samples = coil.samples(Point3::origin(), Vector3::z(), Vector3::x(), 384);
+        assert!(!samples.is_empty(), "{section:?} has no samples");
         let points: Vec<[f64; 3]> = samples.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
         let (_, built) = built_coil(coil);
         let states = built.shape.classify_points(&points, 1e-7).unwrap();
+        assert_eq!(states.len(), samples.len());
         assert!(
             states.iter().all(|state| *state == PointState::Inside),
             "{section:?}"
@@ -664,6 +666,30 @@ fn a_coil_in_a_tube_wall_adds_only_its_start_below_the_tube() {
     let below = 4.0 * 2.0 / 3.0 * 0.5f64.powi(3) / (1.5 / (2.0 * PI));
     let added = built.shape.measures().unwrap().volume - before;
     assert!((added - below).abs() < 1e-4, "{added}, not {below}");
+}
+
+#[test]
+fn a_square_coil_cuts_the_share_inside_a_rod() {
+    // The rod reaches past both ends, including the half section below the sketch.
+    let mut pd = PersistentData::default();
+    extrude(
+        &mut pd,
+        200,
+        circle_sketch(3.0),
+        ExtrudeExtent::Symmetric { depth: 30.0 },
+        ExtrudeMode::Add,
+    );
+    let before = pd.build().shape.volume();
+    let coil = square_coil(6.0, 1.5, 5.0, ExtrudeMode::Subtract);
+    add(&mut pd, COIL, ModelingOperation::Coil(coil));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    // Each radial strip sweeps a volume proportional to its radius.
+    let (inner, rod, outer) = (2.7_f64, 3.0_f64, 3.3_f64);
+    let expected = (rod.powi(2) - inner.powi(2)) / (outer.powi(2) - inner.powi(2));
+    let whole = 0.6 * 0.6 * PI * 6.0 * 5.0;
+    let removed = (before - built.shape.measures().unwrap().volume) / whole;
+    assert!((removed - expected).abs() < 1e-4, "{removed} vs {expected}");
 }
 
 #[test]

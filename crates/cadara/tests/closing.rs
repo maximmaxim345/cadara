@@ -3,6 +3,8 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::ShellHarness;
+use modeling_module::operation::{extrude::ExtrudeExtent, ModelingOperation};
+use modeling_module::ModelingModule;
 
 /// The shell with an empty Part saved in a new project, and the window of a build one module
 /// version newer showing that Part.
@@ -63,7 +65,9 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
     newer.msg("docrename");
     newer.msg("docname:Bracket_kept");
     newer.msg("doccommit");
+    let part = newer.tab_data().unwrap();
     newer.driver_msg("add:extrude");
+    newer.driver_msg("value:55");
     newer.msg("save");
     assert_eq!(log(&project), saved, "the save is blocked");
 
@@ -75,10 +79,11 @@ fn closing_with_a_blocked_save_keeps_the_changes_as_a_copy() {
     assert!(String::from_utf8(body)
         .expect("JSON")
         .contains("Bracket kept"));
-    assert!(
-        storage::layout::recovery_path(&copies[0]).exists(),
-        "with the open step dialog"
-    );
+    // The copy was saved with the newer module versions.
+    std::env::set_var("CADARA_DEBUG_NEWER_VERSIONS", "1");
+    reopen_drafts(&mut newer, &copies[0], &[(part, 55.0)]);
+    std::env::remove_var("CADARA_DEBUG_NEWER_VERSIONS");
+    assert_eq!(newer.shown_document().as_deref(), Some("Bracket kept"));
 }
 
 #[test]
@@ -280,32 +285,65 @@ fn with_an_open_draft() -> (ShellHarness, std::path::PathBuf) {
     shell.driver_msg("value:44");
     shell.msg("save");
     let project = shell.projects_dir().join("New project");
-    assert_eq!(kept_depths(&project), ["44"]);
+    let saved = storage::recovery::read(&project, &modules::registry()).unwrap();
+    assert_eq!(saved.len(), 1);
+    let draft = modeling_module::saved_draft::deserialize(&saved[0].draft["draft"]).unwrap();
+    assert_depth(&draft, 44.0);
     (shell, project)
 }
 
-/// The Depth of each draft kept in the project folder `project`.
-#[cfg(unix)]
-fn kept_depths(project: &std::path::Path) -> Vec<&'static str> {
-    let Ok(bytes) = std::fs::read(storage::layout::recovery_path(project)) else {
-        return Vec::new();
+fn assert_depth(draft: &modeling_module::session_data::Draft, depth: f64) {
+    let ModelingOperation::Extrude(extrude) = &draft.item.operation else {
+        panic!("expected an Extrude");
     };
-    let body = project::format::decode(&bytes).expect("a recovery file");
-    let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
-    let drafts = body["drafts"].as_array().expect("the drafts");
-    let depth = |draft: &serde_json::Value| {
-        let open = draft["draft"]["draft"]["step"].to_string();
-        ["44", "55"]
-            .into_iter()
-            .find(|depth| open.contains(&format!("{depth}.0")))
-    };
-    drafts.iter().filter_map(depth).collect()
+    assert_eq!(extrude.extent, ExtrudeExtent::Blind { depth });
+}
+
+/// Open the saved project in a fresh shell and edit each restored Extrude on its own tab.
+fn reopen_drafts(
+    shell: &mut ShellHarness,
+    path: &std::path::Path,
+    drafts: &[(project::DataId, f64)],
+) {
+    shell.restart();
+    shell.resize(1280.0, 800.0);
+    let index = shell.project_index(path.file_name().unwrap().to_str().unwrap());
+    shell.msg(&format!("openproject:{index}"));
+    assert_eq!(shell.file_error(), None);
+    shell.msg("opendoc:0");
+    assert_eq!(shell.project_folder(), path);
+    assert_eq!(shell.open_branch(), "Main");
+    assert_eq!(shell.file_error(), None);
+    for &(part, depth) in drafts {
+        shell.open_data(part);
+        assert_eq!(shell.tab_data(), Some(part));
+        let check = |shell: &ShellHarness, depth| {
+            let view = shell.view_on_screen();
+            let session = view
+                .open_data_by_id::<ModelingModule>(part)
+                .unwrap()
+                .session_data;
+            assert_eq!(session.draft_notice, None);
+            let draft = session.draft.as_ref().expect("the draft reopened");
+            assert_depth(draft, depth);
+        };
+        check(shell, depth);
+        shell.driver_msg("value:88");
+        check(shell, 88.0);
+    }
 }
 
 #[test]
 #[cfg(unix)]
 fn closing_a_read_only_project_with_only_a_draft_keeps_it_in_a_copy() {
     let (mut shell, project) = with_an_open_draft();
+    let first = shell.tab_data().unwrap();
+    shell.msg("newdoc");
+    let second = shell.tab_data().unwrap();
+    shell.driver_msg("add:extrude");
+    shell.driver_msg("value:22");
+    shell.open_data(first);
+    shell.msg("save");
     let saved = log(&project);
     let read_only = ReadOnly::new(&project);
     shell.driver_msg("value:55");
@@ -319,9 +357,9 @@ fn closing_a_read_only_project_with_only_a_draft_keeps_it_in_a_copy() {
     drop(read_only);
     let copies = folders(&shell, "New project (");
     assert_eq!(copies.len(), 1, "one copy beside it: {copies:?}");
-    assert_eq!(kept_depths(&copies[0]), ["55"]);
+    reopen_drafts(&mut shell, &copies[0], &[(first, 55.0), (second, 22.0)]);
     assert_eq!(log(&project), saved);
-    assert_eq!(kept_depths(&project), ["44"], "the original stays");
+    reopen_drafts(&mut shell, &project, &[(first, 44.0), (second, 22.0)]);
 }
 
 #[test]
@@ -329,7 +367,9 @@ fn closing_a_read_only_project_with_only_a_draft_keeps_it_in_a_copy() {
 fn closing_after_another_app_took_the_project_away_keeps_its_open_draft() {
     for changed in [true, false] {
         let (mut shell, project) = with_an_open_draft();
-        std::fs::rename(&project, project.with_file_name("Moved")).expect("the folder is ours");
+        let part = shell.tab_data().unwrap();
+        let moved = project.with_file_name("Moved");
+        std::fs::rename(&project, &moved).expect("the folder is ours");
         if changed {
             shell.driver_msg("value:55");
         }
@@ -342,8 +382,9 @@ fn closing_after_another_app_took_the_project_away_keeps_its_open_draft() {
         assert!(shell.close_window(), "the draft is in a copy");
         let copies = folders(&shell, "New project (");
         assert_eq!(copies.len(), 1, "one copy: {copies:?}");
-        let depth = if changed { "55" } else { "44" };
-        assert_eq!(kept_depths(&copies[0]), [depth]);
+        let depth = if changed { 55.0 } else { 44.0 };
+        reopen_drafts(&mut shell, &copies[0], &[(part, depth)]);
+        reopen_drafts(&mut shell, &moved, &[(part, 44.0)]);
     }
 }
 

@@ -17,6 +17,8 @@ pub struct Device {
     pub settings: Settings,
     #[cfg(not(target_arch = "wasm32"))]
     nearby: Weak<connection::Nearby>,
+    #[cfg(all(feature = "test-discovery", not(target_arch = "wasm32")))]
+    found: Option<connection::Found>,
 }
 
 impl Device {
@@ -51,6 +53,8 @@ impl Device {
             settings,
             #[cfg(not(target_arch = "wasm32"))]
             nearby: Weak::new(),
+            #[cfg(all(feature = "test-discovery", not(target_arch = "wasm32")))]
+            found: None,
         }
     }
 
@@ -91,11 +95,29 @@ impl Device {
         }
     }
 
+    /// Supplies a test guest with the host's loopback announcement without waiting for multicast.
+    ///
+    /// # Panics
+    /// Panics if the host is not listening on the local network.
+    #[cfg(all(feature = "test-discovery", not(target_arch = "wasm32")))]
+    pub fn discover_for_test(&mut self, host: &Self) {
+        let nearby = host.nearby.upgrade().expect("the host is listening");
+        self.found = Some(connection::Found {
+            name: nearby.name().to_owned(),
+            addresses: vec![nearby.address().clone()],
+        });
+    }
+
     /// Looks for hosts on the local network.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn search(&self) -> Option<connection::Search> {
-        let looks = self.settings.local_network;
-        looks.then(|| connection::Search::new(&self.network))
+        self.settings.local_network.then(|| {
+            #[cfg(feature = "test-discovery")]
+            if let Some(found) = &self.found {
+                return connection::Search::found_already(&self.network, vec![found.clone()]);
+            }
+            connection::Search::new(&self.network)
+        })
     }
 
     #[cfg(target_arch = "wasm32")]
