@@ -22,7 +22,7 @@ fn damaged() -> String {
 
 /// A window whose STEP files the app reads.
 fn shell() -> ShellHarness {
-    let app = PathBuf::from(env!("CARGO_BIN_EXE_cadara"));
+    let app = PathBuf::from(env!("CARGO_BIN_EXE_hinagata"));
     Reader::new(app, vec![ARGUMENT.into()]).install();
     gift::shell()
 }

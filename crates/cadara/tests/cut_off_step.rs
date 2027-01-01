@@ -15,7 +15,7 @@ fn a_part_whose_reader_was_cut_off_builds_once_it_is_opened_again() {
     let short = std::env::temp_dir().join(format!("cadara-short-{}", std::process::id()));
     std::fs::write(&short, "").unwrap();
     let script = "if [ -e \"$1\" ]; then kill -9 $$; fi; exec \"$0\" \"$2\"";
-    let app = env!("CARGO_BIN_EXE_cadara");
+    let app = env!("CARGO_BIN_EXE_hinagata");
     let args = ["-c", script, app, short.to_str().unwrap(), ARGUMENT];
     Reader::new("/bin/sh".into(), args.map(Into::into).to_vec()).install();
     let mut shell = gift::shell();
