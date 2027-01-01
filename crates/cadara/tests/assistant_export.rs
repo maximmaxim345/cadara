@@ -111,6 +111,10 @@ impl Window {
     }
 
     fn approve(&mut self, channel: Uuid) {
+        self.approve_as(channel, Role::View);
+    }
+
+    fn approve_as(&mut self, channel: Uuid, role: Role) {
         self.auth.connect(channel, channel.to_string());
         let target = Target::new(
             self.dir.clone(),
@@ -120,19 +124,17 @@ impl Window {
             &self.project.create_view(&self.reg).unwrap(),
         )
         .unwrap();
-        self.auth
-            .approve(
-                channel,
-                &target,
-                Role::View,
-                Open {
-                    project: &mut self.project,
-                    cache: &self.cache,
-                    reg: &self.reg,
-                },
-                || true,
-            )
-            .unwrap();
+        let open = Open {
+            project: &mut self.project,
+            cache: &self.cache,
+            reg: &self.reg,
+        };
+        let approved = if role == Role::Main {
+            self.auth.confirm_main(channel, &target, open, || true)
+        } else {
+            self.auth.approve(channel, &target, role, open, || true)
+        };
+        approved.unwrap();
     }
 
     fn begin(&mut self, channel: Uuid, name: &str, mut args: Value) -> Result<Dispatch, Error> {
@@ -286,6 +288,48 @@ fn view_grant_needs_separate_approval_for_each_file() {
         }
         assert!(w.begin(a, "export_file", args).is_err());
         assert_eq!(w.project.log_len(), before);
+    }
+}
+
+#[test]
+fn direct_edits_on_main_allow_no_file_without_its_own_approval() {
+    let mut w = Window::new();
+    let main = Uuid::new_v4();
+    w.approve_as(main, Role::Main);
+    let role = w.auth.status(main).unwrap()["role"].clone();
+    assert_eq!(role, "main");
+    let mut used = None;
+    let files = [(w.part, "step"), (w.part, "stl"), (w.drawing, "pdf")];
+    for (n, (doc, ext)) in files.into_iter().enumerate() {
+        let handle = w.request(main, doc, ext);
+        // However often it asks.
+        for _ in 0..3 {
+            let waits = w.begin(main, "export_file", json!({"handle":handle}));
+            let Ok(Dispatch::Retry(reply)) = waits else {
+                panic!("the {ext} file starts without an approval")
+            };
+            assert_eq!(reply["result"]["state"], "pending");
+        }
+        if let Some(used) = used.replace(handle) {
+            assert_ne!(used, handle);
+            let again = w.begin(main, "export_file", json!({"handle":used}));
+            assert!(matches!(again, Err(Error::Stale)));
+        }
+        let files = |w: &Window| std::fs::read_dir(&w.dir).unwrap().count();
+        assert_eq!(files(&w), n);
+
+        let path = w.dir.join(format!("file.{ext}"));
+        w.auth.approve_export(main, handle, &path).unwrap();
+        let done = w.run(main, "export_file", json!({"handle":handle}));
+        let reply = w.finish(main, done).unwrap();
+        assert_eq!(reply["result"]["state"], "exported");
+        assert!(path.exists());
+        assert_eq!(files(&w), n + 1);
+        // The approval is used up, also for the same file once it is gone.
+        std::fs::rename(&path, path.with_extension(format!("{ext}.kept"))).unwrap();
+        let again = w.begin(main, "export_file", json!({"handle":handle}));
+        assert!(matches!(again, Err(Error::Stale)));
+        assert!(w.auth.approve_export(main, handle, &path).is_err());
     }
 }
 
