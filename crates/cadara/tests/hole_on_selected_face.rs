@@ -3,6 +3,8 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
+use modeling_module::expression::{Expression, Parameter, Units};
+use modeling_module::number::{Input, Number};
 use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
 use modeling_module::operation::hole::{Hole, HoleKind};
 use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
@@ -279,4 +281,131 @@ fn an_old_hole_through_all_stays_whole_in_its_dialog() {
     assert!(part.ui_field_texts().contains(&"Through all".to_owned()));
     part.msg("accept");
     assert!((volume(&part) - (plate - bore(10.0) / 2.0)).abs() < 1e-3);
+}
+
+/// The volume of the plate of [`plate_with_old_hole`] without a hole of `diameter` mm that is
+/// `depth` mm deep.
+fn drilled_plate(diameter: f64, depth: f64) -> f64 {
+    60.0f64.mul_add(
+        40.0 * 20.0,
+        -(std::f64::consts::PI * diameter * diameter / 4.0 * depth),
+    )
+}
+
+fn assert_volume(part: &WorkspaceHarness, wanted: f64) {
+    let built = build(part);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+    let volume = built.shape.volume();
+    assert!((volume - wanted).abs() < 1e-3, "{volume} != {wanted}");
+}
+
+#[test]
+fn undo_gives_an_old_hole_back_as_it_was_saved() {
+    let mut part = plate_with_old_hole(ExtrudeExtent::Symmetric { depth: 20.0 });
+    let saved = steps(&part);
+    for changes in [
+        &[][..],
+        &["flip"],
+        &["flip", "flip"],
+        &["value:diameter=12"],
+    ] {
+        part.msg("edit:2");
+        for change in changes {
+            part.msg(change);
+        }
+        part.msg("accept");
+        assert_ne!(steps(&part), saved, "{changes:?}");
+        part.msg("undo");
+        assert_eq!(steps(&part), saved, "{changes:?}");
+        part.msg("redo");
+        part.msg("undo");
+        assert_eq!(steps(&part), saved, "{changes:?}");
+        assert_volume(&part, drilled_plate(10.0, 20.0));
+    }
+    // Leaving the dialog writes nothing.
+    part.msg("edit:2");
+    part.msg("flip");
+    part.msg("cancel");
+    assert_eq!(steps(&part), saved);
+}
+
+#[test]
+fn flip_twice_drills_an_old_hole_one_way() {
+    let mut part = plate_with_old_hole(ExtrudeExtent::Blind { depth: 20.0 });
+    part.msg("edit:2");
+    part.msg("flip");
+    part.msg("flip");
+    assert!(part.ui_field_texts().contains(&"Through all".to_owned()));
+    part.msg("accept");
+    assert_volume(&part, drilled_plate(10.0, 20.0));
+    assert!(!hole_of(&part).drills_both_ways());
+}
+
+/// The accepted hole of [`plate_with_old_hole`].
+fn hole_of(part: &WorkspaceHarness) -> Hole {
+    let ModelingOperation::Hole(hole) = steps(part)[2].operation.clone() else {
+        panic!("a hole");
+    };
+    hole
+}
+
+#[test]
+fn an_old_hole_with_a_linked_diameter_keeps_its_link() {
+    let mut part = plate_with_old_hole(ExtrudeExtent::Symmetric { depth: 20.0 });
+    let size = |value: &str| ModelingTransaction::SetParameter(Parameter::new("size", value));
+    part.change_part(size("10"));
+    part.change_part(ModelingTransaction::SetExpression {
+        step_id: uuid::Uuid::from_u128(7),
+        input: Input::Number(Number::Diameter),
+        expression: Some(Expression::new("size", Units::default())),
+        settled: None,
+    });
+    let linked = steps(&part)[2].expressions.clone();
+    part.msg("edit:2");
+    part.msg("accept");
+    assert_eq!(steps(&part)[2].expressions, linked);
+    assert_volume(&part, drilled_plate(10.0, 20.0));
+    part.change_part(size("12"));
+    assert_volume(&part, drilled_plate(12.0, 20.0));
+}
+
+#[test]
+fn an_old_hole_placed_on_a_face_drills_into_it() {
+    let mut part = plate_with_old_hole(ExtrudeExtent::Symmetric { depth: 20.0 });
+    part.msg("edit:2");
+    part.msg("field:centers");
+    part.click_world([12.0, 9.0, 10.0]);
+    assert!(!drafted(&part).drills_both_ways());
+    part.msg("accept");
+    assert_near(axis(&part), [12.0, 9.0], 0.2);
+    assert_volume(&part, drilled_plate(10.0, 20.0));
+    part.msg("undo");
+    assert_near(axis(&part), [30.0, 20.0], 1e-6);
+    assert!(hole_of(&part).drill.is_none());
+}
+
+#[test]
+fn a_head_on_an_old_hole_opens_toward_the_part() {
+    for (extent, warned) in [
+        (ExtrudeExtent::Blind { depth: 20.0 }, false),
+        (ExtrudeExtent::Blind { depth: -20.0 }, true),
+        (ExtrudeExtent::Symmetric { depth: 20.0 }, false),
+    ] {
+        for head in ["htype:counterbore", "htype:countersink"] {
+            let mut part = plate_with_old_hole(extent.clone());
+            part.msg("edit:2");
+            part.msg(head);
+            part.msg("accept");
+            let built = build(&part);
+            assert!(built.errors.is_empty(), "{:?}", built.errors);
+            assert_eq!(!built.warnings.is_empty(), warned, "{:?}", built.warnings);
+            let bore = drilled_plate(10.0, 20.0);
+            assert_eq!(
+                built.shape.volume() < bore - 1.0,
+                !warned,
+                "{extent:?} {head}"
+            );
+        }
+    }
 }

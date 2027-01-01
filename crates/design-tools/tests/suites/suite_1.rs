@@ -53,3 +53,5 @@ mod spline;
 mod sweep;
 #[path = "../thread_safety.rs"]
 mod thread_safety;
+#[path = "../through_hole.rs"]
+mod through_hole;
