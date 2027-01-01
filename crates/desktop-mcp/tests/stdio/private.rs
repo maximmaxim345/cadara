@@ -82,7 +82,7 @@ fn check(inline: bool) {
 
     // One that starts without a window says how to turn it on.
     drop(window);
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_cadara-mcp"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_hinagata-mcp"))
         .env("CADARA_MCP_DIR", &dir)
         .stdin(std::process::Stdio::null())
         .output()
