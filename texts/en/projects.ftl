@@ -156,6 +156,10 @@ projects-filter-documents = Filter documents
 # Hint above the buttons to create a Part, Assembly or Drawing in an empty project.
 projects-empty = Create your first document.
 
+# Tip on the greyed button for a new Drawing, and line under its greyed menu entry, in a project
+# without a Part or an Assembly. A short sentence without a full stop.
+projects-nothing-to-draw = Make a part or an assembly first
+
 # Button above the document list. It creates a folder inside the project.
 projects-new-folder = + New folder
 

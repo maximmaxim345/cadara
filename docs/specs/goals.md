@@ -38,6 +38,10 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   word in the title come first, the rest follow in the order of the file.
 - Goals of the other kind of document are found too, after those of the one
   on screen, since a newcomer types "hinge" in a Part.
+- When the title of a goal found holds every telling word typed, the tools
+  the text doesn't name (`ux-core.md` 5.3.1) come after the goals, under the
+  heading `Other tools`. So "text" lists the Text tool, then "Put text on a
+  part", then App settings, which only has a text size.
 - A typed search shows at most eight rows. Goals take at most five of them and keep up to three
   when many tools are found, so a tool typed by its name stays where it was.
 - The first tool that can run is highlighted, else the first goal. So
@@ -110,7 +114,9 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
 - Closing the gallery, the panels or the dialog the control lies in ends the
   ring.
 - When no such control exists now, such as a sketch tool without an open
-  sketch, a line in the card says that it shows up along the steps. The line
+  sketch, a line under the steps says that it shows up along them, always in
+  sight and without moving the names above it. Where the card is less than
+  200 px high the line scrolls with the steps, so a step still shows. The line
   goes once the control is on the page or another name is pressed, and it
   doesn't show in the other kind of document, where the line of 3.2 says what
   to do.
@@ -183,9 +189,10 @@ Nothing. The open goal is gone with the app.
 
 ## 6. Decisions
 
-- Tools always come before goals, also when only another name of the tool
-  fits. The search is used by its first row and Enter, and that must not
-  change for people who know the tools.
+- A tool called like the text always comes before the goals. The search is
+  used by its first row and Enter, and that must not change for people who
+  know the tools. A tool with the text only somewhere in a search word gives
+  way to a goal called like it, since that goal is what was asked for.
 - Steps are not ticked. A goal starts from whatever the user has, so the
   app can't know which step they are at.
 - A tool's name shows the tool and doesn't run it. Several tools need a

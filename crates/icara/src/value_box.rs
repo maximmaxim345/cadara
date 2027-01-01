@@ -1,6 +1,7 @@
 //! The value of a dragged handle beside the handle's tip, and the field typing it.
 
 use crate::button::{self, button};
+use crate::focus::Direction;
 use crate::text_width;
 use crate::theme::{
     outline, panel_shadow, ACCENT, DIMMED_INK, INK, PANEL, RADIUS_MD, TEXT_BODY, TEXT_ROW,
@@ -47,6 +48,7 @@ struct Typing<'a, Message> {
     on_outside: Message,
     on_escape: Message,
     keyboard_on_box: bool,
+    tab_leaves: &'static [Direction],
     around: Option<Around<'a, Message>>,
 }
 
@@ -109,6 +111,7 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
                 on_outside: on_submit,
                 on_escape,
                 keyboard_on_box: false,
+                tab_leaves: &[],
                 around: None,
             })),
         }
@@ -138,6 +141,16 @@ impl<'a, Message: Clone + 'a> ValueBox<'a, Message> {
     pub fn on_outside(mut self, message: Message) -> Self {
         if let State::Typing(typing) = &mut self.state {
             typing.on_outside = message;
+        }
+        self
+    }
+
+    /// Has Tab in one of `directions` leave the field at once, so what is typed right after it goes
+    /// to the app and not to this number. No effect on a reading box.
+    #[must_use]
+    pub const fn tab_leaves(mut self, directions: &'static [Direction]) -> Self {
+        if let State::Typing(typing) = &mut self.state {
+            typing.tab_leaves = directions;
         }
         self
     }
@@ -216,6 +229,7 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                     on_outside,
                     on_escape,
                     keyboard_on_box,
+                    tab_leaves,
                     around,
                 } = *typing;
                 let field = crate::select_on_focus(field, None, None, None);
@@ -246,6 +260,11 @@ impl<'a, Message: Clone + 'a> From<ValueBox<'a, Message>> for Element<'a, Messag
                     crate::system_keyboard(editor, &typed)
                 } else {
                     editor
+                };
+                let editor = if tab_leaves.is_empty() {
+                    editor
+                } else {
+                    crate::inline_text::leave_on_tab(editor, tab_leaves)
                 };
                 crate::commit_outside(
                     crate::focus::field(label, typed, editor),

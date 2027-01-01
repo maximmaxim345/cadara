@@ -148,3 +148,53 @@ fn measure_leaves_the_part_it_measures_in_view() {
         assert!((after - before).abs() < 1.0, "{after} instead of {before}");
     }
 }
+
+#[test]
+fn a_part_closed_with_a_dialog_open_comes_back_framed_beside_it() {
+    for size in [[1180.0, 820.0], PHONE] {
+        let mut shell = ShellHarness::new();
+        shell.resize(size[0], size[1]);
+        shell.msg("newproject:Personal");
+        shell.msg("newdoc");
+        shell.settle_page();
+        for msg in ["add:sketch", "plane:xy", "tool:rect"] {
+            shell.workspace_msg(msg);
+        }
+        rests(&mut shell);
+        // Off to one side, where the default view has the panels.
+        for (x, y) in [(-83.0, -44.0), (-13.0, -19.0)] {
+            let corner = shell.sketch_point(x, y);
+            shell.page_click(corner);
+        }
+        for msg in ["finish", "add:extrude", "value:3", "accept", "add:fillet"] {
+            shell.workspace_msg(msg);
+            rests(&mut shell);
+        }
+        let corner = shell.world_point([-13.0, -44.0, 1.5]);
+        shell.page_click(corner);
+        rests(&mut shell);
+        // The framing a document opens with, which is not saved.
+        shell.workspace_msg("fit");
+        rests(&mut shell);
+        let before = width(&shell);
+
+        shell.quit();
+        shell.restart();
+        shell.resize(size[0], size[1]);
+        shell.msg("openproject:0");
+        shell.msg("opendoc:0");
+        rests(&mut shell);
+
+        assert!(shell.shows_text("Fillet 1"), "the dialog is back");
+        let free = shell.free_area().expect("the view has a free area");
+        let scene = shell.scene_on_screen().expect("the scene is drawn");
+        assert!(
+            scene.is_within(&free.expand(1.0)),
+            "{scene:?} in {free:?} of {size:?}"
+        );
+        assert!(
+            (scene.width - before).abs() < 1.0,
+            "{scene:?}, {before} wide before in {size:?}"
+        );
+    }
+}

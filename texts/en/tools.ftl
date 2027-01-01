@@ -686,6 +686,11 @@ tools-dimension-press-then-pick = Press D, then pick what to dimension
 # $sketch: the name of the sketch, for example "Sketch 1".
 tools-discard-in-dialog = Open { $sketch } and press Cancel sketch to discard the changes
 
+# Hint in the dialog of a step such as Extrude, which makes a solid from a closed shape of a sketch,
+# while nothing was drawn in the sketch yet. A button that opens the sketch follows.
+# $sketch: the name of the sketch, for example "Sketch 1".
+tools-empty-sketch = { $sketch } is empty. Draw a closed shape in it.
+
 ## What a section view cuts along
 
 # Name in the dialog Section, which cuts the view open to look inside: the cut lies along a face,
@@ -702,3 +707,7 @@ tools-guides = Guides
 
 # Placeholder in the search field beside Guides in All tools. Keep it short for a narrow phone.
 tools-find = Find a tool or guide
+
+# Heading in the list the tool search shows, above tools that only have to do with the typed text,
+# below the guides called like it.
+tools-others = Other tools

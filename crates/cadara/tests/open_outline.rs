@@ -210,3 +210,66 @@ fn a_path_a_step_follows_says_nothing_when_edited() {
     assert!(!shows(&mut part, IN_SKETCH));
     assert_eq!(ringed(&part), 0);
 }
+
+#[test]
+fn extrude_says_that_the_sketch_is_empty_and_opens_it() {
+    const EMPTY: &str = "Sketch 1 is empty. Draw a closed shape in it.";
+    for step in ["extrude", "revolve"] {
+        let mut part = sketching();
+        part.msg("finish");
+        part.msg(&format!("add:{step}"));
+
+        assert!(shows(&mut part, EMPTY), "{step}");
+        assert!(!shows(&mut part, PICK), "there is nothing to pick");
+        let edit = part.ui_text("Edit Sketch 1").expect("the button shows");
+        part.ui_click(edit.center());
+
+        assert!(!part.dump().iter().any(|line| line.contains(EMPTY)));
+        chain(
+            &mut part,
+            &[(0.0, 0.0), (40.0, 0.0), (40.0, 25.0), (0.0, 0.0)],
+        );
+        part.msg("finish");
+        part.msg(&format!("add:{step}"));
+        assert!(!shows(&mut part, EMPTY), "{step} has a shape to pick");
+    }
+}
+
+/// The first step is Sketch 1, which is empty, the second Sketch 2, which a new step can't use.
+#[test]
+fn extrude_offers_no_sketch_it_cannot_build_on() {
+    for (drawn, out) in [
+        (false, "rollback:0"),
+        (true, "rollback:0"),
+        (false, "suppress:1"),
+        (true, "suppress:1"),
+    ] {
+        let mut part = sketching();
+        part.msg("finish");
+        part.msg("add:sketch");
+        part.msg("plane:xy");
+        if drawn {
+            part.msg("tool:rect");
+            part.click_sketch(0.0, 0.0);
+            part.click_sketch(40.0, 25.0);
+        }
+        part.msg("finish");
+        part.msg(out);
+        part.ui_key("Escape");
+        part.msg("add:extrude");
+
+        let case = format!("{out} with a shape {drawn}: {:?}", part.ui_texts());
+        assert!(
+            shows(&mut part, "Sketch 1 is empty. Draw a closed shape in it."),
+            "{case}"
+        );
+        let edit = part.ui_text("Edit Sketch 1").expect("the button shows");
+        part.ui_click(edit.center());
+        let draft = part
+            .dump()
+            .into_iter()
+            .find(|line| line.starts_with("debug dump draft:"))
+            .expect("the draft is logged");
+        assert!(draft.contains("Sketch 1"), "{case}: {draft}");
+    }
+}

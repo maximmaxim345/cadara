@@ -1,8 +1,9 @@
 //! In-place text editing.
 
+use crate::focus::Direction;
 use crate::theme::{OUTLINE, PANEL, RADIUS_SM, TEXT_ROW};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{tree, Operation, Tree};
+use iced::advanced::widget::{operation::focusable, tree, Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::widget::text_input;
 use iced::{Background, Border, Element, Event, Length, Point, Rectangle, Size, Vector};
@@ -81,6 +82,7 @@ pub fn commit_outside<'a, Message: Clone + 'a>(
         content: content.into(),
         outside: Outside::Mouse(on_commit.clone()),
         on_cancel: Some(on_cancel),
+        tab_leaves: &[],
     });
     crate::tap_outside::finger_tap_outside(editor, on_commit)
 }
@@ -95,6 +97,22 @@ pub fn on_escape<'a, Message: Clone + 'a>(
         content: content.into(),
         outside: Outside::None,
         on_cancel: Some(on_escape),
+        tab_leaves: &[],
+    })
+}
+
+/// Wraps `content` so Tab in one of `directions` takes the focus from the field in it at once. The
+/// app hears of the key only after every other one of the same frame, which the field would take
+/// as well.
+pub(crate) fn leave_on_tab<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    directions: &'static [Direction],
+) -> Element<'a, Message> {
+    Element::new(CommitOutside {
+        content: content.into(),
+        outside: Outside::None,
+        on_cancel: None,
+        tab_leaves: directions,
     })
 }
 
@@ -107,6 +125,7 @@ pub fn press_outside<'a, Message: Clone + 'a>(
         content: content.into(),
         outside: Outside::Press(Box::new(on_press)),
         on_cancel: None,
+        tab_leaves: &[],
     })
 }
 
@@ -120,6 +139,8 @@ struct CommitOutside<'a, Message> {
     content: Element<'a, Message>,
     outside: Outside<'a, Message>,
     on_cancel: Option<Message>,
+    /// The directions in which Tab takes the focus from the fields of `content`.
+    tab_leaves: &'static [Direction],
 }
 
 impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOutside<'_, Message> {
@@ -205,6 +226,23 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for CommitOuts
             shell.publish(on_cancel.clone());
             shell.capture_event();
             return;
+        }
+        if let Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
+            modifiers,
+            ..
+        }) = event
+        {
+            if crate::modifiers::tab_direction(*modifiers)
+                .is_some_and(|direction| self.tab_leaves.contains(&direction))
+            {
+                self.content.as_widget_mut().operate(
+                    tree,
+                    layout,
+                    renderer,
+                    &mut focusable::unfocus(),
+                );
+            }
         }
         let press = crate::pointer::Pointer::from_event(event, cursor)
             .filter(|p| p.phase == crate::pointer::Phase::Press);

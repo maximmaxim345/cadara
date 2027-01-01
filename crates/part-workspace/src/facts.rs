@@ -248,6 +248,9 @@ impl PartWorkspace {
                 .map(|step| crate::step_kind::label(crate::step_kind::step_kind(&step.operation))),
             placing_sketch: self.plane_pick == Some(PlanePick::First),
             deselected: self.deselected_actions(cx),
+            offered: self
+                .suggestion_bar(cx)
+                .map_or_default(|bar| bar.labels().map(str::to_owned).collect()),
             parameter: driver(cx, data.persistent, &counted, drawn),
             front: state
                 .as_ref()

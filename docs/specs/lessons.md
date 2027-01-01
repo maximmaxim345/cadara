@@ -170,7 +170,9 @@ The hinge:
 - A step with several parts, such as `Sketch on a face`, says the next one:
   pick the face, draw and cut, or cut with the sketch already finished.
 - On a phone, where the bar holds few tools, the text names `More` before a
-  tool that is only behind it.
+  tool that is only behind it. After `Finish` in the knob the bar holds
+  `Revolve`, so the text names it alone, and names `More` only once the bar
+  shows other actions.
 - With no hole to repeat, or no size that reads a parameter, the text says
   so and that the step can be skipped.
 - While a dialog is open and in every sketch the card is short: the number

@@ -302,6 +302,9 @@ document explorer.
 - An empty project shows "Create your first document." above `New part`,
   `New assembly` and `New drawing`. This stays in place while editing the
   project title or panel. A new folder row takes its place.
+- While the project has no Part and no Assembly, `New drawing` there, in the
+  `+ New document` menu and in the context menus is greyed with "Make a part
+  or an assembly first", as a tip on the button and under the entry.
 
 ### Undo on the page
 

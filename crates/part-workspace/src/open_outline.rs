@@ -2,6 +2,7 @@
 
 use crate::selection::PickField;
 use crate::suggestions::Suggest;
+use crate::toolbar::words;
 use crate::{Message, PartWorkspace, ViewCx};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
@@ -53,6 +54,37 @@ impl PartWorkspace {
         })
     }
 
+    /// The newest unused sketch while the open step waits for its first profile and every shown
+    /// sketch it can build on is empty.
+    fn empty_sketch(&self, cx: &ViewCx<'_>) -> Option<Step> {
+        let draft = Self::draft(cx)?;
+        if self.missing_field(&draft.item.operation) != Some(PickField::Profiles) {
+            return None;
+        }
+        let tool = Self::tool(cx);
+        let hidden = Self::session(cx).hidden_steps(tool.steps());
+        let built: Vec<&Step> = (tool.built_steps().iter())
+            .filter(|step| !step.suppressed)
+            .collect();
+        let used = |id| (built.iter()).any(|step| step.operation.referenced_steps().contains(&id));
+        let mut newest = None;
+        for step in &built {
+            let ModelingOperation::Sketch(sketch) = &step.operation else {
+                continue;
+            };
+            if hidden.contains(&step.id) {
+                continue;
+            }
+            if !(sketch.entities.is_empty() && sketch.points.is_empty()) {
+                return None;
+            }
+            if !used(step.id) {
+                newest = Some(*step);
+            }
+        }
+        newest.cloned()
+    }
+
     /// What the Sketch dialog says about its open outline. A path is open on purpose, so it names no mistake.
     pub(crate) fn open_sketch_note(&self, cx: &ViewCx<'_>) -> Option<&'static str> {
         self.open_outline(cx)
@@ -86,7 +118,17 @@ impl PartWorkspace {
                 "The profile needs a closed shape. Draw one in another sketch, or pick Round.";
             return self.lacks_shape(cx).then(|| icara::StatusLine::info(text));
         }
-        let outline = self.open_outline(cx)?;
+        let edit = |sketch: &Step| {
+            icara::pill_button(
+                format!("Edit {}", sketch.name),
+                Some(Message::Suggest(Suggest::EditSketch(sketch.id))),
+            )
+        };
+        let Some(outline) = self.open_outline(cx) else {
+            let sketch = self.empty_sketch(cx)?;
+            let text = words::tools_empty_sketch(&sketch.name);
+            return Some(icara::StatusLine::info(text).below(edit(&sketch)));
+        };
         let sketch = Self::step(cx, outline.sketch)?;
         let verb = match step.operation {
             ModelingOperation::Extrude(_) => "extrude",
@@ -99,11 +141,7 @@ impl PartWorkspace {
             "Draw a closed shape in it."
         };
         let message = format!("{} has no closed shape to {verb}. {mend}", sketch.name);
-        let edit = icara::pill_button(
-            format!("Edit {}", sketch.name),
-            Some(Message::Suggest(Suggest::EditSketch(sketch.id))),
-        );
-        Some(icara::StatusLine::info(message).below(edit))
+        Some(icara::StatusLine::info(message).below(edit(&sketch)))
     }
 
     /// Tells the view whose loose ends to ring.

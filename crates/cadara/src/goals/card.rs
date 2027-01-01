@@ -11,6 +11,8 @@ use iced::{Element, Length};
 
 /// Width of the number before a step.
 const NUMBER: f32 = 14.0;
+/// The least height of the card that shows a step beside the line for a missing name.
+const STEP_AND_MISSING: f32 = 200.0;
 
 /// A line whose names draw the ring, on a `small` page in its own words.
 fn line<'a>(text: &'static super::Text, small: bool) -> Element<'a, Message> {
@@ -32,17 +34,13 @@ fn note(line: Element<'_, Message>) -> Element<'_, Message> {
         .into()
 }
 
-/// The line for `first` and the numbered steps.
+/// The line for `first`, the numbered steps and the line `last`.
 fn body<'a>(
     goal: &'static Goal,
     first: Option<First>,
-    missing: Option<&str>,
     small: bool,
+    last: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let missing = missing.map(|control| {
-        let line = texts().missing.replace("{name}", control);
-        note(icara::guide_text(&line))
-    });
     let steps = goal.steps.iter().zip(1..).map(|(step, number): (_, u32)| {
         let number = container(
             iced::widget::text(number.to_string())
@@ -54,9 +52,9 @@ fn body<'a>(
         row![number, line(step, small)].spacing(4).into()
     });
     column![]
-        .push(missing)
         .push(first.map(|first| note(line(first.text(), small))))
         .push(column(steps).spacing(8))
+        .push(last)
         .spacing(8)
         .into()
 }
@@ -93,16 +91,33 @@ impl App {
             let head = row![title, close()]
                 .spacing(2)
                 .align_y(iced::Alignment::Center);
-            let body = body(
-                goal,
-                self.goals.first,
-                self.goals.said_missing(),
-                !page.tabs(),
-            );
-            container(framed(column![
-                container(head).padding(iced::Padding::ZERO.left(8)),
-                icara::scrollable(container(body).padding([4, 8])).spacing(0.0),
-            ]))
+            let missing = self.goals.said_missing().map(|control| {
+                note(icara::guide_text(
+                    &texts().missing.replace("{name}", control),
+                ))
+            });
+            // Under the steps, so the name just pressed stays under the pointer, and in sight
+            // unless no step would show beside it.
+            let (last, below) = if place.height < STEP_AND_MISSING {
+                (missing, None)
+            } else {
+                (None, missing)
+            };
+            let body = body(goal, self.goals.first, !page.tabs(), last);
+            let mut parts: Vec<Element<'_, Message>> = vec![
+                container(head).padding(iced::Padding::ZERO.left(8)).into(),
+                icara::scrollable(container(body).padding([4, 8]))
+                    .spacing(0.0)
+                    .into(),
+            ];
+            parts.extend(below.map(|line| container(line).padding([4, 8]).into()));
+            container(framed(icara::share_column(
+                parts,
+                1,
+                0.0,
+                f32::INFINITY,
+                0.0,
+            )))
             .width(place.width)
             .max_height(place.height)
         };

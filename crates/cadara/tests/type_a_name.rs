@@ -324,3 +324,41 @@ fn a_letter_with_the_primary_modifier_stays_a_shortcut() {
         assert_eq!(line(&part, "debug dump numbers:"), before, "{modifier}");
     }
 }
+
+/// Keys that come within one frame, as from a macro, still go where they would one by one.
+#[test]
+fn a_number_typed_with_the_tab_before_it_goes_into_the_next_size() {
+    let mut part = drawing("rect");
+    part.ui_type("60");
+    part.ui_keys_at_once(&["Tab", "3", "0"]);
+
+    let sizes = line(&part, "debug dump drawsize:");
+    assert!(sizes.contains("target=1 text=Some(\"30\")"), "{sizes}");
+    part.ui_keys_at_once(&["Tab", "7", "5"]);
+    let sizes = line(&part, "debug dump drawsize:");
+    assert!(sizes.contains("target=0 text=Some(\"75\")"), "{sizes}");
+    part.ui_key_with("Tab", &["shift"]);
+    part.ui_type("0");
+    let sizes = line(&part, "debug dump drawsize:");
+    assert!(sizes.contains("target=0"), "it stays on the first: {sizes}");
+}
+
+#[test]
+fn shift_tab_in_the_first_size_leaves_the_caret_and_the_selection() {
+    let primary = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    for (key, modifiers, text) in [("ArrowLeft", vec![], "705"), ("a", vec![primary], "0")] {
+        let mut part = drawing("rect");
+        part.ui_type("75");
+        part.ui_key_with(key, &modifiers);
+        part.ui_key_with("Tab", &["shift"]);
+        part.ui_type("0");
+
+        let sizes = line(&part, "debug dump drawsize:");
+        let typed = format!("target=0 text=Some(\"{text}\")");
+        assert!(sizes.contains(&typed), "after {key}: {sizes}");
+    }
+}

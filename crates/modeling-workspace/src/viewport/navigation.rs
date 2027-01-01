@@ -36,14 +36,16 @@ fn is_fit_key(event: &iced::Event) -> bool {
 }
 
 /// Frames the first body to appear in an empty scene, unless an undo or redo
-/// brought it back, and a scene of sketches alone when it opens. A step still
-/// being edited in its dialog waits for its final size, and every fit waits
-/// until the application reports the free part of the view.
+/// brought it back, and a scene of sketches alone or with a step in its dialog
+/// when it opens. The first step still being edited in its dialog waits for its
+/// final size, and every fit waits until the application reports the free part
+/// of the view.
 pub(super) fn fit_new_body(state: &mut ModelingViewportState, mesh: &RichMesh, in_sketch: bool) {
     if state.inbox.preview.is_some() {
         state.inbox.body_from_history = false;
-        state.view.opened = true;
-        return;
+        if state.view.opened {
+            return;
+        }
     }
     if state.inbox.free_frame.is_none() {
         return;

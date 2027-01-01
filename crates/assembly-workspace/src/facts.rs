@@ -43,6 +43,9 @@ impl AssemblyWorkspace {
             started: !assembly.instances().is_empty() || dialog.is_some(),
             dialog,
             deselected: self.deselected_actions(cx),
+            offered: self
+                .suggestion_bar(cx)
+                .map_or_default(|bar| bar.labels().map(str::to_owned).collect()),
             placed: assembly.instances().len(),
             instances: placed.count(),
             joined: most_joined(turning.iter().chain(&stiff).copied()),

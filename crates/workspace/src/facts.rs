@@ -69,6 +69,8 @@ pub struct Facts {
     pub size_number: Option<String>,
     /// The actions the suggestion bar offers once nothing is selected, empty while nothing is.
     pub deselected: Vec<String>,
+    /// The actions of the suggestion bar in its order, also those a small bar has no room for.
+    pub offered: Vec<String>,
     /// Where the camera looks, `None` while it looks onto a sketch or turns on its own.
     pub front: Option<[f32; 3]>,
 }

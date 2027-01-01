@@ -231,18 +231,16 @@ impl PartWorkspace {
             return None;
         }
         if direction == Direction::Forward && self.complete_draw_size(cx) {
-            return Some(iced::Task::none());
+            // Tab took the focus from the field.
+            return Some(focus_field());
         }
         self.draw_size.target = match direction {
             Direction::Forward => (self.draw_size.target + 1) % count,
             Direction::Back if self.draw_size.target == 0 => return Some(iced::Task::none()),
             Direction::Back => self.draw_size.target - 1,
         };
-        Some(if self.draw_size.text.take().is_some() {
-            crate::value_box::unfocus()
-        } else {
-            iced::Task::none()
-        })
+        self.draw_size.text = None;
+        Some(iced::Task::none())
     }
 
     /// Completes the parameter name begun at the end of a size that reads as no value yet.
@@ -372,10 +370,11 @@ impl PartWorkspace {
                 .flatten();
         }
         let field = self.draw_size.text.as_deref().and_then(|text| {
-            let size = Self::live_sizes(cx)
-                .into_iter()
-                .nth(self.draw_size.target)?;
-            Some(f64::from(Self::size_editor(cx, &size, text).width()))
+            let target = self.draw_size.target;
+            let size = Self::live_sizes(cx).into_iter().nth(target)?;
+            Some(f64::from(
+                Self::size_editor(cx, (target, &size), text).width(),
+            ))
         });
         cx.viewport
             .state
@@ -451,10 +450,10 @@ impl PartWorkspace {
             .world_to_screen([world.x(), world.y(), world.z()], cx.viewport.bounds())
     }
 
-    /// The box typing `text` into `size`.
+    /// The box typing `text` into `size`, the one with `index`.
     fn size_editor<'a>(
         cx: &ViewCx<'a>,
-        size: &LiveSize,
+        (index, size): (usize, &LiveSize),
         text: &'a str,
     ) -> icara::ValueBox<'a, Message> {
         let unit = size.measure.map_or("", |_| Self::units(cx).length.suffix());
@@ -474,6 +473,12 @@ impl PartWorkspace {
         )
         .on_outside(Message::DrawSize(DrawSizeMessage::Keep))
         .keyboard_on_box()
+        // Shift+Tab stays on the first size, with the caret where it is.
+        .tab_leaves(if index == 0 {
+            &[Direction::Forward]
+        } else {
+            &[Direction::Forward, Direction::Back]
+        })
     }
 
     /// The text of the pill showing `size`.
@@ -625,6 +630,7 @@ impl PartWorkspace {
     fn parked_widths(cx: &ViewCx<'_>, sizes: &[LiveSize]) -> Vec<f32> {
         sizes
             .iter()
+            .enumerate()
             .map(|size| Self::size_editor(cx, size, "00").width())
             .collect()
     }
@@ -753,7 +759,7 @@ impl PartWorkspace {
             let target = i == self.draw_size.target;
             let at = |y: f32| row.at + iced::Vector::new(x, y);
             if let Some(text) = self.draw_size.text.as_deref().filter(|_| target) {
-                let editor = Self::size_editor(cx, size, text);
+                let editor = Self::size_editor(cx, (i, size), text);
                 let width = editor.width();
                 let y = (height - icara::VALUE_BOX_HEIGHT) / 2.0;
                 field = Some(crate::dimension::inside_view(
@@ -876,7 +882,7 @@ impl PartWorkspace {
             let (content, offset, width) = typing.map_or_else(
                 || self.size_pill(cx, i, size, target),
                 |text| {
-                    let editor = Self::size_editor(cx, size, text);
+                    let editor = Self::size_editor(cx, (i, size), text);
                     let width = editor.width();
                     (
                         editor.into(),
@@ -1039,7 +1045,7 @@ impl PartWorkspace {
                 } else {
                     (other([value(0), small("x").into()]), none())
                 };
-                Self::size_editor(cx, &sizes[target], text)
+                Self::size_editor(cx, (target, &sizes[target]), text)
                     .around(before, after, width)
                     .into()
             },

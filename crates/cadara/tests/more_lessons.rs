@@ -307,9 +307,7 @@ impl Player {
     }
 
     fn revolve(&mut self) {
-        if self.touch {
-            self.press_named("More");
-        }
+        // The bar has room for it on a phone too.
         self.press_named("Revolve");
         let axis = self.shell.world_point([0.0, 0.0, -20.0]);
         self.press(axis);
