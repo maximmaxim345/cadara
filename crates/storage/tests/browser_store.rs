@@ -1533,6 +1533,15 @@ async fn what_a_tab_set_aside_for_a_project_moved_or_deleted_since_is_found() {
     stored_or_told().await;
     assert_eq!(told(), [FolderChange::Aside(new.clone())]);
     assert_eq!((aside(&old), aside(&new)), (0, 1));
+    // The tab that left looks for its project as well once its last write is refused.
+    fs::swap_tab(&mut other);
+    stored_or_told().await;
+    let moved = FolderChange::Moved {
+        from: old.clone(),
+        to: new.clone(),
+    };
+    assert_eq!(told(), [moved]);
+    fs::swap_tab(&mut other);
     let mut staying = Writer::open(&new, data, registry(false));
     staying.join_aside();
     staying.save();
