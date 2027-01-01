@@ -15,6 +15,7 @@ use modeling_module::step_error::{ProfileError, WalkError};
 use modeling_module::topo::name::{CapSide, NameTag, SubshapeKind};
 use occara::geom::{Direction, Point};
 use occara::shape::Shape;
+use serde_json::json;
 use std::f64::consts::PI;
 use uuid::Uuid;
 
@@ -392,11 +393,79 @@ fn a_scaling_guide_rail_grows_the_profile_to_keep_touching_it() {
                 curves: vec![Uuid::from_u128(RAIL)],
             },
             scale: true,
+            ..SweepGuide::new()
         });
     });
     assert!(built.errors.is_empty(), "{:?}", built.errors);
     let [x, ..] = end_cap_size(&built);
     assert!(close(x, 1.2, 1e-3), "{x}");
+}
+
+/// The disc of radius 0.3 swept along the path, drawn up from the profile or down to it, and scaled by `guide`: its widths
+/// at Z 0 and 2, and its volume.
+fn scaled(guide: &SweepGuide, path_up: bool, rail_up: bool) -> ([f64; 2], f64) {
+    let ends = |a, b, up| if up { line(a, b) } else { line(b, a) };
+    let mut path = path();
+    path.entities = vec![
+        (Uuid::from_u128(PATH_LINE), ends(40, 41, path_up)),
+        (Uuid::from_u128(RAIL), ends(42, 43, rail_up)),
+    ];
+    let built = build(rings(&[0.3]), path, |s| s.guide = Some(guide.clone()));
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let mut widths = [0.0; 2];
+    for face in built.shape.faces().map(|f| Shape::from_face(&f)) {
+        let (min, max) = face.bounding_box().expect("the face has a size");
+        if max[2] - min[2] < 1e-3 {
+            widths[usize::from(min[2] > 1.0)] = max[0] - min[0];
+        }
+    }
+    (widths, built.shape.volume())
+}
+
+/// The volume of a cone 2 high between discs of these radii.
+fn cone(a: f64, b: f64) -> f64 {
+    PI * 2.0 / 3.0 * (a * a + a * b + b * b)
+}
+
+#[test]
+fn a_scaling_guide_rail_starts_at_the_profile_whichever_way_the_curves_were_drawn() {
+    let guide = SweepGuide {
+        rail: CurveChain {
+            sketch: Uuid::from_u128(PATH),
+            curves: vec![Uuid::from_u128(RAIL)],
+        },
+        scale: true,
+        ..SweepGuide::new()
+    };
+    for (path_up, rail_up) in [(true, true), (false, true), (true, false), (false, false)] {
+        let (widths, volume) = scaled(&guide, path_up, rail_up);
+        let drawn = format!("path up {path_up}, rail up {rail_up}: {widths:?}, {volume}");
+        assert!(close(widths[0], 0.6, 1e-3), "{drawn}");
+        assert!(close(widths[1], 1.2, 1e-3), "{drawn}");
+        assert!(close(volume, cone(0.3, 0.6), 1e-3), "{drawn}");
+    }
+}
+
+#[test]
+fn a_guide_rail_saved_before_scales_from_the_profile_keeps_its_size() {
+    let saved = json!({
+        "rail": { "sketch": Uuid::from_u128(PATH), "curves": [Uuid::from_u128(RAIL)] },
+        "scale": true
+    });
+    let guide: SweepGuide = serde_json::from_value(saved.clone()).expect("the saved guide reads");
+    assert_eq!(serde_json::to_value(&guide).expect("it saves"), saved);
+
+    let (widths, volume) = scaled(&guide, false, true);
+    assert!(close(widths[0], 0.3, 1e-3), "{widths:?}");
+    assert!(close(widths[1], 0.6, 1e-3), "{widths:?}");
+    assert!(close(volume, cone(0.15, 0.3), 1e-3), "{volume}");
+    // Drawn away from the profile both are the same.
+    let (widths, volume) = scaled(&guide, true, true);
+    assert!(close(widths[0], 0.6, 1e-3), "{widths:?}");
+    assert!(close(volume, cone(0.3, 0.6), 1e-3), "{volume}");
+
+    let new = serde_json::to_value(SweepGuide::new()).expect("it saves");
+    assert_eq!(new["scales_from_profile"], json!(true));
 }
 
 #[test]
@@ -407,7 +476,7 @@ fn a_missing_guide_rail_names_the_rail() {
                 sketch: Uuid::from_u128(PATH),
                 curves: vec![Uuid::from_u128(999)],
             },
-            scale: false,
+            ..SweepGuide::new()
         });
     });
     assert!(

@@ -605,7 +605,7 @@ fn twist_taper_and_a_rail_need_a_path_without_corners() {
             sketch: id(PATH),
             curves: vec![id(100)],
         },
-        scale: false,
+        ..SweepGuide::new()
     };
     for sweep in [
         Sweep {

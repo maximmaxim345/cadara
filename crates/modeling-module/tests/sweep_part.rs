@@ -641,6 +641,7 @@ fn twist_taper_and_a_rail_measure_along_the_part() {
             curves: vec![id(11)],
         },
         scale: true,
+        ..SweepGuide::new()
     });
     let sweep = Sweep {
         guide,

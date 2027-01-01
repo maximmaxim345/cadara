@@ -441,6 +441,7 @@ fn changes_to_reproduce_every_changed_field() {
                         curves: vec![Uuid::from_u128(10)],
                     },
                     scale: true,
+                    scales_from_profile: true,
                 }),
                 along: vec![PathCurve::Sketch {
                     sketch: Uuid::from_u128(8),

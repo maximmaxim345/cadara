@@ -354,6 +354,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     while false. Older args and drafts read unchanged.
   - 78 of the Part module: `ClearBody`, which drops the name or the material
     of a body (section 16). Older args and drafts read unchanged.
+  - 79 of the Part module: `SweepGuide::scales_from_profile` (section 11),
+    left out while false. Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -1178,6 +1180,13 @@ promise covers more than the bytes:
   them. A new Loft has the flag, which puts them on planes (`sweep-loft.md`).
   As with `follows_turns`, only a new step gets it, never a saved one through
   its dialog.
+- Scale along a guide rail: a sweep saved without
+  `SweepGuide::scales_from_profile` measures the rail from the first end of its
+  path. Where the path was drawn toward the profile, the profile does not keep
+  the size it was drawn with, and the body keeps the size it was saved with. A
+  new guide rail has the flag and measures from the profile (`sweep-loft.md`).
+  Picking the guide rail again or turning Scale on sets it, any other change in
+  the dialog leaves it.
 - Region picks: a pick saved without `RegionRef::must_keep_half` takes the
   region at its stored point when no region keeps half of its boundary, and
   warns. A new pick sets the flag and is found by the sides of its walls or
@@ -1456,6 +1465,10 @@ message:
 - `crates/modeling-module/tests/loft_planes.rs`: a loft saved before
   `makes_planes` keeps its splines and its saved form, and one with it gives
   its faces, edges and corners the same names.
+- `crates/modeling-module/tests/sweep_options.rs`: a sweep scaled by a guide
+  rail saved before `scales_from_profile` keeps its widths, its volume and its
+  saved form. `crates/cadara/tests/sweep_path_picks.rs` accepts its dialog
+  without giving it the flag, until the guide rail is picked again.
 - `crates/assembly-module/tests/joints.rs`: a joint on such a body placed in
   an Assembly holds after that later step, and fails without the flag.
 - `crates/cadara/tests/face_axis_saved_before.rs`: a Pattern and a Revolve

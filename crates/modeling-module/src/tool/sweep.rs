@@ -10,7 +10,9 @@ use super::StepTool;
 use crate::operation::extrude::ExtrudeMode;
 use crate::operation::extrude::RegionSelection;
 use crate::operation::sweep::SweepOrientation;
-use crate::operation::sweep::{PartLength, PathEnd, RoundProfile, Sweep, SweepGuide, SweepPart};
+use crate::operation::sweep::{
+    CurveChain, PartLength, PathEnd, RoundProfile, Sweep, SweepGuide, SweepPart,
+};
 use crate::operation::ModelingOperation;
 use crate::persistent_data::Step;
 use std::borrow::Cow;
@@ -148,7 +150,18 @@ pub fn toggle_hollow(sweep: &mut Sweep, before: Option<f64>) {
 /// Gives the sweep a guide rail, still to be picked, or takes it off.
 pub fn set_guided(sweep: &mut Sweep, guided: bool) {
     if sweep.guide.is_some() != guided {
-        sweep.guide = guided.then(SweepGuide::default);
+        sweep.guide = guided.then(SweepGuide::new);
+    }
+}
+
+/// Makes `rail` the guide rail of the sweep, if it has one. With a curve it didn't have before the rail was picked again,
+/// so the profile scales from its own end of the path as in a new sweep.
+pub fn take_rail(sweep: &mut Sweep, rail: CurveChain) {
+    if let Some(guide) = &mut sweep.guide {
+        let before = &guide.rail;
+        let held = |curve| before.sketch == rail.sketch && before.curves.contains(curve);
+        guide.scales_from_profile |= !rail.curves.iter().all(held);
+        guide.rail = rail;
     }
 }
 
@@ -268,6 +281,8 @@ impl Kind for Sweep {
             SweepSwitch::Guided(guided) => set_guided(self, guided),
             SweepSwitch::GuideScales(scales) => {
                 if let Some(guide) = &mut self.guide {
+                    // Nothing was built with a size to keep.
+                    guide.scales_from_profile |= scales && !guide.scale;
                     guide.scale = scales;
                 }
             }

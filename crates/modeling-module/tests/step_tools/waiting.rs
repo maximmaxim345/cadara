@@ -60,7 +60,7 @@ pub fn new_steps() -> Vec<(Op, usize, Option<&'static str>)> {
         ..Sweep::default()
     };
     let guided = Sweep {
-        guide: Some(SweepGuide::default()),
+        guide: Some(SweepGuide::new()),
         ..swept.clone()
     };
     let round = Sweep {

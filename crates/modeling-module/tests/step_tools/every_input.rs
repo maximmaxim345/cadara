@@ -275,7 +275,7 @@ impl Picks {
                 s.set_path_curves(vec![PathCurve::Sketch { sketch, curve }]);
             }
             (StepInput::Sweep(SweepInput::GuideRail), Op::Sweep(s)) => {
-                s.guide.as_mut().expect("it has a guide").rail = chain;
+                sweep::take_rail(s, chain);
             }
             (StepInput::Hole(HoleInput::Centers), Op::Hole(h)) => {
                 let top = face_at(&self.part, TOP);
@@ -679,4 +679,53 @@ fn an_align_and_a_guide_are_set_once() {
     assert_eq!(swept, held, "the picked rail stays");
     sweep::set_guided(&mut swept, false);
     assert_eq!(swept, Sweep::default());
+}
+
+#[test]
+fn a_guide_rail_scales_from_the_profile_once_it_is_picked_again() {
+    let rail = |curves: &[u128]| CurveChain {
+        sketch: Uuid::from_u128(1),
+        curves: curves.iter().copied().map(Uuid::from_u128).collect(),
+    };
+    let guided = |guide| Sweep {
+        guide: Some(guide),
+        ..Sweep::default()
+    };
+    let from_profile = |s: &Sweep| {
+        s.guide
+            .as_ref()
+            .expect("it has a guide")
+            .scales_from_profile
+    };
+    let saved = guided(SweepGuide {
+        rail: rail(&[5, 6]),
+        scale: true,
+        ..SweepGuide::default()
+    });
+
+    let mut kept = saved.clone();
+    sweep::take_rail(&mut kept, rail(&[5, 6]));
+    assert_eq!(kept, saved);
+    sweep::take_rail(&mut kept, rail(&[5]));
+    assert!(!from_profile(&kept), "a curve taken off is no new pick");
+    sweep::take_rail(&mut kept, rail(&[5, 7]));
+    assert!(from_profile(&kept));
+
+    let mut again = saved.clone();
+    sweep::take_rail(&mut again, CurveChain::default());
+    sweep::take_rail(&mut again, rail(&[5, 6]));
+    assert!(from_profile(&again));
+
+    let mut switched = Op::Sweep(saved.clone());
+    let mut scales = |on| {
+        StepSwitch::Sweep(SweepSwitch::GuideScales(on)).set(&mut switched);
+        switched.clone()
+    };
+    assert_eq!(scales(true), Op::Sweep(saved));
+    scales(false);
+    assert!(matches!(scales(true), Op::Sweep(s) if from_profile(&s)));
+
+    let mut new = Sweep::default();
+    sweep::set_guided(&mut new, true);
+    assert!(from_profile(&new));
 }

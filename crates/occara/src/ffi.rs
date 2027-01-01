@@ -536,6 +536,7 @@ pub mod ffi {
             spine: &Wire,
             guide: &Wire,
             scale: bool,
+            from_profile: bool,
         ) -> Result<UniquePtr<PipeShell>>;
         #[namespace = "occara::shape"]
         fn Face_coil(

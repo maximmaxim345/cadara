@@ -22,7 +22,7 @@ use modeling_module::{
         pattern::{Axis, Pattern, PatternSource, WorldAxis},
         sketch::{Point2D, SketchChange, SketchEntity, SketchPoint, X_AXIS},
         sketch_spline::SplinePoint,
-        sweep::{RoundProfile, Sweep, SweepChange},
+        sweep::{CurveChain, PartLength, RoundProfile, Sweep, SweepChange, SweepGuide, SweepPart},
         ModelingChange, ModelingOperation,
     },
     persistent_data::{BuiltModel, Create, ModelingTransaction as Tx, PersistentData},
@@ -1325,4 +1325,60 @@ fn a_projected_edge_can_split_an_area_and_exceed_the_region_budget() {
         check_sweep_profiles_for(&cache, &before, &after, source),
         Err(PlanError::TooLarge)
     );
+}
+
+#[test]
+fn a_changed_length_leaves_how_a_guide_rail_scales_as_it_was_saved() {
+    for (scales_from_profile, radii) in [(false, [0.5, 1.0]), (true, [1.0, 2.0])] {
+        let mut part = PersistentData::default();
+        let route = sketch(&mut part, "xy");
+        let [far, near] = [[30., 0.], [0., 0.]].map(|xy| point(&mut part, route, xy));
+        // Drawn toward the profile.
+        let path = line(&mut part, route, far, near);
+        let [from, to] = [[0., 5.], [30., 10.]].map(|xy| point(&mut part, route, xy));
+        let rail = line(&mut part, route, from, to);
+        let guide = SweepGuide {
+            rail: CurveChain {
+                sketch: route,
+                curves: vec![rail],
+            },
+            scale: true,
+            scales_from_profile,
+        };
+        let section = sketch(&mut part, "yz");
+        draw(
+            &mut part,
+            json!({"action":"round_profile","sketch":section,"x_mm":0,"y_mm":0,"radius_mm":1}),
+        );
+        let step = native_sweep(
+            &mut part,
+            Sweep {
+                profile_sketch: section,
+                path_sketch: route,
+                path: vec![path],
+                guide: Some(guide.clone()),
+                part: Some(SweepPart {
+                    length: PartLength::Share(50.),
+                    flipped: false,
+                    start: None,
+                }),
+                ..Sweep::default()
+            },
+        );
+        let change = json!({
+            "action":"number","step":step,"field":"share","unit":"percent","value":100
+        });
+        apply(&mut part, &edit(change));
+        let Some(ModelingOperation::Sweep(sweep)) = part.steps().last().map(|s| &s.operation)
+        else {
+            panic!("The last step is the Sweep.");
+        };
+        assert_eq!(sweep.guide.as_ref(), Some(&guide));
+        let [a, b] = radii;
+        let volume = solid(&part, step).bodies[0].shape.volume();
+        assert!(
+            (volume - PI * 10. * (a * a + a * b + b * b)).abs() < 1e-2,
+            "{volume}"
+        );
+    }
 }
