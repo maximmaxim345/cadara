@@ -5,12 +5,14 @@
 #                                        example desk lamp, checks its dump, screenshot and STL export
 #   ci/release-smoke.sh start BIN DIR    starts a build without the driver, checks that it keeps running,
 #                                        writes the example project and ignores a driver command file
+#   ci/release-smoke.sh older BIN DIR    starts the Linux build as on a processor of 2008, without AVX2 and
+#                                        FMA, until it drew the first thumbnails. Needs qemu-x86_64
 #
 # DIR must not exist yet and must hold no space. The app's output goes to DIR/app.log, the screenshot
 # to DIR/shot.png. Set CADARA_BACKGROUND=1 to keep the driver run's window hidden on your own machine.
 set -euo pipefail
 
-mode=${1:?usage: $0 driver|start BIN DIR}
+mode=${1:?usage: $0 driver|start|older BIN DIR}
 bin=${2:?BIN missing}
 dir=${3:?DIR missing}
 here=$(cd "$(dirname "$0")" && pwd)
@@ -69,14 +71,14 @@ send() {
 }
 
 launch() {
-    "$bin" > "$log" 2>&1 &
+    "$@" > "$log" 2>&1 &
     pid=$!
 }
 
 case "$mode" in
     driver)
         export CADARA_DEBUG_DRIVER="$native/cmds" CADARA_PROJECTS_DIR="$native/projects"
-        launch
+        launch "$bin"
         await 60 present "$dir/projects/Examples/project.log"
         send 'msg openproject:0'
         send 'msg opendoc:5'
@@ -106,14 +108,21 @@ case "$mode" in
     start)
         printf 'msg quit\n' > "$dir/cmds"
         export CADARA_DEBUG_DRIVER="$native/cmds" CADARA_PROJECTS_DIR="$native/projects"
-        launch
+        launch "$bin"
         sleep 20
         [ -e "$dir/cmds" ] || fail "The shipped binary contains the debug driver: it read the command file."
         exited && fail "The app exited within 20 s of its start."
         present "$dir/projects/Examples/project.log" || fail "The app wrote no example project within 20 s."
         ;;
+    older)
+        # Mesa's Vulkan for a PC without a graphics card can't run iced's shaders on such a processor.
+        export CADARA_PROJECTS_DIR="$native/projects" WGPU_BACKEND=gl
+        launch qemu-x86_64 -cpu Nehalem "$bin"
+        # A thumbnail needs OpenCASCADE, the bridge and the renderer.
+        await 600 thumbnails 3
+        ;;
     *)
-        echo "usage: $0 driver|start BIN DIR" >&2
+        echo "usage: $0 driver|start|older BIN DIR" >&2
         exit 2
         ;;
 esac

@@ -64,11 +64,11 @@ jobs:
         uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: cargo-nextest
-      - name: Install Flatpak, a virtual display and software rendering
+      - name: Install Flatpak, a virtual display, software rendering and qemu
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak appstream-compose xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
+          sudo apt-get install -y flatpak appstream-compose qemu-user xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
       - name: Look for prebuilt OpenCASCADE
         id: occt
         shell: bash
@@ -144,6 +144,9 @@ jobs:
           bin=$(ci/release-package.sh unpack "$ARCHIVE" "$RUNNER_TEMP/unpacked")
           test -x "$(dirname "$bin")/hinagata-mcp${{ matrix.exe }}"
           ${{ matrix.display }} ci/release-smoke.sh start "$bin" "$RUNNER_TEMP/start"
+      - name: Start the app as on a processor without AVX2
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.ship.outcome == 'success' }}
+        run: ${{ matrix.display }} ci/release-smoke.sh older "$RUNNER_TEMP/bin/hinagata" "$RUNNER_TEMP/older"
       - name: Make the installer
         id: installer
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.package.outcome == 'success' }}
@@ -187,6 +190,7 @@ jobs:
             ${{ runner.temp }}/driver/shot.png
             ${{ runner.temp }}/driver/app.log
             ${{ runner.temp }}/start/app.log
+            ${{ runner.temp }}/older/app.log
             ${{ runner.temp }}/installer/*.log
             ${{ runner.temp }}/flatpak-start/start/app.log
           if-no-files-found: ignore

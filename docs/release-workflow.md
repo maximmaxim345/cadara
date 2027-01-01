@@ -93,6 +93,10 @@ imports a DLL of that runtime (`VCRUNTIME*`, `MSVCP*`, `CONCRT*`,
 them pass. The runner has the runtime installed, so only this check shows
 that a PC without it can start the app.
 
+The Linux programs run on every x86_64 processor, also one without AVX2. The
+build starts the app with qemu as on a processor of 2008 and fails when it
+ends before it drew the first thumbnails.
+
 The tar file needs a Linux with a glibc at least as new as the one of Ubuntu
 24.04 (2.39), on which GitHub builds it, such as Debian 13 or Fedora 40. The
 Flatpak brings its own.
