@@ -609,7 +609,7 @@ with the ID of its step from `inspect`, section `steps`:
 ```
 
 The photo then lies as it is stored in the file, also when it is turned or
-mirrored in the app. A photo from a phone can lie on its side, as the turn a
+mirrored in the app. A mirrored one is seen from behind its plane. A photo from a phone can lie on its side, as the turn a
 camera notes in the file isn't applied. A Part that has a reference image and no
 body yet can be rendered too.
 

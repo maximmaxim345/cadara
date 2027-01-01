@@ -41,7 +41,8 @@ fn sides(placed: &PlacedImage) -> [DVec3; 3] {
     [top_left, top_right - top_left, bottom_left - top_left]
 }
 
-/// The eye and the up direction of a view straight onto the image of `step`.
+/// The eye and the up direction of a view straight onto the image of `step`, from the side its
+/// file reads right on.
 pub(super) fn straight_onto(model: &BuiltModel, step: Uuid) -> Result<(DVec3, DVec3), Error> {
     let (_, placed) = model
         .images
@@ -52,7 +53,8 @@ pub(super) fn straight_onto(model: &BuiltModel, step: Uuid) -> Result<(DVec3, DV
                 "There is no reference image of this step. Find it with inspect steps.",
             ))
         })?;
-    Ok((vector(placed.frame.normal), -sides(placed)[2]))
+    let [_, right, down] = sides(placed);
+    Ok((down.cross(right), -down))
 }
 
 struct Photo<'a> {

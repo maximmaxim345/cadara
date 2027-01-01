@@ -162,27 +162,37 @@ fn a_pixel_leads_to_the_photo_and_to_the_sketch() {
     }
 }
 
+/// A flipped image is seen from behind its plane, where its file reads right too.
 #[test]
 fn the_straight_view_shows_the_photo_upright() {
-    let turned = ReferenceImage {
-        rotation_deg: 70.,
-        ..on(SketchPlane::World(Plane::XZ))
-    };
-    let (f, doc, _) = with(turned);
-    let view = json!({"image":Uuid::from_u128(STEP)});
-    let options = json!({"view":view,"images":"outlines"});
-    let (meta, picture) = render_size(&f, doc, options, 400, 200).unwrap();
-    assert_eq!(meta["view"], view);
-    let map = &row(&meta)["image_px"];
-    let per = |key: &str, i: usize| map[key][i].as_f64().unwrap();
-    assert!(per("per_px_right", 0) > 0. && per("per_px_down", 1) > 0.);
-    assert!(per("per_px_right", 1).abs() < 1e-9 && per("per_px_down", 0).abs() < 1e-9);
-    // The mark is in the upper right quarter of the photo.
-    let [x, y] = red(&picture);
-    assert!(x > 200. && y < 100.);
+    for (flipped, turn) in [(false, 70.), (true, 70.), (true, 0.)] {
+        let turned = ReferenceImage {
+            rotation_deg: turn,
+            flipped,
+            ..on(SketchPlane::World(Plane::XZ))
+        };
+        let (f, doc, _) = with(turned);
+        let view = json!({"image":Uuid::from_u128(STEP)});
+        // From behind, the cube stands in front of the photo.
+        let images = if flipped { "over" } else { "outlines" };
+        let options = json!({"view":view,"images":images});
+        let (meta, picture) = render_size(&f, doc, options, 400, 200).unwrap();
+        assert_eq!(meta["view"], view);
+        let map = &row(&meta)["image_px"];
+        let per = |key: &str, i: usize| map[key][i].as_f64().unwrap();
+        assert!(per("per_px_right", 0) > 0. && per("per_px_down", 1) > 0.);
+        assert!(per("per_px_right", 1).abs() < 1e-9 && per("per_px_down", 0).abs() < 1e-9);
+        // The mark is in the upper right quarter of the photo.
+        let [x, y] = red(&picture);
+        assert!(x > 200. && y < 100., "flipped {flipped}: {x}, {y}");
+        // Nothing but the mark is red where the photo covers the cube and its outlines.
+        if flipped {
+            near(mapped(map, [x, y]), MARK, 0.1);
+        }
 
-    let other = json!({"view":{"image":Uuid::from_u128(2)}});
-    assert!(render(&f, doc, other).is_err());
+        let other = json!({"view":{"image":Uuid::from_u128(2)}});
+        assert!(render(&f, doc, other).is_err());
+    }
 }
 
 /// The picture of a part modeled in an Assembly has its photo in the part's own coordinates, and

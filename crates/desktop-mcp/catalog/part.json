@@ -174,7 +174,7 @@
     {"id": "part.set_flat_pattern_base", "label": "Set flat pattern base", "state": "partial", "commands": ["set_flat_pattern"], "inspection": "geometry", "test": "part_tree_workflow", "limit": "The largest flat face or one selected flat face of the same body."},
     {"id": "part.set_k_factor", "label": "Set flat pattern K factor", "state": "partial", "commands": ["set_flat_pattern"], "inspection": "geometry", "test": "part_tree_workflow", "limit": "One K factor from 0 to 1 for every bend of the body."},
     {"id": "part.show_bend_lines", "label": "Show bend lines", "state": "unsupported"},
-    {"id": "part.calibrate_image", "label": "Calibrate image", "state": "unsupported"},
+    {"id": "part.calibrate_image", "label": "Calibrate image", "state": "partial", "commands": ["edit_reference_image"], "inspection": "inspect.steps", "test": "photo_workflow", "limit": "Use edit_reference_image with calibrate: two far apart points and their distance. A turn or flip in the same edit comes first, then the first point stays where it is."},
     {"id": "part.roll_to_end", "label": "Roll the feature tree to the end", "state": "unsupported"},
     {"id": "part.edit_number", "label": "Edit a numeric feature input", "state": "partial", "commands": ["number"], "inspection": "inspect.steps", "test": "profile_workflow", "limit": "Use number with a field and its field_unit on an active step. Replacing a formula must be explicit."}
   ]

@@ -490,8 +490,8 @@ pub enum Edit {
         #[serde(default, deserialize_with = "given")]
         #[cfg_attr(feature = "schema", schemars(with = "PlanePick", default))]
         plane: Option<PlanePick>,
-        /// Sizes the image so that two of its points are this far apart. The
-        /// first stays where it is.
+        /// Sizes the image so that two of its points are this far apart. The first stays where
+        /// it is, after a turn or a flip of the same edit.
         #[serde(default, deserialize_with = "given")]
         #[cfg_attr(feature = "schema", schemars(with = "Calibration", default))]
         calibrate: Option<Calibration>,
