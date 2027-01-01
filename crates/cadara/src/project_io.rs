@@ -1298,17 +1298,15 @@ impl App {
         Ok(())
     }
 
-    /// Steps the project-level undo history of the open project at `path`, leaving a copy that
-    /// changed since it was made, and lists the project anew on the Projects page.
+    /// Steps the project-level undo history of the open project at `path`, leaving a document
+    /// somebody worked in ([`Self::step_refusal`]), and lists the project anew on the
+    /// Projects page.
     pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
         if let Some(refusal) = self.refusal(path) {
             self.report_file_error(refusal);
             return;
         }
-        if let Some(name) = undo.then(|| self.kept_copy(path)).flatten() {
-            let refused = format!(
-                "{name} was changed since it was made, so Undo can't take it back. Delete it instead."
-            );
+        if let Some(refused) = self.step_refusal(path, undo) {
             self.show_page_notice(path, refused, None);
             return;
         }
@@ -1334,6 +1332,9 @@ impl App {
                 .create_view(&self.reg)
                 .expect("modules of an applied change are registered"),
         );
+        if undo {
+            self.note_returned_drafts(path);
+        }
         self.rescan();
         self.close_vanished_tabs();
         self.refresh_outdated(path, &before);

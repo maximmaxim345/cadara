@@ -2928,13 +2928,18 @@ instances.
   title menu: the name, the materials of its bodies kept in the library
   (`materials::plan_keep_named`), `Project::duplicate_document`, the user
   state and thumbnails of the copy, revealing its row with a widget operation
-  that scrolls the page, and `kept_copy`, which `undo_redo_project`
-  asks before the project's Undo takes back a copy that was changed or
-  has a draft (`Project::edited_in`). Spec: `docs/specs/duplicate.md`.
-- **Copy to project.** `copy_to_project.rs` asks for the other project, opens
-  it with `ensure_open`, runs `modules::copy_document` on it, copies the user
-  state and the thumbnails and shows its page. `HomeState::copies` remembers
-  the copied documents for `kept_copy`. Spec: `docs/specs/copy-to-project.md`.
+  that scrolls the page. Spec: `docs/specs/duplicate.md`.
+- **Documents Undo and Redo keep.** `undo_redo_project` asks `step_refusal`
+  in `page_undo.rs` before the project's Undo or Redo takes a document away,
+  and leaves one that was changed (`Project::edited_in`, for the Redo of a
+  delete `edited_since_undone_in`) or has a draft of this device or of
+  others (`others_have_draft_in`). `HomeState::returned_drafts` remembers
+  the drafts that came back with an Undo, which a Redo may delete again.
+  Spec: `docs/specs/projects.md`, Undo on the page.
+- **Copy to project.** `copy_to_project.rs` asks for the other project,
+  opens it with `ensure_open`, runs `modules::copy_document` on it, copies
+  the user state and the thumbnails and shows its page. Spec:
+  `docs/specs/copy-to-project.md`.
 - **Beside the log.** `crates/storage/src/beside.rs` keeps
   `waiting.entries` and `viewer.state` in the project folder. Autosave
   writes them after the log and only once the log holds every entry of the

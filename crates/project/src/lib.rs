@@ -1583,15 +1583,7 @@ impl Project {
     pub fn edited_in(&self, reg: &ModuleRegistry, data: &BTreeSet<DataId>) -> bool {
         let made = self.next_in_history(None, false);
         let made = made.map(|at| self.log[at].key());
-        // One entry can write several data, whichever of them it goes into the undo history of.
-        let writes = |change: &Change| {
-            !matches!(change, Change::UserTransaction { .. })
-                && rules::target(change).is_some_and(|id| data.contains(&id))
-        };
-        let edits = |entry: &LogEntry| {
-            matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().any(writes))
-                && Some(entry.key()) != made
-        };
+        let edits = |entry: &LogEntry| writes_into(entry, data) && Some(entry.key()) != made;
         let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
         for entry in &self.log {
             sessions.entry(entry.session).or_default().push(entry);
@@ -1606,6 +1598,21 @@ impl Project {
             let mut entries = self.log.iter();
             entries.any(|entry| edits(entry) && applied.contains(&entry.key()))
         }
+    }
+
+    /// Whether the open branch applies a change of one of `data` that it did not apply yet when the
+    /// entry [`Project::redo`] would bring back was made. User state counts not.
+    #[must_use]
+    pub fn edited_since_undone_in(&self, reg: &ModuleRegistry, data: &BTreeSet<DataId>) -> bool {
+        let Some(undone) = self.next_in_history(None, true) else {
+            return false;
+        };
+        let rules = rules::Rules::new(&self.log, reg);
+        let now = rules.effective(self.branch, &rules.up_to(replay::Upto::Tip));
+        let then = rules.history_of(&self.log[undone].key());
+        let then = rules.effective(self.branch, &then);
+        now.difference(&then)
+            .any(|key| writes_into(rules.entry(key), data))
     }
 
     /// The position in the log of the entry of this session an Undo in `scope` would reach next,
@@ -1943,6 +1950,16 @@ impl Project {
     pub const fn write_as_version_1(&mut self, on: bool) {
         self.version_1_writer = on;
     }
+}
+
+/// Whether `entry` changed one of `data`, whichever of its data it goes into the undo history of.
+/// User state counts not.
+fn writes_into(entry: &LogEntry, data: &BTreeSet<DataId>) -> bool {
+    let writes = |change: &Change| {
+        !matches!(change, Change::UserTransaction { .. })
+            && rules::target(change).is_some_and(|id| data.contains(&id))
+    };
+    matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().any(writes))
 }
 
 /// Milliseconds since the Unix epoch by the device's clock, as entries of the log carry them.

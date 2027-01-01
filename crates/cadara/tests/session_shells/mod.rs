@@ -6,7 +6,12 @@ pub mod common;
 
 use cadara_lib::harness::ShellHarness;
 use common::{App, Here, UNDER_LOAD};
-use project::Access;
+use modeling_module::persistent_data::Step;
+use modeling_module::session_data::{Draft, DraftOrigin};
+use modeling_module::shared_data::OthersDraft;
+use modeling_module::ModelingModule;
+use project::{Access, ChangeBuilder, DataId, LogKey, ProjectView};
+use serde_json::{json, Value};
 use session::{Code, GuestSession, HostSession, Stage};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -167,6 +172,40 @@ impl Hosted {
         hosted
     }
 
+    /// Waits until the shell has everything Alex wrote.
+    pub fn arrived(&mut self) {
+        self.until("the work of Alex", |_, alex, guest| {
+            is_all_stored(alex, guest)
+        });
+    }
+
+    /// Alex commits what `plan` makes of the view in the undo history of `scope`.
+    pub fn alex_writes(
+        &mut self,
+        scope: DataId,
+        plan: impl FnOnce(&ProjectView, &mut ChangeBuilder),
+    ) {
+        let project = self.alex.project.as_mut().unwrap();
+        let view = project.create_view(&self.alex.reg).unwrap();
+        let mut changes = ChangeBuilder::from(&view);
+        plan(&view, &mut changes);
+        project
+            .apply_changes_in(changes, scope, &self.alex.reg)
+            .unwrap();
+        self.alex.save();
+        self.arrived();
+    }
+
+    /// Alex opens a draft of a coil in `part`, which a tab of the shell shows.
+    pub fn alex_drafts_a_coil(&mut self, part: DataId) {
+        let value = draft_value(&self.alex, part, &coil(), None);
+        let peer = self.guest.peer_mut();
+        peer.set_unsaved(part.uuid(), &value).unwrap();
+        self.until("the draft", |shell, _, _| {
+            dumped(shell, "draft 0 Alex") == 1
+        });
+    }
+
     pub fn until(&mut self, what: &str, done: impl Fn(&ShellHarness, &App, &GuestSession) -> bool) {
         let (alex, guest) = (&mut self.alex, &mut self.guest);
         let both = std::cell::RefCell::new((alex, guest));
@@ -197,6 +236,46 @@ pub fn documents(shell: &ShellHarness) -> usize {
 pub fn is_all_stored(alex: &App, guest: &GuestSession) -> bool {
     let (peer, link) = guest.peer();
     link.is_some_and(|link| peer.waiting(link, alex.project()).is_empty())
+}
+
+/// Opens the dialog of a coil in the shell.
+pub fn open_coil(shell: &mut ShellHarness) {
+    shell.workspace_msg("add:coil");
+    shell.workspace_msg("axis:z");
+}
+
+/// The coil the dialog of the shell makes, as a new step of its own.
+pub fn coil() -> Step {
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    open_coil(&mut shell);
+    let view = shell.project_view().unwrap();
+    let part = view.documents().next().unwrap().primary();
+    let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+    part.session_data.draft.clone().unwrap().item
+}
+
+/// What an app sends of a new step of `part`.
+pub fn draft_value(app: &App, part: DataId, step: &Step, accepted: Option<LogKey>) -> Value {
+    let draft = Draft {
+        item: step.clone(),
+        origin: DraftOrigin::New(None),
+        preview: true,
+        history: vec![],
+        redo: vec![],
+    };
+    let view = app.project().create_view(&app.reg).unwrap();
+    let mut value = json!({
+        "by": "Alex",
+        "branch": app.project().current_branch(),
+        "module": view.module_of(part),
+        "draft": OthersDraft::from(&draft),
+    });
+    if let Some(key) = accepted {
+        value["accepted"] = json!(key);
+    }
+    value
 }
 
 /// Robin hosts a project called `title`, and the shell asks to be let in.

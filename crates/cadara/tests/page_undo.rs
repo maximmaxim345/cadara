@@ -2,7 +2,14 @@
 //! that names what was just done.
 #![cfg(debug_driver)]
 
+mod session_shells;
+
 use cadara_lib::harness::ShellHarness;
+use modeling_module::expression::Parameter;
+use modeling_module::persistent_data::ModelingTransaction;
+use modeling_module::ModelingModule;
+use project::DataId;
+use session_shells::{dumped, Hosted};
 
 /// The page of a new project with the Part documents `Untitled 1` and `Untitled 2` and the
 /// folder `Parts`, on a phone.
@@ -26,6 +33,16 @@ fn empty_page() -> ShellHarness {
 fn delete(shell: &mut ShellHarness, n: usize) {
     shell.msg(&format!("deldoc:{n}"));
     shell.msg("confirmdel");
+}
+
+/// Presses Ctrl/Cmd+Shift+Z.
+fn redo(shell: &mut ShellHarness) {
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    shell.ui_key_with("z", &[command, "shift"]);
 }
 
 /// The entry of the page's menu that undoes.
@@ -102,15 +119,6 @@ fn a_two_finger_tap_beside_an_open_question_undoes_nothing() {
 
 #[test]
 fn no_key_undoes_or_redoes_behind_an_open_question() {
-    /// Presses Ctrl/Cmd+Shift+Z.
-    fn redo(shell: &mut ShellHarness) {
-        let command = if cfg!(target_os = "macos") {
-            "cmd"
-        } else {
-            "ctrl"
-        };
-        shell.ui_key_with("z", &[command, "shift"]);
-    }
     let mut shell = empty_page();
     // Two projects, so the copy asks without a name field that takes the keys.
     shell.msg("newproject:Personal");
@@ -473,4 +481,331 @@ fn another_windows_save_while_away_ends_page_undo() {
     ));
     shell.command_key("z");
     assert_eq!(shell.document_names(), ["Untitled 2"]);
+}
+
+/// The primary data of the document `name` the shell shows.
+fn primary_of(shell: &ShellHarness, name: &str) -> Option<DataId> {
+    let view = shell.project_view()?;
+    let mut documents = view.documents();
+    Some(documents.find(|d| d.name() == name)?.primary())
+}
+
+/// What the first parameter of `part` reads.
+fn width(shell: &ShellHarness, part: DataId) -> Option<String> {
+    let view = shell.project_view()?;
+    let part = view.open_data_by_id::<ModelingModule>(part)?;
+    Some(
+        part.persistent
+            .parameters()
+            .first()?
+            .expression
+            .text
+            .clone(),
+    )
+}
+
+fn alex_sets_the_width(both: &mut Hosted, part: DataId) {
+    both.alex_writes(part, |view, changes| {
+        let width = Parameter::new("width", "12 mm");
+        let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
+        part.apply_persistent(ModelingTransaction::SetParameter(width), changes);
+    });
+}
+
+fn alex_undoes(both: &mut Hosted, scope: DataId) {
+    both.alex.project.as_mut().unwrap().undo_in(scope);
+    both.alex.save();
+    both.arrived();
+}
+
+/// Waits until Alex has the data `id`.
+fn reaches_alex(both: &mut Hosted, id: DataId) {
+    both.until("the document", |_, alex, _| {
+        let view = alex.project().create_view(&alex.reg).unwrap();
+        view.module_of(id).is_some()
+    });
+}
+
+/// Ctrl/Cmd+Z on the page, then whether the document `name` is still there, which the page explains.
+fn is_kept(shell: &mut ShellHarness, name: &str) -> bool {
+    shell.msg("tab:0");
+    shell.command_key("z");
+    let kept = primary_of(shell, name).is_some();
+    let says = format!(
+        "{name} was changed since it was made, so Undo can't take it back. Delete it instead."
+    );
+    let notice = shell.shown_notice();
+    assert_eq!(notice.as_ref() == Some(&says), kept, "{notice:?}");
+    kept
+}
+
+/// The shell hosts the project Workshop and makes the part `Untitled 1` in it, which Alex gets.
+fn new_part_of_two(test: &str) -> (Hosted, DataId) {
+    let mut both = Hosted::joined(test, "shared");
+    both.shell.msg("tab:0");
+    both.shell.msg("newdoc");
+    let part = primary_of(&both.shell, "Untitled 1").unwrap();
+    reaches_alex(&mut both, part);
+    (both, part)
+}
+
+#[test]
+fn undo_keeps_a_new_document_somebody_else_worked_in() {
+    let (mut both, part) = new_part_of_two("page-undo-new-document");
+    alex_sets_the_width(&mut both, part);
+    assert!(is_kept(&mut both.shell, "Untitled 1"));
+    assert_eq!(width(&both.shell, part).as_deref(), Some("12 mm"));
+
+    alex_undoes(&mut both, part);
+    assert!(!is_kept(&mut both.shell, "Untitled 1"), "nothing is left");
+}
+
+#[test]
+fn undo_keeps_a_new_document_somebody_else_has_a_draft_of() {
+    let (mut both, part) = new_part_of_two("page-undo-draft");
+    both.alex_drafts_a_coil(part);
+    assert!(is_kept(&mut both.shell, "Untitled 1"));
+
+    both.guest.peer_mut().clear_unsaved(part.uuid());
+    both.until("the cancel", |shell, _, _| {
+        dumped(shell, "draft 0 Alex") == 0
+    });
+    assert!(!is_kept(&mut both.shell, "Untitled 1"));
+}
+
+#[test]
+fn undo_keeps_a_new_document_with_own_work() {
+    let mut shell = empty_page();
+    shell.msg("newdoc");
+    let name = shell.document_names().remove(0);
+    shell.workspace_msg("addparam:width=7 mm");
+    assert!(is_kept(&mut shell, &name));
+    let part = primary_of(&shell, &name).unwrap();
+    assert_eq!(width(&shell, part).as_deref(), Some("7 mm"));
+
+    shell.msg("tab:1");
+    shell.command_key("z");
+    assert_eq!(width(&shell, part), None);
+    shell.workspace_msg("add:sketch");
+    assert!(is_kept(&mut shell, &name), "a sketch is open in it");
+}
+
+#[test]
+fn undo_takes_back_an_empty_document_of_each_kind() {
+    let mut shell = empty_page();
+    for new in ["newdoc", "newassembly", "newemptydrawing"] {
+        shell.msg(new);
+        shell.settle();
+        let name = shell.document_names().remove(0);
+        assert!(!is_kept(&mut shell, &name), "{new}");
+    }
+}
+
+#[test]
+fn undo_keeps_an_imported_document_somebody_else_worked_in() {
+    let mut both = Hosted::joined("page-undo-import", "shared");
+    both.shell.msg("tab:0");
+    let step = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../occara/tests/data/plate.step"
+    );
+    both.shell.import_step(step.as_ref());
+    both.shell.settle();
+    let part = primary_of(&both.shell, "plate").unwrap();
+    reaches_alex(&mut both, part);
+    alex_sets_the_width(&mut both, part);
+    assert!(is_kept(&mut both.shell, "plate"));
+
+    alex_undoes(&mut both, part);
+    assert!(!is_kept(&mut both.shell, "plate"));
+}
+
+/// The shell hosts the assembly `Untitled 1` and moved its part to the document `Part 1`.
+fn part_moved_out(test: &str) -> (Hosted, DataId) {
+    let mut both = Hosted::joined(test, "shared");
+    both.shell.msg("tab:0");
+    both.shell.msg("newassembly");
+    both.shell.workspace_msg("newpart");
+    both.shell.msg("tab:0");
+    both.shell.msg("owndoc:0");
+    let part = primary_of(&both.shell, "Part 1").unwrap();
+    reaches_alex(&mut both, part);
+    both.until("the document of the part", |_, alex, _| {
+        let view = alex.project().create_view(&alex.reg).unwrap();
+        let mut documents = view.documents();
+        documents.any(|document| document.primary() == part)
+    });
+    (both, part)
+}
+
+#[test]
+fn undo_moves_a_part_back_with_the_work_of_others_but_keeps_their_comment() {
+    let (mut both, part) = part_moved_out("page-undo-moved-out");
+    alex_sets_the_width(&mut both, part);
+    assert!(!is_kept(&mut both.shell, "Part 1"));
+    assert_eq!(
+        width(&both.shell, part).as_deref(),
+        Some("12 mm"),
+        "the part is back in its assembly"
+    );
+
+    both.shell.click_text("Redo");
+    let document = {
+        let view = both.shell.project_view().unwrap();
+        view.owner_of(part).unwrap()
+    };
+    both.until("the redo", |_, alex, _| {
+        let view = alex.project().create_view(&alex.reg).unwrap();
+        view.owner_of(part) == Some(document)
+    });
+    let alex = both.alex.project.as_mut().unwrap();
+    let comment = annotations::AnnotationsChange::AddThread {
+        thread: uuid::Uuid::new_v4(),
+        pin: annotations::Pin {
+            data: part,
+            on: annotations::Target::Whole,
+        },
+        comment: annotations::Comment::new(alex.user(), 1_766_500_000_000, "Too thin".into()),
+    };
+    annotations::write_change(alex, &both.alex.reg, document, comment).unwrap();
+    both.alex.save();
+    both.arrived();
+    assert!(is_kept(&mut both.shell, "Part 1"));
+}
+
+#[test]
+fn undo_keeps_a_moved_part_whose_assembly_somebody_deleted() {
+    let (mut both, part) = part_moved_out("page-undo-deleted-host");
+    alex_sets_the_width(&mut both, part);
+    let assembly = primary_of(&both.shell, "Untitled 1").unwrap();
+    both.alex_writes(assembly, |view, changes| {
+        let document = view.owner_of(assembly).unwrap();
+        view.open_document(document).unwrap().delete(changes);
+    });
+    // Which says that somebody deleted the assembly of an open tab.
+    both.shell.close_banner();
+    assert!(is_kept(&mut both.shell, "Part 1"));
+    assert_eq!(width(&both.shell, part).as_deref(), Some("12 mm"));
+}
+
+#[test]
+fn undo_of_a_new_folder_keeps_what_somebody_else_put_into_it() {
+    let (mut both, part) = new_part_of_two("page-undo-folder");
+    both.shell.msg("tab:0");
+    both.shell.msg("newfolder:Parts");
+    both.alex_writes(part, |view, changes| {
+        let folder = project::FolderPath::Path("/Parts".try_into().unwrap());
+        let document = view.owner_of(part).unwrap();
+        let document = view.open_document(document).unwrap();
+        document.move_to_folder(changes, folder).unwrap();
+    });
+    both.shell.command_key("z");
+    assert!(both
+        .shell
+        .shown_notice()
+        .unwrap()
+        .starts_with("Undid creating Parts"));
+    let view = both.shell.project_view().unwrap();
+    let document = view.open_document(view.owner_of(part).unwrap()).unwrap();
+    assert_eq!(document.path().unwrap().to_string(), "/Parts/Untitled 1");
+}
+
+/// Ctrl/Cmd+Shift+Z on the page, then whether the document or inline part `name`, which holds
+/// `data`, is still there, which the page explains.
+fn outlives_redo(shell: &mut ShellHarness, name: &str, data: DataId) -> bool {
+    shell.msg("tab:0");
+    redo(shell);
+    let kept = shell.project_view().unwrap().module_of(data).is_some();
+    let says = format!(
+        "{name} was changed since it came back, so Redo can't delete it again. Use Delete instead."
+    );
+    let notice = shell.shown_notice();
+    assert_eq!(notice.as_ref() == Some(&says), kept, "{notice:?}");
+    kept
+}
+
+/// The page with the part `name` of a width, deleted and brought back.
+fn back_again() -> (ShellHarness, String, DataId) {
+    let mut shell = empty_page();
+    shell.msg("newdoc");
+    shell.workspace_msg("addparam:width=7 mm");
+    let name = shell.document_names().remove(0);
+    let part = primary_of(&shell, &name).unwrap();
+    shell.msg("tab:0");
+    delete(&mut shell, 0);
+    shell.command_key("z");
+    assert_eq!(width(&shell, part).as_deref(), Some("7 mm"));
+    (shell, name, part)
+}
+
+#[test]
+fn redo_of_a_delete_keeps_a_document_with_work_since_it_came_back() {
+    let (mut shell, name, part) = back_again();
+    assert!(!outlives_redo(&mut shell, &name, part), "nothing is new");
+    shell.command_key("z");
+
+    shell.msg("opendoc:0");
+    shell.workspace_msg("addparam:height=3 mm");
+    assert!(outlives_redo(&mut shell, &name, part));
+    shell.msg("tab:1");
+    shell.command_key("z");
+    assert!(!outlives_redo(&mut shell, &name, part), "nothing is left");
+}
+
+#[test]
+fn redo_of_a_delete_counts_only_a_draft_that_is_new() {
+    let (mut shell, name, part) = back_again();
+    shell.msg("opendoc:0");
+    shell.workspace_msg("add:sketch");
+    assert!(outlives_redo(&mut shell, &name, part));
+
+    delete(&mut shell, 0);
+    shell.command_key("z");
+    assert!(
+        !outlives_redo(&mut shell, &name, part),
+        "it was deleted with the sketch"
+    );
+}
+
+#[test]
+fn redo_of_a_folder_delete_keeps_what_somebody_else_worked_in() {
+    let (mut both, part) = new_part_of_two("page-redo-folder");
+    both.shell.msg("tab:0");
+    both.shell.msg("newfolder:Parts");
+    // Untitled 1 comes before Workshop.
+    both.shell.msg("movedoc:0:Parts");
+    both.shell.msg("delfolder:Parts");
+    both.shell.msg("confirmdel");
+    assert_eq!(primary_of(&both.shell, "Untitled 1"), None);
+    both.shell.command_key("z");
+    both.arrived();
+    reaches_alex(&mut both, part);
+    alex_sets_the_width(&mut both, part);
+    assert!(outlives_redo(&mut both.shell, "Untitled 1", part));
+    assert_eq!(width(&both.shell, part).as_deref(), Some("12 mm"));
+
+    alex_undoes(&mut both, part);
+    assert!(!outlives_redo(&mut both.shell, "Untitled 1", part));
+}
+
+#[test]
+fn redo_of_a_delete_keeps_an_inline_part_with_work_since_it_came_back() {
+    let mut shell = empty_page();
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.msg("tab:0");
+    let part = {
+        let view = shell.project_view().unwrap();
+        let assembly = view.documents().next().unwrap();
+        let mut data = assembly.data().iter().copied();
+        data.find(|data| *data != assembly.primary()).unwrap()
+    };
+    shell.msg("delinline:0");
+    shell.msg("confirmdel");
+    shell.command_key("z");
+    shell.msg("opendoc:0");
+    shell.workspace_msg("partopen:0");
+    shell.workspace_msg("addparam:width=12 mm");
+    assert!(outlives_redo(&mut shell, "Part 1", part));
 }
