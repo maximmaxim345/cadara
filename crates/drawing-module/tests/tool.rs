@@ -354,6 +354,50 @@ fn a_view_takes_the_parts_to_leave_out_after_another_source() {
 }
 
 #[test]
+fn assembled_still_applies_when_the_new_source_arrived_exploded() {
+    let mut drawing = drawn();
+    let set = |change| DrawingTransaction::EditView { id: FRONT, change };
+    drawing.apply(set(ViewChange::SetExplosion(Some(Uuid::from_u128(10)))));
+    let opened = drawing.view(FRONT).unwrap().1.clone();
+    let mut now = opened.clone();
+    let other = data_id(8);
+    if let Shows::Model {
+        source, explosion, ..
+    } = &mut now.shows
+    {
+        *source = other;
+        *explosion = None;
+    }
+    // Normally changing the source assembles the view on its own.
+    assert_eq!(
+        count(DrawingTool::new(&drawing).change_view(&opened, &now)),
+        1
+    );
+
+    drawing.apply(set(ViewChange::SetSource(other)));
+    drawing.apply(set(ViewChange::SetExplosion(Some(Uuid::from_u128(11)))));
+    let saved = edited(&drawing, |tool| tool.change_view(&opened, &now));
+    assert_eq!(saved.view(FRONT).unwrap().1, &now);
+}
+
+#[test]
+fn a_paper_change_places_views_on_the_orientation_that_arrived() {
+    let drawing = drawn();
+    let opened = SheetChoice::of(&drawing, &drawing.sheets()[0]);
+    let upright = SheetChoice {
+        landscape: false,
+        ..opened
+    };
+    let arrived = edited(&drawing, |tool| tool.set_sheet(SHEET, &opened, &upright));
+    let resized = |from: SheetChoice| {
+        edited(&arrived, |tool| {
+            tool.set_sheet(SHEET, &from, &from.on(Paper::A3))
+        })
+    };
+    assert_eq!(resized(opened), resized(upright));
+}
+
+#[test]
 fn a_view_with_sides_keeps_from_turning_to_iso() {
     let drawing = drawn();
     let tool = DrawingTool::new(&drawing);

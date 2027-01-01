@@ -798,6 +798,142 @@ fn the_scale_below_a_new_view_keeps_clear_of_a_note() {
 }
 
 #[test]
+fn editing_dimension_text_keeps_an_arriving_tolerance_and_vice_versa() {
+    use drawing_module::{DimensionChange, DimensionText, Finite, GivenTolerance, Quantity};
+
+    let _serial = serial();
+    let text = DimensionText::Around {
+        before: "REF ".into(),
+        after: String::new(),
+    };
+    let tolerance = GivenTolerance {
+        on: Quantity::Size,
+        off: Tolerance::Symmetric(Finite::try_from(0.1).unwrap()),
+    };
+    for (messages, change) in [
+        (
+            &["typedimension:before=REF "][..],
+            DimensionChange::SetTolerance(Some(tolerance.clone())),
+        ),
+        (
+            &["tolerance:symmetric", "typedimension:symmetric=0.1"],
+            DimensionChange::SetText(Some(text.clone())),
+        ),
+    ] {
+        let mut shell = showing("Plate drawing");
+        measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+        let id = dimensions(&shell)[0].id;
+        shell.workspace_msg("editdimension:0");
+        for message in messages {
+            shell.workspace_msg(message);
+        }
+        change_drawing(&mut shell, DrawingTransaction::EditDimension { id, change });
+        assert_eq!(numbers(&shell), ["REF 80 ±0.1"]);
+        shell.workspace_msg("accept");
+        let saved = &dimensions(&shell)[0];
+        assert_eq!(saved.text.as_ref(), Some(&text));
+        assert_eq!(saved.tolerance.as_ref(), Some(&tolerance));
+    }
+}
+
+#[test]
+fn a_typed_deviation_keeps_its_size_when_the_drawing_changes_units() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    shell.workspace_msg("editdimension:0");
+    shell.workspace_msg("tolerance:symmetric");
+    shell.workspace_msg("typedimension:symmetric=0.1");
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::SetLength(LengthUnit::Inches),
+    );
+    shell.workspace_msg("accept");
+    let saved = &dimensions(&shell)[0];
+    assert!(
+        matches!(
+            saved.applied_tolerance(),
+            Some(Tolerance::Symmetric(off)) if (off.get() - 0.1).abs() < 1e-9
+        ),
+        "{saved:?}"
+    );
+}
+
+#[test]
+fn typed_limits_keep_their_unit_through_undo_and_redo() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    shell.workspace_msg("editdimension:0");
+    shell.workspace_msg("tolerance:limits");
+    shell.workspace_msg("typedimension:upper=0.3");
+    shell.workspace_msg("typedimension:lower=-0.2");
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::SetLength(LengthUnit::Inches),
+    );
+    shell.msg("undo");
+    shell.msg("redo");
+    shell.workspace_msg("accept");
+    let saved = &dimensions(&shell)[0];
+    assert!(
+        matches!(
+            saved.applied_tolerance(),
+            Some(Tolerance::Limits { upper, lower })
+                if (upper.get() - 0.3).abs() < 1e-9 && (lower.get() + 0.2).abs() < 1e-9
+        ),
+        "{saved:?}"
+    );
+}
+
+#[test]
+fn an_inch_deviation_keeps_its_precision_when_the_sheet_goes_metric() {
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::SetLength(LengthUnit::Inches),
+    );
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    shell.workspace_msg("editdimension:0");
+    shell.workspace_msg("tolerance:symmetric");
+    shell.workspace_msg("typedimension:symmetric=0.00025");
+    change_drawing(
+        &mut shell,
+        DrawingTransaction::SetLength(LengthUnit::Millimeters),
+    );
+    shell.workspace_msg("accept");
+    let saved = &dimensions(&shell)[0];
+    assert!(
+        matches!(
+            saved.applied_tolerance(),
+            Some(Tolerance::Symmetric(off)) if (off.get() - 0.00635).abs() < 1e-9
+        ),
+        "{saved:?}"
+    );
+}
+
+#[test]
+fn a_tolerance_cannot_replace_text_that_arrived_in_place_of_the_number() {
+    use drawing_module::{DimensionChange, DimensionText};
+
+    let _serial = serial();
+    let mut shell = showing("Plate drawing");
+    measure(&mut shell, "Top", &[[0.0, -25.0], [0.0, -35.0]]);
+    let id = dimensions(&shell)[0].id;
+    shell.workspace_msg("editdimension:0");
+    shell.workspace_msg("tolerance:symmetric");
+    let text = DimensionText::Instead("See note".into());
+    let change = DimensionChange::SetText(Some(text.clone()));
+    change_drawing(&mut shell, DrawingTransaction::EditDimension { id, change });
+    shell.workspace_msg("accept");
+    assert!(shell.shows_text("A text in place of the number takes no tolerance."));
+    let saved = &dimensions(&shell)[0];
+    assert_eq!(saved.text.as_ref(), Some(&text));
+    assert!(saved.tolerance.is_none());
+}
+
+#[test]
 fn a_tolerance_and_own_text_stay_folded_until_they_are_needed() {
     let _serial = serial();
     let mut shell = showing("Plate drawing");

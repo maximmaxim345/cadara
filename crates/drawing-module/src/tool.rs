@@ -48,7 +48,7 @@ pub use sheet::{
 pub use tolerance::{fit, own_text, LARGEST_DEVIATION, OWN_LETTERS};
 pub use view::{Fit, Moved, ViewEdit, SIDE_GAP};
 
-use crate::{Drawing, DrawingModule, DrawingTransaction, Sheet};
+use crate::{Drawing, DrawingModule, DrawingTransaction, LengthUnit, Sheet};
 use module::tool::Write;
 use module::DataSection;
 use project::{ChangeBuilder, DataView};
@@ -208,6 +208,7 @@ impl Refusal {
 #[derive(Debug, Clone, Copy)]
 pub struct DrawingTool<'a> {
     drawing: &'a Drawing,
+    tolerance_unit: LengthUnit,
     unfinished: bool,
 }
 
@@ -222,6 +223,7 @@ impl<'a> DrawingTool<'a> {
     pub const fn new(drawing: &'a Drawing) -> Self {
         Self {
             drawing,
+            tolerance_unit: drawing.length(),
             unfinished: false,
         }
     }
@@ -230,9 +232,17 @@ impl<'a> DrawingTool<'a> {
     #[must_use]
     pub const fn previewing(drawing: &'a Drawing) -> Self {
         Self {
-            drawing,
             unfinished: true,
+            ..Self::new(drawing)
         }
+    }
+
+    /// Checks the precision of a tolerance in the unit it was typed in, even if the drawing
+    /// changed units while the dialog was open.
+    #[must_use]
+    pub const fn reading_tolerance_in(mut self, unit: LengthUnit) -> Self {
+        self.tolerance_unit = unit;
+        self
     }
 
     #[must_use]

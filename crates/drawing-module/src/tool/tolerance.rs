@@ -137,7 +137,7 @@ pub(super) fn settle(dimension: &mut Dimension, tool: &DrawingTool<'_>) -> Resul
     // One that was there before may come from a drawing in another unit.
     let saved = tool.drawing.dimension(dimension.id);
     let kept = saved.is_some_and(|saved| saved.tolerance == dimension.tolerance);
-    let unit = tool.drawing.length();
+    let unit = tool.tolerance_unit;
     let tolerance = (dimension.tolerance.take()).map(|given| {
         if matches!(dimension.text, Some(DimensionText::Instead(_))) {
             return Err(Refusal::ToleranceOfText);
