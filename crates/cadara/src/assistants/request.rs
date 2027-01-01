@@ -14,7 +14,8 @@ use icara::theme::{self, TEXT_BODY, TEXT_HEADING, TEXT_ROW, TEXT_SMALL};
 use iced::time::{Duration, Instant};
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill};
-use project::{BranchId, Change, DocumentId, LogEntry, LogKey};
+use project::{BranchId, Change, DocumentId, LogKey};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
@@ -457,10 +458,12 @@ impl App {
     fn changed_document(&self, path: &std::path::Path, changed: &Changed) -> Option<DocumentId> {
         let (project, open) = self.project_of(path)?;
         let view = project.create_view_at(&self.reg, changed.id, u64::MAX);
-        let (view, log) = (view.ok()?, project.log());
+        let view = view.ok()?;
+        // The log is in the order entries came in, and one of the person can come before an older one.
+        let log: HashMap<_, _> = project.log().iter().map(|e| (e.key(), e)).collect();
         let entries = changed.writes.iter().rev();
         let documents: Vec<_> = entries
-            .filter_map(|key| log.get(log.binary_search_by_key(key, LogEntry::key).ok()?))
+            .filter_map(|key| log.get(key))
             .flat_map(|entry| entry.changes().iter().rev())
             .filter_map(|change| match change {
                 Change::RenameDocument { id, .. } | Change::MoveDocument { id, .. } => Some(*id),

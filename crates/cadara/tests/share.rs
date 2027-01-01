@@ -838,6 +838,41 @@ fn see_changes_opens_a_document_the_assistant_changed() {
     }
 }
 
+/// What the person does while the assistant writes comes into the log before its older entry.
+#[test]
+fn see_changes_finds_the_document_while_the_person_works() {
+    let (socket, mut shell) = open(1440.0, 900.0);
+    name(&mut shell, "Leg");
+    for other in ["Top", "Shelf"] {
+        shell.msg("newdoc");
+        name(&mut shell, other);
+    }
+    let mut studio = asking(&mut shell, &socket, "Studio");
+    shell.click_text("Let it in");
+    assert!(studio.is_in(&mut shell));
+    let read = json!({"grant": studio.grant});
+    let read = studio.call(&mut shell, "documents", &read);
+    let mut items = read["result"]["items"].as_array().unwrap().iter();
+    let leg = items.find(|item| item["name"] == "Leg").unwrap();
+    let call = json!({"name":"start_thread","client":studio.name,"arguments":{
+        "grant": studio.grant, "revision": read["revision"], "request_id": Uuid::new_v4(),
+        "document": leg["document"], "text": "Is it stiff enough?"}});
+    let call = format!("{call}\n");
+    studio.stream.write_all(call.as_bytes()).unwrap();
+    // The window takes the call, and the person edits before its answer arrives.
+    std::thread::sleep(Duration::from_millis(300));
+    shell.poll_assistants();
+    for n in 0..8 {
+        name(&mut shell, &format!("Shelf {n}"));
+    }
+    let reply: Value = serde_json::from_str(&line(&mut shell, &mut studio.stream)).unwrap();
+    assert!(reply["result"].is_object(), "{reply}");
+    studio.leave(&mut shell);
+    shell.click_text("See changes");
+    shell.settle_page();
+    assert_eq!(shell.shown_document().as_deref(), Some("Leg"));
+}
+
 /// What an approval covers stands on the card, before it is given.
 #[test]
 fn the_card_says_all_that_each_access_covers() {
