@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 use uuid::Uuid;
 
-texts::area!(words, "building");
+texts::area!(pub(crate) words, "building");
 
 /// How long a build or mesh runs before its notice shows.
 const SHOW_AFTER: Duration = Duration::from_millis(300);

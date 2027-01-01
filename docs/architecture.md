@@ -3244,10 +3244,13 @@ keyboard, tells the loading page once the app's first frame is on screen
 `Message::PageHidden`, `App::save_now`). `crates/cadara/src/worker.rs` starts a Web Worker running
 a second instance of the same wasm module per open project, sends it build
 requests with the view changes since the last one, and ends and restarts
-it to stop a build. The worker also works out the lines of views (section
-3.14). An Interference check gets a worker of its own
-(`worker::check`), which runs `interference::serve`, posts the reply of
-each pair and ends with the check or its Stop (section 3.8).
+it to stop a build. Every worker loads the JavaScript glue from the copy
+`index.html` read at the start of the page (`cadaraGlue`), as the files on the
+server may belong to another version by then. When none starts the page does
+the work, and `App::tell_missing_worker` asks for a reload. The worker also
+works out the lines of views (section 3.14). An Interference check gets a
+worker of its own (`worker::check`), which runs `interference::serve`, posts
+the reply of each pair and ends with the check or its Stop (section 3.8).
 
 The page and the worker share no memory, since each instance has its own
 linear memory, so everything crosses as bytes. A request is the view changes
@@ -3276,7 +3279,9 @@ which draws the loading animation in its own worker. While another tab
 blocks the database upgrade, the browser store marks the loading page
 with `data-storage-blocked` to show the instruction set by `web::install`.
 The website, web package and single HTML build all inline that script. CI runs
-`cargo make test-wasm` (`.github/workflows/test.yml`).
+`cargo make test-wasm` (`.github/workflows/test.yml`) and
+`ci/tests/test_open_page.py`, which deploys another version under an open page of
+the built app and waits for a model from its worker.
 
 A [release](release-workflow.md) builds every package and the web app from
 one commit and deploys the web app to cad.hinagata.app, together with the

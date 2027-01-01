@@ -183,6 +183,26 @@ fn a_slow_save_is_no_longer_told_of_once_its_project_is_deleted() {
     assert_eq!(shell.file_banner(), None);
 }
 
+#[test]
+fn a_slow_save_takes_the_request_to_reload_back_until_it_is_done() {
+    let (mut shell, project) = new_part("Personal");
+    let asks = |shell: &ShellHarness| {
+        let banner = shell.file_banner();
+        banner.is_some_and(|text| text.contains("Your projects are saved. Reload the page"))
+    };
+    shell.refuse_worker();
+    assert!(asks(&shell), "{:?}", shell.file_banner());
+    let stalled = Stalled::start(&mut shell, &project);
+    std::thread::sleep(storage::files::Autosave::SLOW);
+    shell.resize(1280.0, 800.0);
+    assert!(told_of_slow_save(&shell), "{:?}", shell.file_banner());
+    shell.close_banner();
+    shell.resize(1280.0, 800.0);
+    assert_eq!(shell.file_banner(), None, "behind the closed notice");
+    stalled.release();
+    poll_until(&mut shell, "it asks again", asks);
+}
+
 /// A slow save has not failed yet, so telling of it is no warning that closing loses changes.
 #[test]
 fn the_first_close_after_a_slow_save_that_fails_keeps_the_window_open() {

@@ -3523,6 +3523,12 @@ impl ShellHarness {
         self.app.saving_fails
     }
 
+    /// Has a web worker of the page not start, as when the browser refuses it.
+    pub fn refuse_worker(&mut self) {
+        self.app.note_missing_worker();
+        self.poll();
+    }
+
     /// Closes the file banner as its close button does.
     pub fn close_banner(&mut self) {
         self.run(crate::Message::File(

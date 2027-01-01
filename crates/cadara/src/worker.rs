@@ -125,6 +125,19 @@ thread_local! {
     static SERVING: Cell<f64> = const { Cell::new(0.0) };
     /// The requests for lines the worker works on, until the page forgets them.
     static DRAWING: RefCell<Vec<f64>> = const { RefCell::new(Vec::new()) };
+    /// Whether a worker did not start since the app last asked.
+    static NOT_STARTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Notes that the page does the work of a worker that did not start.
+fn note_not_started() {
+    NOT_STARTED.set(true);
+    workspace_kit::background::wake();
+}
+
+/// Whether a worker did not start since this was last called.
+pub fn take_not_started() -> bool {
+    NOT_STARTED.take()
 }
 
 static NEXT_WORKER: AtomicU64 = AtomicU64::new(0);
@@ -412,7 +425,7 @@ fn abandon(worker: u64) {
         cache.abandon_remote();
     }
     drop_later(slot);
-    workspace_kit::background::wake();
+    note_not_started();
 }
 
 /// Stops the worker of `slot`, dropping its handlers once the one running returned.
@@ -442,7 +455,7 @@ impl WorkerRemote {
                             if let Some(cache) = cache.upgrade() {
                                 cache.abandon_remote();
                             }
-                            workspace_kit::background::wake();
+                            note_not_started();
                         });
                         return;
                     };
@@ -562,11 +575,19 @@ impl Export {
             },
             |request| {
                 log::error!("no worker for the export, the page runs it: {reason}");
+                note_not_started();
                 workspace_kit::export::remote::serve(&request).map(|file| file.as_slice().into())
             },
         );
         (self.landed)(file);
     }
+}
+
+/// Has exports and Interference checks run in workers from now on.
+pub fn take_jobs() {
+    // The same ones when set before.
+    let _ = workspace_kit::export::AWAY.set(export);
+    let _ = workspace_kit::analysis::AWAY.set(check);
 }
 
 /// Runs the export `request` in a worker of its own, which ends with what this returns, or on the
@@ -658,10 +679,15 @@ pub fn serve_export(request: &[u8]) -> Result<Vec<u8>, JsError> {
 
 /// Compares the pairs of `request` in a worker of its own, which ends with what this returns,
 /// `None` when none starts.
-pub fn check(
-    request: Vec<u8>,
-    mut answered: Box<dyn FnMut(Answer)>,
-) -> Option<Box<dyn std::any::Any>> {
+pub fn check(request: Vec<u8>, answered: Box<dyn FnMut(Answer)>) -> Option<Box<dyn std::any::Any>> {
+    let checker = start_check(&request, answered);
+    if checker.is_none() {
+        note_not_started();
+    }
+    Some(Box::new(checker?))
+}
+
+fn start_check(request: &[u8], mut answered: Box<dyn FnMut(Answer)>) -> Option<OwnWorker> {
     // Whether the worker started this program, after which its failures are those of a pair.
     let mut ready = false;
     let take = Rc::new(RefCell::new(move |data: &JsValue| {
@@ -677,6 +703,7 @@ pub fn check(
             answered(if ready {
                 Answer::BrokeDown
             } else {
+                note_not_started();
                 Answer::NeverStarted
             });
         }
@@ -696,7 +723,7 @@ pub fn check(
         _on_message: on_message,
         _on_error: on_error,
     };
-    let request = js_sys::Uint8Array::from(request.as_slice());
+    let request = js_sys::Uint8Array::from(request);
     let message = js_sys::Object::new();
     js_sys::Reflect::set(&message, &"check".into(), &JsValue::TRUE).ok()?;
     js_sys::Reflect::set(&message, &"request".into(), &request).ok()?;
@@ -704,7 +731,7 @@ pub fn check(
         .worker
         .post_message_with_transfer(&message, &js_sys::Array::of1(&request.buffer()))
         .ok()?;
-    Some(Box::new(checker))
+    Some(checker)
 }
 
 /// Compares the pairs of `request` in the worker, posting the reply of each to the page. Returns

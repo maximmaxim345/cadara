@@ -501,3 +501,63 @@ fn the_copy_of_a_project_that_could_not_be_saved_lists_first() {
     let project = at(&|text| text == "New project");
     assert!(copy.is_some() && copy < project, "{texts:?}");
 }
+
+/// Whether the banner asks to reload the page, which also says that the projects are saved.
+fn asks_for_reload(shell: &ShellHarness) -> bool {
+    shell
+        .file_banner()
+        .is_some_and(|text| text.contains("Your projects are saved. Reload the page"))
+}
+
+#[test]
+#[cfg(unix)]
+fn a_failed_save_takes_the_request_to_reload_back_until_saves_work_again() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    shell.refuse_worker();
+    assert!(asks_for_reload(&shell), "{:?}", shell.file_banner());
+
+    let project = shell.projects_dir().join("New project");
+    let read_only = ReadOnly::new(&project);
+    shell.msg("docrename");
+    shell.msg("docname:Bracket_kept");
+    shell.msg("doccommit");
+    shell.msg("save");
+    assert!(shell.saving_fails());
+    assert!(!asks_for_reload(&shell));
+    shell.close_banner();
+    shell.poll();
+    assert_eq!(shell.file_banner(), None, "behind the closed error");
+    shell.msg("save");
+    shell.poll();
+    assert!(!asks_for_reload(&shell), "after the next try");
+
+    drop(read_only);
+    shell.msg("save");
+    shell.poll();
+    assert!(!shell.saving_fails());
+    assert!(asks_for_reload(&shell), "{:?}", shell.file_banner());
+    shell.close_banner();
+    shell.refuse_worker();
+    assert_eq!(shell.file_banner(), None, "once closed it stays away");
+}
+
+#[test]
+fn the_request_to_reload_waits_until_an_edit_is_saved() {
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.msg("save");
+    shell.msg("docrename");
+    shell.msg("docname:Bracket_kept");
+    shell.msg("doccommit");
+    shell.refuse_worker();
+    assert_eq!(shell.file_banner(), None);
+    shell.msg("save");
+    shell.poll();
+    assert!(asks_for_reload(&shell), "{:?}", shell.file_banner());
+}

@@ -43,3 +43,10 @@ building-history-left-out = { $count ->
     [one] Hinagata closed while building { $steps }. It is left out.
    *[other] Hinagata closed while building { $steps }. They are left out.
 }
+
+## When the web app has to be loaded again
+
+# Notice at the bottom of the page in the browser, when the app can't start a helper that builds,
+# exports or checks models beside the page. It goes on working, but holds up the page meanwhile.
+# About four lines on a phone.
+building-reload-page = Some work no longer runs in the background, so this page may stand still for a while. Your projects are saved. Reload the page to fix this.

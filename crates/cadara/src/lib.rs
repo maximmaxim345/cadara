@@ -204,6 +204,7 @@ struct App {
     saving_fails: bool,
     /// A queued write failed after autosave handed it to the store.
     store_write_failed: bool,
+    missing_worker: page_message::MissingWorker,
     /// Messages behind the later one in `file_error`, like it. The ones not dismissed show again
     /// as it ends.
     kept_messages: Vec<(String, bool, project_io::ErrorOn)>,
@@ -567,6 +568,7 @@ impl App {
             file_error: None,
             saving_fails: false,
             store_write_failed: false,
+            missing_worker: page_message::MissingWorker::default(),
             kept_messages: Vec::new(),
             message_page: None,
             close_refused: None,
@@ -1062,9 +1064,7 @@ pub fn run_cadara() {
             return;
         }
         web::install();
-        // Nothing set it before, since the program starts once.
-        let _ = workspace_kit::export::AWAY.set(worker::export);
-        let _ = workspace_kit::analysis::AWAY.set(worker::check);
+        worker::take_jobs();
         wasm_bindgen_futures::spawn_local(async {
             let store = storage::fs::platform();
             store.load().await;
