@@ -159,7 +159,7 @@ fn a_number_and_a_parameter_read_the_parameters_of_the_assembly() {
     // The same formula once more is no change, also when it names something of the assembly.
     b.run("part_edit", depth("gap"));
     let again = b.plan("part_edit", depth("gap"), Uuid::new_v4());
-    assert!(matches!(again, Err(PlanError::Design(_))), "{again:?}");
+    assert!(matches!(again, Err(PlanError::Unchanged(_))), "{again:?}");
     let missing = b.plan("part_edit", depth("gab"), Uuid::new_v4());
     assert!(matches!(missing, Err(PlanError::Design(_))), "{missing:?}");
 }

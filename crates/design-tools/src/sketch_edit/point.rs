@@ -71,7 +71,9 @@ impl Editor<'_> {
         let point = id(point)?;
         let target = Point2D::new(x, y);
         if self.movable_point(point)?.distance(target) <= 1e-9 {
-            return Err(input(untranslated("The point already lies there.")));
+            return Err(Error::Unchanged(untranslated(
+                "The point already lies there.",
+            )));
         }
         let drag = solve_drag(self.shown, point, target, &[], &[]).ok_or_else(held)?;
         if !drag.stuck.is_empty() {

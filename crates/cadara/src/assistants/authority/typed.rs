@@ -185,6 +185,12 @@ pub(super) fn apply(
         |view, op, output, group| {
             let index = ends.len();
             let requested = operations.get(index).ok_or(Error::Denied)?;
+            // It asked for what the design already is and makes nothing. One that makes something
+            // has an output, and a plan of it without writes is refused below.
+            if group.is_empty() && output.is_nil() {
+                ends.push(writes.len());
+                return Ok(());
+            }
             let seed = batch::seed(project, index)?;
             let before = Before {
                 project: &checked,

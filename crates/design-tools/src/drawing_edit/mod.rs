@@ -333,7 +333,7 @@ fn apply_changes(
         after = next;
     }
     if writes.is_empty() {
-        return Err(input(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "Nothing changed, the drawing already is as asked.",
         )));
     }

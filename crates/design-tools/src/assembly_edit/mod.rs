@@ -328,9 +328,21 @@ impl Prepared {
         let placed = placed.filter(|i| parts.iter().any(|(part, _)| *part == i.source));
         changed_ids.extend(placed.map(|i| i.id));
         if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
-            return Err(problem(untranslated(
-                "The requested edit would leave the assembly unchanged.",
-            )));
+            // One a joint took back is refused.
+            let mut next = owner.persistent.clone();
+            let idle = writes.iter().all(|tx| {
+                next.apply(tx.clone());
+                next == *owner.persistent
+            });
+            return Err(if idle {
+                Error::Unchanged(untranslated(
+                    "Nothing changed, the assembly already is as asked.",
+                ))
+            } else {
+                problem(untranslated(
+                    "The requested edit would leave the assembly unchanged.",
+                ))
+            });
         }
         let mut result = report::result(
             document,
@@ -750,7 +762,7 @@ impl Dialog<'_> {
                 self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
                 let changes = if matches!(edit, Edit::UseTeeth { .. }) {
                     if used {
-                        return Err(problem(untranslated(
+                        return Err(Error::Unchanged(untranslated(
                             "The link already turns by the teeth of its gears.",
                         )));
                     }

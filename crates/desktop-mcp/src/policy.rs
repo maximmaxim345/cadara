@@ -25,6 +25,7 @@ impl From<design_commands::PlanError> for Error {
             PlanError::Sample { index, source } => Self::from(*source).at(index),
             PlanError::Invalid => Self::Invalid,
             PlanError::Input(reason) => Self::Input(reason),
+            PlanError::Unchanged(reason) => Self::Unchanged(reason),
             PlanError::Stale => Self::Stale,
             PlanError::TooLarge => Self::TooLarge,
             PlanError::Failed => Self::Failed,
@@ -65,6 +66,9 @@ pub enum Error {
     /// [`Error::Invalid`] that names the field and what it takes.
     #[error("{0}")]
     Input(String),
+    /// [`Error::Invalid`] for an edit that asks for what the design already is.
+    #[error("{0}")]
+    Unchanged(&'static str),
     #[error(
         "{}",
         untranslated("Check status and use the grant approved for this connection.")
@@ -771,6 +775,9 @@ impl Error {
         match self {
             Self::Invalid => texts::untranslated("Check the tool schema and required fields."),
             Self::Input(_) => texts::untranslated("Correct the named input and try again."),
+            Self::Unchanged(_) => {
+                texts::untranslated("Leave this edit out, the design already has what it asks for.")
+            }
             Self::Denied | Self::ReadOnly => {
                 texts::untranslated("Check status and the approved branch and role.")
             }
@@ -795,7 +802,7 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Invalid | Self::Input(_) => "invalid",
+            Self::Invalid | Self::Input(_) | Self::Unchanged(_) => "invalid",
             Self::Denied => "denied",
             Self::ReadOnly => "read_only",
             Self::Stale | Self::Outdated(_) => "stale",

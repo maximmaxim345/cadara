@@ -428,10 +428,20 @@ fn no_part() -> Error {
     Error::input(design_tools::commands::NO_PART)
 }
 
-fn unchanged() -> Error {
-    Error::input(untranslated(
+const fn unchanged() -> Error {
+    Error::Unchanged(untranslated(
         "Nothing changed, the design already is as asked.",
     ))
+}
+
+/// The row of an operation without a write. The others of its batch go on.
+fn untouched(op: &Operation, why: &str) -> Value {
+    let (document, inline_part) = op.place();
+    let mut row = json!({"document":document,"unchanged":true,"message":why});
+    if let Some(part) = inline_part {
+        row["inline_part"] = json!(part);
+    }
+    row
 }
 
 /// What the project was before `groups`, with the parts they make as they start: without a step.
@@ -485,17 +495,29 @@ pub fn plan_checked(
     let mut changed = BTreeSet::new();
     let mut results = Vec::new();
     let mut groups = Vec::new();
+    // The first operation that asked for what the design already is.
+    let mut idle = None;
     let mut combined = ChangeBuilder::from(original.as_ref());
     for (index, op) in operations.iter().enumerate() {
-        let next = trial
-            .step(op.clone(), index, &mut check)
-            .map_err(|e| e.at(index))?;
+        let next = match trial.step(op.clone(), index, &mut check) {
+            Err(Error::Unchanged(why)) if !op.names_output() => {
+                check(&original, op, Uuid::nil(), &[]).map_err(|e| e.at(index))?;
+                idle.get_or_insert_with(|| Error::Unchanged(why).at(index));
+                groups.push(Vec::new());
+                results.push(untouched(op, why));
+                continue;
+            }
+            next => next.map_err(|e| e.at(index))?,
+        };
         for write in &next.writes {
             combined.push(write.clone());
         }
         groups.push(next.writes);
         changed.extend(next.changed);
         results.push(next.result);
+    }
+    if let Some(idle) = idle.filter(|_| groups.iter().all(Vec::is_empty)) {
+        return Err(idle);
     }
     let mut replay = project.fork_replica(project.user());
     replay

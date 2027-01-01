@@ -173,7 +173,7 @@ impl Editor<'_> {
             return Err(Error::Design(missing.into()));
         }
         let change = tool::change(self.shown, id, &mut pattern).ok_or_else(|| {
-            input(untranslated(
+            Error::Unchanged(untranslated(
                 "Nothing changed, the pattern already is as asked.",
             ))
         })?;

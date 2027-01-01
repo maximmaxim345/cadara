@@ -114,6 +114,9 @@ pub enum PlanError {
     /// [`PlanError::Invalid`] that names the field and what it takes.
     #[error("{0}")]
     Input(String),
+    /// The design already is as the command asks, so it has nothing to write.
+    #[error("{0}")]
+    Unchanged(&'static str),
     #[error("{}", texts::untranslated("The design or a selected item changed."))]
     Stale,
     #[error("{}", texts::untranslated("The request exceeds a design limit."))]

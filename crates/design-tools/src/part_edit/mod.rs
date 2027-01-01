@@ -503,7 +503,7 @@ fn numeric(
     if expression.is_some()
         && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), outer)
     {
-        return Err(problem(STORED));
+        return Err(Error::Unchanged(STORED));
     }
     let value = tool.evaluate(n, &text, outer).map_err(|hint| {
         let parameters = part.parameters().scoped(outer);
@@ -718,7 +718,7 @@ fn checked(
     }
     placements::check(part, &next, (outer, inputs), Some(model))?;
     if next == *part {
-        return Err(input(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "Nothing changed, the Part already has these values.",
         )));
     }

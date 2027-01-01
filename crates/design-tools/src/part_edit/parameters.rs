@@ -1,6 +1,5 @@
 use super::{
-    id, input, json, problem, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units,
-    Uuid, Value,
+    id, input, json, Edit, Error, Expression, PersistentData, Target, Tx, Unit, Units, Uuid, Value,
 };
 use crate::formula;
 use design_commands::quoted;
@@ -144,7 +143,7 @@ pub(super) fn edit(
             let p = get(parameter)?;
             let typed = set(p.id, &p.name, expression);
             if tool.holds(&typed) {
-                return Err(problem(super::STORED));
+                return Err(Error::Unchanged(super::STORED));
             }
             (p.id, save(typed))
         }

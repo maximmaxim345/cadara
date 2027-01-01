@@ -284,7 +284,7 @@ impl Editor<'_> {
         // A formula holds the distance alone, so the side has to be the same too.
         if let Some(formula) = expression.as_ref().filter(|_| !crosses) {
             if self.holds(input, formula) {
-                return Err(problem(super::super::part_edit::STORED));
+                return Err(Error::Unchanged(super::super::part_edit::STORED));
             }
         }
         if linked || expression.is_some() {

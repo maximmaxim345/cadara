@@ -428,7 +428,7 @@ fn solve_together_upgrades_a_legacy_hinge_once() {
     h.edit(upgrade.clone());
     h.reopen();
     assert!(h.assembly().solves_together());
-    assert!(matches!(h.try_edit(upgrade), Err(Error::Design(_))));
+    assert!(matches!(h.try_edit(upgrade), Err(Error::Unchanged(_))));
 }
 
 #[test]

@@ -1317,6 +1317,12 @@ one change across all documents. Inspect the aliases, operation results,
 affected documents and diagnostics. Use `inspect` to check the resulting
 geometry.
 
+An operation that asks for what the design already is, such as grounding a
+grounded placement or a name the item has, changes nothing and the others go
+on. Its row in `operations` has `unchanged` and the reason as `message`. It is
+refused when it gives a name with `as`, or when no operation of the batch
+changes anything.
+
 Read `no_effect` first. The reply has it only when a new step left its Part
 as it was, such as a hole beside the body, a cut that misses or an added
 block inside another one. Each row gives the `operation` by its zero-based

@@ -168,6 +168,18 @@ impl Operation {
         }
     }
 
+    /// Whether the command gives what it makes a name for later ones.
+    #[must_use]
+    pub const fn names_output(&self) -> bool {
+        match self {
+            Self::PartEdit { output, .. }
+            | Self::SketchEdit { output, .. }
+            | Self::AssemblyEdit { output, .. }
+            | Self::DrawingEdit { output, .. }
+            | Self::ChangeExtrude { output, .. } => output.is_some(),
+        }
+    }
+
     /// Puts the ID in the place of a name given as `inline_part`. The name is one of the assembly
     /// around the part. Says whether an ID stands there now, or nothing.
     #[must_use]

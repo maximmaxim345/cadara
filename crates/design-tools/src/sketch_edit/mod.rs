@@ -580,7 +580,7 @@ impl Editor<'_> {
         }
         let updated = super::part_edit::step(&next, target)?;
         if updated == self.step {
-            return Err(input(untranslated(
+            return Err(Error::Unchanged(untranslated(
                 "Nothing changed, the sketch already is as asked.",
             )));
         }
@@ -709,7 +709,7 @@ impl Editor<'_> {
                 let (value, formula) =
                     formula(&self.scope, expression, input.unit(&self.step.operation))?;
                 if self.holds(input, &formula) && !self.shown.is_driven(id(constraint)?) {
-                    return Err(problem(super::part_edit::STORED));
+                    return Err(Error::Unchanged(super::part_edit::STORED));
                 }
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?
