@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../assistant_projects.rs"]
+mod assistant_projects;
 #[path = "../sessions.rs"]
 mod sessions;
 #[path = "../sheet_framing.rs"]
