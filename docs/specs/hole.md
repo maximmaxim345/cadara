@@ -87,7 +87,9 @@ frames (sketch.md).
    expression stays with its edge: when edge 1 is removed, edge 2's
    expression moves to "From edge 1", and the expression of a removed or
    replaced edge is dropped. Distances are above
-   0, so the center keeps its side of each edge (`held_center`). The edges
+   0, so the center keeps its side of each edge (`held_center`), also when
+   the part gets smaller and an edge passes the spot that was clicked
+   (`settled_center`, see What is stored). The edges
    pick with the preview on and on the model before the hole, like
    Fillet's Edges, and while the dialog is open they draw picked with a
    line from each to the center (`Inbox::held_picks`,
@@ -558,7 +560,12 @@ HoleChange::SetCylinder(Option<Box<OnCylinder>>)
 Lengths are in mm, angles in radians as full cone angles, and the
 counterbore depth runs from the plane. `centers` keeps the side of each
 edge and, with one edge, the place along it, and the references move the
-first center to where their distances meet. While `points` is set,
+first center to where their distances meet. The side is the one `centers`
+lies on now. Where that leaves the hole without any material to drill, the
+side it had when the edge was picked counts, which the place the edge was
+picked at tells (`TopoRef::fingerprint`), as long as the hole meets the body
+there. So a saved hole that drills into something never moves. While
+`points` is set,
 `plane`, `centers`, `references`, `concentric` and `cylinder` are left
 unused, and while `cylinder` is set so are `plane`, `centers`, `references`
 and `concentric`. The app empties what is unused.

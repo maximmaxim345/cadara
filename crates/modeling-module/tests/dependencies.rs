@@ -1,14 +1,19 @@
-use modeling_module::operation::extrude::{Extrude, ExtrudeMode};
+use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::Hole;
+use modeling_module::operation::lid::Lid;
 use modeling_module::operation::pattern::{Axis, Pattern, PatternSource, WorldAxis};
-use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::shell::Shell;
+use modeling_module::operation::sketch::{Plane, Point2D, Sketch, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{Create, ModelingTransaction, PersistentData};
+use modeling_module::profile::{build_profile, RegionRef};
 use modeling_module::topo::name::{
     Fingerprint, GeometryKey, NameTag, RefSelector, SubshapeKind, TopoName, TopoRef,
 };
 use module::DataSection;
+use occara::geom::Point;
+use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
@@ -293,4 +298,185 @@ fn several_steps_move_no_further_than_each_of_them() {
         "what uses a step beside it moves along"
     );
     assert_eq!(pd.order_blocker(1..3, 4), Some((3, 2)));
+}
+
+const OUTLINE: Uuid = Uuid::from_u128(1);
+const BODY: Uuid = Uuid::from_u128(2);
+const OPENING: Uuid = Uuid::from_u128(3);
+const SCREW: Uuid = Uuid::from_u128(4);
+const LID: Uuid = Uuid::from_u128(5);
+
+fn upright(sketch: Uuid, mode: ExtrudeMode) -> ModelingOperation {
+    ModelingOperation::Extrude(Extrude {
+        sketch_id: sketch,
+        extent: ExtrudeExtent::Blind { depth: 30.0 },
+        picked_mode: Some(mode),
+        ..Extrude::default()
+    })
+}
+
+/// A block of 60 by 40 by 30.
+fn block() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let xy = SketchPlane::World(Plane::XY);
+    let outline = common::rect_sketch(xy, 100, (0.0, 0.0), (60.0, 40.0));
+    add(&mut pd, OUTLINE, ModelingOperation::Sketch(outline));
+    add(&mut pd, BODY, upright(OUTLINE, ExtrudeMode::Add));
+    pd
+}
+
+/// The top of `pd`, or its front edge.
+fn top(pd: &PersistentData, edge: bool) -> TopoRef {
+    let built = pd.build();
+    let is = |at: Option<Point>, y: f64| {
+        at.is_some_and(|c| (c.y() - y).abs() < 1.0 && (c.z() - 30.0).abs() < 1e-6)
+    };
+    let found = if edge {
+        let mut edges = built.shape.edges();
+        let front = edges.find(|e| is(e.centroid(), 0.0));
+        front.map(|e| Shape::from_edge(&e))
+    } else {
+        let mut faces = built.shape.faces();
+        let up = faces.find(|f| is(f.centroid(), 20.0));
+        up.map(|f| Shape::from_face(&f))
+    };
+    let found = found.expect("the block has a top");
+    built.names.reference(&found, &built.shape).unwrap()
+}
+
+fn add_shell(pd: &mut PersistentData) {
+    let shell = Shell {
+        thickness: -2.0,
+        faces: vec![top(pd, false)],
+    };
+    add(pd, OPENING, ModelingOperation::Shell(shell));
+}
+
+fn add_screw(pd: &mut PersistentData) {
+    let screw = Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(4.0, 4.0)],
+        extent: ExtrudeExtent::ThroughAll,
+        drill: None,
+        ..Hole::new(3.0)
+    };
+    add(pd, SCREW, ModelingOperation::Hole(screw));
+}
+
+fn add_lid(pd: &mut PersistentData, rim: TopoRef) {
+    let lid = Lid {
+        rim: Some(rim),
+        ..Lid::default()
+    };
+    add(pd, LID, ModelingOperation::Lid(lid));
+    let errors = pd.build().errors;
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+#[test]
+fn a_lid_depends_on_the_shell_that_opened_its_rim() {
+    // The front edge of the rim runs along no wall the shell made.
+    for edge in [false, true] {
+        let mut pd = block();
+        add_shell(&mut pd);
+        let rim = top(&pd, edge);
+        add_lid(&mut pd, rim);
+        assert_eq!(pd.dependents(&[OPENING]), [LID]);
+        assert_eq!(pd.order_blocker(3..4, 2), Some((3, 2)), "lid up");
+        assert_eq!(pd.order_blocker(2..3, 4), Some((3, 2)), "shell down");
+    }
+}
+
+#[test]
+fn a_lid_depends_on_the_cut_of_its_opening_and_on_no_screw_hole() {
+    let mut pd = block();
+    let sketch = Uuid::from_u128(9);
+    let xy = SketchPlane::World(Plane::XY);
+    let opening = common::rect_sketch(xy, 300, (8.0, 8.0), (52.0, 32.0));
+    add(&mut pd, sketch, ModelingOperation::Sketch(opening));
+    add(&mut pd, OPENING, upright(sketch, ExtrudeMode::Subtract));
+    add_screw(&mut pd);
+    let rim = top(&pd, false);
+    add_lid(&mut pd, rim);
+    assert_eq!(pd.dependents(&[OPENING]), [LID]);
+    assert!(pd.dependents(&[SCREW]).is_empty());
+    assert_eq!(pd.order_blocker(5..6, 4), None);
+    assert_eq!(pd.order_blocker(5..6, 3), Some((5, 3)));
+}
+
+/// Adds a cut of a rectangle from `low` to `high` through the body.
+fn add_cut(pd: &mut PersistentData, id: Uuid, low: (f64, f64), high: (f64, f64)) {
+    let sketch = Uuid::from_u128(id.as_u128() + 100);
+    let drawn = common::rect_sketch(
+        SketchPlane::World(Plane::XY),
+        id.as_u128() * 1000,
+        low,
+        high,
+    );
+    add(pd, sketch, ModelingOperation::Sketch(drawn));
+    add(pd, id, upright(sketch, ExtrudeMode::Subtract));
+}
+
+/// The block with an opening of 44 by 24 drawn in its sketch.
+fn drawn_ring() -> PersistentData {
+    let mut pd = PersistentData::default();
+    let xy = || SketchPlane::World(Plane::XY);
+    let mut outline = common::rect_sketch(xy(), 100, (0.0, 0.0), (60.0, 40.0));
+    let opening = common::rect_sketch(xy(), 200, (8.0, 8.0), (52.0, 32.0));
+    outline.points.extend(opening.points);
+    outline.entities.extend(opening.entities);
+    let on_rim = Point2D::new(2.0, 2.0);
+    let profile = build_profile(OUTLINE, &outline);
+    let region = profile
+        .region_containing(on_rim)
+        .expect("the ring is closed");
+    let region = RegionRef::new(region.key.clone(), on_rim);
+    add(&mut pd, OUTLINE, ModelingOperation::Sketch(outline));
+    let raised = ModelingOperation::Extrude(Extrude {
+        sketch_id: OUTLINE,
+        extent: ExtrudeExtent::Blind { depth: 30.0 },
+        picked_mode: Some(ExtrudeMode::Add),
+        regions: RegionSelection::Regions(vec![region]),
+        ..Extrude::default()
+    });
+    add(&mut pd, BODY, raised);
+    let volume = pd.build().shape.volume();
+    assert!((volume - (60.0 * 40.0 - 44.0 * 24.0) * 30.0).abs() < 1e-6);
+    pd
+}
+
+#[test]
+fn a_lid_on_a_body_drawn_with_its_opening_depends_on_no_cut_beside_the_rim() {
+    let ring = drawn_ring();
+    let mut screwed = ring.clone();
+    add_screw(&mut screwed);
+    let mut cut = ring.clone();
+    add_cut(&mut cut, SCREW, (3.0, 3.0), (5.0, 5.0));
+    let mut notched = ring;
+    add_cut(&mut notched, SCREW, (20.0, -1.0), (30.0, 4.0));
+    for mut pd in [screwed, cut, notched] {
+        let rim = top(&pd, false);
+        add_lid(&mut pd, rim);
+        let (lid, screw) = (pd.steps().len() - 1, pd.steps().len() - 2);
+        assert!(pd.dependents(&[SCREW]).is_empty());
+        assert_eq!(pd.order_blocker(lid..lid + 1, screw), None);
+    }
+}
+
+#[test]
+fn a_lid_depends_on_the_hole_that_opened_its_rim_and_on_no_notch() {
+    let mut pd = block();
+    add_cut(&mut pd, SCREW, (20.0, -1.0), (30.0, 4.0));
+    let bore = Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(30.0, 20.0)],
+        extent: ExtrudeExtent::ThroughAll,
+        drill: None,
+        ..Hole::new(24.0)
+    };
+    add(&mut pd, OPENING, ModelingOperation::Hole(bore));
+    let rim = top(&pd, false);
+    add_lid(&mut pd, rim);
+    assert!(pd.dependents(&[SCREW]).is_empty());
+    assert_eq!(pd.dependents(&[OPENING]), [LID]);
 }

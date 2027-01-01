@@ -11,6 +11,7 @@ use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::hole::Hole;
+use crate::operation::lid::Lid;
 use crate::operation::loft::Loft;
 use crate::operation::move_body::{AlignTo, MoveBody};
 use crate::operation::pattern::{AxisRef, Pattern, PatternSource};
@@ -28,8 +29,8 @@ use crate::step_error::{
     ProfileError, ScaleError, ShellError, SketchError, SplitError, ThickenError, ThreadError,
     WalkError,
 };
-use crate::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
-use std::collections::HashMap;
+use crate::topo::name::{NameTag, RefSelector, SubshapeKind, TopoName, TopoRef};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -1066,6 +1067,11 @@ impl ModelingOperation {
         }
     }
 
+    /// Whether this operation only removes material: a hole or a Subtract.
+    pub(crate) fn is_cut(&self) -> bool {
+        matches!(self, Self::Hole(_)) || self.material_mode() == Some(ExtrudeMode::Subtract)
+    }
+
     /// How the operation combines with the part, `None` for kinds that neither add nor cut a solid of
     /// their own by a mode.
     pub(crate) const fn material_mode(&self) -> Option<ExtrudeMode> {
@@ -1165,10 +1171,112 @@ fn body_from(
     before.iter().all(|i| among(*i)).then_some(last)
 }
 
+/// The places of the steps that opened the body at the rim of the lid at `index`: the shells, else the cuts, else the holes.
+/// None where that is unsure, as on a body drawn with its opening or imported, where a cut beside the rim is only a screw hole.
+/// The rim keeps the name of the face it was, so what the lid picked says nothing of them.
+fn rim_openers(steps: &[Step], index: usize) -> Vec<usize> {
+    let ModelingOperation::Lid(Lid { rim: Some(rim), .. }) = &steps[index].operation else {
+        return Vec::new();
+    };
+    let edge = rim.name.kind == SubshapeKind::Edge;
+    let opened = |face: &TopoRef| {
+        face.name == rim.name
+            || rim.name.parents.contains(&face.name)
+            || edge && rim.adjacency.contains(&face.name)
+    };
+    let opens = |step: &Step| {
+        let ModelingOperation::Shell(shell) = &step.operation else {
+            return false;
+        };
+        let made_wall = rim.adjacency.iter().any(|wall| made_by(wall, step.id));
+        made_wall || shell.faces.iter().any(opened)
+    };
+    let shells: Vec<usize> = (0..index).filter(|at| opens(&steps[*at])).collect();
+    if shells.is_empty() {
+        cut_openers(&steps[..index], rim).unwrap_or_default()
+    } else {
+        shells
+    }
+}
+
+/// Whether the step `id` made what `name` names, or something it was made from.
+fn made_by(name: &TopoName, id: Uuid) -> bool {
+    name.step == id || name.parents.iter().any(|parent| made_by(parent, id))
+}
+
+/// The places of the cuts all around an opening in `rim`, else of the holes in it. `None` unless every other wall beside the
+/// rim comes from one outline of one extrude, so the body had no opening without them.
+fn cut_openers(steps: &[Step], rim: &TopoRef) -> Option<Vec<usize>> {
+    let mut drawn: BTreeMap<usize, Vec<Uuid>> = BTreeMap::new();
+    let mut holes = BTreeSet::new();
+    let mut names: Vec<&TopoName> = rim.adjacency.iter().collect();
+    while let Some(name) = names.pop() {
+        let at = || steps.iter().position(|step| step.id == name.step);
+        match name.tag {
+            _ if *name == rim.name || rim.name.parents.contains(name) => {}
+            NameTag::ExtrudeSide { boundary } => {
+                drawn.entry(at()?).or_default().push(boundary.entity);
+            }
+            NameTag::HoleWall { .. } => {
+                holes.insert(at()?);
+            }
+            _ if name.parents.is_empty() => return None,
+            _ => names.extend(&name.parents),
+        }
+    }
+    let outline = |at: usize, curve: Uuid| {
+        let ModelingOperation::Extrude(extrude) = &steps[at].operation else {
+            return None;
+        };
+        let sketch = steps.iter().find(|step| step.id == extrude.sketch_id)?;
+        match &sketch.operation {
+            ModelingOperation::Sketch(sketch) => Some(sketch.joined_curves(curve)),
+            _ => None,
+        }
+    };
+    let (cuts, bodies): (Vec<_>, Vec<_>) = drawn
+        .iter()
+        .partition(|(at, _)| steps[**at].operation.material_mode() == Some(ExtrudeMode::Subtract));
+    let [(body, curves)] = bodies[..] else {
+        return None;
+    };
+    let around = outline(*body, curves[0])?;
+    if !curves.iter().all(|curve| around.contains(curve)) {
+        return None;
+    }
+    let closed = |at: usize, curves: &[Uuid]| {
+        let mut left: BTreeSet<Uuid> = curves.iter().copied().collect();
+        while let Some(all) = left.pop_first().and_then(|curve| outline(at, curve)) {
+            if all.iter().all(|curve| curves.contains(curve)) {
+                return true;
+            }
+            left.retain(|curve| !all.contains(curve));
+        }
+        false
+    };
+    let cuts: Vec<usize> = (cuts.into_iter())
+        .filter(|(at, curves)| closed(**at, curves))
+        .map(|(at, _)| *at)
+        .collect();
+    Some(if cuts.is_empty() {
+        holes.into_iter().collect()
+    } else {
+        cuts
+    })
+}
+
+/// The last step that opened the rim of the lid at `index` when every one that did is `among` the
+/// steps asked about, so nothing else opens it.
+fn rim_from(steps: &[Step], index: usize, among: impl Fn(usize) -> bool) -> Option<usize> {
+    let openers = rim_openers(steps, index);
+    let last = openers.last().copied()?;
+    openers.iter().all(|at| among(*at)).then_some(last)
+}
+
 impl PersistentData {
     /// The steps, later then earlier, whose order moving the steps at `moved` into the gap `to`
-    /// would reverse although the later one uses the earlier, by reference or by acting on a
-    /// body that only steps on the other side create.
+    /// would reverse although the later one uses the earlier, by reference, by acting on a
+    /// body that only steps on the other side create or by closing a rim that only they opened.
     #[must_use]
     pub fn order_blocker(&self, moved: Range<usize>, to: usize) -> Option<(usize, usize)> {
         let steps = self.steps();
@@ -1183,7 +1291,9 @@ impl PersistentData {
                 .clone()
                 .rev()
                 .find(|earlier| named.contains(&steps[*earlier].id));
-            referenced.max(body_from(steps, &creators, later, |i| among.contains(&i)))
+            referenced
+                .max(body_from(steps, &creators, later, |i| among.contains(&i)))
+                .max(rim_from(steps, later, |i| among.contains(&i)))
         };
         let (mut later, earlier) = if to < moved.start {
             let passed = to..moved.start;
@@ -1195,7 +1305,8 @@ impl PersistentData {
     }
 
     /// Unsuppressed steps beside `ids` that build on one of them directly or through other steps,
-    /// in timeline order. A step acting on the body builds on them once every body is theirs.
+    /// in timeline order. A step acting on the body builds on them once every body is theirs, a
+    /// lid once they are all that opened its rim.
     #[must_use]
     pub fn dependents(&self, ids: &[Uuid]) -> Vec<Uuid> {
         let steps = self.steps();
@@ -1210,7 +1321,8 @@ impl PersistentData {
                     .iter()
                     .any(|r| affected.contains(r))
                     || body_from(steps, &creators, index, |i| affected.contains(&steps[i].id))
-                        .is_some())
+                        .is_some()
+                    || rim_from(steps, index, |i| affected.contains(&steps[i].id)).is_some())
             {
                 affected.push(step.id);
             }

@@ -4,7 +4,7 @@ use crate::operation::shell::{Shell, ShellChange};
 use crate::operation::ModelingChange;
 use crate::persistent_data::ModelingTransaction;
 use crate::step_error::ShellError;
-use crate::topo::name::{NameTag, SubshapeKind, TopoName};
+use crate::topo::name::{NameTag, SubshapeKind, ThreadFace, TopoName};
 use occara::shape::{Compound, Face, Shape, ShapeHistory, ShapeState, ShellBuilder, SurfaceType};
 use uuid::Uuid;
 
@@ -54,7 +54,12 @@ impl WalkState<'_> {
         let mut hollowed = Vec::new();
         for (solid, faces) in &groups {
             let Some((builder, result)) = hollow(solid, faces, shell.thickness, retry) else {
-                let error = shell_error(solid, faces, shell.thickness, retry, &untouched);
+                let error = if self.has_thread(solid) {
+                    untouched.restore();
+                    threaded_error(solid, faces)
+                } else {
+                    shell_error(solid, faces, shell.thickness, retry, &untouched)
+                };
                 self.fail(step, error);
                 return;
             };
@@ -109,6 +114,15 @@ impl WalkState<'_> {
         }
         self.warnings.extend(split);
         self.preview_offset(step, &offsets, shell.thickness.abs());
+    }
+
+    /// Whether a face of `solid` lies in the groove or on the ridge of a thread.
+    fn has_thread(&self, solid: &Shape) -> bool {
+        solid.faces().any(|face| {
+            let name = self.names.name_of(&Shape::from_face(&face));
+            name.and_then(TopoName::thread_face)
+                .is_some_and(ThreadFace::in_groove)
+        })
     }
 }
 
@@ -280,6 +294,23 @@ fn walls_at_thickness(builder: &ShellBuilder, solid: &Shape, thickness: f64) -> 
         })
 }
 
+/// Whether one of the opened `faces` runs smoothly into a face beside it, which the kernel does not offset.
+fn opens_smoothly(solid: &Shape, faces: &[&Face]) -> bool {
+    let edges = faces
+        .iter()
+        .flat_map(|face| Shape::from_face(face).edges().collect::<Vec<_>>());
+    edges.into_iter().any(|edge| solid.is_smooth_edge(&edge))
+}
+
+/// Why `solid` with a thread on it does not hollow with `faces` opened, without another try, as each takes seconds.
+fn threaded_error(solid: &Shape, faces: &[&Face]) -> ShellError {
+    if opens_smoothly(solid, faces) {
+        ShellError::SmoothOpening
+    } else {
+        ShellError::AfterThread
+    }
+}
+
 /// Why `solid` does not hollow with `faces` opened, trying the other joins when `retry`, with its body left `untouched`.
 fn shell_error(
     solid: &Shape,
@@ -298,12 +329,7 @@ fn shell_error(
     let thin = thickness / 10.0;
     if builds(&|| hollow(solid, faces, thin, false).is_some()) {
         ShellError::TooThick
-    } else if faces.iter().any(|face| {
-        Shape::from_face(face)
-            .edges()
-            .any(|edge| solid.is_smooth_edge(&edge))
-    }) {
-        // The kernel offsets no face tangent to an opened one.
+    } else if opens_smoothly(solid, faces) {
         ShellError::SmoothOpening
     } else if faces.iter().any(|face| face.has_holes()) {
         // The kernel builds no wall around a blind hole or boss in an opened face.

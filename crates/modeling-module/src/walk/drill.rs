@@ -9,7 +9,7 @@ use crate::built_model::HandleAnchor;
 use crate::number::Number;
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::{
-    held_center, Drill, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
+    held_beside, held_center, Drill, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
 };
 use crate::operation::sketch::{Point2D, ResolvedFrame, SketchPlane};
 use crate::operation::{ModelingChange, ModelingOperation};
@@ -440,16 +440,7 @@ impl WalkState<'_> {
 
     /// The way `drill` drills `hole` from the plane of `frame`.
     fn drill_direction(&self, hole: &Hole, drill: Drill, frame: &ResolvedFrame) -> Vector3<f64> {
-        let normal = if drill.oriented && self.face_turned(hole, frame) {
-            -frame.normal
-        } else {
-            frame.normal
-        };
-        if drill.flipped {
-            normal
-        } else {
-            -normal
-        }
+        way(drill, frame, self.face_turned(hole, frame))
     }
 
     /// Whether the face `hole` sits on, directly or through its sketch, faces against `frame`.
@@ -541,7 +532,7 @@ impl WalkState<'_> {
                 .iter()
                 .map(|reference| edge_line(&self.names, &reference.edge, &frame))
                 .collect::<Result<Vec<_>, _>>()?;
-            *first = held_center(*first, &hole.references, &lines)?;
+            *first = settled_center(&self.names, &self.body, hole, &frame, *first, &lines)?;
             lines.iter().map(|line| line.foot(*first)).collect()
         } else {
             Vec::new()
@@ -1297,6 +1288,92 @@ pub fn edge_line(
         .try_normalize(1e-9)
         .ok_or(HoleError::EdgeIntoFace)?;
     Ok(EdgeLine { on, along })
+}
+
+/// Where the first center of `hole`, placed `at` in the plane of `frame`, drills into `body`: held by its reference edges,
+/// the straight `lines`, on the side of each that `at` lies on.
+///
+/// Where an edge has since moved past `at` and the hole meets nothing of the body there, it drills on the sides it had
+/// when the edges were picked, as long as it meets the body there.
+///
+/// # Errors
+///
+/// Two parallel edges hold no single center.
+pub fn settled_center(
+    names: &NameRegistry,
+    body: &Shape,
+    hole: &Hole,
+    frame: &ResolvedFrame,
+    at: Point2D,
+    lines: &[EdgeLine],
+) -> Result<Point2D, HoleError> {
+    let center = held_center(at, &hole.references, lines)?;
+    // Where `at` lay beside each edge when it was picked, seen from where the edge is now.
+    let placed: Vec<Point2D> = (hole.references.iter().zip(lines))
+        .map(|(reference, line)| {
+            let was = frame.project(reference.edge.fingerprint.centroid.into());
+            Point2D::new(at.x + line.on.x - was.x, at.y + line.on.y - was.y)
+        })
+        .collect();
+    let passed = |(line, placed): (&EdgeLine, &Point2D)| line.is_left(at) != line.is_left(*placed);
+    if !lines.iter().zip(&placed).any(passed) || meets_body(names, body, hole, frame, center) {
+        return Ok(center);
+    }
+    let before = held_beside(at, &hole.references, lines, &placed)?;
+    Ok(if meets_body(names, body, hole, frame, before) {
+        before
+    } else {
+        center
+    })
+}
+
+/// Whether `hole` at `center` in the plane of `frame` drills into `body` or has drilled there already.
+fn meets_body(
+    names: &NameRegistry,
+    body: &Shape,
+    hole: &Hole,
+    frame: &ResolvedFrame,
+    center: Point2D,
+) -> bool {
+    let (Some(drill), Some((low, high))) = (hole.drill, body.enclosing_box()) else {
+        return true;
+    };
+    let way = way(drill, frame, plane_turned(names, &hole.plane, frame));
+    let top = point3(&frame.lift(center));
+    let length = if let ExtrudeExtent::Blind { depth } = hole.extent {
+        depth + tip_height(hole, drill.tip)
+    } else {
+        // To the far side of the body.
+        let far = |i: usize| if way[i] > 0.0 { high[i] } else { low[i] };
+        (Point3::new(far(0), far(1), far(2)) - top).dot(&way)
+    };
+    if length <= 0.0 {
+        return false;
+    }
+    let Ok(axis) = Edge::line(&kernel_point(&top), &kernel_point(&(top + way * length))) else {
+        return true;
+    };
+    // The corners of a hexagon reach further than its flats.
+    let radius = if hole.is_pocket() {
+        hole.widest() / 3.0f64.sqrt()
+    } else {
+        hole.widest() / 2.0
+    };
+    let axis = Shape::from_edge(&axis);
+    // Solid by solid, as the kernel finds what lies inside a solid but not inside a compound of them.
+    body.solids().iter().any(|solid| {
+        let gap = solid.distance(&axis);
+        gap.is_none_or(|gap| gap.value < radius + 1e-5)
+    })
+}
+
+/// The way `drill` drills from the plane of `frame`, on a face `turned` against it or not.
+fn way(drill: Drill, frame: &ResolvedFrame, turned: bool) -> Vector3<f64> {
+    if (drill.oriented && turned) == drill.flipped {
+        -frame.normal
+    } else {
+        frame.normal
+    }
 }
 
 /// Whether the face `plane` lies on faces against `frame`.

@@ -1309,3 +1309,42 @@ fn a_circular_pattern_names_the_copies_landing_on_the_original() {
         ["Every copy lands on the original, so this adds nothing."]
     );
 }
+
+#[test]
+fn a_pattern_of_a_hole_that_cuts_nothing_names_the_hole() {
+    let mut pd = PersistentData::default();
+    let xy = || SketchPlane::World(Plane::XY);
+    let corners = [(0.0, 0.0), (30.0, 0.0), (30.0, 10.0), (0.0, 10.0)];
+    let base = ModelingOperation::Sketch(rectangle_sketch(xy(), 10, corners));
+    add(&mut pd, BASE_SKETCH, base);
+    add(&mut pd, BASE_EXTRUDE, extrude_of(BASE_SKETCH, 2.0));
+    let beside = Hole {
+        plane: xy(),
+        centers: vec![Point2D::new(60.0, 5.0)],
+        ..Hole::new(2.0)
+    };
+    add(&mut pd, HOLE, ModelingOperation::Hole(beside));
+    let pattern = Pattern::Linear {
+        source: PatternSource::Features(vec![Uuid::from_u128(HOLE)]),
+        direction: Axis::world(WorldAxis::X),
+        spacing: 3.0,
+        count: 2,
+        second: None,
+    };
+    add(&mut pd, HOLE + 1, ModelingOperation::Pattern(pattern));
+    let built = pd.build();
+    let [error] = &built.errors[..] else {
+        panic!("{:?}", built.errors)
+    };
+    let steps = pd.steps();
+    let [hole, pattern] = &steps[steps.len() - 2..] else {
+        panic!("a hole and its pattern")
+    };
+    assert_eq!(
+        error.error.to_string(),
+        format!(
+            "{0} removes nothing, so {1} has nothing to copy. Edit {0} so that it reaches the body.",
+            hole.name, pattern.name
+        )
+    );
+}

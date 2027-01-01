@@ -6,7 +6,7 @@ use crate::free_curve::Chain;
 use crate::oval::OvalPart;
 use crate::step_error::PathError;
 use sketch_solver::math;
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use uuid::Uuid;
 
 /// Farthest apart two curve ends may lie and still join.
@@ -253,6 +253,38 @@ impl Sketch {
             | SketchEntity::Text(_)
             | SketchEntity::Projected { .. } => None,
         }
+    }
+
+    /// `curve` with every curve joined to it at its ends, directly or through others, but no construction curve.
+    #[must_use]
+    pub fn joined_curves(&self, curve: Uuid) -> HashSet<Uuid> {
+        let Some(ends) = self.end_points(curve) else {
+            return HashSet::from([curve]);
+        };
+        let drawn = || {
+            let curves = self.entities.iter().map(|(id, _)| *id);
+            let drawn = curves.filter(|id| !self.construction.contains(id));
+            drawn.filter_map(|id| Some((id, self.end_points(id)?)))
+        };
+        let coincident = self.constraints.iter().filter_map(|(_, c)| match *c {
+            SketchConstraint::Coincident { a, b } => Some([a, b]),
+            _ => None,
+        });
+        let mut links: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for [a, b] in drawn().map(|(_, ends)| ends).chain(coincident) {
+            links.entry(a).or_default().push(b);
+            links.entry(b).or_default().push(a);
+        }
+        let mut reached = HashSet::from(ends);
+        let mut next = ends.to_vec();
+        while let Some(point) = next.pop() {
+            let linked = links.get(&point).into_iter().flatten();
+            next.extend(linked.filter(|point| reached.insert(**point)));
+        }
+        drawn()
+            .filter(|(_, [start, _])| reached.contains(start))
+            .map(|(id, _)| id)
+            .collect()
     }
 
     /// The end points of an open curve, each with the direction pointing out of the curve there.

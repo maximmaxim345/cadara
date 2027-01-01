@@ -606,6 +606,10 @@ what is inside, like "More options: edges, bottom".
   either. Open other faces." says that a tenth of the thickness failed as well,
   as on a loft from a rectangle to a circle opened at the circle, where its
   corners run out. Opened at the rectangle it builds.
+- A body with a thread on it that doesn't hollow says "The shell can't hollow
+  this threaded body. Put the Thread after the Shell." It says so after the
+  tries at the set thickness and tries no thinner wall, since each try takes
+  seconds on a thread. Some threaded bodies do hollow.
 - Known limits: a thickness of exactly the radius of a rounded edge fails as
   too thick, a little more or less builds. On a loft with rounded edges the
   kernel can run for many minutes at single thicknesses above the radius,
@@ -1134,6 +1138,10 @@ in whole millimeters or twentieths of an inch.
   needs the repair. When another picked step still gives something to
   copy, it copies that and warns "Hole 1 failed, so Pattern 1 copies only
   the other steps.".
+- A Pattern whose picked steps change nothing names the first Hole or cut
+  among them: "Hole 1 removes nothing, so Pattern 1 has nothing to copy.
+  Edit Hole 1 so that it reaches the body." Without one it says "The picked
+  steps add or remove nothing to copy. Pick other steps."
 - New fillets and chamfers start with an empty edge list and stay inert
   until edges are picked.
 - A Pattern copy that lies wholly inside the body adds nothing, without a

@@ -191,6 +191,37 @@ fn faces_close_around_a_solid_whichever_way_they_look() {
 }
 
 #[wasm_bindgen_test(unsupported = test)]
+fn a_solid_of_faces_takes_a_fillet_whichever_way_they_look() {
+    wasm_libc::init();
+    let (wide, deep, high) = (8.0, 5.0, 2.0);
+    for up in [high, -high] {
+        let block = rectangle(wide, deep).extrude_op(&Vector::new(0.0, 0.0, up));
+        let block = block.shape().unwrap();
+        let faces: Vec<Shape> = block.faces().map(|f| Shape::from_face(&f)).collect();
+        // The shell takes its side from the first face, so each one leads once.
+        for first in 0..faces.len() {
+            let mut faces = faces.clone();
+            faces.rotate_left(first);
+            let solid = Shape::solid_of_faces(&faces).unwrap();
+            let edge = solid
+                .edges()
+                .find(|edge| (edge.length().unwrap() - wide).abs() < 1e-9)
+                .unwrap();
+            let mut fillet = solid.fillet().unwrap();
+            fillet.add(0.5, &edge).unwrap();
+            let rounded = fillet.build().unwrap();
+            assert!(
+                rounded.is_valid() && rounded.is_closed_solid(),
+                "{up} {first}"
+            );
+            let less = wide * 0.25 * (1.0 - std::f64::consts::FRAC_PI_4);
+            let volume = wide.mul_add(deep * high, -less);
+            assert!((rounded.volume() - volume).abs() < 1e-6, "{up} {first}");
+        }
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
 fn the_edge_of_a_round_hole_moves_like_any_circle() {
     wasm_libc::init();
     let circle = |radius| {

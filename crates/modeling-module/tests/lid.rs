@@ -6,6 +6,7 @@ use common::{add, rect_sketch, square_sketch};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
+use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::import::{FileFormat, Import};
 use modeling_module::operation::lid::Lid;
 use modeling_module::operation::shell::Shell;
@@ -1564,4 +1565,81 @@ fn a_drafted_snap_shows_what_it_cuts_once_the_handle_is_let_go() {
     assert!((volume(&preview.added) - BOX_LID).abs() < 1e-3);
     assert!(preview.removed.is_empty());
     assert_volume(&built.shape, hollow().volume());
+}
+
+/// A box of 60 by 40 by 20 with walls of 2 as the app makes it, and its lid with the start values.
+fn boxed_lid() -> PersistentData {
+    let mut pd = modeled(
+        rect_sketch(
+            SketchPlane::World(Plane::XY),
+            SKETCH * 100,
+            (0.0, 0.0),
+            (60.0, 40.0),
+        ),
+        2.0,
+        None,
+    );
+    let rim = Some(on_top(&pd.build()));
+    let lid = Lid {
+        rim,
+        ..Lid::default()
+    };
+    add(&mut pd, LID, ModelingOperation::Lid(lid));
+    pd
+}
+
+/// The edge of `built` with its middle at `at`.
+fn edge_at(built: &BuiltModel, at: [f64; 3]) -> TopoRef {
+    let edge = built.shape.edges().find(|edge| {
+        let c = middle(&edge.centroid().unwrap());
+        (0..3).all(|i| near(c[i], at[i]))
+    });
+    let edge = Shape::from_edge(&edge.expect("an edge there"));
+    built.names.reference(&edge, &built.shape).unwrap()
+}
+
+#[test]
+fn the_edges_of_a_lid_round_and_chamfer() {
+    let pd = boxed_lid();
+    let plain = pd.build();
+    let volume = plain.shape.volume();
+    let fillet = |target| {
+        ModelingOperation::Fillet(Fillet {
+            target,
+            radius: 1.0,
+            ..Fillet::default()
+        })
+    };
+    let chamfer = |edge| {
+        ModelingOperation::Chamfer(Chamfer {
+            distance: 1.0,
+            target: ChamferTarget::Edges(vec![edge]),
+            uneven: None,
+        })
+    };
+    let corner = 1.0 - PI / 4.0;
+    // The front edge of the top and a corner of the plate.
+    let front = || edge_at(&plain, [30.0, 0.0, 32.0]);
+    let upright = || edge_at(&plain, [0.0, 0.0, 31.0]);
+    let top = rim_at(&plain, 32.0);
+    let cases = [
+        (fillet(FilletTarget::Edges(vec![front()])), 60.0 * corner),
+        (fillet(FilletTarget::Edges(vec![upright()])), 2.0 * corner),
+        (chamfer(front()), 60.0 / 2.0),
+        (chamfer(upright()), 2.0 / 2.0),
+    ];
+    for (step, less) in cases {
+        let mut pd = pd.clone();
+        add(&mut pd, CHAMFER, step);
+        let built = pd.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        assert!(built.shape.is_valid());
+        assert_volume(&built.shape, volume - less);
+    }
+    let mut pd = pd.clone();
+    add(&mut pd, CHAMFER, fillet(FilletTarget::Face(Box::new(top))));
+    let built = pd.build();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert!(built.shape.is_valid() && built.shape.volume() < volume - 190.0 * corner);
 }
