@@ -229,15 +229,34 @@ impl Progress {
     }
 
     /// Where the export writes file `at` before it takes its place in `folder`.
+    ///
+    /// Programs in two sandboxes may have the same process id, so the name has one of its own that
+    /// nobody else can know, and no file or link of theirs is there.
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn staged(&self, folder: &Path, at: usize) -> PathBuf {
-        folder.join(format!(
-            ".cadara-export-{}-{}-{at}",
-            std::process::id(),
-            self.number
-        ))
+        folder.join(format!(".cadara-export-{}-{}-{at}", *PROGRAM, self.number))
     }
+}
+
+/// Names this run of the program in the names of its files.
+#[cfg(not(target_arch = "wasm32"))]
+static PROGRAM: std::sync::LazyLock<uuid::fmt::Simple> =
+    std::sync::LazyLock::new(|| uuid::Uuid::new_v4().simple());
+
+/// Has the bytes of `file` on the disk.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn sync(file: &std::fs::File) -> std::io::Result<()> {
+    let synced = file.sync_all();
+    #[cfg(target_os = "macos")]
+    if synced.is_err() {
+        // `sync_all` has the drive empty its cache, which only local file systems know.
+        // SAFETY: `file` is open during the call.
+        if unsafe { libc::fsync(std::os::fd::AsRawFd::as_raw_fd(file)) } == 0 {
+            return Ok(());
+        }
+    }
+    synced
 }
 
 /// Files written beside their places. Dropping it removes the ones that took none.
@@ -271,7 +290,7 @@ impl<'a> Staged<'a> {
     pub fn write(&self, file: &mut std::fs::File, bytes: &[u8]) -> Result<PathBuf, ExportError> {
         write_until_stopped(file, bytes, self.progress)?;
         // A full quota on a network drive shows only here, before the old file is gone.
-        file.sync_all()?;
+        sync(file)?;
         Ok(self
             .files
             .last()

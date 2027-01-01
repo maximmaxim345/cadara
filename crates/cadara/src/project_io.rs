@@ -1489,7 +1489,7 @@ impl App {
         let Some(bytes) = self.finish_export(archived.map_err(|e| e.to_string()), left_out) else {
             return;
         };
-        if let Err(e) = std::fs::write(target, bytes) {
+        if let Err(e) = workspace_kit::export::files::put(target, &bytes) {
             self.report_file_error(words::projects_export_failed(
                 storage::files::SaveError::from(e),
             ));

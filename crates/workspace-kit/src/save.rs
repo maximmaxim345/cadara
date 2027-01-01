@@ -43,13 +43,14 @@ pub fn save(
     }
 }
 
-/// Writes `bytes` to `path`, returning the name of the file.
+/// Writes `bytes` to `path`, returning the name of the file. An older file there stays whole until
+/// the new one is on the disk.
 ///
 /// # Errors
 /// Returns [`SaveError`] when the file can't be written.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write(path: &std::path::Path, bytes: &[u8]) -> Result<String, SaveError> {
-    std::fs::write(path, bytes)?;
+    crate::export::files::put(path, bytes)?;
     let name = path.file_name().unwrap_or_default();
     Ok(name.to_string_lossy().into_owned())
 }

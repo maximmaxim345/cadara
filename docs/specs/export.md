@@ -154,18 +154,20 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   ends or editing in place ends, also when that happens in its first half
   second. Only one whose folder is still being looked through stops then,
   since nobody is left to ask.
-- On the desktop a file is written under a temporary name in the folder of
+- On the desktop every exported file, also a project, a drawing and a list of
+  parts, is written under a temporary name in the folder of
   its place and takes the place once it is whole. So an export that fails
   or is stopped leaves no part of a file, and a file it would have replaced
   stays as it was, also when the disk or network drive only says at the end
   that it is full. A replaced file keeps its permissions where the disk has
   them, a read only one is refused, and a link keeps pointing to the file,
   which is the one replaced or, when it is gone, made.
-- A file in a folder that takes no new files is written into directly, and so
-  is a pipe or a device. Such a file can end up incomplete when writing it
-  fails.
+- Where only the chosen file may be written, as in a sandbox or a folder of
+  somebody else, it is written into directly once all of it is made, and so is
+  a pipe or a device. An older file there can end up incomplete when writing
+  it fails, a new one is removed again.
 - An app that is killed or crashes while it writes can leave its temporary
-  file, `.cadara-export-` and numbers, beside the place. Nothing removes it
+  file, `.cadara-export-` and a code, beside the place. Nothing removes it
   later.
 - Where a browser starts no worker the page makes the files itself and
   stands still until the download starts. A DXF file the page always makes

@@ -37,5 +37,7 @@ mod export;
 mod export_dialog;
 #[path = "../export_dxf.rs"]
 mod export_dxf;
+#[path = "../export_over_older.rs"]
+mod export_over_older;
 #[path = "../history_reading.rs"]
 mod history_reading;

@@ -975,6 +975,17 @@ fn a_file_whose_folder_takes_no_other_is_written_into() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
+/// Two sandboxes give their programs the same process id, and both count their exports from 0.
+#[test]
+fn a_temporary_file_has_a_name_no_other_program_gives() {
+    let progress = Progress::default();
+    let staged = progress.staged(std::path::Path::new("folder"), 0);
+    let name = staged.file_name().unwrap().to_str().unwrap().to_owned();
+    assert!(name.starts_with(".cadara-export-"), "{name}");
+    let same = format!("-{}-", std::process::id());
+    assert!(!name.contains(&same), "{name}");
+}
+
 #[test]
 fn an_export_that_fails_while_writing_leaves_the_folder_as_it_was() {
     let folder = folder("full");

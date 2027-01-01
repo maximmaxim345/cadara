@@ -1,7 +1,7 @@
 //! The files of an export that writes one per part: their names, and a folder or zip of them.
 
 #[cfg(not(target_arch = "wasm32"))]
-use super::job::{write_until_stopped, Staged};
+use super::job::{sync, write_until_stopped, Staged};
 use super::{Choices, ExportError, Progress};
 use occara::step::Product;
 
@@ -210,7 +210,8 @@ impl Place {
         self.old.as_ref().is_some_and(|old| !old.is_file())
     }
 
-    /// Writes `bytes` beside the place, `None` where only what is there can take them.
+    /// Writes `bytes` beside the place, `None` where the folder takes no file but the chosen one,
+    /// as in a sandbox, or only what is there can take them.
     fn stage(
         &self,
         staged: &mut Staged<'_>,
@@ -223,10 +224,7 @@ impl Place {
         let folder = self.path.parent().unwrap_or(&self.path);
         let mut file = match staged.create(folder) {
             Ok(file) => file,
-            Err(e)
-                if self.old.is_some()
-                    && matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem) =>
-            {
+            Err(e) if matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem) => {
                 return Ok(None);
             }
             Err(e) => return Err(e.into()),
@@ -238,22 +236,53 @@ impl Place {
         staged.write(&mut file, bytes).map(Some)
     }
 
-    /// Has the `staged` file take the place, or what is there the `bytes`.
+    /// Has the `staged` file take the place, or the file there the `bytes`, also where nothing may
+    /// be moved onto it.
     fn take(&self, staged: Option<std::path::PathBuf>, bytes: &[u8]) -> std::io::Result<()> {
-        use std::io::Write;
-        if let Some(staged) = staged {
-            return std::fs::rename(staged, &self.path);
+        let Some(staged) = staged else {
+            return self.write_into(bytes);
+        };
+        match std::fs::rename(staged, &self.path) {
+            Err(e) if refuses_a_move(&e) => self.write_into(bytes),
+            moved => moved,
         }
+    }
+
+    /// Writes `bytes` into the file at the place. One made for them goes again when that fails.
+    fn write_into(&self, bytes: &[u8]) -> std::io::Result<()> {
+        use std::io::Write;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
+            .create(self.old.is_none())
             .truncate(true)
             .open(&self.path)?;
-        file.write_all(bytes)?;
-        if self.is_special() {
-            return Ok(());
+        let written = file.write_all(bytes).and_then(|()| {
+            if self.is_special() {
+                Ok(())
+            } else {
+                sync(&file)
+            }
+        });
+        drop(file);
+        if written.is_err() && self.old.is_none() {
+            let _ = std::fs::remove_file(&self.path);
         }
-        file.sync_all()
+        written
     }
+}
+
+/// Whether a rename failed with `error` since its place takes no other file: one a sandbox lends
+/// alone, or one of somebody else in a shared folder. On Windows the same errors say that another
+/// program has the file open. It may allow writing into it even so, but would then see it change
+/// halfway, so the older file stays and the export fails.
+#[cfg(not(target_arch = "wasm32"))]
+fn refuses_a_move(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{CrossesDevices, PermissionDenied, ResourceBusy, Unsupported};
+    !cfg!(windows)
+        && matches!(
+            error.kind(),
+            CrossesDevices | PermissionDenied | ResourceBusy | Unsupported
+        )
 }
 
 /// The path the link at `path` leads to, also when nothing is there.
@@ -272,7 +301,7 @@ fn followed(path: &std::path::Path) -> std::path::PathBuf {
 /// Puts a file of `bytes` at `path`, all of it or, when this fails or is stopped, nothing. A link
 /// keeps pointing to its file, which is replaced and keeps its permissions.
 ///
-/// Only a file whose folder takes no other is written into, which nothing stops halfway.
+/// Only where the folder takes no other file is the place written into, which nothing stops halfway.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn replace(
     path: &std::path::Path,
@@ -288,6 +317,19 @@ pub(super) fn replace(
     let ready = place.stage(&mut staged, bytes)?;
     progress.place_files()?;
     Ok(place.take(ready, bytes)?)
+}
+
+/// Puts a finished file of `bytes` at `path`, all of it or nothing, so an older file there stays
+/// whole until the new one is on the disk.
+///
+/// # Errors
+/// Returns the [`std::io::Error`] of the failed file operation.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn put(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace(path, bytes, &Progress::default()).map_err(|error| match error {
+        ExportError::Write(error) => error,
+        other => std::io::Error::other(other),
+    })
 }
 
 /// Writes a file per part, their names ending in `stamp`, into `folder`, replacing only the files named in `agreed`. A file that
