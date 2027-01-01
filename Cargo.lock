@@ -3436,6 +3436,7 @@ dependencies = [
  "modules",
  "occara",
  "project",
+ "serde",
  "serde_json",
  "texts",
  "uuid",

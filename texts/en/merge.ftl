@@ -31,6 +31,12 @@ merge-folders = Folders
 # $value: the current value with its unit, for example 760 mm.
 merge-keep = Keep { $value }
 
+# Label for the value of a parameter that a placed part takes from its part again, where another
+# branch set one for this placement alone.
+# $value: the value in the part with its unit, for example 10 mm.
+# $part: the part that is placed, for example Bar.
+merge-parameter-own = { $value }, as in { $part }
+
 # Button to keep the current setting when it has no short name, such as a saved view.
 # $branch: the open branch with that setting, for example Main.
 merge-keep-current = Keep the current value on { $branch }
