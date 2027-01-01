@@ -99,7 +99,7 @@ impl Part {
         let cache = ModelCache::new(modules::kinds());
         let idle = without_effect(&cache, &view, data, &BTreeSet::from([made])).unwrap();
         (
-            complaint(&self.data, &self.data.build(), made),
+            complaint(&view, data, &self.data.build(), made),
             idle.into_iter().map(|(_, message)| message).collect(),
         )
     }
