@@ -6,7 +6,10 @@ use std::path::Path;
 #[test]
 fn the_helper_lies_beside_the_app() {
     let launch = Launch::of(Path::new("/opt/hinagata-0.2.0/hinagata"), None);
-    assert_eq!(launch.command, "/opt/hinagata-0.2.0/hinagata-mcp");
+    assert_eq!(
+        Path::new(&launch.command),
+        Path::new("/opt/hinagata-0.2.0/hinagata-mcp")
+    );
     assert!(launch.arguments.is_empty());
     let launch = Launch::of(Path::new("/apps/hinagata.exe"), None);
     assert_eq!(
@@ -19,8 +22,8 @@ fn the_helper_lies_beside_the_app() {
 fn an_app_macos_runs_from_a_passing_folder_names_the_installed_one() {
     let exe = "/private/var/folders/a/T/AppTranslocation/B/d/Hinagata.app/Contents/MacOS/hinagata";
     assert_eq!(
-        Launch::of(Path::new(exe), None).command,
-        "/Applications/Hinagata.app/Contents/MacOS/hinagata-mcp"
+        Path::new(&Launch::of(Path::new(exe), None).command),
+        Path::new("/Applications/Hinagata.app/Contents/MacOS/hinagata-mcp")
     );
 }
 
@@ -40,5 +43,8 @@ fn a_flatpak_is_started_from_outside_its_sandbox() {
 fn a_sandbox_without_an_app_falls_back_to_the_path() {
     let info = "[Runtime]\nname=org.example.Runtime\n";
     let launch = Launch::of(Path::new("/app/bin/hinagata"), Some(info));
-    assert_eq!(launch.command, "/app/bin/hinagata-mcp");
+    assert_eq!(
+        Path::new(&launch.command),
+        Path::new("/app/bin/hinagata-mcp")
+    );
 }

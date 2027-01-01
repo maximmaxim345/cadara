@@ -218,6 +218,32 @@ footer[hidden] { display: none; }
   footer { padding-inline: 5px; gap: 4px; }
 }
 
+/* The downloads, a panel like those of the app. */
+dialog [hidden] { display: none; }
+dialog { width: min(620px, 100vw - 24px); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; padding: 0; border: var(--line); border-radius: var(--round); background: var(--paper); color: var(--ink); font-size: 17px; }
+dialog::backdrop { background: rgb(20 20 20 / 0.45); }
+dialog > :is(h2, p) { padding-inline: 24px; }
+dialog h2 { padding-right: 70px; padding-top: 24px; font-size: 34px; }
+dialog h2:focus-visible { outline: none; }
+dialog p { margin-top: 12px; }
+dialog h3 { margin-top: 18px; font-size: 17px; }
+dialog ol { margin-top: 6px; padding-left: 22px; list-style: decimal; }
+dialog li { margin-top: 6px; }
+dialog .note { font-size: 15.5px; color: var(--quiet); }
+dialog > .note { padding-block: 0 20px; }
+dialog .button { margin-right: 14px; }
+dialog form { position: sticky; z-index: 1; top: 0; height: 0; }
+dialog form button { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; border: 0; border-radius: 9px; background: var(--paper); cursor: pointer; }
+dialog form svg { width: 22px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+details { border-top: var(--thin); padding-inline: 24px; }
+dialog h2 + p + details { margin-top: 20px; }
+details:last-of-type { border-bottom: var(--thin); }
+details[open] { padding-bottom: 20px; }
+summary { margin-inline: -24px; padding: 13px 24px 14px; font-weight: 600; font-size: 20px; cursor: pointer; }
+.command { display: flex; gap: 8px; }
+.command code { flex: 1; min-width: 0; padding: 10px 12px; border: var(--thin); border-radius: 9px; background: #fff; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.command button { flex: none; padding: 8px 14px 9px; border: var(--thin); border-radius: 9px; background: var(--paper); color: inherit; font: inherit; font-size: 16px; font-weight: 600; line-height: 1.2; cursor: pointer; }
+
 /* On an upright screen the lamp stands below the words. */
 @media (max-aspect-ratio: 1/1) {
   .still, .stage { --box: min(100vw - 24px, (100vh - var(--floor) - 400px) * 1.4246); --box: min(100vw - 24px, (100svh - var(--floor) - 400px) * 1.4246); }
@@ -285,6 +311,9 @@ footer[hidden] { display: none; }
   #open-lamp { padding-block: 7px; }
   footer { font-size: 14px; padding-inline: 16px; }
   footer a { padding-block: 6px; }
+}
+@media (max-width: 640px) {
+  .source:has(+ #get:not([hidden])) { display: none; }
 }
 @media (max-width: 480px) {
   header nav { padding-left: 5px; }

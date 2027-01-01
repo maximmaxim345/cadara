@@ -244,6 +244,13 @@ the served app.
 - A release deploys the editor, so it is the same version as the desktop
   app. "Deploy Web App" puts the tip of `main` there by hand, for
   emergencies (`docs/release-workflow.md`).
+- Download in the header opens a panel with the packages of the last
+  release. It shows the visitor's system first and says how to open an app
+  that Apple and Microsoft don't know. `https://hinagata.app/#download`
+  opens it too. The page reads the version and the files from
+  `https://cad.hinagata.app/release.json`, which every deploy writes, and
+  shows neither the link nor the panel without it. Phones, which have no
+  package, show no link.
 - The last two links in the footer and in the hosted editor's App settings
   open [Privacy](https://hinagata.app/privacy/) and
   [Impressum](https://hinagata.app/impressum/). The English privacy notice
