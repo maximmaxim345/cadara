@@ -57,7 +57,7 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Parts selected in an Assembly count as picks, and two of them measure
   their minimum distance.
 - Picks on a placed part go along when the part moves, by a joint, a drag
-  or an exploded view. While an exploded view shows two picks apart from
+  or an exploded view, also when it moves inside a placed assembly. While an exploded view shows two picks apart from
   each other nothing is measured between them (`assembly.md` section 12).
 - Measure drops a snap point when its source edge or face changes shape,
   moves within the part or disappears.

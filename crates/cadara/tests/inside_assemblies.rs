@@ -2,6 +2,7 @@
 //! selection, Measure and hiding one, driven without a window.
 #![cfg(debug_driver)]
 
+use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::{Kinds, WorkspaceHarness};
 use cadara_lib::workspaces::{ASSEMBLY, PART};
@@ -236,6 +237,38 @@ fn measure_reads_an_inner_part_and_the_distance_between_two() {
     table.msg("inside:1/0");
     let one = measured(&table);
     assert!(one.contains("picks=1"), "a second press drops it: {one}");
+}
+
+#[test]
+fn measure_follows_a_corner_of_an_inner_part_while_the_placed_assembly_stands() {
+    let mut table = table();
+    table.msg("escape");
+    table.msg("measure");
+    table.click_world([50.0, 110.0, 5.0]);
+    let corner = |table: &WorkspaceHarness| {
+        let measured = measured(table);
+        assert!(measured.contains("picks=1"), "{measured}");
+        let state = table.view_state();
+        let [snap] = &state.view.picked_snaps[..] else {
+            panic!("a corner is picked");
+        };
+        snap.point.at.to_array()
+    };
+    assert_eq!(corner(&table), [50.0, 110.0, 5.0]);
+
+    let view = std::sync::Arc::clone(table.view());
+    let assembly = view.open_data_by_id::<AssemblyModule>(table.data());
+    let gearbox = assembly.unwrap().persistent.instances()[1].source;
+    let assembly = view.open_data_by_id::<AssemblyModule>(gearbox);
+    let bolt = &assembly.unwrap().persistent.instances()[1];
+    let mut placement = bolt.placement;
+    placement.translation[0] += 10.0;
+    let change = AssemblyTransaction::EditInstance {
+        id: bolt.id,
+        change: InstanceChange::SetPlacement(placement),
+    };
+    table.change_elsewhere::<AssemblyModule>(gearbox, [change]);
+    assert_eq!(corner(&table), [60.0, 110.0, 5.0]);
 }
 
 #[test]

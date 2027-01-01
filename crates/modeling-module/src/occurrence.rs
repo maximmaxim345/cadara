@@ -101,9 +101,16 @@ fn repose(reference: &mut TopoRef, from: &BuiltModel, to: &BuiltModel) {
     }
 }
 
-/// How the part holding the subshape `name` moved from the placed assembly `from` to the assembly
-/// `to` with the same instances, `None` when it stands where it was.
-fn moved_between(name: &TopoName, from: &BuiltModel, to: &BuiltModel) -> Option<Isometry3<f64>> {
+/// How the part holding the subshape `name` moved from the placed assembly `from` to `to`.
+///
+/// Also inside assemblies placed in them. `None` when it stands where it was, lies in no placed
+/// part or is gone.
+#[must_use]
+pub fn moved_between(
+    name: &TopoName,
+    from: &BuiltModel,
+    to: &BuiltModel,
+) -> Option<Isometry3<f64>> {
     let placed = |model: &'_ BuiltModel| {
         let part = model.occurrences.iter().find(|o| o.id == name.step)?;
         Some((part.placement, Arc::clone(&part.source)))
