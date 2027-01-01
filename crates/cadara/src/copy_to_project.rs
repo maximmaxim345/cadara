@@ -401,10 +401,6 @@ impl App {
             }
             self.refresh_thumbnail(target, *to);
         }
-        let view = self.project_view_of(target);
-        let documents = (copied.data.iter()).filter_map(|(_, to)| view?.owner_of(*to));
-        let documents: Vec<_> = documents.collect();
-        self.home.copies.extend(documents);
         Some((copied, left_out))
     }
 

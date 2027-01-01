@@ -315,13 +315,12 @@ person did, the newest step first. What another person deleted, or what
 was deleted before a restart, comes back with `Create branch from here` in
 History (`branches.md` section 4). With view only access it does nothing.
 
-- Undo takes back a new or imported document only while nobody else worked
-  in it. Otherwise the document stays and the page says "Bracket was changed
-  since it was made, so Undo can't take it back. Delete it instead.". What
-  counts as work is the same as for a copy (`duplicate.md` section 6.1), but
-  only when somebody else did it or has the draft open. This person's own
-  work goes with the document, and `Redo` brings both back until something
-  else is done on the page. For a part moved to its own document only what
+- Undo takes back a new, imported or copied document only while nobody
+  worked in it, this person included. Otherwise the document stays and the
+  page says "Bracket was changed since it was made, so Undo can't take it
+  back. Delete it instead.". What counts as work is in `duplicate.md`
+  section 6.1: a change by anyone that is still in effect and an open draft.
+  An empty document goes. For a part moved to its own document only what
   Undo would lose counts, such as a comment on the new document, since the
   part goes back into its assembly with all that was done in it. If that
   assembly is gone, the work in the part counts too. Renaming or moving the

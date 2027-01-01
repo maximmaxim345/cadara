@@ -1254,7 +1254,7 @@ impl App {
     }
 
     /// Steps the project-level undo history of the open project at `path`, leaving a document
-    /// with work that has to stay ([`Self::kept_document`]), and lists the project anew on the
+    /// somebody worked in ([`Self::kept_document`]), and lists the project anew on the
     /// Projects page.
     pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
         if let Some(refusal) = self.refusal(path) {

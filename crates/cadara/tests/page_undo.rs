@@ -476,14 +476,31 @@ fn undo_keeps_a_new_document_somebody_else_has_a_draft_of() {
 }
 
 #[test]
-fn undo_takes_back_a_new_document_with_own_work_and_redo_brings_both_back() {
-    let (mut both, part) = new_part_of_two("page-undo-own-work");
-    both.shell.workspace_msg("addparam:width=7 mm");
-    assert_eq!(width(&both.shell, part).as_deref(), Some("7 mm"));
-    assert!(!is_kept(&mut both.shell, "Untitled 1"));
+fn undo_keeps_a_new_document_with_own_work() {
+    let mut shell = empty_page();
+    shell.msg("newdoc");
+    let name = shell.document_names().remove(0);
+    shell.workspace_msg("addparam:width=7 mm");
+    assert!(is_kept(&mut shell, &name));
+    let part = primary_of(&shell, &name).unwrap();
+    assert_eq!(width(&shell, part).as_deref(), Some("7 mm"));
 
-    both.shell.click_text("Redo");
-    assert_eq!(width(&both.shell, part).as_deref(), Some("7 mm"));
+    shell.msg("tab:1");
+    shell.command_key("z");
+    assert_eq!(width(&shell, part), None);
+    shell.workspace_msg("add:sketch");
+    assert!(is_kept(&mut shell, &name), "a sketch is open in it");
+}
+
+#[test]
+fn undo_takes_back_an_empty_document_of_each_kind() {
+    let mut shell = empty_page();
+    for new in ["newdoc", "newassembly", "newemptydrawing"] {
+        shell.msg(new);
+        shell.settle();
+        let name = shell.document_names().remove(0);
+        assert!(!is_kept(&mut shell, &name), "{new}");
+    }
 }
 
 #[test]

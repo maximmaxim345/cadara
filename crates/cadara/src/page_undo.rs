@@ -84,8 +84,8 @@ impl App {
         self.show_page_notice(&path, history::reached_notice(undo, &name), Some(!undo));
     }
 
-    /// The name of a document the next Undo on the project page would take away with work that has
-    /// to stay: any in a copy, that of others in a document made or imported here.
+    /// The name of a document the next Undo on the project page would take away with work in it, a
+    /// change or an open draft of anybody.
     pub(crate) fn kept_document(&self, path: &Path) -> Option<String> {
         let (project, view) = self.project_of(path)?;
         let kinds = crate::workspaces::kinds();
@@ -101,22 +101,18 @@ impl App {
             })
         };
         changes.iter().find_map(|change| {
-            let (id, is_copy) = match change {
-                Change::DuplicateDocument { document, .. } => (*document, true),
-                Change::CreateDocument { id, .. } => (*id, self.home.copies.contains(id)),
-                _ => return None,
+            let (Change::DuplicateDocument { document: id, .. }
+            | Change::CreateDocument { id, .. }) = change
+            else {
+                return None;
             };
-            let document = view.open_document(id)?;
+            let document = view.open_document(*id)?;
             let data = document.data().iter().copied();
             let lost: BTreeSet<_> = data.filter(|data| !goes_back(*data)).collect();
-            let has_work = if is_copy {
-                project.edited_in(&self.reg, &lost)
-                    || lost.iter().any(|data| kinds.has_draft(view, *data))
-            } else {
-                project.edited_by_others_in(&self.reg, &lost)
-            };
-            (has_work || self.others_have_draft_in(path, &lost))
-                .then(|| document.name().into_owned())
+            (project.edited_in(&self.reg, &lost)
+                || lost.iter().any(|data| kinds.has_draft(view, *data))
+                || self.others_have_draft_in(path, &lost))
+            .then(|| document.name().into_owned())
         })
     }
 
