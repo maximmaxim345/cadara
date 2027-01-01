@@ -71,6 +71,8 @@ fn undo_after_cancel_keeps_flip_and_axis_when_picking_the_socket_again() {
     let mut tab = WorkspaceHarness::import(archive, data);
     tab.msg("view:iso");
     tab.msg("fit");
+    // The ball covers the socket.
+    tab.msg("parthide:1");
     tab.msg("editjoint:0");
     tab.msg("flip");
     tab.msg("jaxis:x");
@@ -89,10 +91,12 @@ fn undo_after_cancel_keeps_flip_and_axis_when_picking_the_socket_again() {
     assert!(draft(&tab).is_none());
     tab.msg("undo");
     assert_eq!(joint(&tab), chosen);
+    let socket = chosen.second.as_deref().unwrap();
+    let center = socket.frame(&tab.built()).unwrap().translation.vector;
     tab.msg("clear:second");
     assert!(joint(&tab).second.is_none());
-    // The point on the socket used to make the baseline.
-    tab.click_world([-9.68, 2.81, 12.66]);
+    // Through the open socket onto its wall.
+    tab.click_world(center.into());
 
     let picked = joint(&tab);
     assert_eq!(
