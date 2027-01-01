@@ -8,11 +8,12 @@ use super::authority::{branches::Approval, Connection, Grant, Target};
 use super::{button, hint, send, words, Action, Assistants};
 use crate::history_mode::HistoryMessage;
 use crate::home::ActiveTab;
+use crate::session_boxes::SCROLLBAR_GAP;
 use crate::{App, Message};
 use desktop_mcp::policy::Role;
 use icara::theme::{self, TEXT_BODY, TEXT_HEADING, TEXT_ROW, TEXT_SMALL};
 use iced::time::{Duration, Instant};
-use iced::widget::{column, container, row, scrollable, text};
+use iced::widget::{column, container, row, text};
 use iced::{Element, Fill};
 use project::{BranchId, Change, DocumentId, LogKey};
 use std::collections::HashMap;
@@ -636,7 +637,7 @@ impl App {
         };
         let small = self.page().small();
         let folded = small && state.folded;
-        let content = scrollable(content.spacing(10).width(Fill));
+        let content = scrolled(content);
         let panel = if small {
             let fold = send(Action::Fold(!folded));
             icara::folding_footed_panel(title, folded, fold, content, footer)
@@ -735,7 +736,7 @@ impl App {
                 ]
             }
         };
-        let content = scrollable(content.spacing(10).width(Fill));
+        let content = scrolled(content);
         let footer = icara::dialog_footer(
             (
                 words::assistants_later(),
@@ -905,6 +906,11 @@ fn said<'a>(words: impl text::IntoFragment<'a>) -> text::Text<'a> {
     text(words)
         .size(TEXT_BODY)
         .wrapping(text::Wrapping::WordOrGlyph)
+}
+
+/// What a card says, which scrolls where the window is too low for it, beside its bar.
+fn scrolled(content: iced::widget::Column<'_, Message>) -> icara::Scrollable<'_, Message> {
+    icara::scrollable(content.spacing(10).width(Fill)).spacing(SCROLLBAR_GAP)
 }
 
 /// The three kinds of access as buttons in a row.

@@ -425,6 +425,56 @@ fn the_question_names_the_branch_its_answer_is_about() {
     assert_eq!(shell.open_branch(), "Variant 1");
 }
 
+/// No sentence of the one list that scrolls reaches under its bar.
+fn assert_clear_of_the_bar(shell: &ShellHarness, card: &str) {
+    // How wide iced draws the bar.
+    const BAR: f32 = 10.0;
+    let lists = shell.scrollers();
+    let [list] = lists.as_slice() else {
+        panic!("{card}: {lists:?}");
+    };
+    let end = list.x + list.width - BAR;
+    let inside = |at: &Rectangle| at.x >= list.x && at.x < list.x + list.width;
+    // The page behind the card and its buttons only say a few words each.
+    let sentences = (shell.texts().into_iter()).filter(|text| text.chars().count() > 30);
+    let ends: Vec<_> = sentences
+        .filter_map(|text| Some((shell.top_text_bounds(&text).filter(inside)?, text)))
+        .map(|(at, text)| (at.x + at.width, text))
+        .collect();
+    assert!(
+        ends.iter().any(|(x, _)| *x > end - 60.0),
+        "{card}: no sentence comes near the bar at {end}: {ends:?}"
+    );
+    let under: Vec<_> = ends.iter().filter(|(x, _)| *x > end).collect();
+    assert!(
+        under.is_empty(),
+        "{card}: under the bar at {end}: {under:?}"
+    );
+}
+
+#[test]
+fn the_text_of_a_card_that_scrolls_ends_before_the_bar() {
+    let (socket, mut shell) = open(844.0, 390.0);
+    let mut studio = asking(&mut shell, &socket, "Studio");
+    for role in ["Edit", "Own branch"] {
+        shell.click_text(role);
+        assert_clear_of_the_bar(&shell, role);
+    }
+    shell.click_text("Let it in");
+    studio.work(&mut shell);
+    for idea in [
+        "round",
+        "three legs",
+        "a name so long that it goes on and on",
+    ] {
+        start_idea(&mut shell, &mut studio, idea);
+        studio.work(&mut shell);
+    }
+    studio.leave(&mut shell);
+    assert!(shell.shows_text("“Studio” is done"));
+    assert_clear_of_the_bar(&shell, "done");
+}
+
 #[test]
 fn stop_in_the_menu_names_the_one_it_ends() {
     let (socket, mut shell) = open(1440.0, 900.0);

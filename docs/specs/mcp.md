@@ -93,6 +93,7 @@ assistant called something, and until then only the box lists it.
   change that one. `Edit` leads to a second question, which names the main
   branch again, with `Allow direct edits`. The list of projects names the
   branch each one has open.
+- Where the window is too low for the card, its text scrolls beside the bar.
 - A press answers only what the card showed when it was drawn: this connection,
   this project and this access. The buttons stay grey for half a second after
   the card shows another request, another project or the second question, and

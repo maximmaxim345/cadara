@@ -33,8 +33,8 @@ impl Default for Settles {
 }
 
 const MARGIN: f32 = 16.0;
-/// Between what scrolls in a box and its bar.
-const SCROLLBAR_GAP: f32 = 8.0;
+/// Between what scrolls in a box or a card and its bar.
+pub const SCROLLBAR_GAP: f32 = 8.0;
 /// The most bytes of a name, whose characters have at most four each.
 pub const MAX_NAME: usize = 4 * 60;
 /// The most bytes of an address, a user or a password.
