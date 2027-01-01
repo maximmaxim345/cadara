@@ -253,8 +253,9 @@ pub(super) fn apply(
     apply_exact(project, &reg, &before, &writes)?;
     let after = project.create_view(&reg).map_err(|_| Error::Failed)?;
     permissions::check_final(&after, cache, &writes, &BTreeSet::new())?;
-    // Prove the inverse actually replays before promising a reversible edit.
-    let mut trial = project.fork_going_on(UserId::new());
+    // Prove the inverse actually replays before promising a reversible edit. This one starts over,
+    // so it would also notice a kept replay that differs from the log.
+    let mut trial = project.fork_replica(UserId::new());
     reverse(
         &mut trial,
         &reg,
