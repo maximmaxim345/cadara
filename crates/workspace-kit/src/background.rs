@@ -82,6 +82,95 @@ pub fn spawn_kernel_work(work: impl FnOnce() + Send + 'static) {
     native::spawn_counted(Box::new(work));
 }
 
+/// Lets the page draw during work that has no thread to run on there.
+#[derive(Debug)]
+pub struct Slices {
+    #[cfg(target_arch = "wasm32")]
+    since: std::cell::Cell<iced::time::Instant>,
+}
+
+impl Slices {
+    /// The first one starts now.
+    #[must_use]
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(clippy::missing_const_for_fn, reason = "the page reads the clock")
+    )]
+    pub fn new() -> Self {
+        Self {
+            #[cfg(target_arch = "wasm32")]
+            since: std::cell::Cell::new(iced::time::Instant::now()),
+        }
+    }
+
+    /// Ends the slice once it took long enough. Natively the work has a thread and goes on.
+    #[cfg_attr(
+        not(target_arch = "wasm32"),
+        allow(clippy::unused_async, reason = "only the page waits")
+    )]
+    pub async fn pause(&self) {
+        #[cfg(target_arch = "wasm32")]
+        if self.since.get().elapsed() > web::SLICE {
+            web::next_task().await;
+            self.since.set(iced::time::Instant::now());
+        }
+    }
+}
+
+impl Default for Slices {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web::drawn;
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    use wasm_bindgen::JsValue;
+
+    /// How long the page works before it draws again.
+    pub const SLICE: std::time::Duration = std::time::Duration::from_millis(12);
+
+    /// How long a page that draws no frames, such as one in a hidden tab, waits for one, in
+    /// milliseconds.
+    const NO_FRAME: i32 = 100;
+
+    /// Resolves once the page did what waited, such as drawing a frame. A timer, since a hidden
+    /// page draws none.
+    pub async fn next_task() {
+        called(|window, then| after(window, then, 0)).await;
+    }
+
+    /// Resolves once the page drew what it shows now.
+    pub async fn drawn() {
+        called(|window, then| {
+            window.request_animation_frame(then)?;
+            after(window, then, NO_FRAME)
+        })
+        .await;
+        // The frame is drawn after what waits for it ran.
+        next_task().await;
+    }
+
+    fn after(window: &web_sys::Window, then: &js_sys::Function, time: i32) -> Result<i32, JsValue> {
+        window.set_timeout_with_callback_and_timeout_and_arguments_0(then, time)
+    }
+
+    /// Resolves once the page calls what `ask` hands it.
+    async fn called(ask: impl Fn(&web_sys::Window, &js_sys::Function) -> Result<i32, JsValue>) {
+        let waited = js_sys::Promise::new(&mut |resolve, _| {
+            let asked = web_sys::window().map(|window| ask(&window, &resolve));
+            if !matches!(asked, Some(Ok(_))) {
+                log::error!("the page gives no timer, so its work goes on at once");
+                let _ = resolve.call0(&JsValue::NULL);
+            }
+        });
+        let _ = wasm_bindgen_futures::JsFuture::from(waited).await;
+    }
+}
+
 /// Ends the process, without the teardown of the kernel's statics while a
 /// build thread, such as a stopped one, still runs in the kernel.
 ///

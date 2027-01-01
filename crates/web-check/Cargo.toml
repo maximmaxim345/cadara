@@ -15,9 +15,11 @@ cadara = { path = "../cadara", features = ["web-harness"] }
 wasm-bindgen-test.workspace = true
 joining.workspace = true
 js-sys.workspace = true
+occara.workspace = true
 project.workspace = true
 serde_json.workspace = true
 session.workspace = true
 storage.workspace = true
 wasm-bindgen-futures.workspace = true
 wasm-libc.workspace = true
+workspace-kit.workspace = true

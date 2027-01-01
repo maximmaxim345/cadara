@@ -33,6 +33,8 @@ const DIRECTIONS: usize = 12;
 /// What may be spent on the bodies of one part, in filled columns. About 0.2 s, but counted, so a
 /// part prints the same on every machine.
 pub const WORK: usize = 60_000_000;
+/// How many faces are compared with another before a pause, about a millisecond.
+const COMPARED: usize = 100_000;
 /// What a triangle costs besides the columns it fills.
 const TRIANGLE: usize = 16;
 
@@ -70,7 +72,8 @@ pub fn held(bodies: &[&Printable], snapped: &[Snap], work: usize) -> Held {
     at_once(held_in_slices(bodies, snapped, work, async || {}))
 }
 
-/// Like [`held`], awaiting what `pause` returns every few milliseconds at most.
+/// Like [`held`], awaiting what `pause` returns before each piece of work. A piece looks at every
+/// point and face of two bodies once at most, or compares about [`COMPARED`] faces.
 pub async fn held_in_slices(
     bodies: &[&Printable],
     snapped: &[Snap],
@@ -246,7 +249,7 @@ impl<P: AsyncFnMut()> Check<'_, P> {
         })
     }
 
-    /// Pauses before each bit of work too, none of which takes long.
+    /// Pauses before the work too, see [`held_in_slices`].
     async fn spend(&mut self, work: usize) -> Result<(), Spent> {
         (self.pause)().await;
         let left = self.left.checked_sub(work);
@@ -324,14 +327,22 @@ impl<P: AsyncFnMut()> Check<'_, P> {
         };
         let sides = [reaching(a, b), reaching(b, a)];
         self.spend(sides[0].len() * sides[1].len()).await?;
-        let meeting = |of: usize| {
-            let others = &sides[1 - of];
-            (sides[of].iter()).filter(|side| {
-                let mut others = others.iter();
-                others.any(|other| near(side.bounds, other.bounds))
-            })
-        };
-        let meeting = meeting(0).chain(meeting(1)).copied().collect();
+        let mut meeting = Vec::new();
+        let mut compared = 0;
+        for (own, others) in [(&sides[0], &sides[1]), (&sides[1], &sides[0])] {
+            for side in own {
+                if compared >= COMPARED {
+                    compared = 0;
+                    (self.pause)().await;
+                }
+                let mut bounds = others.iter().map(|other| other.bounds);
+                let meets = bounds.position(|other| near(side.bounds, other));
+                compared += meets.map_or(others.len(), |at| at + 1);
+                if meets.is_some() {
+                    meeting.push(*side);
+                }
+            }
+        }
         self.meeting.insert((a, b), meeting);
         Ok(())
     }

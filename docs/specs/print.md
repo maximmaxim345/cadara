@@ -58,6 +58,8 @@ The line over the footer says what the button does with these choices
   placed sub-assembly, comes out as its bodies side by side: printed as
   placed they would fuse where they touch.
 - A placed part prints with the overrides of its placement.
+- The bodies are laid while the dialog already shows, on the web too, and the
+  window goes on drawing.
 - While a changed model builds, the last parts stay in the picture and the
   button is greyed: "The model is still building." The picture keeps where
   it is seen from when the new ones take their place.

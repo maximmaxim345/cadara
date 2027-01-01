@@ -596,7 +596,9 @@ The complete list found, since it is the part most likely to matter:
   (`ModelCache::built_now`, `ModelCache::shown_now`).
 - The picture of the 3D print dialog, drawn again when it is turned, zoomed or
   changed, and the turning of one body when a face is put down. On the web
-  also reading the bodies once per change of the model.
+  also reading the bodies once per change of the model, in slices of about
+  12 ms between which the page draws (`background::Slices`). Reading the
+  triangles of one body is one slice, however long it takes.
 - On the web: writing the solids of an export into the request of its worker
   (`crates/workspace-kit/src/export/remote.rs`), without their triangles, and
   the text of a DXF file, whose curves the dialog already read.
@@ -3840,7 +3842,8 @@ Drawing must never build or wait (`NoBuildsHere`). The one walk outside the
 cache is the debug driver's (`crates/part-workspace/src/debug.rs`,
 `build_with`). Natively an export meshes and writes on a thread of
 `background::spawn_kernel_work` (`crates/workspace-kit/src/export/job.rs`),
-and an opened 3D print dialog reads its bodies on another (`export/print.rs`).
+and an opened 3D print dialog reads its bodies on another (`export/print.rs`),
+on the web between the frames of the page.
 The changes History lists are read on a thread of it too, which only reads a
 copy of the project (`history_mode/reading.rs`).
 The click takes the model, whose shapes nothing changes once they are

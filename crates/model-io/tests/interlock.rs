@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{ball, block, cylinder, init};
+use common::{ball, block, cylinder, init, prism};
 use model_io::interlock::{held, held_in_slices, Held, Snap, WORK};
 use model_io::print::Printable;
 use model_io::slices::at_once;
@@ -398,4 +398,22 @@ fn a_look_that_pauses_often_finds_the_same() {
         assert_eq!(found, held(&bodies, &[], work));
         assert!(pauses > 20, "{pauses} pauses");
     }
+}
+
+#[test]
+fn many_faces_are_compared_with_pauses() {
+    init();
+    let corners: Vec<(f64, f64)> = (0..1500)
+        .map(|i| f64::from(i) * std::f64::consts::TAU / 1500.0)
+        .map(|turn| (20.0 * turn.cos(), 20.0 * turn.sin()))
+        .collect();
+    let rod = Printable::of(&prism(&corners, 10.0)).unwrap();
+    // Enough to compare the faces of the two and nothing more.
+    let work = rod.face_count() * rod.face_count() + 4;
+    let mut pauses = 0;
+    let found = at_once(held_in_slices(&[&rod, &rod], &[], work, async || {
+        pauses += 1;
+    }));
+    assert!(found.unchecked);
+    assert!(pauses > 10, "{pauses} pauses");
 }
