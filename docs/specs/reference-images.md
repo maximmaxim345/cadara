@@ -165,13 +165,15 @@ again. The image adds nothing to the shape, the names or the bodies.
 - A file decodes on a thread of its own, on the web in a Web Worker that
   ends with it, and the view draws the quad's outline until its texture is
   there. Orbit, picks and the dialog keep working meanwhile. Files decode one after
-  another, since a sheet of A0 takes up to 0.7 GB more for about a second. Natively
-  an image dropped while it decodes still holds up the next one until it is done.
+  another, since a sheet of A0 takes up to 0.7 GB more for about a second, and as a
+  progressive JPEG in color 1.2 GB. Natively an image dropped while it decodes still
+  holds up the next one until it is done.
 - The texture uploads in strips of up to 16 MB, one for each frame, so no frame
   waits for a large image. Each strip leaves the app's memory once it is uploaded,
   and after the last one only the texture stays.
 - In a browser the largest image of 8 bits per channel takes the worker up to
-  1.3 GB, one of 16 bits up to 2.1 GB, below the 4 GB a program can have there. A
+  1.3 GB, one of 16 bits up to 2.1 GB and a progressive JPEG, whose passes are all
+  read before its first pixel, up to 2.2 GB, below the 4 GB a program can have there. A
   device that gives the page less, such as a phone, may fail to decode it, which
   shows as any other file that can't be read, or close the page. On a page whose
   worker does not start, the page decodes the file and stands still meanwhile.
