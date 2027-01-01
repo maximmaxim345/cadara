@@ -311,18 +311,42 @@ impl WorkspaceHarness {
         })
     }
 
+    /// Like [`Self::load`], with the drafts its recovery file kept, as the app opens a project.
+    ///
+    /// # Panics
+    /// Panics when the project or a draft does not open.
+    #[must_use]
+    pub fn recover(folder: &std::path::Path, data: DataId) -> Self {
+        Self::load_project(folder, data, |project, reg| {
+            let kept = storage::recovery::read(folder, reg).expect("the recovery file reads");
+            let mut guards = workspace_kit::ui::recovery::PreviewGuards::default();
+            let kinds = Kinds::default().workspaces;
+            workspace_kit::ui::recovery::reopen(folder, project, reg, &kinds, kept, &mut guards)
+                .expect("the kept drafts open");
+        })
+    }
+
     /// Opens `data` of the project saved in the project folder `folder`, without its kept drafts.
     ///
     /// # Panics
     /// Panics when the project does not load or holds no such data.
     #[must_use]
     pub fn load(folder: &std::path::Path, data: DataId) -> Self {
+        Self::load_project(folder, data, |_, _| ())
+    }
+
+    fn load_project(
+        folder: &std::path::Path,
+        data: DataId,
+        loaded: impl FnOnce(&mut Project, &ModuleRegistry),
+    ) -> Self {
         Self::open_project(Kinds::default(), |reg, user| {
             let log = std::fs::read(storage::layout::log_path(folder))
                 .expect("the project folder holds a log");
             let mut project = storage::files::deserialize_project(&log, reg)
                 .expect("the project folder holds a project");
             user.write_as(&mut project);
+            loaded(&mut project, reg);
             let document = project
                 .create_view(reg)
                 .expect("modules are registered")

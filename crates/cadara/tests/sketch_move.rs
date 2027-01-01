@@ -166,6 +166,25 @@ fn changing_units_keeps_the_typed_move_distances_and_angle() {
 }
 
 #[test]
+fn a_typed_distance_follows_the_value_someone_else_gives_its_parameter() {
+    use modeling_module::persistent_data::ModelingTransaction;
+    let mut part = selected_rectangle();
+    part.msg("addparam:pitch=3 mm");
+    part.msg("smove");
+    part.msg("smvalue:x=pitch");
+    let moved = points(&part);
+    let view = std::sync::Arc::clone(part.view());
+    let data = part.data();
+    let stored = view.open_data_by_id::<ModelingModule>(data).unwrap();
+    let mut pitch = stored.persistent.parameters()[0].clone();
+    pitch.expression.text = "9 mm".into();
+    let change = ModelingTransaction::SetParameter(pitch);
+    part.change_elsewhere::<ModelingModule>(data, [change]);
+    let further: Vec<_> = moved.iter().map(|(x, y)| (x + 600, *y)).collect();
+    assert_eq!(points(&part), further);
+}
+
+#[test]
 fn a_dragged_arrow_moves_the_selection_along_it() {
     let mut part = selected_rectangle();
     part.msg("smove");

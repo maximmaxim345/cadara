@@ -226,6 +226,7 @@ impl PartWorkspace {
 
     /// Puts the new name of a parameter renamed since the last call, or the value of one deleted,
     /// into the open dialog and the text typed into number fields, by whomever it was changed.
+    /// Whether any parameter changed, so what is typed may stand for another value.
     pub(crate) fn follow_parameters(&mut self, cx: &mut Cx<'_>) -> bool {
         if cx.read_only.is_some() {
             return false;
@@ -235,8 +236,7 @@ impl PartWorkspace {
             return false;
         }
         let was = std::mem::replace(&mut self.params.seen, now);
-        let replaced = Self::stand_ins(&was, &self.params.seen);
-        for (from, to) in &replaced {
+        for (from, to) in &Self::stand_ins(&was, &self.params.seen) {
             self.replace_in_typed(from, to);
             if let Some((edited, _)) = &mut self.edited {
                 edited.replace_parameter(from, to);
@@ -246,7 +246,7 @@ impl PartWorkspace {
                 Self::commit_session(cx, SessionChange::ReplaceParameter { from, to });
             }
         }
-        !replaced.is_empty()
+        true
     }
 
     /// Has a dialog left open by a tab that closed or went to the background follow from the
