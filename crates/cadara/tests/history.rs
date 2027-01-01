@@ -298,7 +298,11 @@ fn undo_and_redo_with_nothing_left_write_nothing() {
     }
     undo_and_redo_past_the_ends(&mut shell, "the Assembly");
 
-    // The project's own history holds the two documents.
+    // The project's own history takes back only documents nobody worked in, so two more.
+    shell.msg("home");
+    shell.msg("newdoc");
+    shell.msg("home");
+    shell.msg("newassembly");
     shell.msg("home");
     undo_and_redo_past_the_ends(&mut shell, "the Projects page");
 }
