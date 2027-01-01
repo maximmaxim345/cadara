@@ -2,7 +2,8 @@
 //! right click or a held press opens its menu (`docs/specs/edit-in-place.md` section 1).
 //!
 //! The gestures go through the window's widgets, with the 2 px a touchpad slips. The pair of
-//! `tests/data/edit-in-place` is described in `edit_in_place.rs`.
+//! `tests/data/edit-in-place` is described in `edit_in_place.rs`, the lamp of
+//! `tests/data/edit-at-depth` in `edit_in_place_at_depth.rs`.
 //!
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
@@ -30,29 +31,27 @@ const FIRST: [f64; 3] = [-20.0, 0.0, 8.0];
 /// On the top of the turned plate.
 const SECOND: [f64; 3] = [50.0, 25.0, 12.0];
 
-/// The shell showing the Assembly of the pair of plates in a window of `size`.
-fn pair(size: (f32, f32)) -> ShellHarness {
-    let projects =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/edit-in-place");
-    let mut shell = ShellHarness::with_projects(&projects);
+/// The shell showing the document `index` of the projects folder `tests/data/<folder>`, an Assembly,
+/// in a window of `size`.
+fn shown(folder: &str, index: usize, size: (f32, f32)) -> ShellHarness {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let mut shell = ShellHarness::with_projects(&data.join(folder));
     shell.resize(size.0, size.1);
     shell.msg("openproject:0");
-    shell.msg("opendoc:1");
+    shell.msg(&format!("opendoc:{index}"));
     shell.settle_page();
     assert_eq!(shell.tab_kind(), Some("Assembly"));
     shell
 }
 
-/// The shell showing the document `index` of the example project.
-fn example(size: (f32, f32), index: usize) -> ShellHarness {
-    let mut shell = ShellHarness::first_launch();
-    shell.resize(size.0, size.1);
-    let project = shell.project_index("Examples");
-    shell.msg(&format!("openproject:{project}"));
-    shell.msg(&format!("opendoc:{index}"));
-    shell.settle_page();
-    assert_eq!(shell.tab_kind(), Some("Assembly"));
-    shell
+/// The shell showing the Assembly of the pair of plates.
+fn pair(size: (f32, f32)) -> ShellHarness {
+    shown("edit-in-place", 1, size)
+}
+
+/// The shell showing the lamp, whose foot is the Assembly `Pedestal`.
+fn lamp(size: (f32, f32)) -> ShellHarness {
+    shown("edit-at-depth", LAMP, size)
 }
 
 /// The instances the Assembly on screen places, each with the data it places.
@@ -126,8 +125,8 @@ fn double_tap(shell: &mut ShellHarness, at: Point) {
     });
 }
 
-/// Sends the view alone `presses`, each a press and its release at a point, 60 ms apart. The lamp
-/// keeps a debug build busy for longer than a double click lasts, so the clock can't time them.
+/// Sends the view alone `presses`, each a press and its release at a point, 60 ms apart by the
+/// times it is given, so a busy machine can't make them too slow for a double click.
 fn paced(shell: &mut ShellHarness, presses: [[Event; 2]; 2], at: Point) {
     let start = iced::time::Instant::now();
     for (step, event) in (0..).zip(presses.iter().flatten()) {
@@ -655,8 +654,8 @@ fn rename_from_the_view_shows_the_field_on_a_phone() {
     assert_eq!(shell.field_count(), fields + 1);
 }
 
-/// The Desk lamp among the documents of the example, by name.
-const LAMP: usize = 5;
+/// The Desk lamp among the documents of its project, by name.
+const LAMP: usize = 1;
 
 /// Whether the menu with `entries` is of a part of the Pedestal.
 fn in_pedestal(entries: &str) -> bool {
@@ -665,7 +664,7 @@ fn in_pedestal(entries: &str) -> bool {
 
 /// Edits a part of the lamp's Pedestal in place in a window of `size` with one `gesture`.
 fn reach_a_part_of_the_pedestal(size: (f32, f32), gesture: fn(&mut ShellHarness, Point)) {
-    let mut shell = example(size, LAMP);
+    let mut shell = lamp(size);
     let lamp = shell.tab_data().expect("a tab is on screen");
     let pedestal = lamp_pedestal(&shell);
     let at = find(&mut shell, in_pedestal);
@@ -697,7 +696,7 @@ fn a_double_tap_edits_a_part_of_a_sub_assembly_of_the_lamp() {
 #[test]
 fn the_menu_of_a_part_of_the_lamp_s_pedestal_edits_it_in_place() {
     let _serial = serial();
-    let mut shell = example(WIDE, LAMP);
+    let mut shell = lamp(WIDE);
     let at = find(&mut shell, in_pedestal);
     right_click(&mut shell, at);
     choose(&mut shell, "Edit in place");
@@ -708,7 +707,7 @@ fn the_menu_of_a_part_of_the_lamp_s_pedestal_edits_it_in_place() {
 #[test]
 fn who_may_only_view_edits_no_part_of_the_lamp_s_pedestal() {
     let _serial = serial();
-    let mut shell = example(WIDE, LAMP);
+    let mut shell = lamp(WIDE);
     shell.set_access(project::Access::View);
     let lamp = shell.tab_data();
     let at = find(&mut shell, in_pedestal);
@@ -727,7 +726,7 @@ fn who_may_only_view_edits_no_part_of_the_lamp_s_pedestal() {
 #[test]
 fn a_part_of_the_lamp_s_pedestal_selected_by_its_row_offers_to_edit_it() {
     let _serial = serial();
-    let mut shell = example(WIDE, LAMP);
+    let mut shell = lamp(WIDE);
     let pedestal = placed_in_order(&shell, "Pedestal");
     shell.workspace_msg(&format!("inside:{pedestal}/0"));
     shell.settle_page();
@@ -745,7 +744,7 @@ fn a_part_of_the_lamp_s_pedestal_selected_by_its_row_offers_to_edit_it() {
 #[test]
 fn a_part_of_a_copy_of_the_pedestal_edits_the_part_of_the_original() {
     let _serial = serial();
-    let mut shell = example(WIDE, LAMP);
+    let mut shell = lamp(WIDE);
     let pedestal = placed_in_order(&shell, "Pedestal");
     let original = placed(&shell)[pedestal].0;
     for message in [
@@ -780,7 +779,7 @@ fn a_part_of_a_copy_of_the_pedestal_edits_the_part_of_the_original() {
 #[test]
 fn the_menu_of_a_part_of_the_lamp_s_pedestal_offers_the_pedestal_too() {
     let _serial = serial();
-    let mut shell = example(WIDE, LAMP);
+    let mut shell = lamp(WIDE);
     let pedestal = lamp_pedestal(&shell);
     let at = find(&mut shell, in_pedestal);
     right_click(&mut shell, at);
@@ -802,7 +801,7 @@ fn the_menu_of_a_part_of_the_lamp_s_pedestal_offers_the_pedestal_too() {
     right_click(&mut shell, at);
     for (key, ring) in [
         ("ArrowUp", "Select other"),
-        ("ArrowRight", "Edge of Plinth"),
+        ("ArrowRight", "Face of Plinth"),
         ("ArrowLeft", "Select other"),
         ("ArrowUp", "Pedestal"),
     ] {
@@ -821,7 +820,7 @@ fn the_menu_of_a_part_of_the_lamp_s_pedestal_offers_the_pedestal_too() {
 /// The lamp in one tab and its Pedestal in another, which `before` leaves in some state, given the
 /// place of the Collar in it. Then `Open Pedestal` in the menu of the Plinth shows that tab.
 fn show_the_plinth(before: impl FnOnce(&mut ShellHarness, usize)) -> ShellHarness {
-    let mut shell = example(WIDE, LAMP);
+    let mut shell = lamp(WIDE);
     let pedestal = lamp_pedestal(&shell);
     let at = find(&mut shell, |entries| {
         in_pedestal(entries) && entries.starts_with(r#"["Plinth in Pedestal""#)

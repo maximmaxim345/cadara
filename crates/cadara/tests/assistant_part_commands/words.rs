@@ -142,10 +142,12 @@ impl Bench {
     }
 }
 
+/// A round wire around the corner of the block at the origin, a little more than one turn. The
+/// thinner the wire and the longer its way, the longer its mesh takes.
 fn coil(mode: &str, wire: f64, around: f64) -> Value {
     let section = json!({"kind":"circle","diameter_mm":wire,"coil_diameter_mm":around});
     let edit = json!({"action":"coil","mode":mode,"axis":{"kind":"origin","axis":"z"},
-        "section":section,"revolutions":2,"rise":{"kind":"pitch","pitch_mm":4}});
+        "section":section,"revolutions":1.25,"rise":{"kind":"pitch","pitch_mm":4}});
     step("Coil", edit)
 }
 
@@ -190,7 +192,7 @@ fn a_step_that_changes_nothing_is_reported_with_the_reason() {
         vec![hole]
     };
     let far = |_: &mut Bench| {
-        let mut coil = coil("subtract", 2., 300.);
+        let mut coil = coil("subtract", 3., 160.);
         coil["as"] = json!("New");
         vec![coil]
     };
@@ -269,11 +271,11 @@ fn only_a_step_without_an_effect_at_the_end_has_such_a_row() {
 #[test]
 fn a_step_that_does_only_a_part_says_so() {
     let mut bench = Bench::new();
-    let free = bench.report(&[coil("add", 2., 300.)]);
+    let free = bench.report(&[coil("add", 3., 160.)]);
     let note = "Doesn't touch the body, so this becomes a separate part.";
     let note = [("note".to_owned(), note.to_owned())];
     assert_eq!(said(&free, "Coil"), (None, note.to_vec()));
-    bench.commit(&[coil("add", 2., 300.)]);
+    bench.commit(&[coil("add", 3., 160.)]);
     // The next batch hears only about its own steps.
     let renamed = json!({"op":"part_edit","edit":{"action":"add_parameter","name":"width",
         "expression":"5 mm"}});

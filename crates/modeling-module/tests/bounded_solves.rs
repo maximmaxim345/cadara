@@ -35,33 +35,33 @@ const fn stored(x: f64, y: f64) -> SketchPoint {
 /// about a line of its own. Gives the last image, which reads hundreds of points.
 fn images(sketch: &mut Sketch, levels: u32, first: u128, x: f64) -> Uuid {
     let id = |k: u128| Uuid::from_u128(first + k);
-    let mut center = id(0);
-    sketch.points.push((center, stored(x, 1.0)));
+    let mut image = (id(0), stored(x, 1.0));
     for level in 1..=levels {
         let own = u128::from(level) * 100;
         let (polygon, axis, pattern) = (id(own), id(own + 1), id(own + 2));
         let (start, end) = (id(own + 3), id(own + 4));
         let part = |part| polygon_part(polygon, part);
+        // Each change places all polygons and patterns of its sketch anew, so every level is made
+        // in a sketch of its own.
+        let (at, mut alone) = (image.1.pos, Sketch::default());
         // Corner 1 lies 3 mm right of the center and the line halfway, so the image is on the center.
-        let at = sketch
-            .point_position(center)
-            .expect("the image before is placed");
-        sketch.points.extend([
+        alone.points.extend([
+            image,
             (part(PolygonPart::Corner(0)), stored(at.x - 1.5, at.y - 2.6)),
             (start, stored(at.x + 1.5, at.y - 5.0)),
             (end, stored(at.x + 1.5, at.y + 5.0)),
         ]);
         let line = SketchEntity::Line { start, end };
-        sketch.entities.push((axis, line));
-        sketch.apply_change(SketchChange::SetPolygon {
+        alone.entities.push((axis, line));
+        alone.apply_change(SketchChange::SetPolygon {
             id: polygon,
             polygon: SketchPolygon {
-                center,
+                center: image.0,
                 sides: 3,
                 fit: PolygonFit::Inscribed,
             },
         });
-        sketch.apply_change(SketchChange::SetPattern {
+        alone.apply_change(SketchChange::SetPattern {
             id: pattern,
             pattern: SketchPattern {
                 sources: vec![part(PolygonPart::Side(1))],
@@ -69,11 +69,20 @@ fn images(sketch: &mut Sketch, levels: u32, first: u128, x: f64) -> Uuid {
                 mixed_ids: false,
             },
         });
-        center = copy_id(pattern, part(PolygonPart::Corner(1)), 1);
+        // The next level brings its center, the last one has none after it.
+        let next = copy_id(pattern, part(PolygonPart::Corner(1)), 1);
+        let pos = alone.point_position(next).expect("the image is placed");
+        image = (next, SketchPoint { pos, fixed: false });
+        alone.points.retain(|(id, _)| *id != next);
+        sketch.points.append(&mut alone.points);
+        sketch.entities.append(&mut alone.entities);
+        sketch.polygons.append(&mut alone.polygons);
+        sketch.patterns.append(&mut alone.patterns);
     }
+    sketch.points.push(image);
     // Hundreds of closed curves across each other would take minutes to split into regions.
     sketch.construction = sketch.entities.iter().map(|(id, _)| *id).collect();
-    center
+    image.0
 }
 
 fn distance(a: Uuid, b: Uuid, value: f64) -> SketchConstraint {

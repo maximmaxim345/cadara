@@ -501,7 +501,7 @@ pub fn fixture() -> (Bench, DocumentId, DataId) {
 }
 
 /// Moves on to another fixture, keeping what was seen so far.
-fn next(from: &mut Bench) -> DocumentId {
+pub fn next(from: &mut Bench) -> DocumentId {
     let (mut bench, doc, _) = fixture();
     bench.ran = std::mem::take(&mut from.ran);
     bench.refused = std::mem::take(&mut from.refused);
