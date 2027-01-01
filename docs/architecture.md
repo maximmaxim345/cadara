@@ -2864,11 +2864,13 @@ instances.
   (`materials::plan_keep_named`), `Project::duplicate_document`, the user
   state and thumbnails of the copy, revealing its row with a widget operation
   that scrolls the page. Spec: `docs/specs/duplicate.md`.
-- **Documents Undo keeps.** `undo_redo_project` asks `kept_document` in
-  `page_undo.rs` before the project's Undo takes a document away, and
-  leaves one that was changed (`Project::edited_in`) or has a draft of this
-  device or of others (`others_have_draft_in`). Spec:
-  `docs/specs/projects.md`, Undo on the page.
+- **Documents Undo and Redo keep.** `undo_redo_project` asks `step_refusal`
+  in `page_undo.rs` before the project's Undo or Redo takes a document away,
+  and leaves one that was changed (`Project::edited_in`, for the Redo of a
+  delete `edited_since_undone_in`) or has a draft of this device or of
+  others (`others_have_draft_in`). `HomeState::returned_drafts` remembers
+  the drafts that came back with an Undo, which a Redo may delete again.
+  Spec: `docs/specs/projects.md`, Undo on the page.
 - **Copy to project.** `copy_to_project.rs` asks for the other project,
   opens it with `ensure_open`, runs `modules::copy_document` on it, copies
   the user state and the thumbnails and shows its page. Spec:

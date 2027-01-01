@@ -325,6 +325,12 @@ History (`branches.md` section 4). With view only access it does nothing.
   part goes back into its assembly with all that was done in it. If that
   assembly is gone, the work in the part counts too. Renaming or moving the
   document, or placing it in an assembly, does not count.
+- Redo of a delete, of a document, a folder or an inline part, deletes
+  nothing once somebody worked in what it would delete after the delete was
+  made, this person included. What came back stays, and the page says
+  "Bracket was changed since it came back, so Redo can't delete it again.
+  Use Delete instead.". A draft that was open before the delete and did not
+  change since does not count.
 - Ctrl/Cmd+Z undoes, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y redo. They do nothing
   while a delete confirm, the import dialog or `Copy to project` is open.
 - A tap of two fingers anywhere on the page undoes, as on the view of a

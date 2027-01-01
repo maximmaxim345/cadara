@@ -6,7 +6,7 @@ use crate::{App, Message};
 use assembly_module::assembly::AssemblyTransaction;
 use assembly_module::AssemblyModule;
 use iced::time::{Duration, Instant};
-use project::{Change, DataId, FolderPath, HistoryMark, Path as DocPath, ProjectView};
+use project::{Change, DataId, FolderPath, HistoryMark, Path as DocPath, Project, ProjectView};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use workspace_kit::history;
@@ -84,9 +84,48 @@ impl App {
         self.show_page_notice(&path, history::reached_notice(undo, &name), Some(!undo));
     }
 
+    /// Why the next Undo, or Redo for `!undo`, on the project page does nothing, `None` when it
+    /// takes no work away.
+    pub(crate) fn step_refusal(&self, path: &Path, undo: bool) -> Option<String> {
+        if undo {
+            let name = self.kept_document(path)?;
+            return Some(format!(
+                "{name} was changed since it was made, so Undo can't take it back. Delete it instead."
+            ));
+        }
+        let (project, view) = self.project_of(path)?;
+        let (name, _) = next_deleted(project, view).into_iter().find(|(_, data)| {
+            project.edited_since_undone_in(&self.reg, data)
+                || self.others_have_draft_in(path, data)
+                || data.iter().any(|data| {
+                    let draft = draft_of(view, *data);
+                    draft.is_some() && draft != self.home.returned_drafts.get(data).cloned()
+                })
+        })?;
+        Some(format!(
+            "{name} was changed since it came back, so Redo can't delete it again. Use Delete instead."
+        ))
+    }
+
+    /// Notes the drafts in what the last Undo brought back, which a Redo may delete again.
+    pub(crate) fn note_returned_drafts(&mut self, path: &Path) {
+        let Some((project, view)) = self.project_of(path) else {
+            return;
+        };
+        let back = next_deleted(project, view);
+        let back = back.into_iter().flat_map(|(_, data)| data);
+        let drafts: Vec<_> = back.map(|data| (data, draft_of(view, data))).collect();
+        for (data, draft) in drafts {
+            match draft {
+                Some(draft) => self.home.returned_drafts.insert(data, draft),
+                None => self.home.returned_drafts.remove(&data),
+            };
+        }
+    }
+
     /// The name of a document the next Undo on the project page would take away with work in it, a
     /// change or an open draft of anybody.
-    pub(crate) fn kept_document(&self, path: &Path) -> Option<String> {
+    fn kept_document(&self, path: &Path) -> Option<String> {
         let (project, view) = self.project_of(path)?;
         let kinds = crate::workspaces::kinds();
         let changes = project.history_changes(false);
@@ -317,6 +356,34 @@ impl App {
             }
         }
     }
+}
+
+/// The documents and inline parts the next Redo of the project deletes, with the data of each.
+fn next_deleted(project: &Project, view: &ProjectView) -> Vec<(String, BTreeSet<DataId>)> {
+    let changes = project.history_changes(true).iter();
+    let deleted = changes.filter_map(|change| match change {
+        Change::DeleteDocument(id) => {
+            let document = view.open_document(*id)?;
+            let data = document.data().iter().copied().collect();
+            Some((document.name().into_owned(), data))
+        }
+        Change::DeleteData(part) => {
+            let (_, name) = workspace_kit::documents::inline_host(view, *part)?;
+            Some((name, BTreeSet::from([*part])))
+        }
+        _ => None,
+    });
+    deleted.collect()
+}
+
+/// The open draft of `data` on this device, as the recovery file keeps it.
+fn draft_of(view: &ProjectView, data: DataId) -> Option<String> {
+    let kinds = crate::workspaces::kinds();
+    if !kinds.has_draft(view, data) {
+        return None;
+    }
+    let kept = kinds.kept_draft(view.module_of(data)?, view, data);
+    Some(kept.ok().flatten().unwrap_or_default())
 }
 
 /// What `changes` made on the page did, as it reads after the word Undo.

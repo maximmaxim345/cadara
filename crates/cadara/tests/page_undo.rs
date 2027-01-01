@@ -35,6 +35,16 @@ fn delete(shell: &mut ShellHarness, n: usize) {
     shell.msg("confirmdel");
 }
 
+/// Presses Ctrl/Cmd+Shift+Z.
+fn redo(shell: &mut ShellHarness) {
+    let command = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
+    shell.ui_key_with("z", &[command, "shift"]);
+}
+
 /// The entry of the page's menu that undoes.
 fn menu_entry(shell: &mut ShellHarness) -> String {
     shell.msg("pagemenu");
@@ -109,15 +119,6 @@ fn a_two_finger_tap_beside_an_open_question_undoes_nothing() {
 
 #[test]
 fn no_key_undoes_or_redoes_behind_an_open_question() {
-    /// Presses Ctrl/Cmd+Shift+Z.
-    fn redo(shell: &mut ShellHarness) {
-        let command = if cfg!(target_os = "macos") {
-            "cmd"
-        } else {
-            "ctrl"
-        };
-        shell.ui_key_with("z", &[command, "shift"]);
-    }
     let mut shell = empty_page();
     // Two projects, so the copy asks without a name field that takes the keys.
     shell.msg("newproject:Personal");
@@ -610,4 +611,104 @@ fn undo_of_a_new_folder_keeps_what_somebody_else_put_into_it() {
     let view = both.shell.project_view().unwrap();
     let document = view.open_document(view.owner_of(part).unwrap()).unwrap();
     assert_eq!(document.path().unwrap().to_string(), "/Parts/Untitled 1");
+}
+
+/// Ctrl/Cmd+Shift+Z on the page, then whether the document or inline part `name`, which holds
+/// `data`, is still there, which the page explains.
+fn outlives_redo(shell: &mut ShellHarness, name: &str, data: DataId) -> bool {
+    shell.msg("tab:0");
+    redo(shell);
+    let kept = shell.project_view().unwrap().module_of(data).is_some();
+    let says = format!(
+        "{name} was changed since it came back, so Redo can't delete it again. Use Delete instead."
+    );
+    let notice = shell.shown_notice();
+    assert_eq!(notice.as_ref() == Some(&says), kept, "{notice:?}");
+    kept
+}
+
+/// The page with the part `name` of a width, deleted and brought back.
+fn back_again() -> (ShellHarness, String, DataId) {
+    let mut shell = empty_page();
+    shell.msg("newdoc");
+    shell.workspace_msg("addparam:width=7 mm");
+    let name = shell.document_names().remove(0);
+    let part = primary_of(&shell, &name).unwrap();
+    shell.msg("tab:0");
+    delete(&mut shell, 0);
+    shell.command_key("z");
+    assert_eq!(width(&shell, part).as_deref(), Some("7 mm"));
+    (shell, name, part)
+}
+
+#[test]
+fn redo_of_a_delete_keeps_a_document_with_work_since_it_came_back() {
+    let (mut shell, name, part) = back_again();
+    assert!(!outlives_redo(&mut shell, &name, part), "nothing is new");
+    shell.command_key("z");
+
+    shell.msg("opendoc:0");
+    shell.workspace_msg("addparam:height=3 mm");
+    assert!(outlives_redo(&mut shell, &name, part));
+    shell.msg("tab:1");
+    shell.command_key("z");
+    assert!(!outlives_redo(&mut shell, &name, part), "nothing is left");
+}
+
+#[test]
+fn redo_of_a_delete_counts_only_a_draft_that_is_new() {
+    let (mut shell, name, part) = back_again();
+    shell.msg("opendoc:0");
+    shell.workspace_msg("add:sketch");
+    assert!(outlives_redo(&mut shell, &name, part));
+
+    delete(&mut shell, 0);
+    shell.command_key("z");
+    assert!(
+        !outlives_redo(&mut shell, &name, part),
+        "it was deleted with the sketch"
+    );
+}
+
+#[test]
+fn redo_of_a_folder_delete_keeps_what_somebody_else_worked_in() {
+    let (mut both, part) = new_part_of_two("page-redo-folder");
+    both.shell.msg("tab:0");
+    both.shell.msg("newfolder:Parts");
+    // Untitled 1 comes before Workshop.
+    both.shell.msg("movedoc:0:Parts");
+    both.shell.msg("delfolder:Parts");
+    both.shell.msg("confirmdel");
+    assert_eq!(primary_of(&both.shell, "Untitled 1"), None);
+    both.shell.command_key("z");
+    both.arrived();
+    reaches_alex(&mut both, part);
+    alex_sets_the_width(&mut both, part);
+    assert!(outlives_redo(&mut both.shell, "Untitled 1", part));
+    assert_eq!(width(&both.shell, part).as_deref(), Some("12 mm"));
+
+    alex_undoes(&mut both, part);
+    assert!(!outlives_redo(&mut both.shell, "Untitled 1", part));
+}
+
+#[test]
+fn redo_of_a_delete_keeps_an_inline_part_with_work_since_it_came_back() {
+    let mut shell = empty_page();
+    shell.msg("newassembly");
+    shell.workspace_msg("newpart");
+    shell.msg("backtohost");
+    shell.msg("tab:0");
+    let part = {
+        let view = shell.project_view().unwrap();
+        let assembly = view.documents().next().unwrap();
+        let mut data = assembly.data().iter().copied();
+        data.find(|data| *data != assembly.primary()).unwrap()
+    };
+    shell.msg("delinline:0");
+    shell.msg("confirmdel");
+    shell.command_key("z");
+    shell.msg("opendoc:0");
+    shell.workspace_msg("partopen:0");
+    shell.workspace_msg("addparam:width=12 mm");
+    assert!(outlives_redo(&mut shell, "Part 1", part));
 }

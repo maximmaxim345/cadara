@@ -340,6 +340,8 @@ pub struct HomeState {
     pub looking: bool,
     pub notice: Option<crate::page_undo::PageNotice>,
     pub deleted_names: crate::page_undo::DeletedNames,
+    /// The drafts open in what an Undo on the page brought back, as they were then.
+    pub returned_drafts: std::collections::HashMap<project::DataId, String>,
 }
 
 /// Interactions of the Projects tab.
