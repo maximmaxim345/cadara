@@ -8,10 +8,11 @@ use crate::sketch_transforms::TransformMessage;
 use crate::step_kind::StepKind;
 use crate::{
     constraint_tool, design_panel, export, numbers, parameters, params, parts_panel,
-    reference_images, sketch, sketch_fillets, sketch_patterns, Cx, PartSession, PartWorkspace,
-    ViewCx,
+    reference_images, sketch, sketch_fillets, sketch_patterns, sketch_transforms, Cx, PartSession,
+    PartWorkspace, ViewCx,
 };
-use modeling_module::expression::{LengthUnit, Parameter};
+use modeling_module::expression::{without_suffix, Expression, LengthUnit, Parameter};
+use modeling_module::number::Unit;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::ModelingTransaction;
 use modeling_module::session_data::StepDraft;
@@ -85,6 +86,25 @@ impl KeptDraft {
             .map(String::as_str);
         self.parameters = workspace_kit::parameters::kept_with(texts, scope);
         self
+    }
+
+    /// The texts typed into the sketch dialogs with the unit of their field, by `change`.
+    fn retype(&mut self, change: impl Fn(&str, Unit) -> String) {
+        let pattern = self.pattern.iter_mut().flat_map(|edit| {
+            let texts = edit.texts.iter_mut();
+            texts.map(|(value, text)| (value.number().unit(), text))
+        });
+        let fillet = self.fillet.iter_mut().flat_map(|edit| {
+            let texts = edit.texts.iter_mut();
+            texts.map(|(value, text)| (sketch_fillets::fillet_unit(*value), text))
+        });
+        let transform = self.transform.iter_mut().flat_map(|edit| {
+            let texts = edit.texts.iter_mut();
+            texts.map(|(value, text)| (sketch_transforms::transform_unit(*value), text))
+        });
+        for (unit, text) in pattern.chain(fillet).chain(transform) {
+            *text = change(text.trim(), unit);
+        }
     }
 
     /// The draft as the recovery file keeps it: with only the newest checkpoints and without the
@@ -862,7 +882,11 @@ impl Workspace for PartWorkspace {
             .and_then(|part| {
                 let outer = model_cache::outer_parameters(view, data);
                 let scope = part.persistent.parameters().scoped(&outer);
-                Some(KeptDraft::of(&part)?.capped().with_parameters(&scope))
+                let mut kept = KeptDraft::of(&part)?.capped().with_parameters(&scope);
+                // The document may have other units once the draft comes back.
+                let units = numbers::units_of(view, data, part.persistent);
+                kept.retype(|text, unit| Expression::new(text, units).with_units(unit, &scope));
+                Some(kept)
             })
             .map(|kept| storage::sorted_json::to_string(&kept))
             .transpose()
@@ -880,6 +904,10 @@ impl Workspace for PartWorkspace {
             .open_data_by_id::<ModelingModule>(data)
             .ok_or(RestoreError::Gone)?;
         let outer = model_cache::outer_parameters(view, data);
+        let units = numbers::units_of(view, data, part.persistent);
+        kept.retype(|text, unit| {
+            without_suffix(text, units.suffix(unit)).unwrap_or_else(|| text.to_owned())
+        });
         let (was, now) = (
             &kept.parameters,
             part.persistent.parameters().scoped(&outer),

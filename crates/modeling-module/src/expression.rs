@@ -1081,13 +1081,22 @@ impl Expression {
         if self.units == units {
             return self.text.clone();
         }
-        self.written_out(units, unit, parameters)
+        self.written_out(Some(units), unit, parameters)
             .unwrap_or_else(|| self.text.clone())
     }
 
+    /// The text with the unit its plain numbers stand for written after them, for a field of `unit`,
+    /// so it means the same whatever the units of its document become.
+    #[must_use]
+    pub fn with_units(&self, unit: Unit, parameters: &[Parameter]) -> String {
+        self.written_out(None, Some(unit), parameters)
+            .unwrap_or_else(|| self.text.clone())
+    }
+
+    /// The text with each unit written out that plain numbers have here but not in `units`.
     fn written_out(
         &self,
-        units: Units,
+        units: Option<Units>,
         unit: Option<Unit>,
         parameters: &[Parameter],
     ) -> Option<String> {
@@ -1098,7 +1107,9 @@ impl Expression {
         if let Some(unit @ (Unit::Millimeter | Unit::Degree)) = unit.filter(|_| value.is_plain()) {
             adopted.push((0..tokens.len(), unit));
         }
-        adopted.retain(|(_, unit)| self.units.suffix(*unit) != units.suffix(*unit));
+        adopted.retain(|(_, unit)| {
+            units.is_none_or(|units| self.units.suffix(*unit) != units.suffix(*unit))
+        });
         let mut inserts = vec![];
         for (k, (span, unit)) in adopted.into_iter().enumerate() {
             let suffix = self.units.suffix(unit);
@@ -1125,7 +1136,8 @@ impl Expression {
 }
 
 /// `text` without the unit of `suffix` written after its whole value, `None` when it ends otherwise.
-pub(crate) fn without_suffix(text: &str, suffix: &str) -> Option<String> {
+#[must_use]
+pub fn without_suffix(text: &str, suffix: &str) -> Option<String> {
     let tokens = tokens(text).ok()?;
     let ((last, at), rest) = tokens.split_last()?;
     if unit_suffix(last) != Some(suffix) || !one_primary(rest) {

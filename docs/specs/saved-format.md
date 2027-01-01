@@ -718,6 +718,8 @@ step would revert it.
   checkpoints (section 14.13). So a draft left open on Main and another in
   the same document on the branch Tall both come back. An open Assembly draft (Insert,
   Move, Joint) is kept and guarded by `draft.opening` like a step draft.
+  Numbers typed into an open sketch dialog are kept with their units written
+  out, since the document may have others when the draft comes back.
 - It exists only while some document of the project has an open draft. It
   holds the open drafts of every branch: those of a branch that isn't open
   stay as they were last written, also when the project's folder is renamed
