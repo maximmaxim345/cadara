@@ -370,6 +370,13 @@ entry the last write of a field counts. Old entries hold no writes, so an
 old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
+The parameters a placed part sets for itself are one field each
+(`InstanceChange::ChangeOverrides`), a reset storing that it follows the part
+again. Before version 24 of the Assembly module one change stored the whole
+table (`SetOverrides`), which still replays so. It writes every parameter of
+the part as a whole (below), one the table leaves out as a reset. A choice
+written then for a whole table settles each parameter.
+
 A drag, an arrow or a typed number of a part, a Move step or a reference
 image writes only the numbers it moved, by more than 1e-9 mm or degrees, so two moves along
 different axes made apart both stay and open no item. The three angles only
@@ -382,13 +389,14 @@ decides what moved: applying the change sets exactly what it holds.
 Some changes write several fields as a whole, also those their writer left
 alone: the three angles of a turn, a sketch pattern, a polygon, the round
 profile of a Sweep and the end of a fillet's changing radius, the
-placement of a part as Ground stores it, and what older builds wrote: the
+placement of a part as Ground stores it, and what older builds wrote: all
+parameters a placed part sets (before version 24 of the Assembly module), the
 whole placement of a part (before version 21 of the Assembly module), of a
 Move step (before version 72 of the Part module) or a reference image and
 the plane of a sketch with its offset (both before version 73). A field
 written so competes for nothing when it stores what its writer had, which is
-the value of the newest write that was its input, else the one its object was
-made with. A number written so over an expression competes for nothing
+the value of the newest write that was its input, else the one the last entry
+of format version 1 left, else the one its object was made with. A number written so over an expression competes for nothing
 either, since the expression stays. One case is left: the write went over a
 change its writer had not seen, and the field still holds what it put back.
 Then the two compete, and the item names the write as put back. Alex turns

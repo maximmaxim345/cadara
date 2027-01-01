@@ -1099,8 +1099,10 @@ What is stored:
   `Instance::overrides`: a map from the part parameter's id to an
   `Expression` (text and the units it was typed in). Parameters gain a
   stable `id: Uuid`, kept by renames and by changing their expression.
-- One `InstanceChange::SetOverrides` sets the whole map, so a draft's
-  edits supersede each other like `SetPlacement`.
+- One `InstanceChange::ChangeOverrides` sets the parameters that changed, so
+  those two people or two branches set apart both stay. Accept stores the
+  last value of each and leaves out one that ends as it was. Versions before
+  24 of the module set the whole map (`SetOverrides`), which still applies so.
 - An override of an inline part reads the assembly's parameters beside
   the part's own, like the part's numbers do (`assembly-parameters.md`).
   Renaming or deleting an assembly parameter rewrites the overrides
@@ -1128,8 +1130,8 @@ When the part changes:
 - The part takes no name of a parameter of the assembly that such an
   override reads. Adding it or renaming to it is refused under the row,
   "Leg 2 reads the parameter “gap” of the assembly.".
-- A rename or delete sets all overrides of a placement at once, like the
-  dialog does. When two people change the same placement at once the later
+- A rename or delete sets the overrides reading the name, all in one change
+  of the placement. When two people change the same override at once the later
   change holds, and an Undo in the assembly's tab of an override set before
   a rename leaves what the rename wrote.
 - An override of a part with its own document is text: renaming or deleting

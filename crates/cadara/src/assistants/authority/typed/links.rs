@@ -4,7 +4,10 @@ use super::{
     Later, PlacedSource, ProjectView, Stack, Uuid, ViewChange, A, D,
 };
 use assembly_module::{assembly::InstanceChange, joint::JointChange, tool::joint::SnapField};
-use modeling_module::topo::name::{NameTag, TopoName};
+use modeling_module::{
+    expression::ParameterOverrides,
+    topo::name::{NameTag, TopoName},
+};
 use module::DataSection;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -34,6 +37,54 @@ fn drawing_cost(tx: &D) -> usize {
     }
 }
 
+/// The tables a placement can set while the later edits of each stack are undone and redone one by
+/// one, and how many edits of each stack a table holds.
+#[derive(Clone, Default)]
+struct Tables {
+    reached: Vec<(ParameterOverrides, BTreeMap<Stack, usize>)>,
+    written: BTreeMap<Stack, usize>,
+}
+
+impl Tables {
+    /// Tables with one more edit of `stack`, which sets the whole table or changes a part of it.
+    /// Undo takes the edits of a stack back from its last, so it only applies where all before it
+    /// in the stack do.
+    fn add(&mut self, stack: Stack, edit: &Rewrite) -> Vec<ParameterOverrides> {
+        let before = self.written.get(&stack).copied().unwrap_or(0);
+        let holds = |held: &BTreeMap<Stack, usize>| held.get(&stack).copied().unwrap_or(0);
+        let from = if let Some(whole) = edit.whole {
+            // The other stacks change nothing about it.
+            vec![(whole.clone(), self.written.clone())]
+        } else {
+            let all = self.reached.iter();
+            all.filter(|(_, held)| holds(held) == before)
+                .cloned()
+                .collect()
+        };
+        let mut added = Vec::new();
+        for (mut table, mut held) in from {
+            for change in &edit.changes {
+                table = change.overrides(table.clone()).unwrap_or(table);
+            }
+            held.insert(stack, before + 1);
+            added.push(table.clone());
+            self.reached.push((table, held));
+        }
+        self.written.insert(stack, before + 1);
+        added
+    }
+}
+
+/// What one group of changes writes to the parameters of a placement.
+#[derive(Default)]
+struct Rewrite<'a> {
+    /// The source of a placement the group adds.
+    owner: Option<DataId>,
+    whole: Option<&'a ParameterOverrides>,
+    /// After `whole`.
+    changes: Vec<&'a InstanceChange>,
+}
+
 // An inserted placement can be used several Redos after its insertion.
 // Both histories start at the batch and share a prefix up to the first
 // pending edit.
@@ -41,6 +92,7 @@ fn drawing_cost(tx: &D) -> usize {
 pub(super) struct Links<'a> {
     base: &'a ProjectView,
     inserted: BTreeMap<(DataId, Uuid), BTreeSet<DataId>>,
+    overrides: BTreeMap<(DataId, Uuid), Tables>,
     drawings: BTreeMap<DataId, Drawing>,
     repointed: BTreeMap<(DataId, Uuid), Stack>,
 }
@@ -50,6 +102,7 @@ impl<'a> Links<'a> {
         Self {
             base,
             inserted: BTreeMap::new(),
+            overrides: BTreeMap::new(),
             drawings: BTreeMap::new(),
             repointed: BTreeMap::new(),
         }
@@ -80,14 +133,31 @@ impl<'a> Links<'a> {
         sources.next().is_none().then_some(first)
     }
 
+    /// The tables of a placement, at first the one it has in the base.
+    fn tables(&mut self, assembly: DataId, instance: Uuid) -> &mut Tables {
+        let base = self.base;
+        self.overrides
+            .entry((assembly, instance))
+            .or_insert_with(|| {
+                let assembly = base.open_data_by_id::<AssemblyModule>(assembly);
+                let placed = assembly.and_then(|a| a.persistent.instance(instance));
+                let table = placed.map_or_else(ParameterOverrides::new, |i| i.overrides.clone());
+                Tables {
+                    reached: vec![(table, BTreeMap::new())],
+                    written: BTreeMap::new(),
+                }
+            })
+    }
+
     pub(super) fn placements(
         &mut self,
         group: &[&Change],
+        stack: Stack,
         affected: &BTreeSet<DataId>,
         later: &mut Later,
         remaining: &mut usize,
     ) -> Result<(), Error> {
-        let mut writes = BTreeMap::new();
+        let mut writes = BTreeMap::<_, Rewrite>::new();
         for (data, tx) in group
             .iter()
             .filter_map(|c| c.transaction::<AssemblyModule>())
@@ -99,7 +169,12 @@ impl<'a> Links<'a> {
                         .entry((data, i.id))
                         .or_default()
                         .insert(i.source);
-                    writes.insert((data, i.id), (Some(i.source), &i.overrides));
+                    let added = Rewrite {
+                        owner: Some(i.source),
+                        whole: Some(&i.overrides),
+                        changes: Vec::new(),
+                    };
+                    writes.insert((data, i.id), added);
                 }
                 A::RemoveInstance(id) => {
                     writes.remove(&(data, *id));
@@ -108,30 +183,44 @@ impl<'a> Links<'a> {
                     id,
                     change: InstanceChange::SetOverrides(values),
                 } => {
-                    writes.insert((data, *id), (None, values));
+                    let whole = Rewrite {
+                        whole: Some(values),
+                        ..Rewrite::default()
+                    };
+                    writes.insert((data, *id), whole);
+                }
+                A::EditInstance {
+                    id,
+                    change: change @ InstanceChange::ChangeOverrides(_),
+                } => {
+                    let write = writes.entry((data, *id)).or_default();
+                    write.owner = None;
+                    write.changes.push(change);
                 }
                 _ => {}
             }
         }
-        // SetOverrides writes the whole table. Only its last value in a
-        // group can be reached, and a removed instance has no live table.
-        for ((data, instance), (owner, values)) in writes {
-            if values.is_empty() {
-                continue;
-            }
-            for source in self
+        // Only the last table in a group can be reached, and a removed
+        // instance has no live one.
+        for ((data, instance), write) in writes {
+            let tables = self.tables(data, instance).add(stack, &write);
+            // One table for a group is counted below, as is each further one.
+            let more = tables.len().saturating_sub(1);
+            *remaining = remaining.checked_sub(more).ok_or(Error::TooLarge)?;
+            let sources: Vec<DataId> = self
                 .sources(data, instance)
-                .filter(|s| owner.is_none_or(|id| id == *s) && affected.contains(s))
-            {
-                *remaining = remaining.checked_sub(1).ok_or(Error::TooLarge)?;
-                later.pending_overrides.push((
-                    PlacedSource {
+                .filter(|s| write.owner.is_none_or(|id| id == *s) && affected.contains(s))
+                .collect();
+            for values in tables.iter().filter(|values| !values.is_empty()) {
+                for &source in &sources {
+                    *remaining = remaining.checked_sub(1).ok_or(Error::TooLarge)?;
+                    let placed = PlacedSource {
                         assembly: data,
                         instance,
                         source,
-                    },
-                    values.clone(),
-                ));
+                    };
+                    later.pending_overrides.push((placed, values.clone()));
+                }
             }
         }
         if !later.added_steps.is_empty() {

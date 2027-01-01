@@ -9,7 +9,7 @@ use crate::motion_link::{LinkedMotion, LinkedValue};
 use crate::number::{axis_index, Number};
 use crate::pattern::{CopyKey, InstancePattern, InstancePatternKind, PatternAxis};
 use modeling_module::expression::{
-    is_literal, AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units,
+    is_literal, AngleUnit, Expression, LengthUnit, Parameter, Units,
 };
 use modeling_module::number::Unit;
 use modeling_module::number_text::{value_in, with_unit};
@@ -75,7 +75,7 @@ pub fn field_name(data: &Assembly, target: &Value) -> Option<String> {
         "trails" => "Trail lines",
         "grounded" => "Grounded",
         "target" => "Placed body",
-        "overrides" => "Parameters",
+        "override" => "Parameter",
         "kind" => "Motion",
         "first" => "Snap 1",
         "second" => "Snap 2",
@@ -294,15 +294,10 @@ pub fn value_text(data: &Assembly, target: &Value, value: &Value) -> Option<Stri
             InstanceTarget::Whole => "The whole part",
             InstanceTarget::Body(_) => "One body",
         },
-        "overrides" => {
-            let overrides: ParameterOverrides = read(value)?;
-            let texts: Vec<&str> = overrides.values().map(|e| e.text.as_str()).collect();
-            return Some(if texts.is_empty() {
-                "The part's own".into()
-            } else {
-                texts.join(", ")
-            });
-        }
+        "override" => match read::<Option<Expression>>(value.get("set")?)? {
+            Some(set) => return Some(set.text),
+            None => "The part's own",
+        },
         "kind" => match read(value)? {
             JointKind::Rigid => "Rigid",
             JointKind::Revolute => "Revolute",

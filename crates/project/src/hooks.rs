@@ -32,6 +32,12 @@ pub trait FieldWrites: Module {
     fn writes_whole(_args: &<Self::PersistentData as DataSection>::Args) -> bool {
         false
     }
+    /// The fields `args` sets without naming them, such as the parameters a whole table leaves out:
+    /// what all their targets hold, with the value each gets. Goes with [`FieldWrites::writes_whole`].
+    #[must_use]
+    fn clears(_args: &<Self::PersistentData as DataSection>::Args) -> Option<FieldWrite> {
+        None
+    }
     /// The args that set `target` of `data` to `value`, `None` when the module can not write it.
     fn write_field(
         data: &Self::PersistentData,
@@ -376,6 +382,7 @@ pub trait WritesState: Module {
 pub struct FieldHooks {
     pub writes: fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>,
     pub whole: fn(&ErasedDataTransactionArgs) -> bool,
+    pub clears: fn(&ErasedDataTransactionArgs) -> Option<FieldWrite>,
     pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
     pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
     pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
@@ -514,6 +521,7 @@ impl ModuleRegistry {
                 args.downcast_ref::<M>()
                     .is_some_and(|args| M::writes_whole(&args.0))
             },
+            clears: |args| M::clears(&args.downcast_ref::<M>()?.0),
             write: |data, target, value| {
                 M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)
                     .map(|args| ErasedDataTransactionArgs::from(DataTransactionArgs::<M>(args)))

@@ -34,12 +34,29 @@ const fn numeric_edit(tx: &Part) -> Option<(Uuid, &ModelingChange)> {
     }
 }
 
-const fn override_edit(tx: &A) -> Option<(Uuid, &ParameterOverrides)> {
+/// The table a change of the parameters of `item` leaves. One that names a parameter it does not
+/// change is no write of a planner.
+pub(in super::super) fn next_overrides(
+    item: &Instance,
+    change: &InstanceChange,
+) -> Option<ParameterOverrides> {
+    let next = change.overrides(item.overrides.clone())?;
+    if let InstanceChange::ChangeOverrides(changed) = change {
+        let idle = |(id, value): (&Uuid, &Option<_>)| item.overrides.get(id) == value.as_ref();
+        if changed.iter().any(idle) {
+            return None;
+        }
+    }
+    Some(next)
+}
+
+/// The placement whose parameters `tx` changes, with the change.
+const fn override_edit(tx: &A) -> Option<(Uuid, &InstanceChange)> {
     match tx {
         A::EditInstance {
             id,
-            change: InstanceChange::SetOverrides(next),
-        } => Some((*id, next)),
+            change: change @ (InstanceChange::SetOverrides(_) | InstanceChange::ChangeOverrides(_)),
+        } => Some((*id, change)),
         _ => None,
     }
 }
@@ -479,8 +496,9 @@ fn replacements(view: &ProjectView, changes: &[Change], left: &mut Option<usize>
                 }
                 let texts = BTreeMap::new();
                 followed.insert(data, Following { edit, texts });
-            } else if let Some((instance, next)) = override_edit(tx) {
+            } else if let Some((instance, change)) = override_edit(tx) {
                 let item = assembly.instance(instance)?;
+                let next = &next_overrides(item, change)?;
                 let original = view
                     .open_data_by_id::<ModelingModule>(item.source)?
                     .persistent;

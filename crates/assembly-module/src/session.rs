@@ -6,13 +6,13 @@ use crate::joint::{Joint, JointChange};
 use crate::motion_link::MotionLink;
 use crate::number::{Expressions, Number, Numbered};
 use crate::pattern::{InstancePattern, InstancePatternChange};
-use modeling_module::expression::{Parameter, ParameterOverrides, Values};
+use modeling_module::expression::{Expression, Parameter, ParameterOverrides, Values};
 use modeling_module::parameters::Parameters;
 use modeling_module::placement::{differs, MovedNumbers};
 use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// Per-session editing context, not persisted and not undo-tracked.
@@ -311,8 +311,8 @@ impl DraftItem {
 }
 
 /// `edits`, which lead from `committed` to `item`, without what they did to a number of a placement
-/// that ends as it was, so they don't undo a move of it made apart.
-fn without_moves_back(
+/// or a parameter that ends as it was, so they don't undo a change of it made apart.
+fn without_changes_back(
     edits: &[AssemblyTransaction],
     committed: &DraftItem,
     item: &DraftItem,
@@ -339,6 +339,23 @@ fn without_moves_back(
     };
     let moves = kept.iter_mut().filter_map(moved_numbers);
     MovedNumbers::settle(moves, |i| stays(Number::PLACEMENT[i]));
+    // Likewise a whole table. Of several values for a parameter the last one stays.
+    let whole = |edit: &AssemblyTransaction| {
+        let AssemblyTransaction::EditInstance { change, .. } = edit else {
+            return false;
+        };
+        matches!(change, InstanceChange::SetOverrides(_))
+    };
+    if !kept.iter().any(whole) {
+        let mut set = BTreeSet::new();
+        for changed in kept.iter_mut().rev().filter_map(changed_overrides) {
+            changed.retain(|parameter, _| {
+                was.overrides.get(parameter) != is.overrides.get(parameter)
+                    && set.insert(*parameter)
+            });
+        }
+        kept.retain_mut(|edit| changed_overrides(edit).is_none_or(|changed| !changed.is_empty()));
+    }
     kept.retain_mut(|edit| match edit {
         AssemblyTransaction::EditInstance {
             change: InstanceChange::SetExpression(number, _),
@@ -356,6 +373,19 @@ const fn moved_numbers(edit: &mut AssemblyTransaction) -> Option<&mut MovedNumbe
             change: InstanceChange::MoveNumbers(moved),
             ..
         } => Some(moved),
+        _ => None,
+    }
+}
+
+/// The parameters `edit` changes for a part, `None` for any other edit.
+const fn changed_overrides(
+    edit: &mut AssemblyTransaction,
+) -> Option<&mut BTreeMap<Uuid, Option<Expression>>> {
+    match edit {
+        AssemblyTransaction::EditInstance {
+            change: InstanceChange::ChangeOverrides(changed),
+            ..
+        } => Some(changed),
         _ => None,
     }
 }
@@ -419,7 +449,7 @@ impl AssemblyDraft {
         let edits = if last == item {
             vec![]
         } else {
-            without_moves_back(edits, last, item)
+            without_changes_back(edits, last, item)
         };
         added.into_iter().chain(edits).collect()
     }
@@ -684,11 +714,17 @@ fn replace_in_override_edits(edits: &mut [AssemblyTransaction], from: &str, to: 
         {
             replace_in_overrides(set, from, to);
         }
+        let changed = changed_overrides(edit).into_iter();
+        replace_in(changed.flat_map(BTreeMap::values_mut).flatten(), from, to);
     }
 }
 
 fn replace_in_overrides(overrides: &mut ParameterOverrides, from: &str, to: &str) {
-    for expression in overrides.values_mut() {
+    replace_in(overrides.values_mut(), from, to);
+}
+
+fn replace_in<'a>(texts: impl Iterator<Item = &'a mut Expression>, from: &str, to: &str) {
+    for expression in texts {
         expression.text = modeling_module::expression::replace_name(&expression.text, from, to);
     }
 }

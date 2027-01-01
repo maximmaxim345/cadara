@@ -423,6 +423,11 @@ Builds on: the CRDT log of the `project` crate, attachments
     Older args and drafts read unchanged.
   - 23 of the Assembly module: `Place::whole_circle` in the snaps of joints, as
     in 76 of the Part module. Older args and drafts read unchanged.
+  - 24 of the Assembly module: changes of the parameters a placed part sets
+    for itself that hold only those they changed
+    (`InstanceChange::ChangeOverrides`, a value or none for one that follows
+    the part again). `SetOverrides`, the whole table, is no longer written
+    and applies as before. Older args and drafts read unchanged.
 - Versions of the project info module (section 17):
   - 1: descriptions.
   - 2: tags. Version 1 changes read unchanged.

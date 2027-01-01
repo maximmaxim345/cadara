@@ -1,6 +1,6 @@
 //! The parameters of a placed part as one instance sets them.
 
-use crate::assembly::{AssemblyTransaction, Instance, InstanceChange};
+use crate::assembly::{AssemblyTransaction, Instance};
 use modeling_module::expression::{
     Expression, ExpressionError, Parameter, ParameterOverrides, Units,
 };
@@ -180,12 +180,7 @@ impl<'a> OverrideTool<'a> {
     /// The edit giving the instance `overrides`, none when it has them.
     #[must_use]
     pub fn set(&self, overrides: ParameterOverrides) -> Vec<AssemblyTransaction> {
-        if overrides == self.instance.overrides {
-            return Vec::new();
-        }
-        vec![AssemblyTransaction::EditInstance {
-            id: self.instance.id,
-            change: InstanceChange::SetOverrides(overrides),
-        }]
+        let edit = self.instance.change_overrides(overrides);
+        edit.into_iter().collect()
     }
 }

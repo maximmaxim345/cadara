@@ -508,6 +508,15 @@ keeps the source frozen while the review is open (section 5).
   building it, so a joint that fails counts as one that holds. Two places set
   apart for its part then give no item and the later one holds, and where the
   joint failed on a branch already, its failure is no item either.
+- Each parameter a placed part sets for itself is a field of its own, under
+  its name in the part and with its unit: `length` of Arm 2 set to 100 mm on
+  Main and 110 mm on Wide is one item, "Arm 2 · length", and `thick` set on
+  one branch beside `length` on the other gives none and keeps both. A reset
+  against a value reads "120 mm, as in Arm". This holds too for branches
+  edited in a version before 24 of the Assembly module, which stored all
+  parameters of a part at once. Such a change made later takes back what it
+  did not have, so `length` set on Main alone asks as well: "Main changed
+  this, and a later change on Wide put it back."
 - A sketch has fields for its dimensions, its plane and the offset of that,
   the numbers of its patterns, the sides of a polygon, the diameter of a
   circle without a dimension and the direction of a dimension between two

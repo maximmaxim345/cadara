@@ -212,6 +212,7 @@ pub enum AssemblyTransaction {
 pub enum InstanceChange {
     SetPlacement(Placement), MoveNumbers(MovedNumbers), SetGrounded(bool),
     SetTarget(InstanceTarget), Rename(String), SetOverrides(ParameterOverrides),
+    ChangeOverrides(BTreeMap<Uuid, Option<Expression>>),
     SetExpression(Number, Option<Expression>), SetFlexible(bool),
     SetPosition(Position), SetOrigin(Option<Box<FileOrigin>>),
 }
