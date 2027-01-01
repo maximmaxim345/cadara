@@ -2472,13 +2472,7 @@ impl App {
             Some(Draft::RenameProject { path, name }) if *path == p.path => Some(name.as_str()),
             _ => None,
         };
-        let body = match (&p.error, &p.documents) {
-            (Some(error), _) => words::projects_card_error(error),
-            (None, Known::Waiting(said)) if said.is_empty() => {
-                words::projects_card_reading().to_string()
-            }
-            (None, documents) => words::projects_documents(documents.shown().len()),
-        };
+        let body = card_contents(p);
         let open_view = self.project_view_of(&p.path);
         let aside = self.card_document(p).map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
@@ -3107,6 +3101,17 @@ pub fn card_grid(
         rows = rows.push(icara::card_row(chunk, columns));
     }
     rows.into()
+}
+
+/// What the card of `project` says of its contents.
+fn card_contents(project: &ProjectCard) -> String {
+    match (&project.error, &project.documents) {
+        (Some(error), _) => words::projects_card_error(error),
+        (None, Known::Waiting(said)) if said.is_empty() => {
+            words::projects_card_reading().to_string()
+        }
+        (None, documents) => words::projects_documents(documents.shown().len()),
+    }
 }
 
 /// `title` over the first two lines of `description`, for a card.

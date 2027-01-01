@@ -33,6 +33,7 @@ impl App {
     pub(crate) fn debug_session_message(&self, head: &str, arg: &str) -> Option<Message> {
         let settings = self.sessions.settings();
         let shown = || self.debug_session_project();
+        let in_box = |message| Some(Message::SessionBox(message));
         let message = match head {
             "share" => return Some(Message::ToggleShare),
             "signaling" => SessionMessage::Settings(Settings {
@@ -61,20 +62,18 @@ impl App {
                 local_network: arg == "on",
                 ..settings
             }),
-            "invite" if arg.is_empty() => {
-                return Some(Message::SessionBox(BoxMessage::Invite(shown()?)));
-            }
-            "join" if arg.is_empty() => return Some(Message::SessionBox(BoxMessage::Join)),
-            "browserboxes" => return Some(Message::SessionBox(BoxMessage::AsInBrowser)),
+            "invite" if arg.is_empty() => return in_box(BoxMessage::Invite(shown()?)),
+            "join" if arg.is_empty() => return in_box(BoxMessage::Join),
+            "browserboxes" => return in_box(BoxMessage::AsInBrowser),
             "noway" => {
                 let host = if arg.is_empty() {
                     None
                 } else {
                     Some(name(arg)?)
                 };
-                return Some(Message::SessionBox(BoxMessage::NoWay(host)));
+                return in_box(BoxMessage::NoWay(host));
             }
-            "connection" => return Some(Message::SessionBox(BoxMessage::Settings)),
+            "connection" => return in_box(BoxMessage::Settings),
             "boxtype" => {
                 let (field, typed) = arg.split_once(':')?;
                 let field = match field {
@@ -88,7 +87,7 @@ impl App {
                     _ => return None,
                 };
                 let typed = Typed(typed.replace('_', " "));
-                return Some(Message::SessionBox(BoxMessage::Type(field, typed)));
+                return in_box(BoxMessage::Type(field, typed));
             }
             "invite" => SessionMessage::Start(shown()?, name(arg)?),
             "endsession" => SessionMessage::End(shown()?),

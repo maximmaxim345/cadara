@@ -690,14 +690,13 @@ async fn items(
             of_data.map_or(&[], Vec::as_slice),
             &target,
         );
-        let used = |earlier: &LogKey, later: &LogKey| rules.used(earlier, later);
         let (mut alternatives, mut along) = (Vec::new(), Vec::new());
         for key in &keys {
             let of_key = |write: &Write| write.key == *key;
             let Some(i) = writes.iter().position(of_key) else {
                 continue;
             };
-            let (value, with_it) = field.alternative(i, &changes, used, origin);
+            let (value, with_it) = field.alternative(i, &changes, |a, b| rules.used(a, b), origin);
             alternatives.push((*key, value));
             along.push(Along {
                 args: with_it,
