@@ -62,7 +62,7 @@ title menu, no shortcut and the name.
 
 - The copy lands in the same project and folder as the original.
 - From the project page (10.1A) the page stays, and the copy's row is
-  selected and scrolled into view, sorted by name like every row, its
+  selected and scrolled into view, sorted like every row, its
   folder open. A filter that would hide the copy is cleared. Enter then
   opens it and F2 renames it, like any selected row.
 - From the title menu (10.1A) the copy opens in a new tab, which comes to

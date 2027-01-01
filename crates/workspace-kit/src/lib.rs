@@ -16,6 +16,7 @@ pub mod analysis;
 pub mod background;
 pub mod box_select;
 pub mod comments;
+pub mod document_order;
 pub mod documents;
 pub mod export;
 pub mod history;

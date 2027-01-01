@@ -1,6 +1,7 @@
 //! The projects root on disk: collections as folders, projects as folders
 //! holding a `project.log`, and app state in a hidden `.library` folder.
 
+use crate::document_order::{self, Group};
 use crate::ui::lessons::LessonsState;
 use crate::words;
 use project_info::ProjectInfo;
@@ -31,6 +32,10 @@ pub struct DocumentEntry {
     pub primary: project::DataId,
     /// Module of the primary data, `None` while the document does not hold it.
     pub kind: Option<project::ModuleId>,
+    /// What lists show it among.
+    pub group: Group,
+    /// How many parts and assemblies a main assembly holds, 0 for every other document.
+    pub holds: usize,
     pub name: String,
     /// Folder holding the document.
     pub folder: project::FolderPath,
@@ -987,12 +992,20 @@ pub fn summarize(
     reg: &project::ModuleRegistry,
 ) -> (Vec<DocumentEntry>, Vec<project::Path>) {
     let edited = project.document_edit_times(view, reg);
+    let placed = document_order::Placed::of(view);
     let mut documents: Vec<DocumentEntry> = view
         .documents()
-        .map(|d| DocumentEntry {
+        .map(|d| (placed.group(d.kind(), d.primary()), d))
+        .map(|(group, d)| DocumentEntry {
             id: d.id,
             primary: d.primary(),
             kind: d.kind(),
+            group,
+            holds: if group == Group::MainAssembly {
+                document_order::holds(view, d.primary())
+            } else {
+                0
+            },
             name: d.name().into_owned(),
             folder: d
                 .path()
@@ -1076,7 +1089,7 @@ impl Contents {
 /// Version of the layout of `card.cache`. Raise it whenever what the file holds or how a card
 /// is read from a log changes, [`DocumentEntry`] included, so no build takes a card another
 /// build read differently.
-const CARD_LAYOUT: u32 = 5;
+const CARD_LAYOUT: u32 = 6;
 
 /// What the card of a project shows, read from the log whose hash it names: the `card.cache`
 /// of its folder.

@@ -173,8 +173,8 @@ fn a_drawing_without_a_sheet_gets_one_with_its_first_view() {
     assert!(shell.shows_text("Pick what the view shows."));
     shell.workspace_msg("accept");
     assert_eq!(drawing(&shell).sheets().len(), 0, "nothing is picked yet");
-    // Plate and Two plates, by name.
-    shell.workspace_msg("viewsource:0");
+    // The assembly Two plates, then the part Plate.
+    shell.workspace_msg("viewsource:1");
     shell.workspace_msg("viewfrom:top");
     shell.settle();
     let shown = line(&shell, "draft");
@@ -2262,11 +2262,11 @@ fn only_an_assembly_with_exploded_views_offers_them() {
     shell.workspace_msg("viewlist:exploded");
     assert!(shell.shows_text("Lid off"));
     shell.workspace_msg("viewexploded:0");
-    // Plate and Two plates, by name.
-    shell.workspace_msg("viewsource:0");
+    // The assembly Two plates, then the part Plate.
+    shell.workspace_msg("viewsource:1");
     shell.settle();
     assert!(!shell.shows_text("Exploded view"), "a part has none");
-    shell.workspace_msg("viewsource:1");
+    shell.workspace_msg("viewsource:0");
     shell.settle();
     assert!(shell.shows_text("Assembled"), "another source ends it");
     shell.workspace_msg("viewexploded:0");
@@ -2384,11 +2384,11 @@ fn a_view_can_show_a_part_modeled_inside_an_assembly() {
     open(&mut shell, "Plate drawing");
     shell.workspace_msg("editview:0");
     shell.workspace_msg("viewlist:sources");
-    // Listed below its assembly, which comes after the plate.
+    // Listed below its assembly, which comes before the plate.
     let texts = shell.texts();
     let at = |name: &str| texts.iter().rposition(|text| text == name);
     assert!(at("Two plates") < at("Rib"), "{texts:#?}");
-    shell.workspace_msg("viewsource:2");
+    shell.workspace_msg("viewsource:1");
     shell.settle();
     assert!(
         shell.shows_text("Rib in Two plates"),
@@ -2863,10 +2863,10 @@ fn only_an_assembly_has_parts_to_leave_out() {
     shell.settle();
     assert!(shell.shows_text("1 left out"));
     // The plate has none, and the assembly again shows all.
-    shell.workspace_msg("viewsource:0");
+    shell.workspace_msg("viewsource:1");
     shell.settle();
     assert!(!shell.shows_text("Parts"), "{:#?}", shell.texts());
-    shell.workspace_msg("viewsource:1");
+    shell.workspace_msg("viewsource:0");
     shell.settle();
     assert!(shell.shows_text("Parts") && shell.shows_text("All"));
     shell.workspace_msg("viewpart:1");

@@ -228,8 +228,11 @@ document explorer.
 ```
 
 - A tree list (Finder list view, VS Code explorer): folders first, then
-  documents, each group sorted by name. Row 44 px for documents (thumbnail
-  64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
+  documents. Folders sort by name. The documents of a folder sort into
+  assemblies no other document places, other assemblies, parts, then drawings,
+  each by name. Only a change of what is placed where, a new name or a move
+  moves a row, never an edit or a finished thumbnail. Row 44 px for documents
+  (thumbnail 64x40 px, `project.png`), 36 px for folders. Hairline separators, no boxes.
 - Folder row: disclosure chevron, folder glyph, name, item count. Click the
   chevron or double-click the row toggles it inline. A collapsed folder
   shows the pencil mark of a kept draft (`saved-format.md` section 7) when
@@ -250,8 +253,8 @@ document explorer.
   the cursor, or the folder holding the row under it, open or collapsed, or
   the whole listing for the page's own folder. The folder it is already in
   never lights up. A thin line marks where a dragged document lands among
-  that folder's documents, which stay sorted by name ignoring case, like
-  every listing of documents and folders. Hovering a collapsed folder for
+  that folder's documents, which keep their order. Names sort ignoring case,
+  like in every listing of documents and folders. Hovering a collapsed folder for
   0.5 s opens it, Esc cancels the drag. A document or folder dropped
   where its name is taken stays where it was, and the page says "Moving
   failed. A document or folder with this name already exists here."
@@ -560,7 +563,8 @@ Two search surfaces, as the mockups draw both:
   on. On Home there is no chip.
 - Typing shows a results dropdown under the field, grouped `Projects`,
   `Folders`, `Documents`, max 5 per group, each with thumbnail and its
-  breadcrumb path in `DIMMED_INK`. Up/Down move, Enter opens the highlighted
+  breadcrumb path in `DIMMED_INK`. A document whose whole name was typed comes
+  first, the others in the order of the project page. Up/Down move, Enter opens the highlighted
   result (documents open in a tab, others navigate), Esc clears the text and
   closes the dropdown, leaving the page clears it too. Ctrl/Cmd+F focuses the
   field when the Projects tab is active.

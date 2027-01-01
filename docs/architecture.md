@@ -3341,10 +3341,11 @@ place of the page's start function. It is a crate of its own since
   `refresh_recolored` compares the materials of the open project's view with
   those of the view before (`materials::recolored`) and renders the parts
   showing another color with every assembly placing them.
-- **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per open
-  project when each document was last edited and which have a draft, read
-  from the whole log once per `ProjectView` for the Projects page, and
-  whether it lists several branches, for the title box and the tabs.
+- **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per
+  open project when each document was last edited, which have a draft and
+  what group of the list each is in, read from the whole log once per
+  `ProjectView` for the Projects page, and whether it lists several
+  branches, for the title box and the tabs.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the pairs of the last check and older ones up to
   1000 in all with their overlaps, and the boxes of the last 1000 bodies,

@@ -761,8 +761,8 @@ impl DrawingWorkspace {
         })
     }
 
-    /// The parts and assemblies of the project by name, which a view can show, each assembly
-    /// followed by the parts modeled inside it.
+    /// The assemblies and parts of the project, which a view can show, in the order of the project
+    /// page, each assembly followed by the parts modeled inside it.
     pub(crate) fn drawable(cx: &ViewCx<'_>) -> Vec<Drawable> {
         let own = project::ModuleId::from_module::<DrawingModule>();
         let listed = |name: String, data: DataId, inline: bool| {
@@ -774,21 +774,25 @@ impl DrawingWorkspace {
                 inline,
             })
         };
-        let by_name = |rows: &mut Vec<Drawable>| {
-            rows.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
-        };
+        let placed = workspace_kit::document_order::Placed::of(cx.view);
         let mut documents: Vec<_> = (cx.view.documents())
-            .filter_map(|document| listed(document.name().into_owned(), document.primary(), false))
+            .filter_map(|document| {
+                let group = placed.group(document.kind(), document.primary());
+                let row = listed(document.name().into_owned(), document.primary(), false)?;
+                Some((group, row))
+            })
             .collect();
-        by_name(&mut documents);
+        documents.sort_by(|(a_group, a), (b_group, b)| {
+            workspace_kit::document_order::document_order((*a_group, &a.name), (*b_group, &b.name))
+        });
         (documents.into_iter())
-            .flat_map(|document| {
+            .flat_map(|(_, document)| {
                 let assembly = cx.view.open_data_by_id::<AssemblyModule>(document.data);
                 let mut parts: Vec<_> = (assembly.iter())
                     .flat_map(|assembly| assembly.persistent.parts())
                     .filter_map(|part| listed(part.name.clone(), part.data, true))
                     .collect();
-                by_name(&mut parts);
+                parts.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.name, &b.name));
                 std::iter::once(document).chain(parts)
             })
             .collect()
