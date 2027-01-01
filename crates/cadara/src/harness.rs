@@ -5043,6 +5043,28 @@ impl ShellHarness {
         })
     }
 
+    /// Whether the layout stays as it is within the three redraws the app tries before it draws,
+    /// with the pointer where it rests.
+    pub fn layout_rests(&mut self) -> bool {
+        (0..3).any(|_| {
+            let now = iced::time::Instant::now();
+            let event = iced::Event::Window(iced::window::Event::RedrawRequested(now));
+            let cursor = iced::mouse::Cursor::Available(self.ui.cursor);
+            self.with_page(|ui, renderer, messages| {
+                let clipboard = &mut iced::advanced::clipboard::Null;
+                let (state, _) = ui.update(&[event], cursor, renderer, clipboard, messages);
+                let changed = matches!(
+                    state,
+                    iced_runtime::user_interface::State::Updated {
+                        has_layout_changed: true,
+                        ..
+                    }
+                );
+                !changed
+            })
+        })
+    }
+
     /// Lets the time of the notices run out, unless something keeps them.
     pub fn pass_notice_time(&mut self) {
         self.app.pass_notice_time();
@@ -5136,7 +5158,26 @@ impl ShellHarness {
     /// [`Self::icons`] while the mouse is where `mouse` says.
     #[must_use]
     pub fn icons_under(&self, mouse: iced::mouse::Cursor) -> Vec<(icara::Icon, iced::Color)> {
-        struct Icons(Vec<(icara::Icon, iced::Color)>);
+        let icons = self.icons_and_bounds(mouse).into_iter();
+        icons.map(|(icon, _)| icon).collect()
+    }
+
+    /// Where the window draws `icon`, bottom layer first.
+    #[must_use]
+    pub fn icon_bounds(&self, icon: icara::Icon) -> Vec<iced::Rectangle> {
+        let icons = self.icons_and_bounds(iced::mouse::Cursor::Unavailable);
+        icons
+            .into_iter()
+            .filter(|((drawn, _), _)| *drawn == icon)
+            .map(|(_, bounds)| bounds)
+            .collect()
+    }
+
+    fn icons_and_bounds(
+        &self,
+        mouse: iced::mouse::Cursor,
+    ) -> Vec<((icara::Icon, iced::Color), iced::Rectangle)> {
+        struct Icons(Vec<((icara::Icon, iced::Color), iced::Rectangle)>);
         impl iced::advanced::widget::Operation for Icons {
             fn traverse(
                 &mut self,
@@ -5148,11 +5189,11 @@ impl ShellHarness {
             fn custom(
                 &mut self,
                 _id: Option<&iced::widget::Id>,
-                _bounds: iced::Rectangle,
+                bounds: iced::Rectangle,
                 state: &mut dyn std::any::Any,
             ) {
-                self.0
-                    .extend(state.downcast_ref::<(icara::Icon, iced::Color)>());
+                let icon = state.downcast_ref::<(icara::Icon, iced::Color)>();
+                self.0.extend(icon.map(|icon| (*icon, bounds)));
             }
         }
         let mut renderer = headless_renderer();

@@ -20,6 +20,8 @@ struct Page {
     next_frame: Option<Instant>,
     finger: Point,
     sent: Vec<&'static str>,
+    /// Whether the last event asked for a new layout.
+    relaid: bool,
 }
 
 impl Page {
@@ -45,6 +47,7 @@ impl Page {
             next_frame: None,
             finger: Point::new(300.0, 250.0),
             sent: Vec::new(),
+            relaid: false,
         };
         page.draw();
         page
@@ -71,6 +74,7 @@ impl Page {
             &mut shell,
             &Rectangle::with_size(WINDOW),
         );
+        self.relaid = shell.is_layout_invalid();
         let asked = match shell.redraw_request() {
             window::RedrawRequest::NextFrame => Some(self.now),
             window::RedrawRequest::At(at) => Some(at),
@@ -223,4 +227,33 @@ fn a_long_press_on_a_greyed_tool_shows_its_reason_which_stays_after_the_lift() {
     page.wait(3000);
     assert!(!page.shows_a_tip());
     assert!(page.sent.is_empty());
+}
+
+#[test]
+fn a_tip_the_mouse_closed_asks_for_no_layout_until_it_opens_again() {
+    let mut page = Page::new(icara::tooltip(button("Fit").on_press("fit"), "Fit (F)"));
+    let send = |page: &mut Page, event| page.event(&Event::Mouse(event));
+    let rest = |page: &mut Page, shown: bool| {
+        // The window looks for the tip before and after each of its redraws.
+        for frame in 0..3 {
+            assert_eq!(page.shows_a_tip(), shown, "frame {frame}");
+            page.draw();
+            assert!(!page.relaid, "frame {frame}");
+        }
+    };
+    let over = Point::new(10.0, 10.0);
+    page.finger = over;
+    send(&mut page, mouse::Event::CursorMoved { position: over });
+    rest(&mut page, true);
+    send(&mut page, mouse::Event::ButtonPressed(mouse::Button::Left));
+    send(&mut page, mouse::Event::ButtonReleased(mouse::Button::Left));
+    rest(&mut page, false);
+
+    let away = Point::new(300.0, 250.0);
+    for (at, shown) in [(away, false), (over, true)] {
+        page.finger = at;
+        send(&mut page, mouse::Event::CursorMoved { position: at });
+        assert!(page.relaid, "the tip opens or goes");
+        rest(&mut page, shown);
+    }
 }

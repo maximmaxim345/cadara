@@ -66,8 +66,8 @@ impl SizeClass {
 
 /// Width the bottom row of a phone held upright takes besides the switcher's name: its margins,
 /// the panel button, the switcher's glyph, padding and chevron, and the two round buttons at the
-/// right, with their gaps.
-pub const PHONE_ROW: f32 = 242.0;
+/// right, with their gaps and the one around the empty middle.
+pub const PHONE_ROW: f32 = 250.0;
 /// Part of [`PHONE_ROW`] the switcher takes without a name, with its gap.
 const SWITCHER_BARE: f32 = 70.0;
 /// Space a floating button keeps left and right of its name.

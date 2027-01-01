@@ -46,6 +46,8 @@ struct State {
     tracker: Tracker,
     /// The finger down on the content held still long enough to open the tip.
     held: bool,
+    /// The state of the tooltip whose tip a press of the mouse closed.
+    closed: Option<tree::State>,
 }
 
 impl State {
@@ -73,7 +75,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
     }
 
     fn diff(&self, tree: &mut Tree) {
+        let was = tree.children.first().map(|content| content.tag);
         tree.diff_children(std::slice::from_ref(&self.content));
+        if was != Some(self.content.as_widget().tag()) {
+            tree.state.downcast_mut::<State>().closed = None;
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -149,6 +155,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         }
         let bounds = layout.bounds();
         crate::pointer::note_mouse(event);
+        // With the state it had, the tooltip sees the same mouse over it and asks for no new layout.
+        if let Some(state) = tree.state.downcast_mut::<State>().closed.take() {
+            tree.children[0].state = state;
+            if !crate::pointer::rests_after_press() {
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+        }
         if let (Event::Mouse(mouse::Event::ButtonPressed(_)), Some(at)) =
             (event, cursor.position_over(bounds))
         {
@@ -254,8 +268,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for TouchTip<'_, Mess
         }
         let closed = crate::pointer::rests_after_press();
         if closed {
-            // The tooltip opens for any mouse over it, so it forgets that one.
-            tree.children[0].state = self.content.as_widget().state();
+            // The tooltip opens for any mouse over it, so it forgets that one until the next event.
+            let fresh = self.content.as_widget().state();
+            let state = std::mem::replace(&mut tree.children[0].state, fresh);
+            let closed = &mut tree.state.downcast_mut::<State>().closed;
+            closed.get_or_insert(state);
         }
         let tip = self.content.as_widget_mut().overlay(
             &mut tree.children[0],

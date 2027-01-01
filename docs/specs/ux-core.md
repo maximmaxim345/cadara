@@ -1268,6 +1268,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   switcher and Undo (`History::finish`, filled in ink), the switcher's name
   cut short with an ellipsis to make room. A page narrower than 360 px, like
   a phone at a larger size of the interface, leaves the switcher out there.
+  Outside a sketch the name gives way too, and Undo and Redo stay round.
 - While a part is edited in place, `‹ Table` sits right of the switcher, which
   then shows no name, since both would name the assembly. A phone held upright
   leaves the switcher out while `Finish` shows. Undo and Redo keep their size
