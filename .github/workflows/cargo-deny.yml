@@ -24,6 +24,9 @@ jobs:
 
       - name: Install stable toolchain
         uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          # A copy per pull request pushed the caches of the slow builds out of the repository's 10 GB.
+          cache: false
 
       - name: Cargo deny
         uses: EmbarkStudios/cargo-deny-action@v2
