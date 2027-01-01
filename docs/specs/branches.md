@@ -508,9 +508,10 @@ keeps the source frozen while the review is open (section 5).
   give one item, "1 step: 40 mm" and "2 steps: 40 mm, 25 mm", and the branch
   not chosen loses its steps. More than three steps read as their number.
 - Choosing the Type of a pattern brings what its branch set for that type:
-  Circular with the 180 degrees typed after the switch, and the copies left
-  out since. A copy left out on one branch and a type switched on the other
-  give no item: the later change decides, and a switch shows every copy again.
+  Circular with the 180 degrees typed after the switch or chosen in an earlier
+  review, and the copies left out since. A copy left out on one branch and a
+  type switched on the other give no item: the later change decides, and a
+  switch shows every copy again.
 - A chamfer made equal on one branch and given another second size, other
   sides or a flip on the other is one item, Chamfer type. An end radius
   typed on one branch and taken away on the other is one too, Change along

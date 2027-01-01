@@ -471,7 +471,7 @@ impl Field<'_> {
 /// The transactions of each data in the order they apply.
 type Transactions<'a> = HashMap<DataId, Vec<(ChangeKey, &'a ErasedDataTransactionArgs)>>;
 
-/// The transactions among the entries `by` applies.
+/// The transactions among the entries `by` applies, also those of choices.
 fn transactions_of<'a>(by: &Repairs<'a>) -> Transactions<'a> {
     let mut transactions = Transactions::new();
     for key in by.effective {
@@ -479,8 +479,8 @@ fn transactions_of<'a>(by: &Repairs<'a>) -> Transactions<'a> {
             continue;
         };
         for (i, change) in changes.iter().enumerate() {
-            if let Change::Transaction { id, args } = change {
-                transactions.entry(*id).or_default().push(((*key, i), args));
+            if let Some((id, args)) = change.applied() {
+                transactions.entry(id).or_default().push(((*key, i), args));
             }
         }
     }

@@ -477,12 +477,13 @@ either order. A switch shows every copy again, so a copy
 left out apart from it stays out only when the switch applies first, and
 neither opens an item.
 
-A choice gives the field what the chosen branch had. What that branch set
-after a switch goes along with it as further transactions of the same entry:
-the `Spacing` or `Angle` typed for the new type of a pattern and the copies
-it left out since, or the end radius of a fillet that changes along its
-edges. So does a number typed after any other setting that brought it, such
-as the depth of an extent, when the step does not hold that number.
+A choice gives the field what the chosen branch had. What that branch set after
+a switch goes along with it as further transactions of the same entry: the
+`Spacing` or `Angle` typed for the new type of a pattern, or chosen for it in
+an earlier review, and the copies it left out since, or the end radius of a
+fillet that changes along its edges. So does a number typed after any other
+setting that brought it, such as the depth of an extent, when the step does not
+hold that number.
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved
