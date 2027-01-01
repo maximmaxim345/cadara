@@ -114,6 +114,24 @@ fn a_drive_past_a_limit_says_so_each_time() {
     assert_eq!(assembly(&w, m.data).joint(turn).unwrap().angle_deg, 30.);
 }
 
+/// Nothing in the Part changed, so what was picked in it still counts.
+#[test]
+fn an_unchanged_edit_does_not_end_the_picks() {
+    let mut f = Fixture::new();
+    let (doc, _) = f.part(0.);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let op = |edit: Value| json!({"op":"part_edit","document":doc,"edit":edit});
+    let step = Uuid::from_u128(2);
+    let same = op(json!({"action":"rename","step":step,"name":"Base"}));
+    run(&mut w, doc, &[&same]);
+    let edges = json!({"query":"edges","document":doc});
+    let edges = w.call("geometry", edges).unwrap();
+    let edge = &edges["result"]["items"][0]["selection"];
+    let fillet = op(json!({"action":"fillet","name":"Corners","radius_mm":0.1,"edges":[edge]}));
+    let rows = run(&mut w, doc, &[&same, &fillet]);
+    assert_eq!(rows[0]["unchanged"], true);
+}
+
 /// No preview and no unchanged edit writes, whoever asks.
 #[test]
 fn a_batch_with_unchanged_edits_stays_in_its_rights() {

@@ -370,9 +370,11 @@ impl Trial<'_> {
                 if takes_picks(&op) {
                     self.check_picks(data, host.map(|(host, _)| host))?;
                 }
-                self.edited.insert(data);
                 let plan = || self.plan_part(&current, data, &op, seed);
                 let (writes, id, mut result) = self.cache.trying(data, plan)?;
+                if !writes.is_empty() {
+                    self.edited.insert(data);
+                }
                 if let Some((_, assembly)) = host {
                     // Every one of them shows the part as it is now, with its own overrides.
                     let placed = assembly.instances().iter();
