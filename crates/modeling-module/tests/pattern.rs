@@ -29,7 +29,9 @@ use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
 mod common;
-use common::{add, assert_names_in_messages_follow, saved_part_at};
+use common::{
+    add, assert_cached_edits_build_afresh, assert_names_in_messages_follow, saved_part_at,
+};
 
 const BASE_SKETCH: u128 = 100;
 const BASE_EXTRUDE: u128 = 200;
@@ -1433,6 +1435,14 @@ fn plate_with_a_cut_post(cut: (f64, f64)) -> PersistentData {
     add(&mut pd, 521, away);
     add(&mut pd, 502, hole_at_y(0.8));
     pd
+}
+
+#[test]
+fn a_kept_walk_names_the_unpicked_steps_of_a_pattern_as_they_are_now() {
+    let mut pd = plate_with_a_cut_post((0.2, 0.4));
+    add(&mut pd, PATTERN, row_of_three(&[HOLE, 502]));
+    assert_names_in_messages_follow(&pd);
+    assert_cached_edits_build_afresh(&pd);
 }
 
 #[test]

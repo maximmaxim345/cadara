@@ -1309,6 +1309,7 @@ fn a_picked_wall_warns_when_its_number_moves_to_another_hole() {
     assert!(warning.message.contains("another hole"));
     assert!(warning.pick_again.is_some());
     assert!(!warning.accept.is_empty());
+    common::assert_cached_edits_build_afresh(&pd);
     warning.accept.iter().cloned().for_each(|tx| pd.apply(tx));
     assert!(pd.build().warnings.is_empty());
     assert!(close(radius(&pd, 8.0), 0.75));

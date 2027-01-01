@@ -1997,4 +1997,5 @@ fn deleting_a_later_split_refreshes_the_cached_piece_warning() {
         assert_eq!(cached.warnings, fresh.warnings);
         assert_eq!(cached.errors, fresh.errors);
     }
+    common::assert_cached_edits_build_afresh(&pd);
 }

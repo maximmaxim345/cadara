@@ -708,6 +708,7 @@ fn offset_warns_about_a_strip_left_behind_only_for_a_pick_before_the_slot() {
     let warning = only_warning(&built, OffsetFaceError::MissingFace);
     assert!(warning.message.contains("piece"));
     assert!(!warning.accept.is_empty());
+    common::assert_cached_edits_build_afresh(&pd);
     warning.accept.into_iter().for_each(|tx| pd.apply(tx));
     assert_silent(&pd.build());
 

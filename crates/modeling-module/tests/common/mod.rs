@@ -10,7 +10,8 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
-    BuiltModel, Create, ModelingTransaction, PersistentData, Rename, RenameBody, Step, WalkCache,
+    BuiltModel, Create, Delete, ModelingTransaction, PersistentData, Rename, RenameBody, Reorder,
+    Step, WalkCache,
 };
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{untwined_parents, CapSide, NameTag, TopoName};
@@ -115,6 +116,54 @@ pub fn assert_names_in_messages_follow(pd: &PersistentData) {
     let warnings = built.warnings.iter().map(|w| w.message.clone());
     let says: Vec<String> = errors.chain(warnings).collect();
     assert!(says.iter().any(|said| said.contains("renamed")), "{says:?}");
+}
+
+/// Asserts that a walk that goes on from the one before says and builds the same as a walk from nothing after each step
+/// of `pd` is renamed, suppressed, deleted or moved to either end, and after each of these is undone.
+pub fn assert_cached_edits_build_afresh(pd: &PersistentData) {
+    let cache = WalkCache::default();
+    let same = |pd: &PersistentData, fresh: &BuiltModel, edit: &dyn std::fmt::Debug| {
+        let walked = pd.build_cached(&NoProject, &cache.walk());
+        assert_eq!(walked.errors, fresh.errors, "{edit:?}");
+        assert_eq!(walked.warnings, fresh.warnings, "{edit:?}");
+        assert_eq!(walked.notes, fresh.notes, "{edit:?}");
+        let apart = (walked.shape.volume() - fresh.shape.volume()).abs();
+        assert!(apart < 1e-6, "{apart} after {edit:?}");
+    };
+    let before = pd.build();
+    same(pd, &before, &"nothing");
+    let ids: Vec<Uuid> = pd.steps().iter().map(|step| step.id).collect();
+    for &id in &ids {
+        let moved = |before| {
+            ModelingTransaction::Reorder(Reorder {
+                id,
+                before,
+                folder: None,
+            })
+        };
+        let edits = [
+            ModelingTransaction::Rename(Rename {
+                id,
+                new_name: "Another name".into(),
+            }),
+            ModelingTransaction::Suppress {
+                step_id: id,
+                suppressed: true,
+            },
+            ModelingTransaction::Delete(Delete {
+                id,
+                name: String::new(),
+            }),
+            moved(ids.iter().copied().find(|first| *first != id)),
+            moved(None),
+        ];
+        for edit in edits {
+            let mut edited = pd.clone();
+            edited.apply(edit.clone());
+            same(&edited, &edited.build(), &edit);
+            same(pd, &before, &("undone", edit));
+        }
+    }
 }
 
 pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {
