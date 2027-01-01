@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
+use workspace_kit::document_order::{Group, Placed};
 use workspace_kit::ui::library::{self, CardDraft};
 
 /// The facts of each open project by its folder.
@@ -21,6 +22,7 @@ struct Facts {
     edited: OnceCell<Arc<HashMap<DocumentId, u64>>>,
     drafts: OnceCell<Arc<[CardDraft]>>,
     several: OnceCell<bool>,
+    groups: OnceCell<Arc<HashMap<DocumentId, Group>>>,
 }
 
 impl CardFacts {
@@ -58,6 +60,20 @@ impl App {
             )
         });
         Arc::clone(edited)
+    }
+
+    /// What lists show each document of the open project at `path` among.
+    pub(crate) fn document_groups(&self, path: &Path) -> Arc<HashMap<DocumentId, Group>> {
+        let Some((_, view)) = self.project_of(path) else {
+            return Arc::default();
+        };
+        let facts = self.card_facts.of(path, view);
+        let groups = facts.groups.get_or_init(|| {
+            let placed = Placed::of(view);
+            let group = |d: project::DocumentView| (d.id, placed.group(d.kind(), d.primary()));
+            Arc::new(view.documents().map(group).collect())
+        });
+        Arc::clone(groups)
     }
 
     /// The drafts of the project at `path` as the Projects page marks them, live when it is open.

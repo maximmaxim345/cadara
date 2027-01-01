@@ -45,6 +45,10 @@ struct OfProject {
     running: HashMap<project::DataId, project::BranchId>,
     /// Data asked for while its render was running, redone once it finishes.
     queued: HashSet<project::DataId>,
+    /// The data whose thumbnail the card of the project showed last.
+    on_card: Option<project::DataId>,
+    /// Whether the stored thumbnails were searched for one the card can start with.
+    card_searched: bool,
 }
 
 impl OfProject {
@@ -54,6 +58,25 @@ impl OfProject {
             || self.rendered.get(&data) == Some(content)
             || self.asked.get(&data) == Some(content)
     }
+
+    /// Whether `data` is known to have no thumbnail, built from `content`, which is `None` for one
+    /// that nothing builds.
+    fn has_none(&self, data: project::DataId, content: Option<&Content>) -> bool {
+        self.looked_up.contains(&data)
+            && !self.handles.contains_key(&data)
+            && !self.running.contains_key(&data)
+            && content.is_none_or(|content| {
+                self.settled(data, content) || self.given_up.get(&data) == Some(content)
+            })
+    }
+}
+
+/// What the card of a project shows.
+struct OnCard<'a> {
+    /// The document whose thumbnail it shows, or the icon of its kind while that has none.
+    shown: Option<&'a DocumentEntry>,
+    /// The document whose thumbnail takes its place once it is there.
+    awaited: Option<&'a DocumentEntry>,
 }
 
 /// The thumbnails of every project, by its folder, as a copy or an import holds the same data ids.
@@ -215,7 +238,7 @@ pub enum Event {
     Started(Queue),
     /// The row of a data came into view on the page of its project, or left it.
     InView(PathBuf, project::DataId, bool),
-    /// A job ended without a picture: it only built a part, or its thread died.
+    /// A job that only built a part ended.
     Freed,
     /// The project stored at this folder is read, to render the data of it next.
     Read(PathBuf, project::DataId, project::BranchId, Loaded),
@@ -240,6 +263,7 @@ impl std::fmt::Debug for Queue {
 
 /// Where the document of a job lies in the project, by which waiting jobs are ordered.
 struct DocumentOrder {
+    id: project::DocumentId,
     path: project::Path,
     depth: usize,
     name: String,
@@ -247,8 +271,10 @@ struct DocumentOrder {
 
 impl DocumentOrder {
     fn of(view: &project::ProjectView, data: project::DataId) -> Option<Self> {
-        let path = view.open_document(view.owner_of(data)?)?.path()?.clone();
+        let id = view.owner_of(data)?;
+        let path = view.open_document(id)?.path()?.clone();
         Some(Self {
+            id,
             depth: workspace_kit::ui::library::folder_names(&path.parent()).len(),
             name: path.get_name().to_lowercase(),
             path,
@@ -550,15 +576,20 @@ const RENDERS_AT_ONCE: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
 fn worker() -> impl Stream<Item = Event> {
     let (queue, jobs) = mpsc::unbounded::<Job>();
     #[cfg(not(target_arch = "wasm32"))]
-    let rendered = jobs
-        .flat_map_unordered(RENDERS_AT_ONCE, |job| {
-            let (done, result) = oneshot::channel();
-            workspace_kit::background::spawn_kernel_work(move || {
-                let _ = done.send(block_on(job.run()));
-            });
-            result.into_stream()
-        })
-        .map(|result| result.unwrap_or(Event::Freed));
+    let rendered = jobs.flat_map_unordered(RENDERS_AT_ONCE, |job| {
+        let (done, result) = oneshot::channel();
+        let (path, data, branch) = (job.path.clone(), job.data, job.branch);
+        let died = if job.renders {
+            Event::Rendered(path, data, branch, Rendered::Failed, None)
+        } else {
+            Event::Freed
+        };
+        workspace_kit::background::spawn_kernel_work(move || {
+            let _ = done.send(block_on(job.run()));
+        });
+        let result = result.map(|result| result.unwrap_or(died));
+        result.into_stream()
+    });
     #[cfg(target_arch = "wasm32")]
     let rendered = jobs.then(|job| async move {
         yield_to_browser().await;
@@ -1015,51 +1046,104 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// The document whose thumbnail stands for the project of `card`: the most recently edited one
-    /// that has a thumbnail, or the most recently edited one while none has.
+    /// The document whose thumbnail stands for the project of `card`.
     pub(crate) fn card_document<'a>(&self, card: &'a ProjectCard) -> Option<&'a DocumentEntry> {
-        let handles = self.thumbnails.handles(&card.path);
-        card.documents
-            .shown()
-            .iter()
-            .filter(|document| handles.contains_key(&document.primary))
-            .max_by_key(|document| document.edited)
-            .or_else(|| card.last_edited())
+        self.on_card(card).shown
     }
 
-    /// The thumbnail the card of `project` shows, after the one of its last edited document, which
-    /// takes its place once it has one.
+    /// What `card` shows: its main document, or the next one by standing once those before are
+    /// known to have no thumbnail. Until then it keeps the one it showed last.
+    fn on_card<'a>(&self, card: &'a ProjectCard) -> OnCard<'a> {
+        let main = card.main_document();
+        let shows = |shown, awaited| OnCard { shown, awaited };
+        let Some(of) = self.thumbnails.projects.get(&card.path) else {
+            return shows(main, main);
+        };
+        let has_one = |document: &DocumentEntry| of.handles.contains_key(&document.primary);
+        if main.is_none_or(has_one) {
+            return shows(main, None);
+        }
+        let first = card.by_standing().into_iter().find(|document| {
+            let content = card.contents.get(&document.primary);
+            !of.has_none(document.primary, content)
+        });
+        match first {
+            None => shows(main, None),
+            Some(first) if has_one(first) => shows(Some(first), None),
+            Some(first) => {
+                let before = card
+                    .documents
+                    .shown()
+                    .iter()
+                    .find(|document| of.on_card == Some(document.primary) && has_one(document));
+                shows(before.or(Some(first)), Some(first))
+            }
+        }
+    }
+
+    /// The thumbnail the card of `project` waits for, then the one it shows.
     fn card_thumbnails<'a>(
         &self,
         project: &'a ProjectCard,
     ) -> impl Iterator<Item = (&'a Path, project::DataId)> {
-        let last = project.last_edited().map(|document| document.primary);
-        let shown = self.card_document(project).map(|document| document.primary);
-        let shown = shown.filter(|shown| Some(*shown) != last);
+        let OnCard { shown, awaited } = self.on_card(project);
+        let awaited = awaited.map(|document| document.primary);
+        let shown = shown.map(|document| document.primary);
+        let shown = shown.filter(|shown| Some(*shown) != awaited);
         let path = project.path.as_path();
-        last.into_iter().chain(shown).map(move |data| (path, data))
+        awaited
+            .into_iter()
+            .chain(shown)
+            .map(move |data| (path, data))
     }
 
-    /// Loads the stored thumbnails [`Self::card_document`] chooses from, of each project from the
-    /// most recently edited document down to the first that has one.
+    /// Loads the stored thumbnails the cards choose from.
     pub(crate) fn load_card_thumbnails(&mut self) {
-        let cards: Vec<(PathBuf, Vec<project::DataId>)> = self
-            .home_listing
-            .projects
-            .iter()
-            .map(|card| {
-                let mut documents: Vec<_> = card.documents.shown().iter().collect();
-                documents.sort_by_key(|document| document.edited);
-                let latest_first = documents.iter().rev().map(|d| d.primary).collect();
-                (card.path.clone(), latest_first)
-            })
-            .collect();
-        for (path, documents) in cards {
-            for data in documents {
-                self.load_data_thumbnail(&path, data);
-                if self.thumbnails.handles(&path).contains_key(&data) {
-                    break;
+        let cards = self.home_listing.projects.iter();
+        let paths: Vec<PathBuf> = cards.map(|card| card.path.clone()).collect();
+        for path in paths {
+            self.load_card_thumbnail(&path);
+        }
+    }
+
+    /// Loads the stored thumbnails the card of the project at `path` chooses from, and notes the
+    /// one it shows.
+    fn load_card_thumbnail(&mut self, path: &Path) {
+        let listed = self.home_listing.project(path);
+        // One that still waits for its log may not know its documents yet.
+        if listed.is_some_and(|card| !card.waits())
+            && !std::mem::replace(&mut self.thumbnails.of(path).card_searched, true)
+        {
+            self.load_first_on_card(path);
+        }
+        while let Some(card) = self.home_listing.project(path) {
+            let OnCard { shown, awaited } = self.on_card(card);
+            let [shown, awaited] = [shown, awaited].map(|document| document.map(|d| d.primary));
+            let of = self.thumbnails.of(path);
+            of.on_card = shown.filter(|shown| of.handles.contains_key(shown));
+            match awaited {
+                Some(awaited) if !of.looked_up.contains(&awaited) => {
+                    self.load_data_thumbnail(path, awaited);
                 }
+                _ => return,
+            }
+        }
+    }
+
+    /// Loads what the card of the project at `path` shows at first: the first stored thumbnail by
+    /// standing, so a main document made last leaves the card a thumbnail.
+    fn load_first_on_card(&mut self, path: &Path) {
+        let Some(card) = self.home_listing.project(path) else {
+            return;
+        };
+        let standing = card.by_standing().into_iter();
+        let standing: Vec<_> = standing.map(|document| document.primary).collect();
+        for data in standing {
+            self.load_data_thumbnail(path, data);
+            let of = self.thumbnails.of(path);
+            if of.handles.contains_key(&data) {
+                of.on_card = Some(data);
+                return;
             }
         }
     }
@@ -1198,8 +1282,9 @@ impl App {
     }
 
     /// Takes the job to run next: what is on screen from top to bottom, then the other documents
-    /// of the page's folder, then those of its project, then the rest. An assembly whose parts are
-    /// still to be built comes after the others on screen, and its parts come before it.
+    /// of the page's folder, then those of its project, the main one first, then the rest. An
+    /// assembly whose parts are still to be built comes after the others on screen, and its parts
+    /// come before it.
     fn next_job(&mut self) -> Option<Job> {
         let (page, folder) = match &self.home_view {
             crate::home::HomeView::Project { path, folder } => {
@@ -1214,6 +1299,14 @@ impl App {
             .chain(self.thumbnails_on_screen())
             .collect();
         let waiting = &self.thumbnails.waiting;
+        let mut mains = HashMap::new();
+        for job in waiting {
+            mains.entry(job.path.as_path()).or_insert_with(|| {
+                let card = self.home_listing.project(&job.path)?;
+                Some(card.main_document()?.primary)
+            });
+        }
+        let groups = page.map(|page| self.document_groups(page));
         let rank = |index: &usize| {
             let job = &waiting[*index];
             let row = (job.path.as_path(), job.data);
@@ -1221,13 +1314,19 @@ impl App {
             let document = job.document.as_ref();
             let inside =
                 document.is_some_and(|doc| folder.is_none_or(|folder| doc.path.is_inside(folder)));
+            let group = groups
+                .as_ref()
+                .filter(|_| page == Some(job.path.as_path()))
+                .and_then(|groups| groups.get(&document?.id).copied());
             (
                 place.is_none(),
                 self.thumbnails.parts_first() && !job.parts.is_empty(),
                 place,
                 page != Some(job.path.as_path()),
                 !inside,
+                mains.get(job.path.as_path()) != Some(&Some(job.data)),
                 document.map_or(0, |doc| doc.depth),
+                group,
                 document.map(|doc| doc.name.as_str()),
             )
         };
@@ -1331,6 +1430,7 @@ impl App {
                 break (path, data, branch);
             }
             of.given_up.insert(data, content);
+            self.load_card_thumbnail(&path);
         };
         self.thumbnails.renewing = Some((path.clone(), data));
         if self.project_view_of(&path).is_some() {
@@ -1349,10 +1449,8 @@ impl App {
             of.is_some_and(|of| of.running.contains_key(&data))
         };
         let cards = self.shown_cards().into_iter().any(|card| {
-            card.last_edited().is_some_and(|document| {
-                running(&card.path, document.primary)
-                    || self.outdated(&card.path, document.primary).is_some()
-            })
+            self.card_thumbnails(card)
+                .any(|(path, data)| running(path, data) || self.outdated(path, data).is_some())
         });
         let page = self
             .home_view
@@ -1526,7 +1624,6 @@ impl App {
         } else {
             of.rendered.remove(&data);
         }
-        let emptied = matches!(rendered, Rendered::Empty);
         match rendered {
             Rendered::Image(pixels) => {
                 of.handles.insert(
@@ -1544,12 +1641,10 @@ impl App {
             Rendered::Failed => {}
         }
         let again = of.queued.remove(&data);
-        if emptied {
-            self.load_card_thumbnails();
-        }
         if again {
             self.refresh_thumbnail(&path, data);
         }
+        self.load_card_thumbnail(&path);
     }
 
     /// Moves the thumbnails of the project at `from` along to `to`, starting the renders

@@ -3,6 +3,7 @@
 
 use crate::home::{words, HomeMessage, HomeView, HEADER_PADDING};
 use crate::{App, Message};
+use workspace_kit::document_order::Group;
 use workspace_kit::ui::library::project_name;
 use workspace_kit::ui::library::{self, Known, ProjectCard};
 
@@ -43,6 +44,8 @@ struct Hit {
     path: std::path::PathBuf,
     /// Only the description or a tag matches, so it lists after the names that do.
     described: bool,
+    /// Whether the text is not the whole name, and what lists show the document among.
+    rank: Option<(bool, Group)>,
     name: String,
     location: String,
     document: Option<project::DocumentId>,
@@ -110,6 +113,7 @@ impl App {
                 projects.push(Hit {
                     path: card.path.clone(),
                     described: !named,
+                    rank: None,
                     name: card.name.clone(),
                     location: card.collection.clone(),
                     document: self.card_document(&card).map(|d| d.id),
@@ -122,6 +126,7 @@ impl App {
                     folders.push(Hit {
                         path: card.path.clone(),
                         described: false,
+                        rank: None,
                         name: folder.get_name().into_owned(),
                         location: within(&folder.parent()),
                         document: None,
@@ -134,10 +139,12 @@ impl App {
                 }
             }
             for document in card.documents.shown() {
-                if document.name.to_lowercase().contains(&needle) {
+                let name = document.name.to_lowercase();
+                if name.contains(&needle) {
                     documents.push(Hit {
                         path: card.path.clone(),
                         described: false,
+                        rank: Some((name != needle, document.group)),
                         name: document.name.clone(),
                         location: within(&document.folder),
                         document: Some(document.id),
@@ -151,6 +158,7 @@ impl App {
                         documents.push(Hit {
                             path: card.path.clone(),
                             described: false,
+                            rank: Some((part.name.to_lowercase() != needle, Group::Part)),
                             name,
                             location: within(&document.folder),
                             document: Some(document.id),
@@ -164,6 +172,7 @@ impl App {
         for hits in [&mut projects, &mut folders, &mut documents] {
             hits.sort_by(|a, b| {
                 (a.described.cmp(&b.described))
+                    .then(a.rank.cmp(&b.rank))
                     .then_with(|| workspace_kit::ui::library::name_order(&a.name, &b.name))
             });
             hits.truncate(PER_GROUP);

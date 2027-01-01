@@ -228,10 +228,10 @@ yet" lists the rest.
 ## The View dialog
 
 - `Base view` opens it for a new view, `Edit` for one on the sheet. `Shows`
-  opens the list of the Parts and Assemblies of the project by name, below each
-  Assembly the parts modeled inside it, and `Direction` offers Front, Back, Top,
-  Bottom, Left, Right and Iso. The field shows such a part as "Shelf in
-  Cabinet".
+  opens the list of the Assemblies and Parts of the project in the order of the
+  project page (`projects.md`), below each Assembly the parts modeled inside
+  it, and `Direction` offers Front, Back, Top, Bottom, Left, Right and Iso. The
+  field shows such a part as "Shelf in Cabinet".
 - A new view starts from the front of what the last view shows, or of the only
   Part or Assembly document there is. Otherwise the list is open.
 - `Exploded view` is there for an Assembly that has exploded views

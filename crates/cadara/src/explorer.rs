@@ -16,6 +16,7 @@ use project::{FolderPath, Path as DocPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
+use workspace_kit::document_order::{document_order, Group};
 use workspace_kit::kinds::Kind;
 use workspace_kit::ui::library::name_order;
 
@@ -1035,6 +1036,7 @@ impl App {
             path,
             view,
             edited: &edited,
+            groups: self.document_groups(path),
             comments: annotations::open_counts(view),
             now,
             drafts: self.card_drafts(path),
@@ -1178,6 +1180,7 @@ struct Tree<'a> {
     path: &'a Path,
     view: &'a project::ProjectView,
     edited: &'a std::collections::HashMap<project::DocumentId, u64>,
+    groups: Arc<std::collections::HashMap<project::DocumentId, Group>>,
     /// The open comments on each data.
     comments: std::collections::HashMap<project::DataId, usize>,
     now: u64,
@@ -1185,6 +1188,10 @@ struct Tree<'a> {
 }
 
 impl Tree<'_> {
+    fn group(&self, document: project::DocumentId) -> Group {
+        self.groups.get(&document).copied().unwrap_or(Group::Other)
+    }
+
     /// Rows of the folders and documents directly in `parent`, and of
     /// every expanded folder below it.
     fn children(
@@ -1218,10 +1225,12 @@ impl Tree<'_> {
             .into_iter()
             .map(|d| (d.id, d.name().into_owned()))
             .collect();
-        docs.sort_by(|a, b| name_order(&a.1, &b.1));
-        let landing = self.landing_name(parent).map(|dragged| {
+        docs.sort_by(|a, b| document_order((self.group(a.0), &a.1), (self.group(b.0), &b.1)));
+        let landing = self.landing(parent).map(|(group, dragged)| {
             docs.iter()
-                .position(|(_, name)| name_order(name, &dragged).is_gt())
+                .position(|(id, name)| {
+                    document_order((self.group(*id), name), (group, &dragged)).is_gt()
+                })
                 .unwrap_or(docs.len())
         });
         for (i, (id, name)) in docs.iter().enumerate() {
@@ -1245,15 +1254,17 @@ impl Tree<'_> {
         }
     }
 
-    /// Name of the document being dragged into `parent`, which lands among its documents by name.
-    fn landing_name(&self, parent: &FolderPath) -> Option<String> {
+    /// Group and name of the document being dragged into `parent`, which lands among its documents
+    /// by them.
+    fn landing(&self, parent: &FolderPath) -> Option<(Group, String)> {
         let Item::Document(id) = &self.app.home.drag.as_ref()?.item else {
             return None;
         };
         if self.app.drop_target().as_ref() != Some(parent) {
             return None;
         }
-        Some(self.view.open_document(*id)?.name().into_owned())
+        let name = self.view.open_document(*id)?.name().into_owned();
+        Some((self.group(*id), name))
     }
 
     /// The parts the assembly of `document` holds, by name.
@@ -1306,7 +1317,7 @@ impl Tree<'_> {
                 (d.id, d.name().into_owned(), folder)
             })
             .collect();
-        docs.sort_by(|a, b| name_order(&a.1, &b.1));
+        docs.sort_by(|a, b| document_order((self.group(a.0), &a.1), (self.group(b.0), &b.1)));
         for (id, name, folder) in docs {
             let location = workspace_kit::ui::library::folder_names(&folder).join(" / ");
             rows.push(self.document_row(id, &name, 0, Some(location), None));

@@ -200,8 +200,10 @@ impl AssemblyWorkspace {
         iced::Task::none()
     }
 
-    /// The documents the picker lists, Parts and Assemblies by name, with their folder.
+    /// The documents the picker lists, Assemblies and Parts in the order of the project page, with
+    /// their folder.
     fn placeable_documents(cx: &ViewCx<'_>) -> Vec<(String, DataId, FolderPath, icara::Icon)> {
+        let placed = workspace_kit::document_order::Placed::of(cx.view);
         let mut docs: Vec<_> = cx
             .view
             .documents()
@@ -213,11 +215,15 @@ impl AssemblyWorkspace {
             .filter_map(|d| {
                 let kind = cx.shared.kinds.of(d.kind()?)?;
                 let folder = d.path().map_or(FolderPath::Root, DocPath::parent);
-                Some((d.name().into_owned(), d.primary(), folder, kind.icon()))
+                let group = placed.group(d.kind(), d.primary());
+                let listed = (d.name().into_owned(), d.primary(), folder, kind.icon());
+                Some((group, listed))
             })
             .collect();
-        docs.sort_by(|a, b| workspace_kit::ui::library::name_order(&a.0, &b.0));
-        docs
+        docs.sort_by(|(a_group, a), (b_group, b)| {
+            workspace_kit::document_order::document_order((*a_group, &a.0), (*b_group, &b.0))
+        });
+        docs.into_iter().map(|(_, listed)| listed).collect()
     }
 
     /// Wide dialog showing the project's tree of documents to insert, with a preview.

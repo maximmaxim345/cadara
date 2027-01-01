@@ -53,11 +53,11 @@ Path A, Insert dialog (toolbar Assemble > `Insert`, shortcut I, `+ Insert`
 under the Parts panel's rows):
 1. A wide dialog opens with a `Filter documents` field over a tree like the
    Projects page's (projects.md): the project's folders, and its Part and
-   Assembly documents with 64x40 thumbnails and names. The assembly's own
-   parts come first, under "In this assembly", with the project's name
-   heading the documents. The caret starts in
-   the filter, so typing after I narrows the list and starts no tool. On a
-   touch screen it waits for a tap, so no keyboard covers the list.
+   Assembly documents with 64x40 thumbnails and names, in its order. The
+   assembly's own parts come first, under "In this assembly", with the
+   project's name heading the documents. The caret starts in the filter, so
+   typing after I narrows the list and starts no tool. On a touch screen it
+   waits for a tap, so no keyboard covers the list.
 2. The open assembly is greyed with the tooltip "An assembly can't be placed
    in itself". Assemblies that already place it are greyed
    with "Crankshaft already uses this assembly".

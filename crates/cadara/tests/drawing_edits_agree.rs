@@ -171,7 +171,7 @@ fn a_first_sheet_is_the_same() {
     let source = document_of(&shell, "Plate");
     shell.msg("newemptydrawing");
     shell.settle();
-    let dialog = ["baseview", "viewsource:0", "viewfrom:top", "accept"];
+    let dialog = ["baseview", "viewsource:1", "viewfrom:top", "accept"];
     let mut made = edited(&mut shell, &dialog);
     let [Tx::AddSheet(sheet), Tx::AddView { view, .. }] = &mut made.written[..] else {
         panic!("a sheet and its view: {:?}", made.written)
@@ -193,7 +193,7 @@ fn a_new_drawing_starts_with_the_sheet_of_the_command() {
     let made = drawing(&shell).sheets()[0].clone();
     shell.msg("newemptydrawing");
     shell.settle();
-    let dialog = ["baseview", "viewsource:0", "accept"];
+    let dialog = ["baseview", "viewsource:1", "accept"];
     let empty = edited(&mut shell, &dialog);
     let command = json!({"action": "start_sheet", "source_document": source, "direction": "front"});
     let writes = empty.commanded(command, made.id);
@@ -385,7 +385,7 @@ fn another_model_in_a_view_is_the_same() {
     let _serial = serial();
     let mut shell = showing("Plate drawing");
     let source = document_of(&shell, "Two plates");
-    let made = edited(&mut shell, &["editview:0", "viewsource:1", "accept"]);
+    let made = edited(&mut shell, &["editview:0", "viewsource:0", "accept"]);
     made.agrees(json!({
         "action": "edit_view",
         "view": made.view(0),
@@ -718,8 +718,8 @@ fn an_exploded_view_is_shown_and_ended_alike() {
     made.agrees(command(json!("assembled")));
 
     // Another source ends the exploded view of the last one, so its own comes after it.
-    edited(&mut shell, &["editview:0", "viewsource:0", "accept"]);
-    let dialog = ["editview:0", "viewsource:1", "viewexploded:0", "accept"];
+    edited(&mut shell, &["editview:0", "viewsource:1", "accept"]);
+    let dialog = ["editview:0", "viewsource:0", "viewexploded:0", "accept"];
     let made = edited(&mut shell, &dialog);
     assert_eq!(made.written.len(), 2, "{:?}", made.written);
     made.agrees(json!({
@@ -728,7 +728,7 @@ fn an_exploded_view_is_shown_and_ended_alike() {
         "source_document": plates,
         "explosion": LID_OFF,
     }));
-    let made = edited(&mut shell, &["editview:0", "viewsource:0", "accept"]);
+    let made = edited(&mut shell, &["editview:0", "viewsource:1", "accept"]);
     made.agrees(json!({"action": "edit_view", "view": view, "source_document": plate}));
 }
 

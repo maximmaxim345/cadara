@@ -1152,9 +1152,8 @@ blocks Accept.
 ## Assemblies
 
 In an Assembly tab, `n` counts from 0: instances in the Parts panel and
-joints in the Joints panel from the top, and documents by name as on the
-Projects page (`msg partparams:0` opens the Parameters dialog of the first
-instance).
+joints in the Joints panel from the top, and documents by name (`msg
+partparams:0` opens the Parameters dialog of the first instance).
 
 `msg partslist` switches the Parts panel between the placements and the
 quantities of whole parts across all the assemblies inside this one.
@@ -1388,8 +1387,8 @@ the Assembly, `dump` logs each instance whose part keeps a draft
 screen like `New drawing` in its title menu. In a Drawing: `msg baseview` and `msg sideview`
 (open the View dialog for a new view), `msg viewlist:<sources|exploded|parts|views|scales|papers>`
 (toggles a list of the dialog), `msg viewsource:<n>` (what the view shows, the
-n-th of the list, from 0: documents by name, each Assembly followed by its
-inline parts), `msg viewexploded:<n|off>` (the n-th exploded view of that
+n-th of the list, from 0: documents in the order of the project page, each
+Assembly followed by its inline parts), `msg viewexploded:<n|off>` (the n-th exploded view of that
 Assembly or its parts together), `msg viewpart:<n|all>` (leaves out the n-th part of the
 Assembly or brings it back, or shows all of them), `msg viewfrom:<direction>` (`front`, `back`, `top`, `bottom`,
 `left`, `right`, `iso`), `msg viewof:<n>` and `msg viewside:<side>` (`right`,

@@ -3495,6 +3495,11 @@ place of the page's start function. It is a crate of its own since
   listing holds the content of every document (`ProjectCard::contents`), also
   in `card.cache`, so `App::renew_thumbnails` finds the outdated thumbnail of a
   closed project without opening it, and only the render job replays the log.
+  The listing also holds the group of each document (`document_order.rs` in
+  `workspace-kit`), which tells the main assembly, and
+  `ProjectCard::main_document` picks the one a card shows. `App::on_card`
+  goes on to the next by standing only once those before are known to have no
+  thumbnail, and until then the card keeps the one it showed last.
   Raise `LOOK` in `thumbnails.rs` when thumbnails look different or another
   kind starts to have one. A job stays in the app until a render worker is
   free, and only then `App::next_job` picks one, so the rows that came into
@@ -3505,10 +3510,11 @@ place of the page's start function. It is a crate of its own since
   `refresh_recolored` compares the materials of the open project's view with
   those of the view before (`materials::recolored`) and renders the parts
   showing another color with every assembly placing them.
-- **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per open
-  project when each document was last edited and which have a draft, read
-  from the whole log once per `ProjectView` for the Projects page, and
-  whether it lists several branches, for the title box and the tabs.
+- **Card facts** (`CardFacts`, `crates/cadara/src/card_facts.rs`): per
+  open project when each document was last edited, which have a draft and
+  what group of the list each is in, read from the whole log once per
+  `ProjectView` for the Projects page, and whether it lists several
+  branches, for the title box and the tabs.
 - **Interference results** (`Kept`, `crates/assembly-module/src/interference.rs`),
   one per tab's `Analysis`: the pairs of the last check and older ones up to
   1000 in all with their overlaps, and the boxes of the last 1000 bodies,

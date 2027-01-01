@@ -5,8 +5,9 @@
 use cadara_lib::harness::ShellHarness;
 use std::path::{Path, PathBuf};
 
-/// The Part of the project `Pair`, a plate as thick as its parameter `thickness`.
-const PLATE: &str = "Untitled 1";
+/// The Assembly of the project `Pair`, which its card shows. It places the Part `Untitled 1`, a
+/// plate as thick as its parameter `thickness`.
+const MAIN: &str = "Untitled 2";
 
 /// The shell on the project `Pair`, with every thumbnail rendered.
 fn pair() -> ShellHarness {
@@ -41,17 +42,17 @@ fn start(shell: &mut ShellHarness) {
     shell.resize(1440.0, 900.0);
 }
 
-/// How the plate looks 40 mm thick, from a tab that was closed.
-fn thick_plate() -> Vec<u8> {
+/// How the assembly looks with the plate 40 mm thick, from a tab that was closed.
+fn with_thick_plate() -> Vec<u8> {
     let mut shell = pair();
     set_thickness(&mut shell, 40);
     shell.msg("closetab:1");
     shell.render_thumbnails();
-    plate(&shell).expect("the plate renders")
+    picture(&shell).expect("the assembly renders")
 }
 
-fn plate(shell: &ShellHarness) -> Option<Vec<u8>> {
-    shell.project_thumbnail("Pair", PLATE)
+fn picture(shell: &ShellHarness) -> Option<Vec<u8>> {
+    shell.project_thumbnail("Pair", MAIN)
 }
 
 /// Copies the project `from` to `to` with its thumbnails left behind, as a file manager does.
@@ -72,31 +73,31 @@ fn rendered(shell: &mut ShellHarness) -> Vec<PathBuf> {
 
 #[test]
 fn a_card_left_outdated_by_quitting_keeps_its_picture_until_the_new_one_is_there() {
-    let thick = thick_plate();
+    let thick = with_thick_plate();
     let mut shell = pair();
-    let thin = plate(&shell).expect("the plate renders");
+    let thin = picture(&shell).expect("the assembly renders");
     set_thickness(&mut shell, 40);
     shell.quit();
     start(&mut shell);
 
-    assert_eq!(plate(&shell), Some(thin));
+    assert_eq!(picture(&shell), Some(thin));
     assert_eq!(rendered(&mut shell), [PathBuf::from("Pair")]);
-    assert_eq!(plate(&shell), Some(thick.clone()));
+    assert_eq!(picture(&shell), Some(thick.clone()));
 
     start(&mut shell);
-    assert_eq!(plate(&shell), Some(thick), "the new one is stored");
+    assert_eq!(picture(&shell), Some(thick), "the new one is stored");
     assert!(rendered(&mut shell).is_empty(), "and known to be current");
 }
 
 #[test]
 fn a_card_left_outdated_by_a_crash_renders_again() {
     let mut shell = pair();
-    let thin = plate(&shell);
+    let thin = picture(&shell);
     set_thickness(&mut shell, 40);
     shell.msg("save");
     start(&mut shell);
     assert_eq!(rendered(&mut shell), [PathBuf::from("Pair")]);
-    assert_ne!(plate(&shell), thin);
+    assert_ne!(picture(&shell), thin);
 }
 
 #[test]
@@ -140,6 +141,8 @@ fn a_document_undone_back_to_an_earlier_state_renders_again() {
 fn an_empty_document_renders_once() {
     let mut shell = pair();
     open_page(&mut shell);
+    shell.msg("deldoc:1");
+    shell.msg("confirmdel");
     shell.msg("newdoc");
     shell.quit();
     start(&mut shell);
@@ -202,7 +205,7 @@ fn a_render_that_never_finishes_stops_after_three_starts() {
 #[test]
 fn a_thumbnail_another_version_stored_renders_again() {
     let mut shell = pair();
-    let thin = plate(&shell);
+    let thin = picture(&shell);
     let dir = shell.projects_dir().join(".library/thumbnails/Pair");
     for entry in std::fs::read_dir(dir).expect("the thumbnails are stored") {
         let path = entry.expect("the folder is readable").path();
@@ -215,5 +218,5 @@ fn a_thumbnail_another_version_stored_renders_again() {
     assert_eq!(rendered(&mut shell), [PathBuf::from("Pair")]);
     open_page(&mut shell);
     shell.render_thumbnails();
-    assert_eq!(plate(&shell), thin);
+    assert_eq!(picture(&shell), thin);
 }
