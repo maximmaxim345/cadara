@@ -536,7 +536,7 @@ impl AssemblyWorkspace {
         let was = assembly.parameters();
         let now = Self::assembly(cx).parameters();
         for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
-            Self::replace_in_item(cx, &mut deleted, &from, &to);
+            Self::replace_in_item(cx, was, &mut deleted, &from, &to);
         }
         Some(deleted)
     }

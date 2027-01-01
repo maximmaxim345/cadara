@@ -12,7 +12,7 @@ use workspace_kit::parameters::{
 use assembly_module::assembly::Instance;
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::tool::host::HostWrites;
-use assembly_module::tool::parameters::{ParameterTool, RenameRefusal};
+use assembly_module::tool::parameters::{value_inside, ParameterTool, RenameRefusal};
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::ParameterReads;
@@ -236,23 +236,27 @@ impl AssemblyWorkspace {
         let replaced = workspace_kit::parameters::replaced(&was, &self.params.seen, &was);
         for (from, to) in &replaced {
             if let Some((edited, _)) = &mut self.edited {
-                Self::replace_in_item(&cx.read(), edited, from, to);
+                Self::replace_in_item(&cx.read(), &was, edited, from, to);
             }
             let read = cx.read();
-            let overrides = Self::draft(&read).is_some_and(|d| {
-                Self::parameter_tool(&read).item_override_reads(&d.draft.item, from)
-            });
-            let typed = self.numbers.values_mut();
-            let typed_overrides = self.typed_overrides.values_mut().filter(|_| overrides);
-            for text in typed.chain(typed_overrides) {
+            let set = Self::draft(&read)
+                .and_then(|d| Self::in_overrides(&read, &was, &d.draft.item, from, to));
+            for text in self.numbers.values_mut() {
                 *text = expression::replace_name(text, from, to);
+            }
+            if let Some(to) = set {
+                for text in self.typed_overrides.values_mut() {
+                    *text = expression::replace_name(text, from, &to);
+                }
+                let from = from.clone();
+                Self::commit_session(cx, SessionChange::ReplaceInOverrides { from, to });
             }
             if Self::draft(&cx.read()).is_some() {
                 let (from, to) = (from.clone(), to.clone());
                 let change = SessionChange::ReplaceParameter {
                     from,
                     to,
-                    overrides,
+                    overrides: false,
                 };
                 Self::commit_session(cx, change);
             }
@@ -321,10 +325,41 @@ impl AssemblyWorkspace {
         }
     }
 
-    /// Puts `to` in place of parameter `from` in `item`.
-    pub(crate) fn replace_in_item(cx: &ViewCx<'_>, item: &mut DraftItem, from: &str, to: &str) {
-        let overrides = Self::parameter_tool(cx).item_override_reads(item, from);
-        item.replace_parameter(from, to, overrides);
+    /// Puts `to` in place of parameter `from` of `was` in `item`, as an edit of the assembly does.
+    pub(crate) fn replace_in_item(
+        cx: &ViewCx<'_>,
+        was: &Parameters,
+        item: &mut DraftItem,
+        from: &str,
+        to: &str,
+    ) {
+        if let Some(to) = Self::in_overrides(cx, was, item, from, to) {
+            item.replace_in_overrides(from, &to);
+        }
+        item.replace_parameter(from, to, false);
+    }
+
+    /// What takes the place of parameter `from` of `was` in the overrides of `item` where `to` does
+    /// in its numbers, `None` when they don't read it.
+    fn in_overrides(
+        cx: &ViewCx<'_>,
+        was: &Parameters,
+        item: &DraftItem,
+        from: &str,
+        to: &str,
+    ) -> Option<String> {
+        let DraftItem::Instance(placed) = item else {
+            return None;
+        };
+        if !Self::parameter_tool(cx).item_override_reads(item, from) {
+            return None;
+        }
+        if !expression::names(to).is_empty() {
+            return Some(to.to_owned());
+        }
+        let mut own = Self::placed_part(cx, placed.source)?.parameters().clone();
+        own.apply_overrides(&placed.overrides);
+        value_inside(was, &own, from)
     }
 
     /// Why the typed row cannot be saved, `None` when it can.
