@@ -53,6 +53,39 @@ merge-choices = Your choices apply to { $target } when you merge. If you leave a
 # $branch: the open branch that will change, for example Main.
 merge-choices-now = Each choice updates { $branch } immediately.
 
+# Sentence below the name of a part placed in an assembly, before a merge. One branch placed the
+# part while the other deleted it, so after the merge its row in the assembly has nothing to show.
+# $part: the name of the deleted part or assembly, for example Peg.
+# $branch: the branch it was deleted on, for example Main.
+merge-placed-deleted = { $part } was deleted on { $branch }, so this placement shows nothing.
+
+# Sentence below the name of a view of a drawing, before a merge. One branch made the view while the
+# other deleted what it shows, so after the merge the view is empty.
+# $source: the name of the deleted part or assembly, for example Peg.
+# $branch: the branch it was deleted on, for example Main.
+merge-view-deleted = { $source } was deleted on { $branch }, so this view shows nothing.
+
+# Name above that sentence when the drawing has several sheets, to find the view.
+# $view: the name of the view, for example Front.
+# $sheet: the name of its sheet, for example "Sheet 2".
+merge-view-on-sheet = { $view } on { $sheet }
+
+# Sentence in place of one for each view when many views of one drawing are empty after a merge, all
+# for the same reason.
+# $count (number): how many views, at least 4, for example 6.
+# $source: the name of the deleted part or assembly they show, for example Peg.
+# $branch: the branch it was deleted on, for example Main.
+merge-views-deleted = { $count ->
+   *[other] { $count } views show nothing, since { $source } was deleted on { $branch }.
+}
+
+# Sentence like the one before, when the views show several parts or assemblies that were deleted.
+# $count (number): how many views, at least 4, for example 6.
+# $branch: the branch they were deleted on, for example Main.
+merge-views-deleted-several = { $count ->
+   *[other] { $count } views show nothing, since what they show was deleted on { $branch }.
+}
+
 ## The model visible behind the dialog
 
 # Label on the model before applying the proposed merge.

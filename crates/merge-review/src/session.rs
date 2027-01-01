@@ -2,7 +2,7 @@
 
 use crate::check::{Check, Progress};
 use crate::states::{document_of, Branches, States};
-use crate::{brings, lost, materials, places, Item, Review};
+use crate::{brings, lost, materials, places, sources, Item, Review};
 use model_cache::ModelCache;
 use project::{
     AcceptMergeError, ChooseError, DataId, MergeProposal, Merged, ModuleRegistry, Project,
@@ -206,7 +206,16 @@ impl Session {
     fn arrange(&mut self) {
         let states = States::of(&self.proposal, &self.branches, &self.result);
         let (items, folders) = self.told.clone();
-        let items = items.into_iter().chain(self.check.items().cloned());
+        // The changes tell which branch deleted what a placement shows, its model only that it is gone.
+        let told = |found: &Item| {
+            let placement = found.object.as_ref().and_then(|o| o.get("instance"));
+            let same = |item: &Item| {
+                (item.data, &item.object, &item.about) == (found.data, &found.object, &found.about)
+            };
+            placement.is_some() && self.told.0.iter().any(same)
+        };
+        let found = self.check.items().filter(|found| !told(found)).cloned();
+        let items = items.into_iter().chain(found);
         self.review = Review::of(&states.views(), items.collect(), folders);
     }
 }
@@ -241,6 +250,8 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
     items.extend(gone.into_iter().map(|(_, item)| item));
     items.extend(renamed.into_iter().map(|(item, _)| item));
     items.extend(lost);
+    items.extend(sources::placements(states, reg));
+    items.extend(sources::views(states));
     let (numbered, mut folders) = lost::reported(states, reg);
     items.extend(numbered);
     items.extend(places::documents(states));

@@ -1,6 +1,7 @@
 //! How far the view is in drawing what a tab in History shows: a point of the timeline, or a
 //! state of a merge.
 
+use drawing_workspace::sheet_view::SheetState;
 use model_cache::ModelCache;
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{DataId, ProjectView};
@@ -83,7 +84,9 @@ impl<P: Copy> Follow<P> {
         if self.landing == Landing::Landed {
             return;
         }
-        let newest = self.note_drawn(viewport, cache, data) == Some(true);
+        // A sheet has no model of its own and says itself what of it is missing.
+        let sheet = viewport.state.plugin_state::<SheetState>().is_some();
+        let newest = self.note_drawn(viewport, cache, data) == Some(true) || sheet;
         match self.landing {
             Landing::Taking => self.landing = Landing::Drawing(viewport.project_view_version),
             Landing::Drawing(version) | Landing::Missing(version) => {

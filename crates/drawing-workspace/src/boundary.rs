@@ -909,6 +909,19 @@ impl Workspace for DrawingWorkspace {
         self.lines.retry();
     }
 
+    fn select_object(&mut self, cx: &mut Cx<'_>, object: Option<&serde_json::Value>) -> bool {
+        let view = object
+            .and_then(|object| object.get("view")?.as_str())
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let sheet =
+            view.and_then(|id| Some(Self::drawing(cx.read().view, self.data).view(id)?.0.id));
+        if let Some(sheet) = sheet {
+            self.show_sheet(cx, sheet);
+        }
+        Self::select(cx, view.filter(|_| sheet.is_some()));
+        sheet.is_some()
+    }
+
     fn leave(&mut self, cx: &mut Cx<'_>) {
         Self::on_sheet(cx, SheetState::release_pointer);
     }

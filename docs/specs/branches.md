@@ -460,6 +460,19 @@ keeps the source frozen while the review is open (section 5).
     a deleted document counts as well.
   - A constraint, joint, motion link, pattern or other reference whose
     target the other branch removed (a lost anchor), skipped in the result.
+  - A placement of a part, an inline part or an assembly the other branch
+    deleted, under the name it has on its branch: "Peg was deleted on Main,
+    so this placement shows nothing." The merge keeps its row, which then
+    reads as in `assembly.md`. It shows at once, before the models are
+    checked.
+  - A view of a drawing that shows something the other branch deleted, at
+    once too: "Peg was deleted on Main, so this view shows nothing." It is
+    named like its row in the Sheets panel, in a drawing of several sheets
+    with its sheet ("Front on Sheet 2"). A side view and a section are
+    listed only when the view they belong to isn't. More than three such
+    views of one drawing are one item under the name of the drawing: "6 views
+    show nothing, since Peg was deleted on Main." It counts the side views
+    and sections too. The merge keeps the views (`drawings.md`).
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.

@@ -217,6 +217,7 @@ flowchart TD
     modules --> project
     modules --> project-info
     merge-review --> assembly-module
+    merge-review --> drawing-module
     merge-review --> materials
     merge-review --> model-cache
     merge-review --> modeling-module

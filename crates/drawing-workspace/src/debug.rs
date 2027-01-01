@@ -7,13 +7,15 @@ use crate::dimension_text::{Off, Part, WrittenMessage};
 use crate::explosion::{explosion_of, explosions_of};
 use crate::export::{ExportMessage, Format};
 use crate::list_dialog::ListMessage;
-use crate::panels::{misfit_text, view_name};
+use crate::panels::misfit_text;
 use crate::sheet_dialog::{SheetMessage, PAPERS};
 use crate::sheet_view::{Place, PlacedBalloon, PlacedList, PlacedNote, SheetState};
 use crate::title_dialog::FIELDS;
-use crate::view_dialog::{ViewMessage, DIRECTIONS, SIDES};
+use crate::view_dialog::{ViewMessage, SIDES};
 use crate::{DrawingWorkspace, Message, ViewCx};
-use drawing_module::{Area, Drawing, Finite, LengthUnit, ProjectionAngle, Scale, TitleField};
+use drawing_module::{
+    view_name, Area, Direction, Drawing, Finite, LengthUnit, ProjectionAngle, Scale, TitleField,
+};
 use model_io::page::{Pen, Text, TextAs};
 use model_io::sheet::scale_name;
 use uuid::Uuid;
@@ -147,8 +149,8 @@ impl DrawingWorkspace {
             "viewpart" if arg == "all" => view(ViewMessage::AllParts),
             "viewpart" => view(ViewMessage::Part(self.debug_part(cx, arg)?)),
             "viewfrom" => {
-                let (_, direction) = DIRECTIONS.iter().find(|(name, _)| named(name))?;
-                view(ViewMessage::From(*direction))
+                let direction = Direction::ALL.into_iter().find(|d| named(d.name()))?;
+                view(ViewMessage::From(direction))
             }
             "viewside" => {
                 let (_, side) = SIDES.iter().find(|(name, _)| named(name))?;

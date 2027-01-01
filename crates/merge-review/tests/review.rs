@@ -15,6 +15,7 @@ use assembly_module::joint::{Joint, JointChange, JointKind, JointLimits, Limits}
 use assembly_module::motion_link::{LinkedMotion, LinkedValue, MotionLink};
 use assembly_module::number::Number as AssemblyNumber;
 use assembly_module::pattern::{InstancePattern, InstancePatternKind, PatternAxis};
+use assembly_module::AssemblyModule;
 use merge_review::{review_left, About, Item, Review, Session};
 use model_cache::ModelCache;
 use modeling_module::expression::{Expression, Parameter, Units};
@@ -44,7 +45,7 @@ use peers::{
 use project::{BranchId, ChangeBuilder, FolderPath, ModuleRegistry, Path, ProjectView};
 use serde_json::json;
 use uuid::Uuid;
-use workshop::{built, field, fillet_radius, only, Workshop};
+use workshop::{built, delete_source, field, fillet_radius, only, placing, Placed, Workshop};
 
 fn inputs(item: &Item) -> Vec<(&str, Option<&str>)> {
     let inputs = field(item).inputs.iter();
@@ -917,6 +918,76 @@ fn a_part_deleted_on_one_branch_is_missing_from_the_assembly_that_places_it() {
         .items()
         .find(|item| item.name.as_deref() == Some("Shelf"));
     assert_eq!(shelf.map(|item| &item.about), Some(&About::LostAnchor));
+    assert_eq!(review.items().count(), 2, "{review:#?}");
+}
+
+const AGAIN: Uuid = Uuid::from_u128(0x506);
+
+/// Places `what` again on one branch while the other deletes it, and merges Tall into Main.
+fn placed_again_and_deleted(what: Placed, name: &str, placed_on_tall: bool) {
+    let (mut shop, source) = placing(what);
+    let place = |shop: &mut Workshop| {
+        let mut again = instance(AGAIN, source, "", 200.0);
+        again.number = 2;
+        shop.assemble(AssemblyTransaction::AddInstance(again));
+    };
+    let deleted_on = if placed_on_tall {
+        delete_source(&mut shop, what, source);
+        shop.on_tall(place);
+        "Main"
+    } else {
+        place(&mut shop);
+        shop.on_tall(|shop| delete_source(shop, what, source));
+        "Tall"
+    };
+    let mut session = shop.session();
+    let at_once = only(session.review());
+    assert_eq!(at_once.about, About::LostAnchor);
+    assert_eq!(at_once.object, Some(json!({ "instance": AGAIN })));
+    let row = match what {
+        Placed::InlinePart => format!("{name} (2)"),
+        _ => format!("{name} 2"),
+    };
+    assert_eq!(at_once.name, Some(row));
+    let said = format!("{name} was deleted on {deleted_on}, so this placement shows nothing.");
+    assert_eq!(at_once.text, said);
+    let checked = built(&mut session, &shop.reg);
+    assert_eq!(checked.groups[0].name, "/Table");
+    assert_eq!(only(&checked), at_once, "the models tell it no second time");
+    assert_eq!(checked.left(), 0);
+
+    shop.accept(&session).expect("Main did not change");
+    let view = shop.view();
+    let table = view.open_data_by_id::<AssemblyModule>(shop.table).unwrap();
+    assert!(table.persistent.instance(AGAIN).is_some());
+    assert_eq!(view.owner_of(source), None);
+}
+
+#[test]
+fn a_part_placed_again_and_deleted_on_the_other_branch_is_named() {
+    placed_again_and_deleted(Placed::Part, "Bracket", true);
+    placed_again_and_deleted(Placed::Part, "Bracket", false);
+}
+
+#[test]
+fn an_inline_part_placed_again_and_deleted_on_the_other_branch_is_named() {
+    placed_again_and_deleted(Placed::InlinePart, "Part 1", true);
+    placed_again_and_deleted(Placed::InlinePart, "Part 1", false);
+}
+
+#[test]
+fn an_assembly_placed_again_and_deleted_on_the_other_branch_is_named() {
+    placed_again_and_deleted(Placed::Assembly, "Frame", true);
+    placed_again_and_deleted(Placed::Assembly, "Frame", false);
+}
+
+#[test]
+fn a_placement_whose_part_was_gone_on_its_own_branch_is_no_item() {
+    let (mut shop, source) = placing(Placed::Part);
+    delete_source(&mut shop, Placed::Part, source);
+    shop.on_tall(|shop| shop.assemble(AssemblyTransaction::RemoveInstance(TOP)));
+    let review = shop.review();
+    assert_eq!(review.items().count(), 0, "{review:#?}");
 }
 
 fn extent(extent: ExtrudeExtent) -> ModelingTransaction {

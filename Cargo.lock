@@ -3423,6 +3423,7 @@ name = "merge-review"
 version = "0.0.0-dev"
 dependencies = [
  "assembly-module",
+ "drawing-module",
  "materials",
  "model-cache",
  "modeling-module",

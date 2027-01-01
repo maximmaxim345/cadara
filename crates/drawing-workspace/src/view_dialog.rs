@@ -5,7 +5,7 @@ use crate::boundary::DialogMessage;
 use crate::dialog::{drop_list, lines, scale_field, segments, Dialog, Dropped, List, Steps};
 use crate::explosion::{explosion_of, explosions_of, GONE};
 use crate::lines::{Subject, Trouble};
-use crate::panels::{misfit_text, name_of, note, view_icon, view_name};
+use crate::panels::{misfit_text, name_of, note, view_icon};
 use crate::place::{clear_place, fine, over, Over};
 use crate::section::Aim;
 use crate::sheet_view::{PlacedView, UNKNOWN};
@@ -14,7 +14,8 @@ use assembly_module::AssemblyModule;
 use design_tools::layout::extent;
 use drawing_module::tool::{middle, DrawingTool, Moved, Refusal, Writes, SIDE_GAP};
 use drawing_module::{
-    Area, Cut, Direction, Drawing, DrawingModule, Finite, Scale, Sheet, Shows, Side, View,
+    view_name, Area, Cut, Direction, Drawing, DrawingModule, Finite, Scale, Sheet, Shows, Side,
+    View,
 };
 use iced::widget::{column, container, text};
 use iced::Element;
@@ -25,16 +26,6 @@ use std::borrow::Cow;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 use workspace::Read;
-
-pub const DIRECTIONS: [(&str, Direction); 7] = [
-    ("Front", Direction::Front),
-    ("Back", Direction::Back),
-    ("Top", Direction::Top),
-    ("Bottom", Direction::Bottom),
-    ("Left", Direction::Left),
-    ("Right", Direction::Right),
-    ("Iso", Direction::Iso),
-];
 
 pub const SIDES: [(&str, Side); 4] = [
     ("Right", Side::Right),
@@ -59,14 +50,6 @@ const HELP: &[icara::OptionHelp] = &[
         "Chain lines through the middle of holes and round parts seen from the side. Those inside a part show without its hidden lines too.",
     ),
 ];
-
-#[must_use]
-pub fn direction_name(direction: Direction) -> &'static str {
-    DIRECTIONS
-        .iter()
-        .find(|(_, known)| *known == direction)
-        .map_or("View", |(name, _)| name)
-}
 
 /// A part or an assembly a view can show.
 #[derive(Debug, Clone)]
@@ -970,7 +953,8 @@ impl DrawingWorkspace {
         };
         let shows = drop_list(field, List::Sources, dialog.dropped.list, rows, None);
         let has_sides = self.tool(cx).has_sides(dialog.id);
-        let directions = segments("Direction", direction, DIRECTIONS, |direction| {
+        let choices = Direction::ALL.map(|direction| (direction.name(), direction));
+        let directions = segments("Direction", direction, choices, |direction| {
             (direction != Direction::Iso || !has_sides)
                 .then_some(DialogMessage::View(ViewMessage::From(direction)))
         });

@@ -19,6 +19,7 @@ mod materials;
 mod overrides;
 mod places;
 mod session;
+mod sources;
 mod states;
 
 pub use check::Progress;

@@ -255,6 +255,46 @@ drawing-part-turned-check = The part was turned in the assembly, so { $number } 
 # inside, and title of its dialog. One word.
 drawing-section = Section
 
+# Name of the view of a part from the front, in lists and sentences, and button in the View dialog that
+# looks at it from there. One short word.
+drawing-front = Front
+
+# Name of the view of a part from the back, in lists and sentences, and button in the View dialog that
+# looks at it from there. One short word.
+drawing-back = Back
+
+# Name of the view of a part from the top, in lists and sentences, and button in the View dialog that
+# looks at it from there. One short word.
+drawing-top = Top
+
+# Name of the view of a part from the bottom, in lists and sentences, and button in the View dialog that
+# looks at it from there. One short word.
+drawing-bottom = Bottom
+
+# Name of the view of a part from its left side, in lists and sentences, and button in the View dialog that
+# looks at it from there. One short word.
+drawing-left = Left
+
+# Name of the view of a part from its right side, in lists and sentences, and button in the View dialog that
+# looks at it from there. One short word.
+drawing-right = Right
+
+# Name of the view of a part from a corner, with all three axes shortened alike, short for
+# isometric. In lists and sentences, and button in the View dialog. One short word.
+drawing-iso = Iso
+
+# Name of a view that shows the left side of another view, turned as no other name says.
+drawing-left-side = Left side
+
+# Name of a view that shows the right side of another view, turned as no other name says.
+drawing-right-side = Right side
+
+# Name of a view that looks at what another view shows from above it, turned as no other name says.
+drawing-from-above = From above
+
+# Name of a view that looks at what another view shows from below it, turned as no other name says.
+drawing-from-below = From below
+
 # Name of a section in lists and titles, as it stands below it on the sheet.
 # $letter: the letter at both ends of its line, for example "A".
 drawing-section-name = Section { $letter }-{ $letter }
