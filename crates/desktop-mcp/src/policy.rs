@@ -33,7 +33,7 @@ impl From<design_commands::PlanError> for Error {
     }
 }
 const MAX_OFFSET: usize = 1_000_000;
-const MAX_TEXT: usize = 1024;
+pub use design_commands::MAX_TEXT;
 /// The branches a grant for Own branch can have at a time.
 pub const MAX_BRANCHES: usize = 8;
 pub const MAX_IDEA: usize = 60;

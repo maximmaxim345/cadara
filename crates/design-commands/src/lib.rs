@@ -24,7 +24,8 @@ pub use batch::{Operation, Place, Selection, SelectionKind, StepTarget, MAX_OPER
 pub use exposure::Exposure;
 pub use geometry::{GeometryFilter, GeometryType};
 pub use names::{quoted, sentence};
-const MAX_TEXT: usize = 1024;
+/// The most characters [`text`] keeps.
+pub const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
 
 // A field advertised as a string must not accept Serde's alternative

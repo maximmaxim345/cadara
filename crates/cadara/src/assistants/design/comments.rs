@@ -4,6 +4,7 @@ use super::{
     page, problem, text, Answer, AssemblyModule, DocumentView, Error, ModuleRegistry, Project, Tool,
 };
 use annotations::{annotations, write_change, AnnotationsChange, Comment, Pin, Target};
+use desktop_mcp::policy::MAX_TEXT;
 use modeling_module::ModelingModule;
 use project::{DocumentId, ModuleId, ProjectView};
 use serde_json::{json, Value};
@@ -11,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use texts::untranslated;
 use uuid::Uuid;
 
+/// The comments of `doc`, a long one in as many rows as its text takes.
 pub(super) fn read(doc: &DocumentView<'_>, offset: usize) -> Value {
     let threads = annotations(doc.project, doc.id)
         .into_iter()
@@ -26,12 +28,27 @@ pub(super) fn read(doc: &DocumentView<'_>, offset: usize) -> Value {
                 "step": on.name.step, "local_point_mm": at
             }),
         };
-        thread.comments.iter().filter(|c| !c.deleted).map(move |c| {
-            json!({
+        let shown = thread.comments.iter().filter(|c| !c.deleted);
+        shown.flat_map(move |c| {
+            let row = json!({
                 "thread": thread.id, "number": number, "resolved": thread.is_resolved(),
                 "pin": pin, "comment": c.id, "text": text(&c.text), "edited": c.edited,
                 "by_this_assistant": c.by == doc.project.user()
-            })
+            });
+            let starts = c.text.char_indices().step_by(MAX_TEXT);
+            let starts: Vec<usize> = starts.map(|(at, _)| at).collect();
+            let parts = starts.len();
+            if parts < 2 {
+                return vec![row];
+            }
+            let parted = starts.into_iter().enumerate().map(|(index, at)| {
+                let mut row = row.clone();
+                row["text"] = json!(text(&c.text[at..]));
+                row["part"] = json!(index + 1);
+                row["parts"] = json!(parts);
+                row
+            });
+            parted.collect()
         })
     });
     page(offset, rows)

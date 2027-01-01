@@ -458,6 +458,75 @@ fn a_preview_of_many_values_names_its_actions_alone() {
 }
 
 #[test]
+fn a_long_comment_is_unread_until_its_last_part_was_shown() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    // 3 pages of parts, with letters of several bytes across every cut.
+    let long = "Größe ".repeat(16 * 1024) + "Leave the lid alone.";
+    let thread = f.asks(&long);
+    let own = f.admit(&mut auth, "Codex", Role::Own);
+    let first = auth.get(own).unwrap().target.branch.uuid();
+    let create = json!({"grant":auth.get(own).unwrap().id,"name":"second"});
+    let call = Call::parse("create_branch", create).unwrap();
+    let open = Open {
+        project: &mut f.project,
+        cache: &f.cache,
+        reg: &f.reg,
+    };
+    auth.create_branch(own, open, &call, || true).unwrap();
+    let second = auth.get(own).unwrap().target.branch.uuid();
+    let unread = |auth: &mut Authority, f: &Fixture| {
+        auth.check(own, &f.project, &f.cache, &f.reg).unwrap();
+        let status = auth.status(own).unwrap();
+        let elsewhere = status["unread_on_other_branches"].as_array().cloned();
+        (
+            !status["unread_comments"].is_null(),
+            elsewhere.is_some_and(|rows| !rows.is_empty()),
+        )
+    };
+    // Reads the comments on `branch` from `offset` and returns the next one.
+    let page = |auth: &mut Authority, f: &mut Fixture, branch: Uuid, offset: u64| {
+        let args = json!({"document":f.document.uuid(),"section":"comments","offset":offset,
+            "branch":branch});
+        let page = f.invoke(auth, own, "inspect", args).unwrap();
+        let rows = page["result"]["items"].as_array().unwrap().clone();
+        (rows, page["result"]["next_offset"].as_u64())
+    };
+    let (mut rows, mut next) = page(&mut auth, &mut f, second, 0);
+    assert_eq!(unread(&mut auth, &f), (true, true));
+    // The rest is read on the other branch, which holds the same words.
+    while let Some(offset) = next {
+        assert_eq!(unread(&mut auth, &f), (true, true));
+        let (more, after) = page(&mut auth, &mut f, first, offset);
+        rows.extend(more);
+        next = after;
+    }
+    assert_eq!(unread(&mut auth, &f), (false, false));
+    let shown: String = rows.iter().map(|r| r["text"].as_str().unwrap()).collect();
+    assert_eq!(shown, long);
+    assert_eq!(rows.last().unwrap()["part"], json!(rows.len()));
+    assert_eq!(rows[0]["parts"], json!(rows.len()));
+
+    // An edit at the end is news again, and a look at the start does not read it.
+    f.project.switch_branch(BranchId::from_uuid(second));
+    let view = f.project.create_view(&f.reg).unwrap();
+    let comments = annotations::annotations(&view, f.document).unwrap();
+    let edited = AnnotationsChange::EditText {
+        thread,
+        comment: comments.thread(thread).unwrap().comments[0].id,
+        text: long + " Really.",
+    };
+    write_change(&mut f.project, &f.reg, f.document, edited).unwrap();
+    page(&mut auth, &mut f, second, 0);
+    assert_eq!(unread(&mut auth, &f), (true, false));
+    let last = (rows.len() / 32 * 32) as u64;
+    for offset in (32..=last).step_by(32) {
+        page(&mut auth, &mut f, second, offset);
+    }
+    assert_eq!(unread(&mut auth, &f), (false, false));
+}
+
+#[test]
 fn a_finalized_batch_takes_no_other_replies() {
     let mut auth = Authority::default();
     let mut f = Fixture::new();

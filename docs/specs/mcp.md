@@ -1409,7 +1409,10 @@ asked for that in the chat, or pointed to the comment there.
   `threads` and their `documents`, up to 32. It names no text. Its own
   comments do not count, an edited comment counts again, and
   `inspect.comments` marks what it returns as read, on all branches of the
-  grant that hold the same words. A new approval starts with nothing read.
+  grant that hold the same words. A comment of more than 1,024 characters comes
+  in several rows with the same `comment`, each with its `part`, from 1, and the
+  number of `parts`. It is read once all of them were returned, and an edit
+  anywhere in it starts anew. A new approval starts with nothing read.
 - With several branches, `unread_comments` is about the current one in `status`
   and about the branch of the call after a write. `status` also carries
   `unread_on_other_branches`, with `branch`, `threads` and `documents` for each

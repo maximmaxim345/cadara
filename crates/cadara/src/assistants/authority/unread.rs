@@ -3,7 +3,7 @@
 
 use project::{ProjectView, UserId};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use uuid::Uuid;
 
@@ -23,6 +23,8 @@ struct Open {
 pub(super) struct Unread {
     open: Vec<Open>,
     read: HashSet<Version>,
+    /// The parts seen of long comments that are not read to their end.
+    begun: HashMap<Version, BTreeSet<u64>>,
 }
 
 impl Unread {
@@ -44,17 +46,26 @@ impl Unread {
         }
     }
 
-    /// Remembers what a page of comments showed.
+    /// Remembers what a page of comments showed. A long comment comes in parts and is read once
+    /// all of them were shown.
     pub fn saw(&mut self, page: &Value) {
-        let shown: BTreeSet<Uuid> = page["items"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|row| row["comment"].as_str()?.parse().ok())
-            .collect();
         let written = self.open.iter().flat_map(|thread| &thread.comments);
-        self.read
-            .extend(written.filter(|(id, _)| shown.contains(id)).copied());
+        let written: HashMap<Uuid, u64> = written.copied().collect();
+        for row in page["items"].as_array().into_iter().flatten() {
+            let id = row["comment"].as_str().and_then(|id| id.parse().ok());
+            let Some(version) = id.and_then(|id| Some((id, *written.get(&id)?))) else {
+                continue;
+            };
+            if let (Some(part), Some(parts)) = (row["part"].as_u64(), row["parts"].as_u64()) {
+                let seen = self.begun.entry(version).or_default();
+                seen.insert(part);
+                if (seen.len() as u64) < parts {
+                    continue;
+                }
+                self.begun.remove(&version);
+            }
+            self.read.insert(version);
+        }
     }
 
     /// Takes over what the assistant read on another of its branches. The same words are no news
@@ -64,6 +75,10 @@ impl Unread {
         if self.read.len() != other.read.len() {
             self.read.extend(&other.read);
         }
+        for (version, parts) in &other.begun {
+            self.begun.entry(*version).or_default().extend(parts);
+        }
+        self.begun.retain(|version, _| !self.read.contains(version));
     }
 
     /// How many open threads have something new and in which documents, `None` without any.
