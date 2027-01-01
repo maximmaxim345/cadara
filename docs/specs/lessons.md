@@ -101,7 +101,7 @@ The hinge:
 | Step | Done when | Also counts |
 |---|---|---|
 | Place the first leaf | the assembly has a part | any part, also one made in place |
-| Place the other one | it has two | |
+| Place two leaves | it has two | |
 | Join them | a joint lets a part turn | Cylindrical, any two snaps |
 | Place the pin | it has three | |
 | Put the pin in | joints hold three parts together | any joint, any snaps |
@@ -135,8 +135,9 @@ The hinge:
   the present the lesson goes on where it was.
 - `Skip` goes on without the step. Steps left open come up once more after
   the last one, with a line saying so, and a second `Skip` ends them.
-- At the end the card says what was learned and what everybody can do with
-  the part: `Export` makes a file to share, to open in another program or to
+- With steps still open, the last card says `End of lesson` and explains
+  how to finish or start again. With all steps done it says what was learned
+  and what everybody can do with the part: `Export` makes a file to share, to open in another program or to
   send to a print service. Then it names `3D print` for those who have a 3D
   printer. `Done` ends the lesson.
 
@@ -259,7 +260,8 @@ the card makes room (`lessons/around.rs`).
   started last. When no document of the project is named `Hinge leaf` or
   `Hinge pin`, because it was deleted or renamed, the hinge gets a new one.
 - Once finished the card says `Finished` and `Start again`, which makes a
-  new part.
+  new part. While a new attempt is under way the card shows the time
+  estimate and `Continue`. The earlier completion stays on record.
 
 ## 6. What is saved
 
@@ -284,6 +286,9 @@ the card makes room (`lessons/around.rs`).
   lasts until the app closes.
 
 ## 7. Texts
+
+The last card of a Part lesson explains autosave. Only the save status
+can say whether the latest changes are on disk.
 
 - The texts lie in `crates/cadara/assets/lessons/en.json`, by lesson and
   step, one for mouse and touchpad and, where tap for click is not enough,

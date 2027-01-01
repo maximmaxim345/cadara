@@ -20,7 +20,7 @@ copying-brings = { $count ->
 # $size: how large they are together, for example "3 MB".
 copying-step-files = { $count ->
     [one] A STEP file of { $size } comes along with all its parts.
-   *[other] { $count } STEP files of { $size } come along with all their parts.
+   *[other] Includes { $count } STEP files and all their parts ({ $size } total).
 }
 
 # Notice behind the first line of the dialog when other files of 10 MB or more go to the other project too, such as a photo.
@@ -28,7 +28,7 @@ copying-step-files = { $count ->
 # $size: how large they are together, for example "98 MB".
 copying-big-files = { $count ->
     [one] An imported file of { $size } comes along.
-   *[other] Imported files of { $size } come along.
+   *[other] Includes { $count } large imported files ({ $size } total).
 }
 
 # Notice behind the first line of the dialog when somebody wrote comments in the documents.
@@ -66,7 +66,7 @@ copying-gone = The document no longer exists.
 
 # Error when a document to copy has a name but no readable content.
 # $document: the name of the document, for example "Desk lamp".
-copying-lost-content = { $document } lost its content.
+copying-lost-content = Hinagata couldn't copy all the data in { $document }. The original project hasn't changed.
 
 # Error when a STEP file, picture or font a document uses is not on this device, or is still being read.
 # $document: the name of the document, for example "Desk lamp".

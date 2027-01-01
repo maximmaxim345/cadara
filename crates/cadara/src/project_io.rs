@@ -341,10 +341,7 @@ impl App {
         if let Err(e) = stored {
             log::error!("storing the user of this install failed: {e}");
             if self.shows_no_error() && self.user.tells_error() {
-                self.report_error_on(
-                    format!("Cameras, sections and shown or hidden parts are not saved yet, retrying. The user file of this install could not be read or stored. {e}"),
-                    ErrorOn::User,
-                );
+                self.report_error_on(words::projects_view_retrying(&e), ErrorOn::User);
             }
         }
         if !self.user.stored() {

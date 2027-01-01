@@ -51,6 +51,8 @@ card and the ring of `Show me` (`lessons.md` section 4) and framing
   view. On touch the keyboard stays down until the field is tapped.
 - While a tab shows an earlier state in History no goal is listed, since
   nothing can be built there.
+- The guides for 3D print, Measure and Section start by asking for a Part
+  or Assembly, since they also show up on a drawing sheet.
 - `Print a part` leads to `3D print` (`print.md`). Its last step is for
   people without a printer: Export, with an STL or 3MF file for a print
   service. It names STL for older slicers too.
@@ -129,7 +131,7 @@ opens, a line above the steps says what to do first:
 | not in a sketch, for a goal inside of one | how to open or start one |
 | in a Part without a solid, for a goal that changes one | how to get a solid |
 | in a Part with one body, for a goal that takes two | how to make the second |
-| in an Assembly with fewer than two parts, for a goal that takes two | how to insert them |
+| in an Assembly with fewer than two parts, for a goal that takes two | how to insert each missing part |
 
 The line goes for good once the start is reached, since the steps
 themselves open dialogs and sketches. Only the line about the kind of document

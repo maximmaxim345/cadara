@@ -169,7 +169,7 @@ fn the_card_is_the_last_one_after_at_most_five_projects() {
         assert_eq!(recent(&shell), ["P3", "P2", "P1", "Examples", CARD]);
         let shell = home(size, 6);
         assert_eq!(recent(&shell), ["P6", "P5", "P4", "P3", "P2", CARD]);
-        assert!(shell.shows_text("Holds parts and assemblies."));
+        assert!(shell.shows_text("Holds parts, assemblies and drawings."));
     }
 }
 
@@ -178,7 +178,7 @@ fn without_projects_the_card_stands_alone() {
     for size in [DESKTOP, PHONE] {
         let shell = empty(size);
         assert_eq!(recent(&shell), [CARD]);
-        assert!(shell.shows_text("Holds parts and assemblies."));
+        assert!(shell.shows_text("Holds parts, assemblies and drawings."));
         let card = shell.text_bounds(CARD).expect("the card shows");
         assert!(card.y + card.height < size.1, "{size:?}: {card:?}");
     }

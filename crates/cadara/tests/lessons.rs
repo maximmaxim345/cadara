@@ -1063,6 +1063,14 @@ fn a_finished_lesson_starts_again_in_a_new_part() {
     click(shell, "Start again");
     assert_eq!(shell.lesson(), at_step(0));
     assert_eq!(lesson_projects(shell).len(), 2);
+    player.plays(1);
+    let shell = &mut player.shell;
+    shell.msg("home");
+    shell.msg("nav:0");
+    shell.settle_page();
+    assert!(shell.text_bounds("Continue at 2/7").is_some());
+    assert!(shell.text_bounds("Finished").is_none());
+    assert!(shell.saved_lessons().done.contains_key("key-tag"));
 }
 
 #[test]

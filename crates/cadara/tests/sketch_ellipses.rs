@@ -220,7 +220,7 @@ fn a_fillet_at_an_ellipse_says_why_not_at_the_bottom() {
     part.msg("sfillet");
     click(&mut part, (20.0, 20.0));
     let notice = part.notice().unwrap_or_default();
-    let says = "A corner with an ellipse can't be rounded here.";
+    let says = "This doesn't work with an ellipse. Extrude it, then use Fillet or Chamfer on the edge of the solid.";
     assert!(notice.starts_with(says), "{notice}");
     assert_eq!(sketch(&part), before);
 }

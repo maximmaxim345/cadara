@@ -25,6 +25,7 @@ selection rules (sketch.md), the pattern dialog and its live preview
    - Chamfer: a `Type` segment `Equal | Two sizes | Size + angle` like Fusion's Equal
      distance, Two distances and Distance and angle, with `Distance`
      (default 2 mm), `Distance 2` (default 2 mm) or `Angle` (default 45°).
+     The angle must be greater than 0° and less than 180°.
      `Distance` runs along the side nearer the sketch's X axis
      (`Sketch::corner_at`), of two equally near the one running up, and the angle is measured from that
      side, so around a rectangle every corner takes `Distance` along its
@@ -59,7 +60,8 @@ selection rules (sketch.md), the pattern dialog and its live preview
 
 Accept is disabled until a corner is picked, while a number is invalid,
 while the size does not fit, or while the preview leaves a sketch unsolved
-that solved before it ("This would over define the sketch."). A sketch that
+that solved before it ("This conflicts with the sketch's constraints. Change
+or remove a conflicting constraint first."). A sketch that
 did not solve before the preview does not block Accept. Once a corner is
 picked the prompt says why, also while the dialog picks. The check solves
 once per sketch and dialog state.

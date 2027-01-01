@@ -439,7 +439,10 @@ fn sections(shell: &cadara_lib::harness::ShellHarness) -> usize {
 fn a_user_that_is_not_stored_shows_an_error_and_holds_user_state_back_until_it_is() {
     let (mut shell, project) = shell_without_a_stored_user();
     let error = shell.file_banner().expect("an error shows").to_string();
-    assert!(error.contains("not saved yet, retrying"), "{error}");
+    assert!(
+        error.contains("Keep the app open while it retries"),
+        "{error}"
+    );
     assert_eq!(sections(&shell), 1, "the section shows meanwhile");
     let log = saved_log(&project);
     assert!(

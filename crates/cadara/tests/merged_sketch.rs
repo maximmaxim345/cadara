@@ -15,7 +15,7 @@ use project::{DataId, LogEntry, LogPayload, Project};
 use storage::files::{archive_project, serialize_project};
 use uuid::Uuid;
 
-const OVER_DEFINED: &str = "These constraints over define the sketch. Remove or change one:";
+const OVER_DEFINED: &str = "These constraints conflict. Change or remove one.";
 
 /// The errors of the dump's step lines.
 fn errors(part: &WorkspaceHarness) -> Vec<String> {

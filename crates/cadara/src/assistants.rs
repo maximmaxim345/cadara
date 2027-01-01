@@ -331,7 +331,7 @@ impl App {
                     row![
                         button(words::assistants_view(), Action::Allow(id, Role::View)),
                         button(words::assistants_own(), Action::Allow(id, Role::Own)),
-                        button(words::assistants_main(), Action::Allow(id, Role::Main)),
+                        button(words::assistants_direct(), Action::Allow(id, Role::Main)),
                     ]
                     .spacing(6)
                     .wrap(),

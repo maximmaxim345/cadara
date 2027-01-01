@@ -281,7 +281,7 @@ fn a_drawing_too_far_out_for_the_solver_is_centered() {
     };
     assert!(!far(&part));
     part.msg("accept");
-    assert_eq!(part.ui_text("Over defined"), None);
+    assert_eq!(part.ui_text("Constraints conflict"), None);
 
     // At 50 m it can stay where it is.
     let mut part = WorkspaceHarness::part();

@@ -7,6 +7,7 @@
 
 use crate::branch_switch::parts;
 use crate::home::ActiveTab;
+use crate::session_boxes::words;
 use crate::App;
 use iced::time::{Duration, Instant};
 use project::{AttachmentId, Denial, Project, RefusedWork};
@@ -424,13 +425,22 @@ impl App {
         self.note_opened(copy);
         let guest = self.sessions.guest(path);
         let host = guest.and_then(GuestSession::host);
-        let host = host.map_or("the host", Name::as_str);
+        let host = host.map(Name::as_str);
         let over = guest.and_then(|guest| match guest.stage() {
             Stage::Over(over) => Some(*over),
             _ => None,
         });
-        let why = why(host, over, work);
         let name = workspace_kit::ui::library::project_name(copy);
+        if let Some(over) = over {
+            self.tell(match (over, host) {
+                (Over::Ended, Some(host)) => words::sessions_copy_ended(host, &name),
+                (Over::Ended, None) => words::sessions_copy_ended_unnamed(&name),
+                (Over::Removed, Some(host)) => words::sessions_copy_removed(host, &name),
+                (Over::Removed, None) => words::sessions_copy_removed_unnamed(&name),
+            });
+            return;
+        }
+        let why = why(host.unwrap_or("the host"), work);
         self.tell(format!(
             "Your offline work was saved in the separate project {name}, because {why}. It did not change the shared design."
         ));
@@ -447,12 +457,7 @@ fn never_arrived(guest: &GuestSession, project: &Project) -> Option<RefusedWork>
 }
 
 /// Why `work` stays out of the project of `host`, as the end of a sentence.
-fn why(host: &str, over: Option<Over>, work: &RefusedWork) -> String {
-    match over {
-        Some(Over::Ended) => return format!("{host} ended the session before it arrived"),
-        Some(Over::Removed) => return format!("{host} ended your access"),
-        None => {}
-    }
+fn why(host: &str, work: &RefusedWork) -> String {
     let mut reasons = work.refused().values();
     // What builds on a refused change only follows it.
     match reasons.find(|reason| !matches!(reason, Denial::BuildsOn(_))) {

@@ -9,13 +9,13 @@ texts::area!(words, "sessions");
 /// An address the app can't use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum BadAddress {
-    #[error("Enter an address that starts with wss://.")]
+    #[error("{}", words::sessions_service_address_error())]
     Service,
     /// One without encryption that may lead through the internet, where anybody on the way sees the
     /// first half of the code and can keep people apart.
     #[error("{}", words::sessions_service_unencrypted())]
     Unencrypted,
-    #[error("Enter an address that starts with turn: or turns:.")]
+    #[error("{}", words::sessions_relay_address_error())]
     Relay,
 }
 
@@ -180,7 +180,7 @@ impl Relay {
 
 impl std::fmt::Debug for Relay {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Relay")
+        f.write_str(texts::untranslated("Relay"))
     }
 }
 

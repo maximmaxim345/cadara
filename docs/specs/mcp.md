@@ -60,9 +60,9 @@ time. Stop it and reconnect to change projects or access.
 | --- | --- | --- |
 | View only | Inspect the chosen branch, read discussions and preview edits, including batches | The trial is discarded |
 | Own branch | Inspect, comment, reply and model on a new branch from the selected project’s current branch | `Assistant <label>` in History |
-| Main | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
+| Direct edits | The same tools directly on the original main branch | Saved to that branch after you grant direct access |
 
-Main needs a second confirmation naming the connection, project and actual
+Direct access needs a second confirmation naming the connection, project and actual
 branch, even when the main branch was renamed. It applies to future writes
 too. A writer can remove steps, placements, joints, views and annotations.
 The assistant cannot delete projects, documents or branches, merge, switch

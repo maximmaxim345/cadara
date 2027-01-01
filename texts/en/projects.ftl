@@ -5,7 +5,7 @@
 # Sentence on the card "+ New project", the last one under Recent projects on the first page, where a
 # click makes a project. It says what a project is for. A part is one thing to make, such as a
 # bracket, and an assembly puts parts together. Four or five words.
-projects-new-project-holds = Holds parts and assemblies.
+projects-new-project-holds = Holds parts, assemblies and drawings.
 
 # Heading of the small box over the page that asks before something is deleted. One word.
 projects-delete-heading = Delete
@@ -391,6 +391,10 @@ projects-autosave = Autosave failed. { $reason }
 # Error when a project could not be saved and the app will try again.
 # $reason: what went wrong, for example "The file could not be written."
 projects-retrying = Autosave failed, retrying. { $reason }
+
+# Error while the local user ID cannot be read or saved. View changes would be lost on close.
+# $reason: the cause, for example "Permission denied".
+projects-view-retrying = Hinagata can't save your view settings yet. Keep the app open while it retries, or you'll lose changes to the camera, sections and hidden parts. { $reason }
 
 # Error when closing the window would try to save a separate copy.
 # $failure: the full error, for example "Autosave failed. The file could not be written."

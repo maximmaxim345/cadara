@@ -56,11 +56,17 @@ fn negating_an_expression_twice_gives_back_its_text() {
 
 #[test]
 fn a_value_of_the_wrong_kind_is_refused_in_the_words_of_its_field() {
+    assert!(Number::Opacity.accepts(0.0));
+    assert!(!Number::Share.accepts(0.0));
     for (text, unit, refusal) in [
         ("2 deg", Unit::Millimeter, "This is not a length."),
         ("2 mm", Unit::Degree, "This is not an angle."),
         ("2 mm", Unit::Count, "This is not a count."),
-        ("2 mm", Unit::Percent, "This is not a share."),
+        (
+            "2 mm",
+            Unit::Percent,
+            "Enter a percentage without units, like 50.",
+        ),
         ("2 mm", Unit::Turns, "This is not a number of turns."),
         ("2 mm", Unit::Factor, "This is not a factor."),
     ] {

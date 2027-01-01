@@ -41,7 +41,7 @@ sessions-others-see = What others can see
 
 # Sentence that shows below that link in the box that starts a session. A branch is another line of
 # changes in the project, a draft is a dialog that is open and not accepted yet.
-sessions-invite-shares = Everyone you admit gets every branch, full history, and all attachments, and sees your open drafts. Even viewers can keep their copy after you remove them or end the session.
+sessions-invite-shares = Everyone you admit gets every branch, full history, and all available attachments, and sees your open drafts. Even viewers can keep their copy after you remove them or end the session.
 
 # Sentence below that one and in the box of the host, only in a browser. "You" is the host. The page
 # is the tab of the browser with Hinagata in it.
@@ -184,14 +184,31 @@ sessions-role-view-explained = { $name } can orbit, measure, section, export and
 # $name: the guest, for example "Robin".
 sessions-role-own-branch-explained = { $name } also gets their own branch to edit, which everyone in the session receives. Only someone who can edit another branch can merge their work into it.
 
-# Sentence that explains "Edit shared branches" to the host. Main is the name of the first branch of
-# every project and stays as it is.
+# Sentence that explains "Edit shared branches" to the host.
 # $name: the guest, for example "Robin".
-sessions-role-shared-branches-explained = { $name } can edit and merge into every shared branch, including Main. Only you can admit guests and set their access.
+sessions-role-shared-branches-explained = { $name } can edit and merge into every shared branch, including the main branch. Only you can admit guests and set their access.
 
 # Hint below the three buttons for what a guest may do, in the box that asks the host to let somebody
 # in. Each button is an access level.
-sessions-roles-all = Every access level receives every branch, past change and attachment. Ending access can't take those back.
+sessions-roles-all = Even viewers get every branch, the full history and all available attachments. Ending access can't take those back.
+
+# Notice after a session ends before the guest knows which edits arrived.
+# $host: who ended the session, for example Robin.
+# $name: the separate project, for example Shop (offline copy).
+sessions-copy-ended = { $host } ended the session. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
+
+# Notice when the host's name is unknown.
+# $name: the separate project, for example Shop (offline copy).
+sessions-copy-ended-unnamed = The host ended the session. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
+
+# Notice after access ends before the guest knows which edits arrived.
+# $host: who removed the guest, for example Robin.
+# $name: the separate project, for example Shop (offline copy).
+sessions-copy-removed = { $host } ended your access. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
+
+# Notice when the host's name is unknown.
+# $name: the separate project, for example Shop (offline copy).
+sessions-copy-removed-unnamed = The host ended your access. Your work is in { $name }. Some of it may have reached the host, so ask before you do it again.
 
 ## What the user may do in the session of somebody else
 
@@ -204,17 +221,16 @@ sessions-access-view = You can view { $project }. { $host } decides who can edit
 # $project: the name of the project, for example "Desk lamp".
 sessions-access-view-unnamed = You can view { $project }. The host decides who can edit.
 
-# Sentence for a guest with the role "Edit own branch". Main is the name of the first branch of every
-# project and stays as it is.
+# Sentence for a guest with the role "Edit own branch".
 # $branch: the name of the guest's branch, for example "Robin's changes".
-sessions-access-own-branch = You can edit the branch { $branch }. Main changes only when someone who can edit it merges your work.
+sessions-access-own-branch = You can edit the branch { $branch }. Only someone who can edit another branch can merge your work into it.
 
 # Sentence for a guest with the role "Edit own branch", where the name of the branch is not known.
-sessions-access-own-branch-unnamed = You can edit your own branch. Main changes only when someone who can edit it merges your work.
+sessions-access-own-branch-unnamed = You can edit your own branch. Only someone who can edit another branch can merge your work into it.
 
 # Sentence for a guest with the role "Edit shared branches".
 # $project: the name of the project, for example "Desk lamp".
-sessions-access-shared-branches = You can edit every shared branch of { $project }, including Main.
+sessions-access-shared-branches = You can edit every shared branch of { $project }, including the main branch.
 
 ## The box in which a guest joins
 
@@ -242,7 +258,7 @@ sessions-join-address = The host may see your IP address once you're admitted.
 # Sentence that shows below the link "What others can see" in the box in which the user joins. A
 # branch is another line of changes in the project, a draft is a dialog that is open and not accepted
 # yet.
-sessions-join-shares = Asking to join shares your display name and user ID with the host and shows you their name. Once you join, you'll get every branch, full history, and all attachments, while the host chooses what you can edit. Everyone sees your name and open drafts, and history keeps your name on your changes.
+sessions-join-shares = Asking to join shares your display name and user ID with the host and shows you their name. Once you join, you'll get every branch, full history, and all available attachments, while the host chooses what you can edit. Everyone sees your name and open drafts, and history keeps your name on your changes.
 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
@@ -258,6 +274,12 @@ sessions-host-service = Host's server address
 
 # Hint below that field, in the box where a guest joins with a code.
 sessions-host-service-hint = This address applies only to this session. Your saved settings won't change.
+
+# Error in Connection settings for an invalid server address. Keep the example as typed.
+sessions-service-address-error = Use a server address like wss://meet.example.com without a username or password.
+
+# Error in Connection settings for an invalid relay address. Keep the examples as typed.
+sessions-relay-address-error = Use your relay's address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately.
 
 # Error below a field for the address of the signaling service. ws:// and wss:// are typed as they
 # stand here. An address with ws:// is not encrypted.
@@ -310,7 +332,7 @@ sessions-receiving = Receiving { $project }
 # $all-changes (number): how many changes its history has, for example 300.
 # $files (number): how many attached files are there, for example 1.
 # $all-files (number): how many attached files it has, for example 4.
-sessions-receiving-progress = Receiving { $project }: { $changes } of { $all-changes } changes, { $files } of { $all-files } files
+sessions-receiving-progress = Receiving { $project } · Changes { $changes }/{ $all-changes } · Files { $files }/{ $all-files }
 
 # Hint below "Receiving Desk lamp", while the project comes from the host.
 sessions-receiving-hint = The project will open once the download finishes.
@@ -544,10 +566,10 @@ sessions-relay-invalid = Connections are paused. Fix or clear the relay address 
 sessions-relay-repair = Enter a valid relay address, or clear the address to remove the relay.
 
 # Error after another tab changed the connection settings.
-sessions-connection-changed = Another tab changed the connection settings. Connections are paused. Reload to review the new settings before saving.
+sessions-connection-changed = Another tab changed these settings. This tab has paused new connections. Existing connections stay open. Reload to see the changes.
 
 # Error if checking or saving the settings failed in browser storage.
-sessions-connection-save-failed = Couldn’t check or save the connection settings. Connections are paused. Close older tabs and reload to try again.
+sessions-connection-save-failed = Couldn't check or save these settings. This tab has paused new connections. Existing connections stay open. Close older tabs and reload.
 
 # Notice in the session boxes after the page forgot a relay password.
 sessions-relay-paused = Connections are paused. Enter your relay password or change the relay in { sessions-connection }.

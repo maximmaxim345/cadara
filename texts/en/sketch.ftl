@@ -170,7 +170,21 @@ sketch-collapses-region = That would collapse the region inside { $curves }
 sketch-folds-back = That would fold { $curve } back past { $fillet }
 
 # Hint in a dialog of the sketch while Accept is off. Its relations and dimensions contradict each other.
-sketch-over-defined = This would over define the sketch.
+sketch-over-defined = This conflicts with the sketch's constraints. Change or remove a conflicting constraint first.
+
+# Error when trying to add a constraint to a sketch that already has conflicts.
+sketch-existing-conflict = Some sketch constraints conflict. Change or remove one first.
+
+# Notice when the sketch can name the constraints that a new one conflicts with.
+# $names: the constraints, for example Distance 20 mm, Vertical 2.
+sketch-conflict-with = This conflicts with { $names }. Change or remove a conflicting constraint first.
+
+# Error above the buttons for the conflicting constraints in the Sketch dialog.
+sketch-conflict-list = These constraints conflict. Change or remove one.
+
+# Error for the angle of a sketch Chamfer with Size + angle. Neither endpoint is allowed.
+sketch-chamfer-angle = Enter more than 0 deg and less than 180 deg, like 30 deg.
+
 # Label of the box in the dialog of a pattern that holds the curves it copies.
 sketch-field-curves = Curves
 
@@ -247,20 +261,20 @@ sketch-radius-fits-nowhere = No radius of this size fits a corner.
 # Hint in the Chamfer dialog of a sketch while Accept is off, since no cut of this size meets both lines.
 sketch-chamfer-fits-nowhere = No chamfer of this size fits a corner.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. Fillet is a tool of the 3D model too.
-sketch-no-spline-corner = A corner with a spline can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
+sketch-no-spline-corner = This doesn't work with a spline. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. Fillet is a tool of the 3D model too.
-sketch-no-ellipse-corner = A corner with an ellipse can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
+sketch-no-ellipse-corner = This doesn't work with an ellipse. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. Fillet is a tool of the 3D model too.
-sketch-no-elliptical-arc-corner = A corner with an elliptical arc can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. Fillet is a tool of the 3D model too.
+sketch-no-elliptical-arc-corner = This doesn't work with an elliptical arc. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. The curve comes from an edge of the model.
-sketch-no-projected-corner = A corner with a projected curve can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. The curve comes from an edge of the model.
+sketch-no-projected-corner = This doesn't work with a projected curve. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
-# Notice after a corner was refused in the Fillet dialog of a sketch. The curve is a letter of a text.
-sketch-no-text-corner = A corner with a text can't be rounded here. Round the edge of the solid with Fillet.
+# Notice after Fillet or Chamfer refused a sketch corner. The curve is a letter of a text.
+sketch-no-text-corner = This doesn't work with text. Extrude it, then use { tools-fillet } or { tools-chamfer } on the edge of the solid.
 
 # Notice after a corner was refused, since another fillet or chamfer already made it. Take control is a button.
 # $fillet: the fillet or chamfer, for example Fillet 2.
@@ -352,27 +366,27 @@ sketch-move-lets-go = Accept takes the selection off { $names }.
 # State in the Polygon dialog: what goes with the sides when their number gets smaller.
 # $sides: the new number of sides, for example 4.
 # $names: what goes, for example Distance 20 mm and Fillet 1.
-sketch-sides-drop = { $sides } sides removes { $names } with the sides it drops.
+sketch-sides-drop = Changing to { $sides } sides also removes { $names }.
 
 # State in the Polygon dialog: a mirror goes, since its line is a side that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the mirror, for example Mirror 1.
-sketch-sides-drop-mirror-line = { $sides } sides removes { $name }, whose mirror line is a side it drops.
+sketch-sides-drop-mirror-line = Changing to { $sides } sides removes { $name } because its mirror line disappears.
 
 # State in the Polygon dialog: a pattern goes, since the line it follows is a side that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the pattern, for example Linear pattern 1.
-sketch-sides-drop-direction = { $sides } sides removes { $name }, whose direction is a side it drops.
+sketch-sides-drop-direction = Changing to { $sides } sides removes { $name } because the side that sets its direction disappears.
 
 # State in the Polygon dialog: a pattern goes, since the line its second row follows is a side that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the pattern, for example Linear pattern 1.
-sketch-sides-drop-second-direction = { $sides } sides removes { $name }, whose second direction is a side it drops.
+sketch-sides-drop-second-direction = Changing to { $sides } sides removes { $name } because the side that sets its second direction disappears.
 
 # State in the Polygon dialog: a pattern goes, since the point it goes around is a corner that a smaller number of sides drops.
 # $sides: the new number of sides, for example 4.
 # $name: the pattern, for example Circular pattern 1.
-sketch-sides-drop-center = { $sides } sides removes { $name }, whose center is a corner it drops.
+sketch-sides-drop-center = Changing to { $sides } sides removes { $name } because the corner at its center disappears.
 
 # State in the Text dialog of a sketch: a letter the font can't draw.
 # $font: the name of the font, for example Sans.

@@ -79,6 +79,8 @@ fn a_running_app_changes_its_language_and_longer_texts_fit() {
         );
         // On a phone the box scrolls with the longer texts, so its link is out of sight.
         shell.msg("connection");
+        // Only with a server named does the box say what that server sees.
+        shell.msg("boxtype:service:wss://meet.example.com");
         all_show(&shell, &CONNECTION, width);
 
         shell.msg("language:en");

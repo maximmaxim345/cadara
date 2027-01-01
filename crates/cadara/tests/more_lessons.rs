@@ -559,6 +559,7 @@ fn the_card_leads_through_the_hinge() {
         let mut player = hinge(size);
         assert_eq!(player.shell.tab_kind(), Some("Assembly"));
         player.follows_steps("hinge", HINGE, HINGE.len());
+        player.says("Both leaves come from");
         assert!(player.shell.saved_lessons().done.contains_key("hinge"));
     }
 }
@@ -619,6 +620,10 @@ fn skipped_steps_leave_nothing_to_join_or_swing() {
     player.skip();
     player.says("No joint lets a part turn yet.");
     player.shows_nothing();
+    for _ in 0..=HINGE.len() {
+        player.skip();
+    }
+    player.says("You skipped some steps.");
 }
 
 #[test]

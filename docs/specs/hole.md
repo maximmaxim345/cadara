@@ -278,8 +278,7 @@ frames (sketch.md).
    stay while the hole fails on its sizes (a countersink narrower than the
    hole), so a drag can go back. The angles of a tip and a countersink have
    no handle. They are typed, from 30 to 170
-   degrees, and another value shows "Enter an angle from 30 to 170, like 90
-   or 118 deg."
+   degrees, and another value shows "Enter 30 to 170 deg, like 118 deg."
 13. The preview draws what the hole removes in red, like a cut extrude,
    with the helix of its thread.
 14. Errors show in the dialog's status block. A missing face, sketch point

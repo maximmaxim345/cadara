@@ -750,8 +750,8 @@ what is inside, like "More options: edges, bottom".
   perpendicular to the Base plane, and a positive Angle turns it by the
   right hand rule about the Axis, so Flip or a negative Angle turns it the
   other way. At 0° it is the plane through the Axis parallel to the Base
-  plane. Angle takes any value from -360° to 360° ("Enter an angle from
-  -360 to 360, like 45 or -30 deg.") and a new Angle datum starts at 45°.
+  plane. Angle takes any value from -360° to 360° ("Enter
+  -360 to 360 deg, like -30 deg.") and a new Angle datum starts at 45°.
 - The Axis field picks like Revolve's (`picking.md`, Axis fields): a
   sketch line, a straight or circular edge, a face's axis, a datum
   plane's normal or an origin axis. An Axis crossing the Base plane (more

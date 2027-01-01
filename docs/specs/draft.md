@@ -37,7 +37,7 @@ section 2.4), the step dialogs (`steps.md`) and face and edge names
 7. Angle is the slope of the faces away from the pull direction, whatever
    slope they had before. A positive angle narrows the body the way the
    arrow points and widens a hole that way, a negative angle does the
-   reverse. It takes -89 to 89 deg other than 0 and starts at 3 deg.
+   reverse. It takes 0.01 to 89 deg in either direction and starts at 3 deg.
 8. Angle takes typing when the dialog opens, and has a drag handle: a knob
    at the far end of the first face, on the arc it turns along. The knob
    snaps to whole degrees.

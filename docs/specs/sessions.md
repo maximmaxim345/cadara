@@ -56,7 +56,7 @@ word.
   join sees your name." Below the name it says who sees the host's IP
   address (`joining.md` section 3). `What others can see` below that shows
   the rest in place: "Everyone you admit gets every branch, full history, and
-  all attachments, and sees your open drafts. Even viewers can keep their copy
+  all available attachments, and sees your open drafts. Even viewers can keep their copy
   after you remove them or end the session.", and what the server learns.
 - It has a `Your display name` field, which guests see in every message
   about the host (open point 5). The settings of the app show the same name
@@ -136,7 +136,7 @@ word.
   it again, by mouse, touch and keyboard. Nobody has to open it to join, and it
   is closed each time the box opens. It says "Asking to join shares your
   display name and user ID with the host and shows you their name. Once you
-  join, you'll get every branch, full history, and all attachments, while the
+  join, you'll get every branch, full history, and all available attachments, while the
   host chooses what you can edit. Everyone sees your name and open drafts, and
   history keeps your name on your changes.", then what the server learns
   (`joining.md` section 3) and "Once admitted, you and the host may see each
@@ -191,8 +191,8 @@ word.
   admit Alex` lets them in.
 - `Access for Alex` starts on `View only` (5.2A), so editing is always
   granted on purpose. Beside the choice the box says what the chosen role
-  permits (section 3) and repeats "Every access level receives every branch,
-  past change and attachment. Ending access can't take those back."
+  permits (section 3) and repeats "Even viewers get every branch, the full
+  history and all available attachments. Ending access can't take those back."
 - `Decline` sends "Robin declined your request." and the guest's device
   receives no project data. The session stays open for others.
 - What a guest writes carries the name the host let them in under, and the
@@ -284,8 +284,8 @@ word.
 
 ### Receiving the project
 
-- After admission the guest sees the project arrive: "Receiving Workshop:
-  320 of 840 changes, 4 of 12 files". A change counts as received only
+- After admission the guest sees the project arrive: "Receiving Workshop
+  · Changes 320/840 · Files 4/12". A change counts as received only
   once the files it needs are stored and checked. If the host also lacks a
   file, the change arrives with that file marked missing. The project opens
   when everything has arrived, in the guest's Personal collection (open
@@ -302,9 +302,9 @@ word.
   an export on another device, and once for a copy that ended before the app
   kept whose it is (`joining.md` section 5).
 - On arrival a notice says what the guest can do: "You can view Workshop.
-  Robin decides who can edit.", "You can edit the branch Alex. Main
-  changes only when someone who can edit it merges your work." or "You can edit
-  every shared branch of Workshop, including Main."
+  Robin decides who can edit.", "You can edit the branch Alex. Only
+  someone who can edit another branch can merge your work into it." or "You
+  can edit every shared branch of Workshop, including the main branch."
 
 ## 3. Roles
 
@@ -526,6 +526,8 @@ connected, with `Disconnect` and `Connect`.
   whose files were cut off. A guest who never reaches the host again before
   the session ends can't know of an acknowledgement that got lost: such a
   change can go into an offline copy although the host has it too.
+  After the session or access ends, the notice names the copy and asks
+  the guest to check with the host before repeating changes.
   If a change by somebody else or one the host confirmed builds on it,
   that shared history stays in the project, even across a lost receipt.
 - Opening the project from its card reconnects when the host is
@@ -568,9 +570,11 @@ connected, with `Disconnect` and `Connect`.
   copy), because Robin withdrew your editing access. It did not change the
   shared design.", naming the reason (access withdrawn, removed from the
   session, another branch than their own, a merge into a branch the role
-  doesn't allow, the session ended before the work arrived). The host passes
-  on none of them. Two reasons read "because Robin's project could not take
-  it": all guests together added as many files as one session takes
+  doesn't allow). The host passes on none of the refused edits. If the
+  session or access has ended, the notice instead says, for example,
+  "Robin ended the session. Your work is in Workshop (offline copy).
+  Some of it may have reached the host, so ask before you do it again."
+  Two reasons read "because Robin's project could not take it": all guests together added as many files as one session takes
   (`sync.md` section 6), and the guest writes under another name than the one
   they were let in under. The second happens only to an app from before the
   name was kept, after its user changed their display name. They go back to the

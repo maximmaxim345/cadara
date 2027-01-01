@@ -109,10 +109,8 @@ fn work_that_never_arrived_before_the_end_moves_into_a_copy() {
         said(shell).contains("Shop (offline copy)")
     });
     let said = said(&joining.shell);
-    assert!(
-        said.contains("ended the session before it arrived"),
-        "{said}"
-    );
+    assert!(said.contains("ended the session."), "{said}");
+    assert!(said.contains("ask before you do it again"), "{said}");
     assert_eq!(documents(&joining.shell), 1);
     let copy = joining.shell.personal_project_folder("Shop (offline copy)");
     assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
@@ -423,7 +421,9 @@ fn a_removed_editor_without_a_summary_keeps_offline_work_after_restart() {
         assert_eq!(dumped(shell, "Over(Ended)"), 0);
         said(shell).contains("Shop (offline copy)")
     });
-    assert!(said(&joining.shell).contains("ended your access"));
+    let notice = said(&joining.shell);
+    assert!(notice.contains("ended your access"), "{notice}");
+    assert!(notice.contains("may have reached the host"), "{notice}");
     joining.shell.msg("save");
     joining.shell.restart();
     let index = joining.shell.project_index("Shop");
@@ -435,6 +435,36 @@ fn a_removed_editor_without_a_summary_keeps_offline_work_after_restart() {
     assert_eq!(design(&on_disk(&shop, &joining.robin)), accepted);
     assert_eq!(design(&on_disk(&copy, &joining.robin)), with_offline);
     assert_eq!(parts_on_disk(&copy, &joining.robin), 4);
+}
+
+#[test]
+fn the_copy_notice_allows_for_a_lost_receipt_of_a_stored_edit() {
+    let mut joining = Joining::joined("offline-lost-receipt", "Shop", Access::Edit);
+    let shop = joining.shell.personal_project_folder("Shop");
+    let way = storage::layout::join_state_path(&shop);
+    joining.until("the summary", |_, _, _| {
+        std::fs::read_to_string(&way).is_ok_and(|file| file.contains("told"))
+    });
+    let earlier = std::fs::read(&way).unwrap();
+    joining.shell.msg("newdoc");
+    joining.shell.msg("home");
+    joining.until("the accepted part", |_, robin, _| robin.parts().len() == 2);
+    joining.shell.msg("save");
+    joining.shell.restart();
+    // The guest kept only the summary from before the host stored the part.
+    std::fs::write(&way, earlier).unwrap();
+    recorded_end(&mut joining);
+    use_service(&mut joining.shell, &joining.service);
+    joining.shell.msg("openproject:0");
+    joining.until("the copy", |shell, _, _| {
+        said(shell).contains("Shop (offline copy)")
+    });
+    let notice = said(&joining.shell);
+    assert!(notice.contains("may have reached the host"), "{notice}");
+    assert!(!notice.contains("did not change"), "{notice}");
+    let copy = joining.shell.personal_project_folder("Shop (offline copy)");
+    assert_eq!(parts_on_disk(&copy, &joining.robin), 2);
+    assert_eq!(joining.robin.parts().len(), 2);
 }
 
 #[test]

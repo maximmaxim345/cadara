@@ -146,7 +146,7 @@ fn rename_and_delete(tab: &mut WorkspaceHarness) {
     tab.msg("editparam:d");
     tab.msg(&format!("paramname:{}", "a".repeat(300)));
     tab.msg("paramcommit");
-    let error = "Too many values use “d” for a name this long. Enter a shorter one.";
+    let error = "Renaming “d” would make a formula too long. Try a shorter name.";
     assert!(
         tab.ui_text(error).is_some(),
         "the row says why it stays open"
@@ -161,7 +161,7 @@ fn rename_and_delete(tab: &mut WorkspaceHarness) {
     tab.msg("confirmdelparam");
     assert_eq!(
         tab.take_notices(),
-        ["“d” stays, too many values use it to write its value into each."]
+        ["Couldn't delete “d”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first."]
     );
 }
 

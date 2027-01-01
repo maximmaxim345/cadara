@@ -208,15 +208,13 @@ impl PartWorkspace {
             .on_exit(Message::Sketch(SketchMessage::LeaveGlyph(*id)))
             .into()
         });
-        let conflict = icara::StatusLine::error(
-            "These constraints over define the sketch. Remove or change one:",
-        )
-        .below(
-            iced::widget::row(pills)
-                .spacing(4)
-                .wrap()
-                .vertical_spacing(4),
-        );
+        let conflict =
+            icara::StatusLine::error(crate::constraint_tool::words::sketch_conflict_list()).below(
+                iced::widget::row(pills)
+                    .spacing(4)
+                    .wrap()
+                    .vertical_spacing(4),
+            );
         let lines = self.status_lines(cx, step, |error| {
             matches!(
                 error,
@@ -324,6 +322,8 @@ pub fn not_fully_defined(dof: usize) -> String {
 
 /// The line of a sketch without freedom.
 pub const FULLY_DEFINED: &str = "Fully defined, nothing can move";
+/// What a sketch says whose constraints contradict or repeat each other.
+pub const CONFLICTING: &str = "Constraints conflict";
 
 /// Size of the check mark of a fully defined sketch.
 const DOF_ICON: f32 = 14.0;
@@ -478,7 +478,7 @@ fn dof_line<'a>(status: SolveStatus, state: Option<ConstraintState>) -> iced::El
                 .color(icara::theme::DANGER),
             "The curves stay where they are. Split the sketch into several.".to_string(),
         ),
-        _ => text("Over defined")
+        _ => text(CONFLICTING)
             .size(icara::theme::TEXT_SMALL)
             .color(icara::theme::DANGER)
             .into(),

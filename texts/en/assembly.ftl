@@ -65,10 +65,9 @@ assembly-limit-above-maximum = Enter at most the maximum, { $most }.
 # $least: the minimum with its unit, for example 10° or 5 mm.
 assembly-limit-below-minimum = Enter at least the minimum, { $least }.
 
-# Error under the row of a parameter of the assembly being renamed. Many formulas read it, and they would
-# get longer than the app keeps with the new name in them.
+# Error under the row of a parameter of the assembly being renamed. The new name would make a formula too long.
 # $name: the name before, for example width.
-assembly-parameter-too-long = Too many values use “{ $name }” for a name this long. Enter a shorter one.
+assembly-parameter-too-long = Renaming “{ $name }” would make a formula too long. Try a shorter name.
 
 # Error under the row of a parameter of the assembly being renamed. A parameter is a value with a name.
 # A part made in the assembly reads this one, and has one of the new name itself, which it would read
@@ -87,7 +86,7 @@ assembly-name-read-by-instance = { $instance } reads the parameter “{ $name }�
 # Notice after deleting a parameter of the assembly did nothing. Deleting one writes its value into each
 # formula that reads it, and here those would get longer than the app keeps.
 # $name: the name of the parameter, for example width.
-assembly-parameter-stays = “{ $name }” stays, too many values use it to write its value into each.
+assembly-parameter-stays = Couldn't delete “{ $name }”. Replacing it with its value would make a formula too long. Simplify the formulas that use it first.
 
 # Notice after deleting a parameter of the assembly did nothing. A sketch in a part made in the assembly
 # reads it, and the sizes in that sketch contradict each other, so there is no shape to keep.

@@ -673,7 +673,7 @@ fn a_picked_constraint_that_over_defines_names_the_conflicts() {
 
     assert_eq!(
         part.notice().as_deref(),
-        Some("This would over define the sketch (conflicts with Distance 30 mm, Distance 20 mm)")
+        Some("This conflicts with Distance 30 mm, Distance 20 mm. Change or remove a conflicting constraint first.")
     );
     assert_eq!(draft(&part), before);
 }
@@ -780,6 +780,20 @@ fn one_undo_takes_back_a_trim_and_its_halved_expression() {
         "the arc is a circle again"
     );
     assert!((resolved_radius(&part) - 17.5).abs() < 1e-9);
+}
+
+#[test]
+fn a_sketch_chamfer_accepts_half_a_degree_but_not_a_straight_angle() {
+    let mut part = WorkspaceHarness::part();
+    draw_rectangle(&mut part);
+    part.msg("sfillet:chamfer");
+    part.msg("sfcorner:0");
+    part.msg("sfkind:angle");
+    let hint = "Angle: Enter more than 0 deg and less than 180 deg, like 30 deg.";
+    part.msg("sfvalue:angle=180 deg");
+    assert!(part.ui_text(hint).is_some());
+    part.msg("sfvalue:angle=0.5 deg");
+    assert!(part.ui_text(hint).is_none());
 }
 
 #[test]

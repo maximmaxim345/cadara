@@ -40,13 +40,11 @@ assistants-project = { $project } · { $branch }
 assistants-view = View only
 # Button making a separate branch for an assistant.
 assistants-own = Own branch
-# Button opening the confirmation of direct writes to the main branch.
-assistants-main = Main
-# Label for the access level of a connection that can make changes directly on the main branch.
+# Label and button for access to edit the main branch directly. The button opens a confirmation.
 assistants-direct = Direct edits
 # Hint about the two ways an assistant can make changes.
 # $branch: current name of the original main branch, for example Main or Production.
-assistants-levels = Own branch starts from this design for review in History. Main edits “{ $branch }” directly.
+assistants-levels = Choose { assistants-own } to review changes in { history-open } before merging. { assistants-direct } change “{ $branch }” immediately.
 # Question before allowing direct changes on Main.
 # $label: connection label, for example A107-80C1.
 # $branch: current name of the original main branch, for example Main or Production.

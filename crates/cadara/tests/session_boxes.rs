@@ -11,6 +11,20 @@ use session_shells::common::{App, Here};
 use session_shells::{dumped, is_reached, until, Hosted, Joining};
 use std::time::Duration;
 
+texts::area!(words, "sessions");
+
+#[test]
+fn receiving_counts_read_the_same_for_one_or_many() {
+    for changes in 0_usize..=2 {
+        for files in 0_usize..=2 {
+            assert_eq!(
+                words::sessions_receiving_progress("Shop", 0_usize, changes, 0_usize, files),
+                format!("Receiving Shop · Changes 0/{changes} · Files 0/{files}")
+            );
+        }
+    }
+}
+
 /// Longer than any test runs, also on a busy machine.
 const LONG: Duration = Duration::from_secs(3600);
 const PHONE: Size = Size::new(390.0, 760.0);
@@ -481,8 +495,11 @@ fn the_privacy_notice_is_only_for_the_hinagata_signaling_service() {
     fits(&shell, "Connection settings");
     shell.msg("boxtype:service:wss://signal.hinagata.app/#example");
     assert!(says(&shell, "Cloudflare may log"));
+    // Without a server nobody sees the code.
+    shell.msg("boxtype:service:");
+    assert!(!says(&shell, "session code"));
+    assert!(!says(&shell, "delivery receipts"));
     for address in [
-        "",
         "ws://127.0.0.1",
         "ws://signal.hinagata.app",
         "wss://signal.hinagata.app.example.com",
@@ -664,14 +681,14 @@ fn what_left_the_sight_of_the_boxes_is_behind_the_link() {
     let of_guests = [
         "your display name and user ID with the host",
         "shows you their name",
-        "every branch, full history, and all attachments",
+        "every branch, full history, and all available attachments",
         "the host chooses what you can edit",
         "Everyone sees your name and open drafts",
         "history keeps your name on your changes",
         "you and the host may see each other's IP addresses",
     ];
     let of_hosts = [
-        "every branch, full history, and all attachments",
+        "every branch, full history, and all available attachments",
         "sees your open drafts",
         "Even viewers can keep their copy after you remove them or end the session",
     ];
@@ -771,11 +788,13 @@ fn the_connection_settings_are_checked_and_kept() {
     shell.msg("connection");
     shell.msg("boxtype:service:example.com");
     shell.click_text("Save");
-    assert!(shell.shows_text("Enter an address that starts with wss://."));
+    assert!(shell.shows_text(
+        "Use a server address like wss://meet.example.com without a username or password."
+    ));
     shell.msg("boxtype:service:wss://meet.example.com");
     shell.msg("boxtype:relay:relay.example.com");
     shell.click_text("Save");
-    assert!(shell.shows_text("Enter an address that starts with turn: or turns:."));
+    assert!(shell.shows_text("Use your relay's address, like turn:relay.example.com:3478 or turns:relay.example.com:5349. Enter the username and password separately."));
     shell.msg("boxtype:relay:turn:relay.example.com:3478");
     shell.msg("boxtype:relayuser:me");
     shell.msg("boxtype:relaypassword:hidden words");
@@ -996,7 +1015,10 @@ fn a_guest_types_the_service_of_a_host_who_reads_it_out() {
 
     both.shell.msg("boxtype:hostservice:meet.example");
     both.shell.click_text("Request to join");
-    assert!(says(&both.shell, "Enter an address that starts with"));
+    assert!(says(
+        &both.shell,
+        "Use a server address like wss://meet.example.com"
+    ));
     both.shell.msg(&format!("boxtype:hostservice:{address}"));
     assert!(!says(
         &both.shell,
@@ -1123,7 +1145,7 @@ fn a_guest_joins_with_clicks_and_reads_what_they_may_do() {
         ),
         (
             Access::Edit,
-            "You can edit every shared branch of Shop, including Main.",
+            "You can edit every shared branch of Shop, including the main branch.",
         ),
     ] {
         let mut both = Joining::new("boxes-guest");
