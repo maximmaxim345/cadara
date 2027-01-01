@@ -5,7 +5,6 @@ use crate::explorer::Item;
 use crate::{App, Message};
 use iced::advanced::widget::operation::{self, Operation, Outcome};
 use project::{DocumentId, FolderPath, Path as DocPath};
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use workspace_kit::kinds::WorkspaceState;
@@ -169,29 +168,6 @@ impl App {
         }
         self.home.selected = Some(Item::Document(copy));
         iced::advanced::widget::operate(Reveal::default()).discard()
-    }
-
-    /// Whether Undo on the project page may take back the copy it would take back next, else
-    /// the name of a document of it: no change of the copy is in effect and no draft is open on it.
-    pub(crate) fn kept_copy(&self, path: &Path) -> Option<String> {
-        let (project, view) = self.project_of(path)?;
-        let kinds = crate::workspaces::kinds();
-        let mut copies =
-            (project.history_changes(false).iter()).filter_map(|change| match change {
-                project::Change::DuplicateDocument { document, .. } => Some(*document),
-                project::Change::CreateDocument { id, .. } if self.home.copies.contains(id) => {
-                    Some(*id)
-                }
-                _ => None,
-            });
-        copies.find_map(|copy| {
-            let document = view.open_document(copy)?;
-            let owned: BTreeSet<_> = document.data().iter().copied().collect();
-            (project.edited_in(&self.reg, &owned)
-                || owned.iter().any(|d| kinds.has_draft(view, *d))
-                || self.others_have_draft_in(path, &owned))
-            .then(|| document.name().into_owned())
-        })
     }
 }
 

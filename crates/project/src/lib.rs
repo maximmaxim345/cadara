@@ -1536,6 +1536,24 @@ impl Project {
     /// can have made them.
     #[must_use]
     pub fn edited_in(&self, reg: &ModuleRegistry, data: &BTreeSet<DataId>) -> bool {
+        self.edited_by(reg, data, |_| true)
+    }
+
+    /// Whether somebody other than [`Project::user`] made a change that [`Project::edited_in`]
+    /// counts.
+    #[must_use]
+    pub fn edited_by_others_in(&self, reg: &ModuleRegistry, data: &BTreeSet<DataId>) -> bool {
+        self.edited_by(reg, data, |session| {
+            self.user_of(session) != Some(self.user)
+        })
+    }
+
+    fn edited_by(
+        &self,
+        reg: &ModuleRegistry,
+        data: &BTreeSet<DataId>,
+        counts: impl Fn(SessionId) -> bool,
+    ) -> bool {
         let made = self.next_in_history(None, false);
         let made = made.map(|at| self.log[at].key());
         // One entry can write several data, whichever of them it goes into the undo history of.
@@ -1546,6 +1564,7 @@ impl Project {
         let edits = |entry: &LogEntry| {
             matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().any(writes))
                 && Some(entry.key()) != made
+                && counts(entry.session)
         };
         let mut sessions: HashMap<SessionId, Vec<&LogEntry>> = HashMap::new();
         for entry in &self.log {

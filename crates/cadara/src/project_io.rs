@@ -1253,14 +1253,15 @@ impl App {
         Ok(())
     }
 
-    /// Steps the project-level undo history of the open project at `path`, leaving a copy that
-    /// changed since it was made, and lists the project anew on the Projects page.
+    /// Steps the project-level undo history of the open project at `path`, leaving a document
+    /// with work that has to stay ([`Self::kept_document`]), and lists the project anew on the
+    /// Projects page.
     pub(crate) fn undo_redo_project(&mut self, path: &std::path::Path, undo: bool) {
         if let Some(refusal) = self.refusal(path) {
             self.report_file_error(refusal);
             return;
         }
-        if let Some(name) = undo.then(|| self.kept_copy(path)).flatten() {
+        if let Some(name) = undo.then(|| self.kept_document(path)).flatten() {
             let refused = format!(
                 "{name} was changed since it was made, so Undo can't take it back. Delete it instead."
             );
