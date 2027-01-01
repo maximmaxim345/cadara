@@ -1143,6 +1143,14 @@ impl Line {
 
 /// The tolerances, flags, points and curves the vertices, edges and faces of a shape had when
 /// [`Shape::state`] took them, without the surfaces.
+///
+/// Two states of one shape write into the same faces and edges, so none goes to another thread. A
+/// clone of the shape can, which must not be used while a state is put back:
+///
+/// ```compile_fail,E0277
+/// fn needs_send<T: Send>() {}
+/// needs_send::<occara::shape::ShapeState>();
+/// ```
 pub struct ShapeState(cxx::UniquePtr<ffi::ShapeState>);
 
 impl ShapeState {
@@ -1159,10 +1167,6 @@ impl fmt::Debug for ShapeState {
         f.debug_struct("ShapeState").finish_non_exhaustive()
     }
 }
-
-// SAFETY: Safe because the underlying C++ type contains no thread-local state
-// and all internal data is properly encapsulated.
-unsafe impl Send for ShapeState {}
 
 /// Where a point lies against a solid, `Unknown` when the kernel cannot tell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1566,6 +1570,26 @@ pub struct Ridge {
 }
 
 /// What a modeling operation did to each input subshape, nothing until it succeeded.
+///
+/// These questions fill lists inside the kernel's algorithm. A clone would share the algorithm, also
+/// with another thread, so a builder can't be cloned:
+///
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<occara::shape::ShellBuilder>();
+/// ```
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<occara::shape::FilletBuilder>();
+/// ```
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<occara::shape::ChamferBuilder>();
+/// ```
+/// ```compile_fail,E0277
+/// fn needs_clone<T: Clone>() {}
+/// needs_clone::<occara::shape::Loft>();
+/// ```
 pub trait ShapeHistory {
     /// Result subshapes modified from `sub`.
     fn modified(&self, sub: &Shape) -> Vec<Shape>;
@@ -1991,12 +2015,6 @@ impl FilletBuilder {
     }
 }
 
-impl Clone for FilletBuilder {
-    fn clone(&self) -> Self {
-        Self(ffi::FilletBuilder_clone(&self.0))
-    }
-}
-
 impl fmt::Debug for FilletBuilder {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // TODO: be more informative
@@ -2074,12 +2092,6 @@ impl ChamferBuilder {
         (1..=logged(ffi::ChamferBuilder_contour_count(&self.0)).unwrap_or(0))
             .map(|ic| listed(ffi::ChamferBuilder_contour(&self.0, ic)))
             .collect()
-    }
-}
-
-impl Clone for ChamferBuilder {
-    fn clone(&self) -> Self {
-        Self(ffi::ChamferBuilder_clone(&self.0))
     }
 }
 
@@ -2165,12 +2177,6 @@ impl ShapeHistory for ShellBuilder {
 
     fn is_deleted(&self, sub: &Shape) -> bool {
         logged(ffi::ShellBuilder_is_deleted(&self.0, &sub.0)).unwrap_or(false)
-    }
-}
-
-impl Clone for ShellBuilder {
-    fn clone(&self) -> Self {
-        Self(ffi::ShellBuilder_clone(&self.0))
     }
 }
 
@@ -3069,12 +3075,6 @@ impl ShapeHistory for Loft {
 
     fn is_deleted(&self, sub: &Shape) -> bool {
         logged(ffi::Loft_is_deleted(&self.0, &sub.0)).unwrap_or(false)
-    }
-}
-
-impl Clone for Loft {
-    fn clone(&self) -> Self {
-        Self(ffi::Loft_clone(&self.0))
     }
 }
 

@@ -740,10 +740,6 @@ inline std::unique_ptr<Vertex> Shape_as_vertex(const Shape& s) {
 }
 
 // FilletBuilder wrappers
-inline std::unique_ptr<FilletBuilder> FilletBuilder_clone(const FilletBuilder& f) {
-    return std::make_unique<FilletBuilder>(f.clone());
-}
-
 inline void FilletBuilder_add_edge(FilletBuilder& f, double radius, const Edge& edge) {
     f.add_edge(radius, edge);
 }
@@ -1166,10 +1162,6 @@ inline std::unique_ptr<ChamferBuilder> Shape_chamfer(const Shape& s) {
     return std::make_unique<ChamferBuilder>(s.chamfer());
 }
 
-inline std::unique_ptr<ChamferBuilder> ChamferBuilder_clone(const ChamferBuilder& c) {
-    return std::make_unique<ChamferBuilder>(c.clone());
-}
-
 inline void ChamferBuilder_add_edge(ChamferBuilder& c, double distance, const Edge& edge) {
     c.add_edge(distance, edge);
 }
@@ -1203,10 +1195,6 @@ inline bool ChamferBuilder_is_deleted(const ChamferBuilder& c, const Shape& sub)
 // ShellBuilder wrappers
 inline std::unique_ptr<ShellBuilder> ShellBuilder_create(const Shape& shape) {
     return std::make_unique<ShellBuilder>(ShellBuilder::create(shape));
-}
-
-inline std::unique_ptr<ShellBuilder> ShellBuilder_clone(const ShellBuilder& s) {
-    return std::make_unique<ShellBuilder>(s.clone());
 }
 
 inline void ShellBuilder_add_face_to_remove(ShellBuilder& s, const Face& face) {
@@ -1680,10 +1668,6 @@ inline std::unique_ptr<WireBuilder> WireBuilder_new() {
     return std::make_unique<WireBuilder>();
 }
 
-inline std::unique_ptr<WireBuilder> WireBuilder_clone(const WireBuilder& w) {
-    return std::make_unique<WireBuilder>(w.clone());
-}
-
 inline void WireBuilder_add_edge(WireBuilder& w, const Edge& edge) {
     w.add_edge(edge);
 }
@@ -1695,10 +1679,6 @@ inline void WireBuilder_add_wire(WireBuilder& w, const Wire& wire) {
 // Loft wrappers
 inline std::unique_ptr<Loft> Loft_create_solid() {
     return std::make_unique<Loft>(Loft::create_solid());
-}
-
-inline std::unique_ptr<Loft> Loft_clone(const Loft& l) {
-    return std::make_unique<Loft>(l.clone());
 }
 
 inline void Loft_add_wire(Loft& l, const Wire& wire) {

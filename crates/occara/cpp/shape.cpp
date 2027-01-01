@@ -294,8 +294,6 @@ geom::Point Vertex::point() const {
 
 // FilletBuilder
 
-FilletBuilder FilletBuilder::clone() const { return *this; }
-
 void FilletBuilder::add_edge(double radius, const Edge &edge) {
   make_fillet.Add(radius, edge.edge);
 }
@@ -323,8 +321,6 @@ Shape FilletBuilder::build() {
 
 // ChamferBuilder
 
-ChamferBuilder ChamferBuilder::clone() const { return *this; }
-
 void ChamferBuilder::add_edge(double distance, const Edge &edge) {
   make_chamfer.Add(distance, edge.edge);
 }
@@ -348,8 +344,6 @@ ShellBuilder ShellBuilder::create(const Shape &shape) {
   builder.shape = shape.shape;
   return builder;
 }
-
-ShellBuilder ShellBuilder::clone() const { return *this; }
 
 void ShellBuilder::add_face_to_remove(const Face &face) {
   faces_to_remove.Append(face.face);
@@ -3384,8 +3378,6 @@ void Wire::build_curves_3d() { BRepLib::BuildCurves3d(wire); }
 
 // WireBuilder
 
-WireBuilder WireBuilder::clone() const { return *this; }
-
 void WireBuilder::add_edge(const occara::shape::Edge &edge) {
   make_wire.Add(edge.edge);
 }
@@ -3399,8 +3391,6 @@ void WireBuilder::add_wire(const occara::shape::Wire &wire) {
 Loft Loft::create_solid() {
   return Loft{BRepOffsetAPI_ThruSections(true)};
 }
-
-Loft Loft::clone() const { return *this; }
 
 void Loft::add_wire(const Wire &wire) {
   loft.AddWire(wire.wire);
