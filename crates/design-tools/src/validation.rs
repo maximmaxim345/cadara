@@ -64,7 +64,12 @@ impl Trial<'_> {
         let mut result = json!({"value_mm":value,"percent":percent});
         let status = match self.rebuild(value, &mut result) {
             Ok(status) => status,
-            Err(PlanError::Invalid | PlanError::Input(_) | PlanError::Design(_)) => "invalid_input",
+            Err(
+                PlanError::Invalid
+                | PlanError::Input(_)
+                | PlanError::Unchanged(_)
+                | PlanError::Design(_),
+            ) => "invalid_input",
             Err(PlanError::Failed) => "unavailable",
             Err(PlanError::TooLarge) => "too_large",
             Err(PlanError::Limit(limit)) => {

@@ -218,7 +218,7 @@ pub enum Edit {
         mode: Mode,
         /// Give this or an end.
         #[serde(default, deserialize_with = "given")]
-        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000)))]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -1_000_000, max = 1_000_000), transform = crate::schema::nonzero))]
         depth_mm: Option<f64>,
         #[serde(default)]
         symmetric: bool,
@@ -251,9 +251,9 @@ pub enum Edit {
         #[serde(default, deserialize_with = "given")]
         #[cfg_attr(feature = "schema", schemars(with = "AxisPick", default))]
         around: Option<AxisPick>,
-        /// Also turns this far the other way.
+        /// Also turns this far the other way. Leave it out to turn one way.
         #[serde(default, deserialize_with = "given")]
-        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360)))]
+        #[cfg_attr(feature = "schema", schemars(with = "f64", default, range(min = -360, max = 360), transform = crate::schema::signed_angle))]
         second_angle_deg: Option<f64>,
     },
     LinearPattern {
@@ -490,8 +490,8 @@ pub enum Edit {
         #[serde(default, deserialize_with = "given")]
         #[cfg_attr(feature = "schema", schemars(with = "PlanePick", default))]
         plane: Option<PlanePick>,
-        /// Sizes the image so that two of its points are this far apart. The
-        /// first stays where it is.
+        /// Sizes the image so that two of its points are this far apart. The first stays where
+        /// it is, after a turn or a flip of the same edit.
         #[serde(default, deserialize_with = "given")]
         #[cfg_attr(feature = "schema", schemars(with = "Calibration", default))]
         calibrate: Option<Calibration>,

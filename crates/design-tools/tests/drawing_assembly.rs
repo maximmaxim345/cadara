@@ -366,7 +366,7 @@ fn an_explosion_can_only_be_selected_on_its_own_assembly_base() {
     book.apply(set.clone());
     assert!(matches!(
         book.plan(set, Uuid::new_v4()),
-        Err(Error::Invalid | Error::Input(_))
+        Err(Error::Unchanged(_))
     ));
     let clear = assign(sheet, base, other, json!("assembled"));
     assert!(matches!(
@@ -814,7 +814,7 @@ fn parts_left_out_go_from_a_view_and_its_sides_and_come_back() {
     ));
     assert!(matches!(
         refused(edit(base, json!([second]))),
-        Error::Input(_)
+        Error::Unchanged(_)
     ));
     assert_eq!(book.drawing(), original);
 

@@ -309,6 +309,9 @@ the new thread in `inspect.comments`.
 - `supported` covers the named action. `partial` includes a `limit`.
   For example, `change_extrude` covers eligible blind distances. A
   `part_edit` can change other numeric fields and their expressions.
+- `actions` lists the actions behind a task, as `guide` takes them with `action`.
+  One of another guide has the name of its operation before a dot. An unknown
+  `action` is refused with those its guide has.
 - `unsupported` and `human_only` have no tool. The latter reserves the
   action for a person. A `future` flag marks a gap beyond the current editor.
 - `requires` distinguishes static help, connection status, reads (including
@@ -509,10 +512,12 @@ center in mm and the scale in `mm_per_px`.
 Check the image for label placement. Use the dimension values and trust
 states from inspection for measurements. If a reference is lost or needs
 confirmation, inspect the source before trying again. Each request can
-include up to 128 views, 262,144 projected line segments, 4,096 notes and
+include up to 128 views, 1,048,576 projected line segments, 4,096 notes and
 dimensions combined and 16,384 characters of drawing text. Projection also
-limits the total mesh size and work across views. For a complex assembly,
-try a sheet with fewer views or a simpler source. Reducing the PNG size
+limits the total mesh size and work across views. A refusal names the view that
+no longer fit and those with the most segments. For a complex assembly,
+try a sheet with fewer views or a simpler source. A PDF counts all sheets
+together. Reducing the PNG size
 only helps with raster and reply limits. This tool writes no file.
 To deliver a PDF, request export approval.
 
@@ -611,7 +616,7 @@ with the ID of its step from `inspect`, section `steps`:
 ```
 
 The photo then lies as it is stored in the file, also when it is turned or
-mirrored in the app. A photo from a phone can lie on its side, as the turn a
+mirrored in the app. A mirrored one is seen from behind its plane. A photo from a phone can lie on its side, as the turn a
 camera notes in the file isn't applied. A Part that has a reference image and no
 body yet can be rendered too.
 
@@ -673,6 +678,12 @@ Use the returned `snapshot` for the next page of the same query, passing
 any order. An `offset` above 0 without a snapshot is refused as `invalid`,
 one of an older snapshot as `stale`, and both messages say so. Keep that
 snapshot when picking a second item.
+
+One branch holds up to 4,096 picks of a snapshot, from `geometry`,
+`drawing_items` and `snapshot` together, and 8 MiB of what they stand for. An
+answer that would go over is refused with `stale`. The message says that the
+next call without `snapshot` and `offset` begins a new snapshot, which ends all
+picks so far, also those of a staged batch. Nothing ends before that call.
 
 To find one edge or face in one call, pass a `filter` with `bodies`, `faces`,
 `edges` or `vertices`. A row has to match every field given. `step` is the
@@ -825,7 +836,8 @@ the project has, and `remove_material` leaves them without one on purpose, also
 a body cut off or copied from one that has a material. When only a merge brought
 the material, `set_material` also adds it to the project again as it is, so it
 stays with the bodies when that merge is undone. Revert puts back what a
-body had, also when it had no name or material of its own.
+body had, also when it had no name or material of its own. The material can be any the
+library lists, whoever put it there: a person, an earlier batch or a merge. View can try it.
 
 Four commands change the materials all documents of the branch share, through
 the draft the Material dialog edits. Each names a Part, or with `inline_part` a
@@ -1245,7 +1257,12 @@ before the batch.
 - For `create_joint`, read the Assembly's faces or edges with the direct
   Part placement as the path. Supply one pick per selected side in `picks`.
   Omit a side to use its origin. Use `repick_snap` to change one side.
+  One batch can make many joints with picks of one snapshot. Its earlier
+  edits may move the placements. A pick is `stale` once the source of its
+  placement was edited, or an override moved what was picked.
   `set_override` and `reset_override` affect only the chosen placement.
+  A value for a Part with a document of its own cannot read the parameters of
+  the Assembly, and the refusal says so. A Part modeled in the Assembly can.
   A parameter of the Part that such a value reads can't be renamed or
   removed, in whichever document the placement is. Give the placement
   another value first.
@@ -1310,6 +1327,12 @@ one change across all documents. Inspect the aliases, operation results,
 affected documents and diagnostics. Use `inspect` to check the resulting
 geometry.
 
+An operation that asks for what the design already is, such as grounding a
+grounded placement or a name the item has, changes nothing and the others go
+on. Its row in `operations` has `unchanged` and the reason as `message`. It is
+refused when it gives a name with `as`, or when no operation of the batch
+changes anything.
+
 Read `no_effect` first. The reply has it only when a new step left its Part
 as it was, such as a hole beside the body, a cut that misses or an added
 block inside another one. Each row gives the `operation` by its zero-based
@@ -1317,6 +1340,12 @@ index, the `document`, the `step` and the reason as `message`. Such a step
 is saved like any other. Change its inputs or remove it. The rows are about
 the Part as the whole batch leaves it, so a later operation can give a step
 an effect or take it away.
+
+Each row of `operations` has under `request` the `op`, the `document`, the
+`inline_part` and the action in `edit`, so a deletion shows as one. A trial
+repeats the whole operation as it was sent, for whoever decides on it. With
+more than 64 KiB of operations, and with `detail` `compact`, it has the action
+alone, and `values_left_out` says so in the first case.
 
 `diagnostics` lists what the affected documents report after the batch. For a
 Part the batch edits, the row of a step has the `message` its dialog shows.
@@ -1329,7 +1358,8 @@ together pass 16 KiB.
 New build errors or broken dimensions prevent delivery. When a step of an
 edited Part fails, the refusal is the message of that step, at the
 operation that made or changed it. For any other step the message starts
-with the name of the step. The
+with the name of the step. A failure in a document the batch only affects names
+that document by its ID, and the step when it is about one. The
 finished model and its placements must still make each swept cut and
 keep neighboring spline points distinct, including the closing pair.
 A repair can leave existing issues. Each missing joint snap counts separately.
@@ -1391,13 +1421,21 @@ For a request too large for one 64 KiB input, stage up to 256 operations
 in total. Keep one job per branch. Repeat a chunk only with identical
 contents. Finalizing starts a background check and commits on success
 unless this was a trial. Read status until the job finishes, then get
-the result. The job expires five minutes after the first chunk. Stopping
+the result. The status of a job that failed has the `error`, `code`, `next`, `limit`
+and `operation_index` its result has. Finalizing again answers with the status, and is refused as
+`reused` with other `replies`. Operations that can never go together, such as
+two of one name in different chunks, end the job, so the corrected ones can be
+staged under a new `request_id` right away. A wrong count of chunks does not.
+The job expires five minutes after the first chunk. Stopping
 access discards pending work. Cancelling, expiry and stopping access also
 end the build before its next step. One step that is being built, such as a
 large cut, still runs to its end and counts as a running request until then.
 A lost reply can also mean the change already committed. Retry the last
-write verbatim on the same connection or use `snapshot` with `lookup` after
-reconnecting. A committed receipt carries the past `request_id` and the
+write verbatim on the same connection. After reconnecting with View or Main
+access to the same branch use `snapshot` with `lookup`. A new grant with Own
+branch starts another branch, where `committed: false` says nothing about the
+old one, which it can't read. Then the assistant names the old branch and asks
+the person to check it in History before it does the work again. A committed receipt carries the past `request_id` and the
 `revision` for the next edit. After another edit only the acknowledgement
 remains, without a revision.
 
@@ -1417,6 +1455,9 @@ asked for that in the chat, or pointed to the comment there.
   before it is built, and a trial checks the threads and writes nothing.
   Revert takes the edits back and leaves the replies, as Undo does with every
   comment.
+- The answer has the IDs of the threads in `replies` and each reply in full in
+  `reply_texts`, with `document`, `thread` and `text`, also for a trial. The
+  document need not be among `affected_documents`.
 
   ```json
   {"operations":[{"op":"part_edit","document":"<part UUID>","edit":{"action":"edit_parameter","parameter":"<parameter UUID>","expression":"30 mm"}}],
@@ -1428,7 +1469,10 @@ asked for that in the chat, or pointed to the comment there.
   `threads` and their `documents`, up to 32. It names no text. Its own
   comments do not count, an edited comment counts again, and
   `inspect.comments` marks what it returns as read, on all branches of the
-  grant that hold the same words. A new approval starts with nothing read.
+  grant that hold the same words. A comment of more than 1,024 characters comes
+  in several rows with the same `comment`, each with its `part`, from 1, and the
+  number of `parts`. It is read once all of them were returned, and an edit
+  anywhere in it starts anew. A new approval starts with nothing read.
 - With several branches, `unread_comments` is about the current one in `status`
   and about the branch of the call after a write. `status` also carries
   `unread_on_other_branches`, with `branch`, `threads` and `documents` for each
@@ -1513,7 +1557,9 @@ that this Assembly does not model is refused, also one of another document.
   assemblies too. The assistant cannot render or export the incomplete assembly,
   export a drawing of it or check clearance for a pair that includes that placement.
   Each motion sample starts from the same model. A clear pair at the sampled
-  poses cannot prove clearance throughout the motion.
+  poses cannot prove clearance throughout the motion. A pair the kernel
+  cannot compare, or whose shared solid it loses although one part reaches
+  into the other, is `incomplete` with a message, never `contact`.
 - **drawing** gives sheets, views, effective scales, notes and dimension
   values and trust. Use complete `drawing_items` selections to add or repick
   dimensions. Check a repaired reference before confirming it.

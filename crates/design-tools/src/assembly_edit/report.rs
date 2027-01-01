@@ -133,7 +133,9 @@ fn comparison(
         Overlap::Interference { volume, .. } => {
             json!({"status":"interference","volume_mm3":volume})
         }
-        Overlap::Failed | Overlap::BrokeDown => json!({"status":"incomplete"}),
+        Overlap::Failed | Overlap::BrokeDown => {
+            json!({"status":"incomplete","message":untranslated("The kernel could not measure what these two parts share. They may well cut into each other, so this is neither a contact nor a clear pair. Look at a section there, or check another position.")})
+        }
     };
     value["placements"] = json!(ids);
     value["contact_tolerance_mm"] = json!(CONTACT_TOLERANCE);

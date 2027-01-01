@@ -3,9 +3,9 @@
 
 use crate::history::LogKey;
 use crate::oplog::{Change, LogEntry, LogPayload};
-use crate::user::SessionId;
+use crate::user::{SessionId, UserId};
 use crate::{graph, BranchId, DataId, Project, FORKS_SCOPE};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{hash_map, BTreeSet, HashMap};
 
 impl Project {
     /// Whether the open branch keeps a change `is` holds for in the scope of the data `id`,
@@ -15,15 +15,33 @@ impl Project {
     /// What only a merge brought goes with its Undo.
     #[must_use]
     pub fn keeps(&self, id: DataId, is: impl Fn(&Change) -> bool) -> bool {
+        self.keeps_with(id, |_| false, is)
+    }
+
+    /// Like [`Project::keeps`], also with the entries without a scope of the users `lasting`
+    /// holds for, whose sessions never undo any.
+    #[must_use]
+    pub fn keeps_with(
+        &self,
+        id: DataId,
+        lasting: impl Fn(UserId) -> bool,
+        is: impl Fn(&Change) -> bool,
+    ) -> bool {
         let index = graph::Index::new(&self.log);
         let mut written_on: HashMap<SessionId, BranchId> = HashMap::new();
+        let mut last: BTreeSet<SessionId> = BTreeSet::new();
         for (key, entry) in &index.entries {
-            if let LogPayload::NewSession { branch, .. } = entry.payload {
-                written_on.entry(key.session).or_insert(branch);
+            if let LogPayload::NewSession { branch, user, .. } = entry.payload {
+                if let hash_map::Entry::Vacant(session) = written_on.entry(key.session) {
+                    session.insert(branch);
+                    if lasting(user) {
+                        last.insert(key.session);
+                    }
+                }
             }
         }
-        let holds = |entry: &LogEntry| {
-            entry.scope == Some(id)
+        let holds = |key: &LogKey, entry: &LogEntry| {
+            (entry.scope == Some(id) || (entry.scope.is_none() && last.contains(&key.session)))
                 && matches!(&entry.payload, LogPayload::Changes(changes) if changes.iter().any(&is))
         };
         let mut branch = self.current_branch();
@@ -31,7 +49,7 @@ impl Project {
             index.entries.iter().map(|(k, e)| (*k, *e)).collect();
         loop {
             let on = |key: &LogKey| written_on.get(&key.session) == Some(&branch);
-            if had.iter().any(|(key, entry)| on(key) && holds(entry)) {
+            if had.iter().any(|(key, entry)| on(key) && holds(key, entry)) {
                 return true;
             }
             let fork = had.iter().find_map(|(key, entry)| match &entry.payload {

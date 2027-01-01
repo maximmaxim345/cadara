@@ -16,7 +16,7 @@ use permissions::{check_group, Before};
 use super::super::design::batch;
 use super::{changes, Error, GeometryKey, Tool, Uuid};
 use assembly_module::{assembly::AssemblyTransaction as Assembly, AssemblyModule};
-use design_tools::{commands::Exposure, dependencies, BranchLibrary};
+use design_tools::{assembly_edit::Picked, commands::Exposure, dependencies, BranchLibrary};
 use desktop_mcp::policy::{Limit, Operation};
 use drawing_module::DrawingModule;
 use materials::MaterialsModule;
@@ -160,6 +160,17 @@ fn apply_exact(
     Ok(())
 }
 
+/// A replica of `project` for `user`, which may do what `project` may. A fork may write
+/// everything, and a plan leaves out what its writer may not do.
+fn replica_for(project: &Project, user: UserId) -> Project {
+    let mut replica = project.fork_replica(user);
+    replica.set_access(project.access());
+    if project.writes_material_library() {
+        replica.allow_material_library();
+    }
+    replica
+}
+
 pub(super) fn apply(
     project: &mut Project,
     cache: &ModelCache,
@@ -175,14 +186,18 @@ pub(super) fn apply(
         }
     }
     let reg = modules::registry();
-    let before = project.create_view(&reg).map_err(|_| Error::Failed)?;
+    let before = Arc::new(project.create_view(&reg).map_err(|_| Error::Failed)?);
+    let picked = Picked {
+        view: &before,
+        keys,
+    };
     // Capture the domain writes before they enter the combined plan. A solver
     // may move other placements, but only those exact corrections may travel.
     let mut writes = Vec::new();
     let mut ends = Vec::new();
     // New items are named after the planner, so a write names those of its
     // preview alike and takes the models built for that.
-    let replica = project.fork_replica(planner);
+    let replica = replica_for(project, planner);
     let mut aliases = aliases::Aliases::default();
     // The groups that passed, for the plans the check makes itself.
     let mut checked = project.fork_replica(project.user());
@@ -196,12 +211,18 @@ pub(super) fn apply(
         |view, op, output, group| {
             let index = ends.len();
             let requested = operations.get(index).ok_or(Error::Denied)?;
+            // It asked for what the design already is and makes nothing. One that makes something
+            // has an output, and a plan of it without writes is refused below.
+            if group.is_empty() && output.is_nil() {
+                ends.push(writes.len());
+                return Ok(());
+            }
             let seed = batch::seed(&replica, index)?;
             let before = Before {
                 project: &checked,
                 view,
                 cache,
-                keys,
+                picked,
             };
             check_group(&before, op, seed, group)?;
             aliases.check(requested, op, seed, output)?;

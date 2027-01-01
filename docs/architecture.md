@@ -3609,7 +3609,8 @@ These descriptions never read a project or identify a connection. Only
    ended a revision and words the refusal. A retry of the latest successful
    write can return its result without adding entries. The replies of a batch
    follow it in a session of the assistant itself (`authority/replies.rs`),
-   part of the same delivery. `authority/unread.rs` counts the open threads
+   part of the same delivery, and `authority/review.rs` puts what was asked
+   beside each result. `authority/unread.rs` counts the open threads
    with something the assistant has not read, per branch, and what it read on
    one branch counts on all of the `Approval`. `authority/start.rs` counts the
    comments people add to the shared branch since the approval, the only
@@ -3632,6 +3633,7 @@ These descriptions never read a project or identify a connection. Only
    request. Finalization runs the same `design/batch.rs` as a direct call.
    It checks intermediate edits on a private trial, replays the ordered
    transactions into one change and compares dependent diagnostics.
+   Picks on placements are looked up in the state the batch started from.
    The worker checks the exact delta. The host checks the entire reply
    size and tries delivery on a replica before its final live check.
 7. For editor operations `design/batch/planner.rs` resolves aliases in the

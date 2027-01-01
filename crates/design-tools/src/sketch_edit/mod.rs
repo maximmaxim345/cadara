@@ -19,6 +19,7 @@ use modeling_module::{
             constraint_value, drive_dimension, set_dimension_value, solve_edit, DriveError,
             ValueError,
         },
+        sketch_diagnostics::sketch_diagnostics,
         sketch_edit::{extend_changes, trim_changes},
         sketch_rectangle::{dimensioned, Anchor, Dimensioned},
         sketch_solve::{defining_driven, solve_sketch, SolvedSketch},
@@ -66,6 +67,22 @@ fn problem(message: &'static str) -> Error {
 fn conflicts(ids: &[Uuid]) -> Error {
     let message = untranslated(
         "The other constraints cannot reach this value. Inspect these constraints or fixed points.",
+    );
+    Error::Design(format!("{message} {:?}", &ids[..ids.len().min(12)]))
+}
+
+/// Names what holds an edited sketch in two places at once.
+fn inconsistent(stored: &Sketch, solved: &Sketch) -> Error {
+    let ids = sketch_diagnostics(stored, solved)
+        .definition
+        .map_or_else(Vec::new, |definition| definition.conflicts);
+    if ids.is_empty() {
+        return problem(untranslated(
+            "The edited sketch cannot solve. Inspect its constraints.",
+        ));
+    }
+    let message = untranslated(
+        "The edited sketch cannot solve. These constraints or fixed points contradict each other.",
     );
     Error::Design(format!("{message} {:?}", &ids[..ids.len().min(12)]))
 }
@@ -580,7 +597,7 @@ impl Editor<'_> {
         }
         let updated = super::part_edit::step(&next, target)?;
         if updated == self.step {
-            return Err(input(untranslated(
+            return Err(Error::Unchanged(untranslated(
                 "Nothing changed, the sketch already is as asked.",
             )));
         }
@@ -607,11 +624,7 @@ impl Editor<'_> {
         let (status, report) = solver_report(&solution);
         match status {
             SolveStatus::TooLarge => return Err(Error::TooLarge),
-            SolveStatus::Inconsistent => {
-                return Err(problem(texts::untranslated(
-                    "The edited sketch cannot solve. Inspect its constraints.",
-                )))
-            }
+            SolveStatus::Inconsistent => return Err(inconsistent(edited, &solved)),
             SolveStatus::Converged => {}
         }
         spline::check_edit(self.shown, &solved, &solution)?;
@@ -709,7 +722,7 @@ impl Editor<'_> {
                 let (value, formula) =
                     formula(&self.scope, expression, input.unit(&self.step.operation))?;
                 if self.holds(input, &formula) && !self.shown.is_driven(id(constraint)?) {
-                    return Err(problem(super::part_edit::STORED));
+                    return Err(Error::Unchanged(super::part_edit::STORED));
                 }
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?

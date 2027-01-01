@@ -135,7 +135,11 @@ fn pinned() -> Pinned {
 
 impl Pinned {
     fn reverted(&mut self, edit: Value) -> Assembly {
-        reverted(&mut self.w, self.document, self.data, &[edit])
+        self.reverted_all(&[edit])
+    }
+
+    fn reverted_all(&mut self, edits: &[Value]) -> Assembly {
+        reverted(&mut self.w, self.document, self.data, edits)
     }
 
     fn refused(&mut self, edit: Value) {
@@ -154,6 +158,40 @@ impl Pinned {
         let id = made.patterns()[0].id;
         (id, made.copies_of(id).unwrap())
     }
+}
+
+#[test]
+fn an_edit_that_asks_for_what_is_there_does_not_stop_the_others() {
+    let mut p = pinned();
+    let named = |instance: Uuid, name: &str| json!({"action":"rename_instance","instance":instance,"name":name});
+    let same = named(LOOSE, "Spare");
+    let made = p.reverted_all(&[same.clone(), same.clone()]);
+    assert_eq!(made.instance(LOOSE).unwrap().name, "Spare");
+
+    // The first one changes nothing and says so.
+    deliver(&mut p.w, p.document, std::slice::from_ref(&same));
+    let document = p.document;
+    let op = |edit: &Value| json!({"op":"assembly_edit","document":document,"edit":edit});
+    let other = op(&named(PIN, "Other"));
+    let ops = json!([op(&same), other]);
+    let answer = p.w.batch(document.uuid(), &ops, true, Uuid::new_v4());
+    let rows = answer.unwrap()["result"]["operations"].clone();
+    assert_eq!(rows[0]["unchanged"], json!(true), "{rows}");
+    assert!(rows[0]["message"].is_string());
+    assert!(rows[1]["unchanged"].is_null());
+
+    // On its own there is nothing to save, and a name needs something to stand for.
+    let mut stands = op(&same);
+    stands["as"] = json!("spare");
+    let before = p.w.project.log_len();
+    for (ops, index) in [(json!([op(&same)]), 0), (json!([other, stands]), 1)] {
+        let refused = p.w.batch(document.uuid(), &ops, false, Uuid::new_v4());
+        assert!(
+            matches!(&refused, Err(Error::Operation { index: at, .. }) if *at == index),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(p.w.project.log_len(), before);
 }
 
 #[test]

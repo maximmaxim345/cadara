@@ -488,7 +488,13 @@ enum Regression<'a> {
 }
 
 impl Regression<'_> {
-    fn rejection(self, data: DataId) -> DependencyError {
+    /// The refusal of an edit, naming the document with the problem, which need not be the edited
+    /// one, and its step.
+    fn rejection(self, (owner, data): (DocumentId, DataId)) -> DependencyError {
+        let step = match &self {
+            Self::Issue(issue) => issue.summary["step"].as_str().map(str::to_owned),
+            Self::Assembly | Self::Override => None,
+        };
         if let Self::Issue(Issue {
             summary,
             message: Some(message),
@@ -538,7 +544,13 @@ impl Regression<'_> {
                 "A dependent model failed to rebuild. Inspect its inputs.",
             ),
         };
-        PlanError::Design(message.to_owned()).into()
+        let place = untranslated("Document:");
+        let mut message = format!("{message} {place} {}.", owner.uuid());
+        if let Some(step) = step {
+            let place = untranslated("Step:");
+            message = format!("{message} {place} {step}.");
+        }
+        PlanError::Design(message).into()
     }
 
     fn summary(self, owner: DocumentId) -> Value {
@@ -585,7 +597,7 @@ impl Check<'_> {
         issue: Regression<'_>,
     ) -> Result<(), DependencyError> {
         match self {
-            Self::Strict => Err(issue.rejection(data)),
+            Self::Strict => Err(issue.rejection((owner, data))),
             Self::Trial { introduced } => {
                 // Distinct causes can map to the same public diagnosis. Keep
                 // comparing each cause, but spend the response budget only once.

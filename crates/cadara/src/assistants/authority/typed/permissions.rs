@@ -1,7 +1,7 @@
 //! Validate each planned group against its operation and the data it edits.
 use super::{
-    same, Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, GeometryKey,
-    ModelCache, ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
+    same, Assembly, AssemblyModule, Change, DocumentId, DrawingModule, Error, ModelCache,
+    ModelingModule, Operation, Part, Project, ProjectView, MAX_WRITES,
 };
 #[path = "assembly.rs"]
 mod assembly;
@@ -26,12 +26,11 @@ use assembly_module::{
     assembly::{Instance, InstanceTarget},
     number::Expressions,
 };
-use design_tools::{part_edit::plan_library, BranchLibrary, LibraryWrite};
+use design_tools::{assembly_edit::Picked, part_edit::plan_library, BranchLibrary, LibraryWrite};
 use desktop_mcp::policy::{drawing_edit::Edit as DrawingEdit, part_edit::Edit as PartEdit};
 use effects::Declared;
 use modeling_module::expression::ParameterOverrides;
 use project::{DataId, ModuleId};
-use std::collections::BTreeMap;
 use uuid::Uuid;
 
 fn permitted(change: &Change) -> bool {
@@ -309,7 +308,7 @@ pub(super) struct Before<'a> {
     pub project: &'a Project,
     pub view: &'a ProjectView,
     pub cache: &'a ModelCache,
-    pub keys: &'a BTreeMap<Uuid, GeometryKey>,
+    pub picked: Picked<'a>,
 }
 
 /// What a declaration cannot say about a group that keeps to it, which only
@@ -323,7 +322,7 @@ fn proven(
     seed: Uuid,
     group: &Declared,
 ) -> bool {
-    let (view, cache, keys) = (before.view, before.cache, before.keys);
+    let (view, cache, keys) = (before.view, before.cache, before.picked.keys);
     let group = group.changes();
     match op {
         Operation::AssemblyEdit { edit, .. } => {
@@ -369,9 +368,7 @@ fn proven(
             | PartEdit::Shell { .. } => modeling::matches(view, cache, data, op, seed, group, keys),
             // The declaration lets it add only the material as it is.
             PartEdit::SetMaterial { .. } => {
-                let library = BranchLibrary::of(before.project);
-                let part = group.iter().filter(|write| library.write(write).is_none());
-                let part: Vec<Change> = part.cloned().collect();
+                let part = beside_library(BranchLibrary::of(before.project), group);
                 modeling::matches(view, cache, data, op, seed, &part, keys)
             }
             PartEdit::AddMaterial { .. }
@@ -439,6 +436,12 @@ fn proven(
     }
 }
 
+/// The writes of `group` that aren't for the material library.
+fn beside_library(library: BranchLibrary, group: &[Change]) -> Vec<Change> {
+    let part = group.iter().filter(|write| library.write(write).is_none());
+    part.cloned().collect()
+}
+
 pub(super) fn check_group(
     before: &Before<'_>,
     op: &Operation,
@@ -464,9 +467,9 @@ pub(super) fn check_group(
     // A material changes nothing a model is built from.
     let material = matches!(op, Operation::PartEdit { edit, .. } if edit.writes_library());
     if !material && view.open_data_by_id::<ModelingModule>(data).is_some() {
-        before
-            .cache
-            .trying(data, || modeling::check_budget(view, data, group))?;
+        before.cache.trying(data, || {
+            modeling::check_budget(view, data, &beside_library(library, group))
+        })?;
     }
     Ok(())
 }

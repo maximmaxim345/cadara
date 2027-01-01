@@ -357,7 +357,10 @@ fn stale_references_colliding_ids_and_no_ops_cannot_change_the_project() {
         json!({"action":"edit_step","explosion":VIEW,"step":first,"instances":[STOP,ARM],"translation_mm":[-3,4,0]}),
     ] {
         assert!(
-            matches!(h.plan(edit.clone(), SECOND), Err(Error::Design(_))),
+            matches!(
+                h.plan(edit.clone(), SECOND),
+                Err(Error::Design(_) | Error::Unchanged(_))
+            ),
             "{edit}"
         );
     }

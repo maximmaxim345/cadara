@@ -91,7 +91,11 @@ fn tool(name: &'static str, description: &'static str, fields: &[&str], write: b
     .with_annotations(
         ToolAnnotations::new()
             .read_only(
-                !write && !matches!(name, "request_export" | "export_file" | "create_branch"),
+                !write
+                    && !matches!(
+                        name,
+                        "request_export" | "export_file" | "create_branch" | "switch_branch"
+                    ),
             )
             .open_world(false)
             .destructive(matches!(name, "change_parameter" | "change_extrude")),
@@ -172,13 +176,13 @@ fn project_tools() -> Vec<Tool> {
         ),
         tool(
             "create_document",
-            untranslated("Create an empty document at the project root without opening a tab. Choose an unused name. Read documents again before editing the returned document ID."),
+            untranslated("Create an empty document at the project root without opening a tab. Choose an unused name. The answer has its ID and the revision for the next edit."),
             &["name","kind"],
             true,
         ),
         tool(
             "create_box",
-            untranslated("Create a Part with a constrained rectangular sketch and extrusion. Editable width (X), depth (Y) and height (Z) parameters use mm."),
+            untranslated("Create a Part with a constrained rectangular sketch and extrusion. One corner is at the origin and the box extends along +X, +Y and +Z. Editable width (X), depth (Y) and height (Z) parameters use mm."),
             &["name","width_mm","depth_mm","height_mm"],
             true,
         ),
@@ -195,7 +199,7 @@ fn branch_tools() -> Vec<Tool> {
         ),
         tool(
             "create_branch",
-            untranslated("Start another branch for a different idea and make it current. Needs Own branch, at most 8 at a time. It starts from the design as it was shared, or from the newest state of one of your branches given as from. Compare ideas on separate branches instead of undoing one to try the next."),
+            untranslated("Start another branch for a different idea and make it current. Needs Own branch, at most 8 at a time. It starts from the design as it was shared, or from the newest state of one of your branches given as from. Compare ideas on separate branches instead of undoing one to try the next. Takes no branch, revision or request_id."),
             &["idea", "from"],
             false,
         ),

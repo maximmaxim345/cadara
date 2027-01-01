@@ -364,3 +364,278 @@ fn nothing_is_counted_on_a_resolved_thread_or_a_deleted_branch() {
     f.project.delete_branch(start, &f.reg).unwrap();
     assert!(count(&mut auth, &f).is_null());
 }
+
+/// Stages `batch` and returns the call that finalizes it.
+fn staged(f: &mut Fixture, auth: &mut Authority, channel: Uuid, batch: &Value) -> Value {
+    let read = f.invoke(auth, channel, "documents", json!({})).unwrap();
+    let common = json!({"revision":read["revision"],"request_id":Uuid::new_v4(),
+        "preview":batch["preview"] == true});
+    let mut finalize = common.clone();
+    let operations = batch["operations"].as_array().unwrap();
+    for (index, op) in operations.iter().enumerate() {
+        let mut chunk = common.clone();
+        chunk["index"] = json!(index);
+        chunk["operations"] = json!([op]);
+        let reply = f.invoke(auth, channel, "stage_chunk", chunk).unwrap();
+        finalize["job"] = reply["result"]["job"].clone();
+    }
+    finalize["chunks"] = json!(operations.len());
+    if let Some(replies) = batch.get("replies") {
+        finalize["replies"] = replies.clone();
+    }
+    finalize
+}
+
+#[test]
+fn the_answer_to_a_batch_shows_a_deletion_and_the_words_it_posts() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    // A thread on a document no operation touches.
+    let part = (f.document, f.data);
+    let view = f.project.create_view(&f.reg).unwrap();
+    let mut cb = ChangeBuilder::from(&view);
+    let path = "/Lid".try_into().unwrap();
+    let other = view.create_document::<ModelingModule>(&mut cb, path);
+    let other = (other.id, other.primary);
+    f.project.apply_changes(cb, &f.reg).unwrap();
+    (f.document, f.data) = other;
+    let thread = f.asks("Why walnut?");
+    (f.document, f.data) = part;
+    let main = f.admit(&mut auth, "Codex", Role::Main);
+    let document = f.document.uuid();
+    let op = |edit: Value| json!({"op":"part_edit","document":document,"edit":edit});
+    let add = op(json!({"action":"add_material","name":"Walnut"}));
+    let added = f.write(&mut auth, main, "batch", json!({"operations":[add]}));
+    let added = added.unwrap()["result"]["operations"][0].clone();
+    assert_eq!(added["request"]["edit"]["action"], "add_material");
+
+    let delete = op(json!({"action":"delete_material","material":added["object"]}));
+    let widen = f.widen("30 mm", &json!([]))["operations"][0].clone();
+    let words = json!({"document":other.0.uuid(),"thread":thread,"text":"It is gone now."});
+    let mut batch = json!({"operations":[delete,widen],"replies":[words],"preview":true});
+    let direct = f.write(&mut auth, main, "batch", batch.clone()).unwrap();
+    let finalize = staged(&mut f, &mut auth, main, &batch);
+    let job = serde_json::from_value(finalize["job"].clone()).unwrap();
+    let staged = f.invoke(&mut auth, main, "finalize_batch", finalize);
+    auth.complete(main, job, staged.clone());
+    for shown in [direct, staged.unwrap()] {
+        let result = &shown["result"];
+        // A trial repeats the values, for whoever decides on it.
+        assert_eq!(result["operations"][0]["request"], delete);
+        assert_eq!(result["operations"][1]["request"], widen);
+        assert_eq!(result["replies"], json!([thread]));
+        assert_eq!(result["reply_texts"], json!([words]));
+    }
+    // What was saved goes by its action and target.
+    batch["preview"] = json!(false);
+    let saved = f.write(&mut auth, main, "batch", batch).unwrap();
+    let request = &saved["result"]["operations"][0]["request"];
+    assert_eq!(request["edit"], json!({"action":"delete_material"}));
+    assert_eq!(request["document"], json!(document));
+    assert_eq!(saved["result"]["reply_texts"], json!([words]));
+}
+
+#[test]
+fn a_preview_of_many_values_names_its_actions_alone() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.admit(&mut auth, "Codex", Role::Main);
+    let document = f.document.uuid();
+    let long = "1 mm".to_owned() + &" + 1 mm".repeat(140);
+    let ops: Vec<Value> = (0..70)
+        .map(|n| {
+            json!({"op":"part_edit","document":document,
+                "edit":{"action":"add_parameter","name":format!("p{n}"),"expression":long}})
+        })
+        .collect();
+    let sizes: usize = ops.iter().map(|op| op.to_string().len()).sum();
+    assert!(sizes > 64 * 1024, "{sizes}");
+    let batch = json!({"operations":ops,"preview":true});
+    let shown = f.write(&mut auth, main, "batch", batch).unwrap();
+    assert_eq!(shown["result"]["values_left_out"], true);
+    let request = &shown["result"]["operations"][69]["request"];
+    assert_eq!(request["edit"], json!({"action":"add_parameter"}));
+}
+
+#[test]
+fn a_long_comment_is_unread_until_its_last_part_was_shown() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    // 3 pages of parts, with letters of several bytes across every cut.
+    let long = "Größe ".repeat(16 * 1024) + "Leave the lid alone.";
+    let thread = f.asks(&long);
+    let own = f.admit(&mut auth, "Codex", Role::Own);
+    let first = auth.get(own).unwrap().target.branch.uuid();
+    let create = json!({"grant":auth.get(own).unwrap().id,"name":"second"});
+    let call = Call::parse("create_branch", create).unwrap();
+    let open = Open {
+        project: &mut f.project,
+        cache: &f.cache,
+        reg: &f.reg,
+    };
+    auth.create_branch(own, open, &call, || true).unwrap();
+    let second = auth.get(own).unwrap().target.branch.uuid();
+    let unread = |auth: &mut Authority, f: &Fixture| {
+        auth.check(own, &f.project, &f.cache, &f.reg).unwrap();
+        let status = auth.status(own).unwrap();
+        let elsewhere = status["unread_on_other_branches"].as_array().cloned();
+        (
+            !status["unread_comments"].is_null(),
+            elsewhere.is_some_and(|rows| !rows.is_empty()),
+        )
+    };
+    // Reads the comments on `branch` from `offset` and returns the next one.
+    let page = |auth: &mut Authority, f: &mut Fixture, branch: Uuid, offset: u64| {
+        let args = json!({"document":f.document.uuid(),"section":"comments","offset":offset,
+            "branch":branch});
+        let page = f.invoke(auth, own, "inspect", args).unwrap();
+        let rows = page["result"]["items"].as_array().unwrap().clone();
+        (rows, page["result"]["next_offset"].as_u64())
+    };
+    let (mut rows, mut next) = page(&mut auth, &mut f, second, 0);
+    assert_eq!(unread(&mut auth, &f), (true, true));
+    // The rest is read on the other branch, which holds the same words.
+    while let Some(offset) = next {
+        assert_eq!(unread(&mut auth, &f), (true, true));
+        let (more, after) = page(&mut auth, &mut f, first, offset);
+        rows.extend(more);
+        next = after;
+    }
+    assert_eq!(unread(&mut auth, &f), (false, false));
+    let shown: String = rows.iter().map(|r| r["text"].as_str().unwrap()).collect();
+    assert_eq!(shown, long);
+    assert_eq!(rows.last().unwrap()["part"], json!(rows.len()));
+    assert_eq!(rows[0]["parts"], json!(rows.len()));
+
+    // An edit at the end is news again, and a look at the start does not read it.
+    f.project.switch_branch(BranchId::from_uuid(second));
+    let view = f.project.create_view(&f.reg).unwrap();
+    let comments = annotations::annotations(&view, f.document).unwrap();
+    let edited = AnnotationsChange::EditText {
+        thread,
+        comment: comments.thread(thread).unwrap().comments[0].id,
+        text: long + " Really.",
+    };
+    write_change(&mut f.project, &f.reg, f.document, edited).unwrap();
+    page(&mut auth, &mut f, second, 0);
+    assert_eq!(unread(&mut auth, &f), (true, false));
+    let last = (rows.len() / 32 * 32) as u64;
+    for offset in (32..=last).step_by(32) {
+        page(&mut auth, &mut f, second, offset);
+    }
+    assert_eq!(unread(&mut auth, &f), (false, false));
+}
+
+#[test]
+fn a_finalized_batch_takes_no_other_replies() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.admit(&mut auth, "Codex", Role::Main);
+    let thread = f.asks("Make it wider.");
+    let reply = |text: &str| json!([{"document":f.document.uuid(),"thread":thread,"text":text}]);
+    let (done, other) = (reply("It is 30 mm."), reply("It is as strong as before."));
+    let batch = f.widen("30 mm", &done);
+    let mut args = staged(&mut f, &mut auth, main, &batch);
+    args["grant"] = json!(auth.get(main).unwrap().id);
+    let call = Call::parse("finalize_batch", args.clone()).unwrap();
+    let work = f.work(&mut auth, main, call);
+
+    // While it is built, the same call says so and other words are refused.
+    let again = f.invoke(&mut auth, main, "finalize_batch", args.clone());
+    assert_eq!(again.unwrap()["result"]["state"], "running");
+    let mut changed = args.clone();
+    changed["replies"] = other;
+    let refused = f.invoke(&mut auth, main, "finalize_batch", changed.clone());
+    assert_eq!(refused, Err(Error::Reused));
+
+    let built = work.run(|p, t| design::execute(p, t, &cache(), LengthUnit::default()));
+    let saved = f.finish(&mut auth, main, built).unwrap();
+    assert_eq!(f.texts(thread), ["Make it wider.", "It is 30 mm."]);
+    let again = f.invoke(&mut auth, main, "finalize_batch", args);
+    assert_eq!(again.unwrap(), saved);
+    let refused = f.invoke(&mut auth, main, "finalize_batch", changed);
+    assert_eq!(refused, Err(Error::Reused));
+}
+
+#[test]
+fn a_staged_batch_that_never_fits_together_frees_its_place() {
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.admit(&mut auth, "Codex", Role::Main);
+    let named = |f: &Fixture, names: [&str; 2]| {
+        let op = |name: &str| {
+            json!({"op":"part_edit","document":f.document.uuid(),"as":name,
+                "edit":{"action":"add_parameter","name":name,"expression":"1 mm"}})
+        };
+        let mut batch = json!({"operations":names.map(op),"replies":[]});
+        batch["operations"][1]["edit"]["name"] = json!("other");
+        batch
+    };
+    let twice = named(&f, ["gap", "gap"]);
+    let args = staged(&mut f, &mut auth, main, &twice);
+    // A wrong count is no reason to stage everything again.
+    let mut short = args.clone();
+    short["chunks"] = json!(1);
+    let refused = f.invoke(&mut auth, main, "finalize_batch", short);
+    assert_eq!(refused, Err(Error::Reused));
+    let refused = f.invoke(&mut auth, main, "finalize_batch", args.clone());
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code(), "invalid");
+
+    // The job says why it ended, and the corrected batch needs no wait.
+    let job = json!({"job":args["job"]});
+    let status = f.invoke(&mut auth, main, "job_status", job).unwrap();
+    let status = &status["result"];
+    assert_eq!(status["state"], "failed");
+    assert_eq!(status["error"], json!(refused.to_string()));
+    assert_eq!(status["operation_index"], 1);
+    let better = named(&f, ["gap", "rim"]);
+    let args = staged(&mut f, &mut auth, main, &better);
+    f.invoke(&mut auth, main, "finalize_batch", args).unwrap();
+}
+
+/// It answers like one that was quick, in the words of its call.
+#[test]
+fn a_slow_batch_names_what_it_did_and_what_it_posts_through_its_job() {
+    use std::time::{Duration, Instant};
+    let mut auth = Authority::default();
+    let mut f = Fixture::new();
+    let main = f.admit(&mut auth, "Codex", Role::Main);
+    let thread = f.asks("Make it wider.");
+    let words = json!([{"document":f.document.uuid(),"thread":thread,"text":"It is 30 mm."}]);
+    for preview in [true, false] {
+        let read = f.invoke(&mut auth, main, "documents", json!({})).unwrap();
+        let mut batch = f.widen("30 mm", &words);
+        for (key, value) in [
+            ("grant", json!(auth.get(main).unwrap().id)),
+            ("revision", read["revision"].clone()),
+            ("request_id", json!(Uuid::new_v4())),
+            ("preview", json!(preview)),
+        ] {
+            batch[key] = value;
+        }
+        let widen = batch["operations"][0].clone();
+        let work = f.work(&mut auth, main, Call::parse("batch", batch).unwrap());
+        let worker = work
+            .spawn(cache(), LengthUnit::default(), design::execute)
+            .unwrap();
+        let late = Instant::now() + Duration::from_secs(50);
+        let (id, _) = auth.overdue(main, &worker, late).unwrap();
+        let done = worker.recv().unwrap().of_job(id);
+        let result = f.finish(&mut auth, main, done);
+        auth.complete(main, id, result);
+
+        let job = json!({"job":id});
+        let told = f.invoke(&mut auth, main, "job_result", job).unwrap();
+        let told = &told["result"];
+        let request = &told["operations"][0]["request"];
+        if preview {
+            assert_eq!(*request, widen);
+        } else {
+            assert_eq!(request["edit"], json!({"action":widen["edit"]["action"]}));
+        }
+        assert_eq!(told["reply_texts"], words);
+    }
+    assert_eq!(f.texts(thread), ["Make it wider.", "It is 30 mm."]);
+    workspace_kit::background::finish();
+}

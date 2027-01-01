@@ -1,6 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy::{client_name, text, Call, Error, Tool};
+use desktop_mcp::policy::{client_name, text, Call, Error, Limit, Tool};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -599,4 +599,19 @@ fn an_idea_is_named_by_what_everyone_can_read() {
         assert!(reason.contains("Letters of any language"), "{reason}");
         assert!(name.trim().is_empty() || !reason.contains(name));
     }
+}
+
+/// A slow call names them in the status of its job, like a quick one in its reply.
+#[test]
+fn a_refusal_names_its_limit_and_operation() {
+    let limit = Limit::new("Sheets", 32, 33);
+    let reply = Error::Limit(limit).at(2).reply();
+    assert_eq!(reply["code"], "too_large");
+    assert_eq!(
+        reply["limit"],
+        json!({"what":"Sheets","most":32,"needs":33})
+    );
+    assert_eq!(reply["operation_index"], 2);
+    let plain = Error::Stale.reply();
+    assert!(plain.get("limit").is_none() && plain.get("operation_index").is_none());
 }

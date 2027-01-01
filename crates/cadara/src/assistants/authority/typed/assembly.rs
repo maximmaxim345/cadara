@@ -184,9 +184,9 @@ fn formula_matches(edit: &Edit, number: Number, formula: Option<&Expression>) ->
 /// This compares the solved positions and the numbers, which nothing but the planner states.
 fn planned(before: &Before<'_>, document: Uuid, edit: &Edit, seed: Uuid, group: &[Change]) -> bool {
     let reg = modules::registry();
-    let (project, cache, keys) = (before.project, before.cache, before.keys);
+    let (project, cache, picked) = (before.project, before.cache, before.picked);
     let Ok((primary, (own_writes, parts))) =
-        writes(project, &reg, cache, document, edit, seed, keys)
+        writes(project, &reg, cache, document, edit, seed, picked)
     else {
         return false;
     };

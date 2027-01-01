@@ -380,24 +380,7 @@ fn respond(
 ) {
     let reply = match result {
         Ok(value) => json!({"result":value}),
-        Err(error) => {
-            let mut reply =
-                json!({"error":error.to_string(),"code":error.code(),"next":error.next()});
-            if let Some(limit) = error.limit() {
-                let what = limit.what;
-                reply["limit"] = json!({"what":what,"most":limit.most});
-                if let Some(needs) = limit.needs {
-                    reply["limit"]["needs"] = json!(needs);
-                }
-                if let Some(step) = limit.step {
-                    reply["limit"]["step"] = json!(step);
-                }
-            }
-            if let Error::Operation { index, .. } = error {
-                reply["operation_index"] = json!(index);
-            }
-            reply
-        }
+        Err(error) => error.reply(),
     };
     auth.respond(listener, channel, reply);
 }

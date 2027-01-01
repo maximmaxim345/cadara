@@ -30,6 +30,7 @@ use modeling_module::{
 };
 use module::{tool::Write, DataSection};
 use project::ProjectView;
+use serde_json::{json, Value};
 use texts::untranslated;
 
 /// The number of a placement or a joint that `field` names.
@@ -357,9 +358,19 @@ impl Dialog<'_> {
             return Ok((id, vec![item.typed(number, None)]));
         };
         if item.value(number).is_none() || !item.moves(number) {
-            return Err(problem(untranslated(
-                "The item has no such number. Inspect its kind and choose another field.",
-            )));
+            let held = NumberField::ALL.into_iter().filter(|field| {
+                let number = number_of(*field);
+                item.value(number).is_some() && item.moves(number)
+            });
+            let held: Vec<_> = held.map(|field| json!(field)).collect();
+            let why = untranslated("The item has no such number.");
+            return Err(Error::Design(if held.is_empty() {
+                format!("{why} {}", untranslated("It has none a formula can set."))
+            } else {
+                let these = untranslated("It has these:");
+                let held: Vec<_> = held.iter().filter_map(Value::as_str).collect();
+                format!("{why} {these} {}.", held.join(", "))
+            }));
         }
         if !item.free(self) {
             return Err(problem(untranslated(

@@ -3,7 +3,10 @@
 //! every client can ask for.
 
 use design_commands::{hidden, quoted};
-use desktop_mcp::policy::Operation;
+use desktop_mcp::policy::{
+    render::{DEFAULT_HEIGHT_PX, DEFAULT_WIDTH_PX, MAX_PIXELS},
+    Operation,
+};
 use rmcp::model::Tool;
 use serde_json::Value;
 use texts::untranslated;
@@ -11,6 +14,8 @@ use uuid::Uuid;
 
 /// The longest value of the call a sentence repeats.
 const SHOWN: usize = 60;
+/// The limit of the names whose bytes count.
+const LONG: u64 = 1024;
 /// How many choices a sentence lists.
 const LISTED: usize = 24;
 /// The pattern of the names a batch gives its outputs.
@@ -24,7 +29,27 @@ pub fn name(tool: &Tool, arguments: &Value) -> Option<String> {
     // checked against the schema of its own action first.
     let edits = operations.into_iter().flatten().enumerate();
     let mut edits = edits.filter_map(|(i, op)| operation(&format!("operations[{i}]"), op));
-    edits.next().or_else(|| fault("", &schema, arguments))
+    edits
+        .next()
+        .or_else(|| fault("", &schema, arguments))
+        .or_else(|| pixels(tool, arguments))
+}
+
+/// A picture whose sides fit one by one and not together.
+fn pixels(tool: &Tool, arguments: &Value) -> Option<String> {
+    if !matches!(tool.name.as_ref(), "render" | "render_sheet") {
+        return None;
+    }
+    let side =
+        |name: &str, default: u32| arguments[name].as_u64().unwrap_or_else(|| default.into());
+    let count = side("width_px", DEFAULT_WIDTH_PX) * side("height_px", DEFAULT_HEIGHT_PX);
+    (count > MAX_PIXELS.into()).then(|| {
+        let (have, most) = (
+            untranslated("width_px times height_px is"),
+            untranslated("and may be at most"),
+        );
+        format!("{have} {count} {most} {MAX_PIXELS}.")
+    })
 }
 
 fn operation(at: &str, op: &Value) -> Option<String> {
@@ -160,6 +185,18 @@ fn choice(at: &str, choices: &[Value], value: &Value) -> Option<String> {
     if choices.iter().any(|c| fault(at, c, value).is_none()) {
         return None;
     }
+    // A number of either sign that is not nothing.
+    if let ([below, above], true) = (choices, value.is_number()) {
+        if below.get("maximum").is_some() {
+            if let Some(least) = above.get("minimum") {
+                return Some(format!(
+                    "{at} {} {least} {}",
+                    untranslated("has to be at least"),
+                    untranslated("above or below 0. Leave an optional field out for none."),
+                ));
+            }
+        }
+    }
     let fixed = |choice: &Value| {
         let fields = choice["properties"].as_object();
         let mut named = fields
@@ -256,6 +293,16 @@ fn string(at: &str, schema: &Value, text: &str) -> Option<String> {
     }
     if let Some(what) = size(schema, "minLength", "maxLength", text.chars().count()) {
         return Some(format!("{what} {}", untranslated("characters.")));
+    }
+    // A long name of an item is counted in bytes, a comment in characters.
+    let most = schema["maxLength"].as_u64().filter(|most| *most == LONG);
+    if at.starts_with("operations[") && most.is_some_and(|most| text.len() as u64 > most) {
+        return Some(format!(
+            "{} {LONG} {} {}.",
+            untranslated("takes at most"),
+            untranslated("bytes of UTF-8, where most letters beyond English take 2 to 4. This has"),
+            text.len()
+        ));
     }
     // A schema does not say these. Only a note and a comment have lines.
     let lines = at.ends_with("text");

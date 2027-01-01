@@ -20,7 +20,7 @@ use modeling_module::{
 };
 use project::{ChangeBuilder, DataId, DocumentId, Project};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 use uuid::Uuid;
 
 const BASE: Uuid = Uuid::from_u128(10);
@@ -109,6 +109,7 @@ impl Pair {
 
     fn try_edit(&self, edit: Value) -> Result<design::assembly_edit::Plan, PlanError> {
         let edit: Edit = serde_json::from_value(edit).map_err(|_| PlanError::Invalid)?;
+        let view = Arc::new(self.f.project().create_view(self.f.registry()).unwrap());
         design::assembly_edit::plan_selected(
             self.f.project(),
             self.f.registry(),
@@ -116,7 +117,10 @@ impl Pair {
             self.doc.uuid(),
             &edit,
             Uuid::new_v4(),
-            &self.keys,
+            design::assembly_edit::Picked {
+                view: &view,
+                keys: &self.keys,
+            },
         )
     }
 
@@ -517,6 +521,27 @@ fn an_override_formula_cannot_silently_turn_degrees_into_radians() {
     ));
     pair.edit(set("(copies / 10) deg"));
     pair.edit(set("(copies / 10) rad"));
+}
+
+#[test]
+fn a_refused_formula_says_which_numbers_and_parameters_there_are() {
+    use assembly_module::assembly::AssemblyTransaction;
+
+    let mut pair = Pair::new();
+    let gap = AssemblyTransaction::SetParameter(Parameter::new("gap", "3 mm"));
+    pair.f.change(pair.data, gap);
+    let set = |field: &str| json!({"action":"set_expression","item":ARM,"field":field,"expression":"gap"});
+    let why = pair.try_edit(set("spacing_mm")).err().unwrap().to_string();
+    assert!(why.contains("x_mm") && !why.contains("spacing_mm"), "{why}");
+
+    // A Part with a document of its own reads nothing of the Assembly.
+    let over = |to: &str| json!({"action":"set_override","instance":BASE,"parameter":pair.depth,"expression":to});
+    let other = pair.try_edit(over("gab")).err().unwrap().to_string();
+    let named = pair.try_edit(over("gap * 2")).err().unwrap().to_string();
+    assert!(
+        named.contains("Assembly") && !other.contains("Assembly"),
+        "{named} {other}"
+    );
 }
 
 #[test]

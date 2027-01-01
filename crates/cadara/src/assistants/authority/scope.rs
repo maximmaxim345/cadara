@@ -208,6 +208,9 @@ impl Aliases {
     }
 }
 
+/// The most picks of one snapshot.
+const MAX_PICKS: usize = 4096;
+
 #[derive(Default)]
 pub(super) struct Scope {
     snapshot: Option<Uuid>,
@@ -215,6 +218,9 @@ pub(super) struct Scope {
     // The bytes the evidence of geometry picks takes.
     retained: usize,
     drawings: drawing::Pages,
+    /// Whether an answer found no room for its picks. The caller was told that the next page
+    /// without a snapshot ends all of them.
+    full: bool,
 }
 
 impl Scope {
@@ -362,6 +368,9 @@ impl Scope {
     /// The snapshot a page belongs to. Every page of the current one may be
     /// read in any order, since the first page of any query is open as well.
     pub fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
+        if requested.is_none() && self.full {
+            *self = Self::default();
+        }
         if requested.is_some() && self.snapshot != requested {
             return Err(Error::Outdated(untranslated("This snapshot is not the current one. It ends when the design changes, also with your own write. Call again without snapshot and offset and use the new selections.").to_owned()));
         }
@@ -382,12 +391,22 @@ impl Scope {
         })
     }
 
+    /// Refuses more picks until the caller lets go of those it has.
+    fn no_room(&mut self) -> Error {
+        self.full = true;
+        Error::Outdated(untranslated("The selections of this snapshot take all the room there is for one branch. Call again without snapshot and offset to begin a new snapshot. That ends the selections read so far, also those of a staged batch, so use them first. Pages of the new snapshot can be read in any order, and a filter reads fewer rows.").to_owned())
+    }
+
     pub fn publish(
         &mut self,
         mut picks: Vec<(Selection, Evidence)>,
         tool: &Tool,
         result: &mut Value,
     ) -> Result<(), Error> {
+        // Another call began a new snapshot meanwhile.
+        if picks.iter().any(|(p, _)| Some(p.snapshot) != self.snapshot) {
+            return Err(Error::Stale);
+        }
         let retained = match tool {
             Tool::Geometry { .. } => self.publish_geometry(tool, result, &mut picks)?,
             _ => self.retained,
@@ -397,9 +416,9 @@ impl Scope {
                 .iter()
                 .filter(|(p, _)| !self.picks.contains_key(&p.id))
                 .count()
-            > 4096
+            > MAX_PICKS
         {
-            return Err(Error::TooLarge);
+            return Err(self.no_room());
         }
         match tool {
             Tool::Snapshot { .. } | Tool::Geometry { .. } => {}

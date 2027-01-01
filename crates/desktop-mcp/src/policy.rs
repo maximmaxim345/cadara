@@ -2,7 +2,7 @@
 //! The app parses again at its own boundary. A client schema is only a guide.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -26,6 +26,7 @@ impl From<design_commands::PlanError> for Error {
             PlanError::Sample { index, source } => Self::from(*source).at(index),
             PlanError::Invalid => Self::Invalid,
             PlanError::Input(reason) => Self::Input(reason),
+            PlanError::Unchanged(reason) => Self::Unchanged(reason),
             PlanError::Stale => Self::Stale,
             PlanError::TooLarge => Self::TooLarge,
             PlanError::Limit(limit) => Self::Limit(limit),
@@ -42,7 +43,7 @@ impl From<Limit> for Error {
 }
 
 const MAX_OFFSET: usize = 1_000_000;
-const MAX_TEXT: usize = 1024;
+pub use design_commands::MAX_TEXT;
 /// The branches a grant for Own branch can have at a time.
 pub const MAX_BRANCHES: usize = 8;
 pub const MAX_IDEA: usize = 60;
@@ -74,6 +75,9 @@ pub enum Error {
     /// [`Error::Invalid`] that names the field and what it takes.
     #[error("{0}")]
     Input(String),
+    /// [`Error::Invalid`] for an edit that asks for what the design already is.
+    #[error("{0}")]
+    Unchanged(&'static str),
     #[error(
         "{}",
         untranslated("Check status and use the grant approved for this connection.")
@@ -116,6 +120,9 @@ pub enum Error {
     TooLarge,
     #[error("{0}")]
     Limit(Limit),
+    /// [`Error::TooLarge`] that says what is too large.
+    #[error("{0}")]
+    TooMuch(String),
     #[error("{}", untranslated("The job was cancelled before commit."))]
     Cancelled,
     #[error("{source}")]
@@ -624,12 +631,21 @@ impl Tool {
 
 /// A checked operation. A write always carries both a revision from a read
 /// and a retry ID, a read neither. Status is the only call without a grant.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Call {
     grant: Uuid,
     branch: Option<Uuid>,
     tool: Tool,
     edit: Option<(Uuid, Uuid)>,
+    sent: Vec<Value>,
+}
+
+/// Two calls that ask for the same are the same, however each spelled its operations.
+impl PartialEq for Call {
+    fn eq(&self, other: &Self) -> bool {
+        (self.grant, self.branch, self.edit) == (other.grant, other.branch, other.edit)
+            && self.tool == other.tool
+    }
 }
 
 impl Call {
@@ -672,6 +688,8 @@ impl Call {
             fields.remove("revision")
         };
         let request = fields.remove("request_id");
+        let sent = fields.get("operations").and_then(Value::as_array);
+        let sent = sent.cloned().unwrap_or_default();
         let mut tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
         if let Tool::CreateBranch { name, .. } = &mut tool {
             *name = idea(name)?;
@@ -693,7 +711,14 @@ impl Call {
             branch,
             tool,
             edit,
+            sent,
         })
+    }
+
+    /// The operations of a batch or a chunk in the words of the client, for its receipt.
+    #[must_use]
+    pub fn sent(&self) -> &[Value] {
+        &self.sent
     }
 
     /// The branch this call names, or the one the window fixed for it.
@@ -753,6 +778,25 @@ pub fn client_name(name: &str) -> Option<String> {
 }
 
 impl Error {
+    /// What a client is told, in the reply to a call and in the status of a job.
+    #[must_use]
+    pub fn reply(&self) -> Value {
+        let mut reply = json!({"error":self.to_string(),"code":self.code(),"next":self.next()});
+        if let Some(limit) = self.limit() {
+            reply["limit"] = json!({"what":limit.what,"most":limit.most});
+            if let Some(needs) = limit.needs {
+                reply["limit"]["needs"] = json!(needs);
+            }
+            if let Some(step) = limit.step {
+                reply["limit"]["step"] = json!(step);
+            }
+        }
+        if let Self::Operation { index, .. } = self {
+            reply["operation_index"] = json!(index);
+        }
+        reply
+    }
+
     /// [`Self::Invalid`] in a sentence that names the field and what it takes.
     #[must_use]
     pub fn input(reason: &'static str) -> Self {
@@ -764,6 +808,9 @@ impl Error {
         match self {
             Self::Invalid => texts::untranslated("Check the tool schema and required fields."),
             Self::Input(_) => texts::untranslated("Correct the named input and try again."),
+            Self::Unchanged(_) => {
+                texts::untranslated("Leave this edit out, the design already has what it asks for.")
+            }
             Self::Denied | Self::ReadOnly => {
                 texts::untranslated("Check status and the approved branch and role.")
             }
@@ -783,6 +830,7 @@ impl Error {
             Self::Limit(_) => {
                 texts::untranslated("Stay below the named limit, or split the work into parts.")
             }
+            Self::TooMuch(_) => texts::untranslated("Make what the message names smaller."),
             Self::Cancelled => texts::untranslated("Read the design before starting a new job."),
             Self::Operation { source, .. } => source.next(),
         }
@@ -791,7 +839,7 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Invalid | Self::Input(_) => "invalid",
+            Self::Invalid | Self::Input(_) | Self::Unchanged(_) => "invalid",
             Self::Denied => "denied",
             Self::ReadOnly => "read_only",
             Self::Stale | Self::Outdated(_) => "stale",
@@ -799,7 +847,7 @@ impl Error {
             Self::Busy | Self::ExportWaiting => "busy",
             Self::Failed => "failed",
             Self::Design(_) => "design",
-            Self::TooLarge | Self::Limit(_) => "too_large",
+            Self::TooLarge | Self::TooMuch(_) | Self::Limit(_) => "too_large",
             Self::Cancelled => "cancelled",
             Self::Operation { source, .. } => source.code(),
         }

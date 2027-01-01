@@ -24,7 +24,8 @@ pub use batch::{Operation, Place, Selection, SelectionKind, StepTarget, MAX_OPER
 pub use exposure::Exposure;
 pub use geometry::{GeometryFilter, GeometryType};
 pub use names::{quoted, sentence};
-const MAX_TEXT: usize = 1024;
+/// The most characters [`text`] keeps.
+pub const MAX_TEXT: usize = 1024;
 const MAX_VALUE: f64 = 1_000_000.0;
 
 // A field advertised as a string must not accept Serde's alternative
@@ -175,6 +176,9 @@ pub enum PlanError {
     /// [`PlanError::Invalid`] that names the field and what it takes.
     #[error("{0}")]
     Input(String),
+    /// The design already is as the command asks, so it has nothing to write.
+    #[error("{0}")]
+    Unchanged(&'static str),
     #[error("{}", texts::untranslated("The design or a selected item changed."))]
     Stale,
     #[error("{}", texts::untranslated("The request exceeds a design limit."))]

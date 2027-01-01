@@ -656,7 +656,7 @@ fn typing_what_is_stored_already_changes_nothing() {
         }),
     ];
     let stored = |part: &WorkspaceHarness, edit: &Value| match planned(part, edit.clone(), NEW) {
-        Err(PlanError::Design(why)) => assert!(why.contains("stored already"), "{why}"),
+        Err(PlanError::Unchanged(why)) => assert!(why.contains("stored already"), "{why}"),
         other => panic!("{edit}: {other:?}"),
     };
     for units in ["in", "mm"] {
@@ -684,7 +684,10 @@ fn typing_what_is_stored_already_changes_nothing() {
     });
     let edit: sketch_edit::Edit = serde_json::from_value(edit).unwrap();
     let planned = sketch_planner::plan(&data(&part), &part.built(), &edit, NEW);
-    assert!(matches!(planned, Err(PlanError::Design(_))), "{planned:?}");
+    assert!(
+        matches!(planned, Err(PlanError::Unchanged(_))),
+        "{planned:?}"
+    );
 }
 
 #[test]

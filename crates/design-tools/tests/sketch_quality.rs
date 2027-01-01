@@ -194,6 +194,32 @@ fn contradicting_anchors_and_length_name_candidates_without_claiming_freedom() {
 }
 
 #[test]
+fn an_edit_that_contradicts_fixed_points_names_them() {
+    let [center, start, end] = [21, 22, 23].map(Uuid::from_u128);
+    let mut sketch = line();
+    let at = |x, y| SketchPoint {
+        pos: Point2D::new(x, y),
+        fixed: true,
+    };
+    // One end of the arc is nearer to its center than the other.
+    let fixed = [
+        (center, at(20., 0.)),
+        (start, at(30., 0.)),
+        (end, at(20., 9.)),
+    ];
+    sketch.points.extend(fixed);
+    let part = part(sketch);
+    let arc = json!({"action":"arc","sketch":PROFILE,"center":center,"start":start,"end":end});
+    let arc = serde_json::from_value(arc).unwrap();
+    let refused = sketch_edit::plan(&part, &part.build(), &arc, Uuid::from_u128(99)).unwrap_err();
+    let why = refused.to_string();
+    assert!(
+        [start, end].iter().any(|id| why.contains(&id.to_string())),
+        "{why}"
+    );
+}
+
+#[test]
 fn an_extra_fix_on_a_defined_point_does_not_count_as_missing_dimensions() {
     let mut sketch = line();
     sketch.constraints.extend([

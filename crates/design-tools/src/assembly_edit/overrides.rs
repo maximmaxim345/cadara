@@ -1,7 +1,10 @@
 //! Change one placement's parameter table through the parameters-only draft.
 use super::{problem, Dialog, DraftItem, Error, ItemTool, ProjectView, Target, Uuid};
 use crate::formula;
-use assembly_module::tool::overrides::{OverrideRefusal, OverrideTool};
+use assembly_module::{
+    host_of,
+    tool::overrides::{OverrideRefusal, OverrideTool},
+};
 use modeling_module::{
     expression::{Expression, ExpressionError, Parameter, Units},
     persistent_data::{PersistentData, TypedNote},
@@ -77,7 +80,19 @@ impl Dialog<'_> {
             {
                 let placed = part.overridden(&tool.with(parameter, value.clone()));
                 let read = placed.parameters().scoped(&outer);
-                Error::Design(formula::refusal(value, None, &read, &outer, &error))
+                let why = formula::refusal(value, None, &read, &outer, &error);
+                // The numbers of the placement itself do read these.
+                let named = |name: &str| {
+                    let mut words = value.text.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+                    words.any(|word| word == name)
+                };
+                let own = self.assembly.parameters();
+                let apart = host_of(view, item.source).is_none();
+                Error::Design(if apart && own.iter().any(|p| named(&p.name)) {
+                    format!("{why} {}", untranslated("A Part with a document of its own cannot read the parameters of this Assembly. Give the value itself, or model the Part in the Assembly."))
+                } else {
+                    why
+                })
             }
             _ => problem(untranslated(
                 "The value is not of the kind the parameter has in the Part. Give a length for a length, an angle for an angle and a plain number for a plain one.",

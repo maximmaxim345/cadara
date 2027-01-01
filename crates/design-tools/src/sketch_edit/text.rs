@@ -116,7 +116,7 @@ impl Editor<'_> {
         fields.apply(&mut wanted)?;
         let changes = tool::field_changes(id, stored, &wanted);
         if changes.is_empty() {
-            return Err(input(untranslated(
+            return Err(Error::Unchanged(untranslated(
                 "Nothing changed, the text already is as asked.",
             )));
         }

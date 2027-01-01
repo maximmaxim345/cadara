@@ -14,6 +14,8 @@ mod jobs;
 mod replies;
 #[path = "authority/revert.rs"]
 pub mod revert;
+#[path = "authority/review.rs"]
+mod review;
 #[path = "authority/scope.rs"]
 mod scope;
 #[path = "authority/start.rs"]
@@ -773,6 +775,7 @@ impl Authority {
             other,
             listed,
             channel,
+            sent: grant.sent(&call),
             call,
             tool,
             geometry,
@@ -983,6 +986,15 @@ fn preflight(value: &Value) -> Result<(), Error> {
         .ok_or_else(desktop_mcp::transport::reply_too_large)
 }
 
+/// Refuses `tool` before its work when one of its replies answers no open thread.
+fn check_replies(project: &Project, tool: &Tool) -> Result<(), Error> {
+    if tool.replies().is_empty() {
+        return Ok(());
+    }
+    let view = project.create_view(&modules::registry());
+    replies::check(&view.map_err(|_| Error::Failed)?, tool.replies())
+}
+
 /// Who plans `tool` for `grant` on `branch` in the state `read` names: the same for a preview and the edit
 /// after it, and never the same for two writes, since a write ends its revision. Items an edit
 /// makes are named after them, so nothing a grant may not read goes into their names.
@@ -1023,6 +1035,8 @@ pub struct Work {
     other: Option<Other>,
     listed: Option<Listed>,
     tool: Tool,
+    /// The operations of `tool` in the words of the client.
+    sent: Vec<Value>,
     geometry: Option<scope::Geometry>,
     keys: BTreeMap<Uuid, GeometryKey>,
     token: Option<Uuid>,
@@ -1203,15 +1217,7 @@ impl Work {
         let (planner, keys) = (self.planner, &self.keys);
         let mut picks = Vec::new();
         let mut file = None;
-        let answered = if tool.replies().is_empty() {
-            Ok(())
-        } else {
-            project
-                .create_view(&modules::registry())
-                .map_err(|_| Error::Failed)
-                .and_then(|view| replies::check(&view, tool.replies()))
-        };
-        let value = if let Err(refused) = answered {
+        let value = if let Err(refused) = check_replies(project, tool) {
             Err(refused)
         } else if let Some(stage) = self.export {
             file = Some(stage.run(project, cache, sync));
@@ -1263,6 +1269,9 @@ impl Work {
             };
             if !tool.replies().is_empty() {
                 value["replies"] = tool.replies().iter().map(|r| json!(r.thread)).collect();
+            }
+            if matches!(tool, Tool::Batch { .. }) {
+                review::describe(&mut value, &self.sent, tool);
             }
             if tool.writes() {
                 let replies = tool.replies();

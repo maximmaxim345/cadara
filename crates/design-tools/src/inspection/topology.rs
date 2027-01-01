@@ -433,6 +433,29 @@ impl Inspection<'_> {
         key: &GeometryKey,
         kind: SubshapeKind,
     ) -> Result<TopoRef, LookupError> {
+        self.exact(&self.on_body(key, kind)?)
+    }
+
+    /// What `key` names in `picked`, an earlier state of the same placement. The placement may have
+    /// moved since. Its source has to be the same and hold the same shape in the same place.
+    ///
+    /// # Errors
+    /// As for [`Self::placed_subshape`], or the source changed.
+    pub fn moved_subshape(
+        &self,
+        picked: &Self,
+        key: &GeometryKey,
+        kind: SubshapeKind,
+    ) -> Result<TopoRef, LookupError> {
+        let reference = picked.on_body(key, kind)?;
+        let placed = picked.exact(&reference)?;
+        if !self.context.same_source(&picked.context) || self.exact(&reference)? != placed {
+            return Err(Stale);
+        }
+        Ok(placed)
+    }
+
+    fn on_body(&self, key: &GeometryKey, kind: SubshapeKind) -> Result<TopoRef, LookupError> {
         let Item::Subshape {
             reference,
             body: Some(_),
@@ -440,14 +463,18 @@ impl Inspection<'_> {
         else {
             return Err(Unavailable);
         };
+        Ok(reference)
+    }
+
+    fn exact(&self, reference: &TopoRef) -> Result<TopoRef, LookupError> {
         // The feature's own resolver also supports repair. Require it to land
         // on this exact pick before adding the context used by later repairs.
-        let shape = self.model.names.resolve_single(&reference).ok_or(Stale)?;
+        let shape = self.model.names.resolve_single(reference).ok_or(Stale)?;
         let neighbors = self.model.neighbors();
-        if neighbors.reference(shape).as_ref() != Some(&reference) {
+        if neighbors.reference(shape).as_ref() != Some(reference) {
             return Err(Stale);
         }
-        Ok(neighbors.placed(reference, shape))
+        Ok(neighbors.placed(reference.clone(), shape))
     }
 
     /// Return the selected shape’s fingerprint in the inspected frame.

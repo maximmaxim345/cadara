@@ -1,7 +1,7 @@
 {
   "name": "drawing",
   "steps": [
-    "To start from scratch, call create_document with kind drawing and a new name. Read documents again before editing the returned document ID.",
+    "To start from scratch, call create_document with kind drawing and a new name. Its answer has the document ID and the revision to edit it with. Read documents again only when that revision is missing.",
     "Inspect the Drawing with section drawing. Read every page. Rows have type sheet, view, dimension or note. Use the sheet and object IDs from the same document. Positions are paper mm from the lower left, X right and Y up.",
     "Use batch with op drawing_edit, document and edit. The edit has an action, sheet and the fields to change. For example, set_sheet takes scale [1, 2] for half size and projection_angle first or third. Paper mm stay the same when length_unit is inch. Use a fresh inspection before the next batch. To start an existing empty Drawing use start_sheet with source_document and direction, omitting sheet.",
     "For another sheet use add_sheet with source_document, direction and an optional unique name. Omit sheet. It adds a fitted base view on a sheet with the paper and title block of the last one. The result gives sheet and view IDs. An alias names the sheet. Use set_sheet to adjust the paper or scale. Use rename_sheet to change its name. Use move_sheet with a position to reorder the sheets, 1 being the first page.",

@@ -127,7 +127,8 @@ Assembly its instances, in a Part the rows of its Parts panel.
   ("and 1,400 more"). Selecting parts before the panel opens is the way to
   the others.
 - A pair the kernel can't compare, or whose shared solid it can't
-  measure, is a row after the overlaps that reads
+  measure or find although points of one part lie clearly inside the
+  other (two screw threads can do that), is a row after the overlaps that reads
   "Can't be checked" in place of the volume. It counts neither as
   overlapping nor as touching.
 - The lists scroll together inside the panel, the lines with them. A sheet

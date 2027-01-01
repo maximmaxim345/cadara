@@ -1,7 +1,13 @@
 //! Exercise real geometry reads, grant binding and the worker's typed path.
 use super::{common::Fixture, AssemblyModule, Error, ModelingModule, UserId, Window};
 use crate::bare::bare;
-use serde_json::json;
+use modeling_module::{
+    expression::{Expression, Parameter, Units},
+    number::{Input, Number},
+    persistent_data::ModelingTransaction,
+    snap::SnapGeometry,
+};
+use serde_json::{json, Value};
 use uuid::Uuid;
 
 #[test]
@@ -186,10 +192,7 @@ fn staged_joint_picks_cannot_move_to_another_placement_or_outlive_a_source_edit(
     assert_eq!(j.name, "Hinge");
     let snap = j.first.as_ref().unwrap();
     assert_eq!(snap.instance, first);
-    assert!(matches!(
-        snap.at,
-        modeling_module::snap::SnapGeometry::FaceCenter(_)
-    ));
+    assert!(matches!(snap.at, SnapGeometry::FaceCenter(_)));
     let page = w
         .call(
             "geometry",
@@ -214,6 +217,76 @@ fn staged_joint_picks_cannot_move_to_another_placement_or_outlive_a_source_edit(
             .unwrap()
             .persistent
     );
+}
+
+#[test]
+fn one_batch_joins_a_whole_row_with_the_picks_of_one_snapshot() {
+    let mut f = Fixture::new();
+    let (part, data) = f.part(0.);
+    let depth = Parameter::new("depth", "1 mm");
+    f.modeling(data, ModelingTransaction::SetParameter(depth.clone()));
+    let reads = ModelingTransaction::SetExpression {
+        step_id: Uuid::from_u128(2),
+        input: Input::Number(Number::Depth),
+        expression: Some(Expression::new("depth", Units::default())),
+        settled: None,
+    };
+    f.modeling(data, reads);
+    let (doc, assembly) = f.document::<AssemblyModule>();
+    let row = [10, 11, 12, 13].map(Uuid::from_u128);
+    for (id, x) in [(10, 0.), (11, 5.), (12, 10.), (13, 15.)] {
+        f.place(assembly, id, data, x);
+        let change = assembly_module::assembly::InstanceChange::SetGrounded(id == 10);
+        let id = Uuid::from_u128(id);
+        let grounded = assembly_module::assembly::AssemblyTransaction::EditInstance { id, change };
+        f.change(assembly, grounded);
+    }
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let mut snapshot = Value::Null;
+    // The first face and the one across from it.
+    let picks = row.map(|id| {
+        let mut asked = json!({"query":"faces","document":doc,"path":[id]});
+        if !snapshot.is_null() {
+            asked["snapshot"] = snapshot.clone();
+        }
+        let page = w.call("geometry", asked).unwrap();
+        snapshot = page["snapshot"].clone();
+        let faces = page["result"]["items"].as_array().unwrap();
+        [&faces[0], &faces[5]].map(|face| face["selection"].clone())
+    });
+    let edit = |edit: Value| json!({"op":"assembly_edit","document":doc,"edit":edit});
+    let joint = |n: usize| {
+        edit(
+            json!({"action":"create_joint","first":row[n],"second":row[n + 1],"kind":"rigid",
+            "axis":"z","flip":false,"picks":[picks[n][1],picks[n + 1][0]]}),
+        )
+    };
+    let start = w.project.log_len();
+    // What a batch does to a part before the joint still ends the picks on it.
+    let deeper = [row[0], row[1]].map(|id| {
+        edit(json!({"action":"set_override","instance":id,
+            "parameter":depth.id,"expression":"3 mm"}))
+    });
+    let renamed = edit(json!({"action":"rename_instance","instance":row[0],"name":"Foot"}));
+    let resize = json!({"op":"part_edit","document":part,"edit":{
+        "action":"edit_parameter","parameter":depth.id,"expression":"2 mm"}});
+    for [first, second] in [deeper, [renamed, resize]] {
+        let ops = json!([first, second, joint(0)]);
+        let refused = w.batch(doc.uuid(), &ops, false, Uuid::new_v4());
+        assert_eq!(refused, Err(Error::Stale.at(2)), "{ops}");
+    }
+    assert_eq!(w.project.log_len(), start);
+
+    let ops = json!([joint(0), joint(1), joint(2)]);
+    w.batch(doc.uuid(), &ops, false, Uuid::new_v4()).unwrap();
+    let view = w.view();
+    let placed = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    let joints = placed.persistent.joints();
+    assert_eq!(joints.len(), 3);
+    for snap in joints.iter().flat_map(|j| [&j.first, &j.second]) {
+        let at = &snap.as_ref().unwrap().at;
+        assert!(matches!(at, SnapGeometry::FaceCenter(_)), "{at:?}");
+    }
 }
 
 #[test]
