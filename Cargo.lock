@@ -3561,6 +3561,8 @@ dependencies = [
  "drawing-module",
  "flate2",
  "glam 0.34.4",
+ "libc",
+ "log",
  "materials",
  "model-cache",
  "modeling-module",
@@ -3581,6 +3583,7 @@ dependencies = [
  "view-lines",
  "wasm-bindgen-test",
  "wasm-libc",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

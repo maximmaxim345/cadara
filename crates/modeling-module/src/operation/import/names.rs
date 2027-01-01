@@ -79,7 +79,7 @@ impl FromIterator<FileName> for Names {
 
 impl BodyNames {
     /// The name the body is known by, the smallest one of its faces unless it lost that face.
-    pub(super) fn identity(&self) -> Option<FileName> {
+    pub(crate) fn identity(&self) -> Option<FileName> {
         self.seed.or_else(|| self.faces.iter().min())
     }
 }
@@ -93,9 +93,11 @@ impl ImportNames {
     pub(crate) fn by_position<'a>(solids: impl Iterator<Item = &'a Shape>) -> Self {
         let bodies = (0..).zip(solids).map(|(body, solid)| {
             let all = |count: usize| Names(vec![(body, 0, len(count))]);
+            let faces = solid.faces().count();
             BodyNames {
-                seed: None,
-                faces: all(solid.faces().count()),
+                // A damaged one is still known by the first face it had.
+                seed: (faces == 0).then_some(FileName { body, index: 0 }),
+                faces: all(faces),
                 edges: all(solid.edges().count()),
                 vertices: all(solid.vertices().count()),
             }
@@ -147,15 +149,18 @@ impl ImportNames {
         serde_json::to_vec(self).expect("numbers serialize to JSON")
     }
 
-    /// The names of each of `solids`, `None` when they are of other solids.
+    /// The names of each of `solids`, `None` when they are of other solids. One without faces is
+    /// damaged and may have had any.
     pub(crate) fn of<'a>(
         &self,
         solids: impl ExactSizeIterator<Item = &'a Shape>,
     ) -> Option<&[BodyNames]> {
         let fits = |(names, solid): (&BodyNames, &Shape)| {
-            names.faces.count() == solid.faces().count()
-                && names.edges.count() == solid.edges().count()
-                && names.vertices.count() == solid.vertices().count()
+            let faces = solid.faces().count();
+            faces == 0
+                || names.faces.count() == faces
+                    && names.edges.count() == solid.edges().count()
+                    && names.vertices.count() == solid.vertices().count()
         };
         (self.bodies.len() == solids.len() && self.bodies.iter().zip(solids).all(fits))
             .then_some(&self.bodies)

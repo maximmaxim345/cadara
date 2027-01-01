@@ -255,11 +255,12 @@ with the file name, its size, the part it takes and `Replace file…`.
   another thread, while the file is parsed (its first 13 %) and while the
   shapes are made (from 40 % on). Only the step between the two, which makes
   the entities, runs to its end.
-- One STEP file is read or written at a time natively, since the kernel's
+- One STEP file is read or written at a time in a process, since the kernel's
   translators share unguarded global state. A read waiting for its turn stops
   too. A write during a read doesn't wait for it, since the read may take
   long: the export says "A STEP file is being read. Try again once it is
-  read, or stop it."
+  read, or stop it." The desktop app reads in other processes (below), so its
+  exports never meet that.
 - Parts that lie in other files are left out and their files named, also when
   such a file lies on this machine, since a project must build the same
   everywhere. No path of a file is looked up on the disk either. A part with
@@ -294,12 +295,106 @@ with the file name, its size, the part it takes and `Replace file…`.
 - `BRepAlgoAPI_Defeaturing` is in `TKBO`, which both builds already link.
   Delete face is in `delete-face.md`.
 
+### A damaged file
+
+One line missing from a STEP file can crash the kernel, and a crash ends the
+process it happens in. Such a file fails its import or its step, and the app
+goes on. This holds for every way a file is read: an import, `Replace file…`,
+an insert into an Assembly, the build of a part somebody else changed, a
+thumbnail and an export, and also for a file the app wrote itself.
+
+- The desktop app starts itself once more for each STEP file it reads
+  (`model_io::step_reader`). The child gets the bytes, reads them and sends back
+  what it read, as the bytes a session keeps of a large file (Part 1). The app
+  loads those and never gives a file to the kernel's STEP reader. A healthy file
+  gives the same bodies and names as before. Starting the child takes about 0.1 s.
+- What was read, or that the file is damaged, stays with the attachment, so a
+  rebuild starts no child. A large file starts none in a later session either, since what
+  was read from it was kept.
+- When the child crashes, the step and the import say "The imported file can't be
+  read and is probably damaged. Export it again from the program it comes from."
+  An import says before it which file failed. The step keeps its file, so
+  `Replace file…` takes a better one.
+- Other damaged files keep the kernel busy for good. A child whose percent stands
+  still for 30 s, and 2 s more for each MB of the file, is ended: "Reading the imported file took too long and was stopped."
+  Time the computer sleeps doesn't count. `Stop` of an import ends the child at once.
+  `Stop` of a build leaves the step out at once, but its child reads on until it
+  is done or its time is up, since another part may wait for the same file.
+- A file can give numbers no shape can have, such as after a number too large to
+  hold, or ones above 1e11 (in mm, which is 100,000 km), with which a build can
+  take all memory or crash. The largest map coordinates, those with the zone
+  number in front, reach 6.1e10. The limit is part of what saved projects rely
+  on (`saved-format.md` section 11). The child looks at every number a solid
+  holds: its points, curves and surfaces of every kind, curves on surfaces,
+  triangles and placements. A body with such a number is damaged and left out
+  alone, the others of its part come in as usual. The import and the step say
+  which part lacks how many: "Bodies of the file were left out, as a number in
+  them is broken or beyond 100,000 km: Wheel, Gearbox (1 of 3 bodies). Move them
+  closer to the origin or export the file again in the program it comes from." A
+  part without a count lacks all its bodies. In an Assembly it is a Part document
+  whose step fails with "Nothing can be imported, as a number in the shape is
+  broken or beyond 100,000 km. …". So does
+  the import of a file all of whose parts are damaged. The kernel's own check of
+  a shape (`BRepCheck`) refuses no part, since shapes that work well can fail
+  it.
+- A part or assembly whose placement holds such a number lies at the origin of
+  the assembly that places it, not turned, mirrored or scaled. The import and a
+  step for the whole file say so: "Parts of the file lie at the origin of their
+  assembly, as a number in their placement is broken or beyond 100,000 km:
+  Wheel. …". A step for that part alone never uses the placement. Placements
+  that only together lead beyond the limit leave the part without a shape in a
+  step for the whole file. The import dialog doesn't offer One Part when that
+  leaves no body at all, and an open Part refuses the file.
+- A part the file scales is checked again once it is scaled. So one far away can
+  come in at its own size and be left out of the step that makes it larger.
+- A pick on a body that was left out is lost, and the step holding it says so. It
+  never moves to another body that lies there, which a pick on a face that is gone
+  may do with a warning (`naming.md`). The same holds when the whole step brings in
+  nothing, as its file is damaged or took too much time or memory to read.
+- Up to four files are read at once, as long as together they need no more than a
+  quarter of the memory of the computer, counting 64 MB and 12 times its size for
+  each file, or what its last read took since the app started. One that needs more is
+  read alone. The others wait in the order they came, so small files also wait behind
+  a large one that waits. Without that order small ones could hold it up for good.
+- When the system ends a child, as it does when memory runs out, the message is
+  "Reading the imported file was cut off, most likely because memory ran out.
+  Close other programs, then import or open it again." This says nothing about the
+  file, so it is not saved, but the app remembers it: a change of the part doesn't
+  read the file again. Importing the file and opening the part in a tab again do.
+- A child that can't be started, or one of another version after an update
+  replaced the app's file while it ran, gives "Hinagata could not start reading
+  the imported file. Close Hinagata, open it again and retry." It is not kept
+  either. The app never reads the file itself instead.
+- On macOS and Linux the app may be moved while it runs, as from Downloads to
+  Applications, and still reads files. On Windows it has to be opened again.
+- A child ends when the app does. What it answers may take 1 GB, or a quarter of the
+  memory of the computer where that is more, and a child that answers more or nonsense
+  is ended. The limit only stops a child that went wrong: a small file that
+  places a mirrored part many times gives a large answer, since each placement is a copy.
+- In the browser the worker of the project reads the file. When that crashes, the
+  import says "The browser could not read it. It may be damaged, or too large for
+  the memory a page gets." A step that ends the worker twice is left out
+  (`pending-nodes.md`, "Stopping a build").
+- A damaged file the kernel reads can still trouble the app later. A build that
+  never ends has `Stop`, and one that crashes ends the app, whose next start leaves
+  the step out (`pending-nodes.md`, "Stopping a build" and "After the app closed
+  during a build"). A crash in an export has no such net. Of 4600 altered files
+  about 1000 ended or hung their reader. Fillets, offsets and a STEP export of the
+  others crashed for 40, all with points that are no numbers, which the reader
+  refuses now. With one odd number in a file, no model of a part the reader took
+  crashed or took all memory. But a build, a later fillet or an offset can still take
+  minutes or never end on a shape that a large number skewed, such as a spline with one
+  point 10 km away. Other files that crash may exist.
+- Only STEP files go through the kernel's reader. STL files, images, DXF files
+  and fonts are read by Rust code, which reports a damaged file.
+
 ### Walk
 
 - `apply_import` reads the attachment, decodes it, and adds each solid as a
   new body next to the existing ones, never fused (like Extrude New body).
 - Errors are a typed `ImportError` in `WalkError`: the file is missing from
-  the project, it is not a readable STEP or STL file, it holds no solids, its parts
+  the project, it is not a readable STEP or STL file, it is damaged (above), it
+  holds no solids, its parts
   all lie in other files, which the error names, or it lacks the step's part.
   Free
   shells and faces are left out with a `StepWarning`.
@@ -517,6 +612,14 @@ row menu in the Design tree. It asks for a STEP file, reads it like Part 2 with
   kept. Accept stays on, and nearly every pick of the part asks again.
 - A file that can't be read or holds no solids says so in the dialog, which goes
   on with the old file.
+- A part that was damaged in the old file ("A damaged file" in Part 2) keeps no
+  new file out. It has no faces to compare, so the dialog says "Damaged in the
+  file before, so not compared: Wheel. Steps and joints that use their faces or
+  edges say so and need a new pick." A part that lacked only some of its bodies
+  is named with their number, as in the warning. The body stays the same one when
+  its place or its part name pairs it (below).
+- A new file that would leave the step without any body "can't be used", with
+  the reason. One that lacks some of the bodies can, and the step says so.
 - When someone else replaces the file while the dialog is open, it compares
   again with what they left.
 - Two people replacing at once: the later change wins as a whole
@@ -543,9 +646,13 @@ part are compared once, when the file is replaced, and saved
 - Everything else gets a number the step doesn't have: they start at a random
   one from 2^31 on, above every position, drawn again while they would meet
   one the step has.
-- Bodies pair by the most kept faces, then by a part name only one of each file
-  has. A body keeps its `BodyId`, and with it its name and part number, also when
-  the face it was known by is gone (`BodyNames::seed`).
+- Bodies pair by the most kept faces, then, for one that is damaged in either
+  file, by their place among the others when both files list bodies of the same
+  names, then by a part name only one of each file has. A body keeps its `BodyId`, and with it its name and part number, also
+  when the face it was known by is gone (`BodyNames::seed`). So a body that was
+  damaged in the old file is itself again in the repaired one. When several
+  bodies left over have the same part name, as those of one part do, or none,
+  nothing tells which is which, and they are new bodies.
 - A pick whose name is gone is repaired by its neighbors or its place with a
   warning and `Looks right`, else it asks for `Pick again` (`naming.md`).
 
@@ -596,6 +703,9 @@ the new file like Part 2, compares every part and shows:
   (`model_io::step_import::replace::Plan`). A paired part takes the new file as
   its own `Replace file…` would, also one whose file was replaced alone. A
   renamed part is one gone and one new.
+- Parts damaged in the old file or in the new one don't keep the others from
+  taking it. The dialog names both kinds. A file that leaves every part without
+  a shape is refused.
 - A part the user gave a file that names it differently keeps that file. The
   dialog lists it, "Plate keeps plate_v2.step", with a box to take the new file
   instead, off by default. When that part can't be compared, the box can be
@@ -604,7 +714,9 @@ the new file like Part 2, compares every part and shows:
   file was replaced alone gets nothing twice.
 - Placements pair within one Assembly of the file and one part: first those in
   the same place, then those of the same occurrence name in the order of the
-  files. So a screw taken out of the middle of a row leaves the others alone.
+  files. So a screw taken out of the middle of a row leaves the others alone. The
+  place of one before is where the file put it when it came in
+  (`FileOrigin::placement`), also when a broken placement reads as the origin now.
 - An instance the file places elsewhere goes there. One the user moved or joined
   stays (`FileOrigin::placement` against `Instance::placement`).
 - A new part gets a Part in the folder of the Assembly, a new placement a

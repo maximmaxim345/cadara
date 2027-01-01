@@ -2,10 +2,10 @@
 //! edited here, since it writes no mirror, no scale, no inches and no part of another file.
 
 use occara::geom::{Direction, Point};
-use occara::shape::Shape;
+use occara::shape::{Compound, Shape};
 use occara::step::{
     read_tree, read_tree_as_kernel, Content, Location, Occurrence, Product, ReadWatch,
-    StepReadError, StepTree, TreeContent, IDENTITY,
+    StepReadError, StepTree, TreeContent, TreeSolid, IDENTITY,
 };
 use std::sync::{Mutex, OnceLock};
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -464,4 +464,188 @@ fn a_product_the_kernel_named_after_its_shape_has_no_name() {
     let names: Vec<_> = tree.products.iter().map(|p| p.name.as_deref()).collect();
     assert_eq!(names, [Some("Pair"), None]);
     assert_eq!(tree.flat.solids[0].name.as_deref(), Some("SOLID"));
+}
+
+/// Three rods beside each other, the one in the middle of a radius nothing else has.
+fn three_rods() -> Edited {
+    let at = |x: f64| {
+        [
+            [1.0, 0.0, 0.0, x],
+            [0.0, 1.0, 0.0, 77.25],
+            [0.0, 0.0, 1.0, 0.0],
+        ]
+    };
+    let rods = [("Left", 1.0), ("Middle", 7.5), ("Right", 3.0)];
+    let rods = (rods.iter().zip([0.0, 20.0, 40.0])).map(|((name, r), x)| (at(x), part(name, *r)));
+    Edited::new(&assembly("Rods", rods.collect()))
+}
+
+/// The faces of each solid of the whole file.
+fn faces(tree: &StepTree) -> Vec<usize> {
+    let solids = tree.flat.solids.iter();
+    solids.map(|solid| solid.shape.faces().count()).collect()
+}
+
+/// The part name of each damaged solid of the whole file.
+fn damaged(tree: &StepTree) -> Vec<&str> {
+    let solids = tree.flat.solids.iter().filter(|solid| solid.is_damaged());
+    solids.filter_map(|solid| solid.name.as_deref()).collect()
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_damaged_solid_leaves_the_others_of_its_part_whole() {
+    wasm_libc::init();
+    let rods = [(1.0, 0.0), (7.5, 20.0), (3.0, 40.0)].map(|(radius, x)| {
+        let base = Point::new(x, 0.0, 0.0).plane_axis_with(&Direction::z());
+        Shape::cylinder(&base, radius, 2.0).unwrap()
+    });
+    let mut bodies = Compound::builder();
+    for rod in &rods {
+        bodies.add(rod);
+    }
+    let gearbox = Product {
+        name: "Gearbox".into(),
+        content: Content::Part(bodies.build(), None),
+    };
+    let mut file = Edited::new(&assembly("Car", vec![(IDENTITY, gearbox)]));
+    let point = file.text.find("CARTESIAN_POINT('',(27.5,").unwrap() + 20;
+    file.text.replace_range(point..point + 4, "1E400");
+    let tree = file.read();
+    assert_eq!(damaged(&tree), ["Gearbox"]);
+    assert_eq!(faces(&tree), [3, 0, 3]);
+    let TreeContent::Part { solids, .. } = &tree.products[1].content else {
+        panic!("the assembly places a part");
+    };
+    let damaged: Vec<_> = solids.iter().map(TreeSolid::is_damaged).collect();
+    assert_eq!(damaged, [false, true, false]);
+}
+
+/// Each number of the file is fine, but not where two placements together put the part.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_that_placements_move_too_far_is_damaged_there_alone() {
+    wasm_libc::init();
+    let mut far = IDENTITY;
+    far[0][3] = 6e10;
+    let inner = assembly("Inner", vec![(far, part("Wheel", 7.5))]);
+    let tree = Edited::new(&assembly("Car", vec![(far, inner)])).read();
+    assert_eq!(damaged(&tree), ["Wheel"]);
+    let wheel = tree.product("Wheel", 0).unwrap();
+    let TreeContent::Part { solids, .. } = &wheel.content else {
+        panic!("a wheel is a part");
+    };
+    assert!(!solids[0].is_damaged());
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_with_a_number_too_large_to_work_with_comes_in_without_its_shape_alone() {
+    wasm_libc::init();
+    for odd in ["1E400", "1E308", "1E100", "2E11"] {
+        let mut file = three_rods();
+        let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
+        file.text.replace_range(point..point + 3, odd);
+        let tree = file.read();
+        assert_eq!(damaged(&tree), ["Middle"], "{odd}");
+        assert_eq!(faces(&tree), [3, 0, 3], "{odd}");
+        assert!(tree.flat.solids[1].is_damaged());
+        assert_eq!(tree.flat.solids[1].name.as_deref(), Some("Middle"));
+        assert_eq!(tree.products.len(), 4);
+        let TreeContent::Assembly(placed) = &tree.products[0].content else {
+            panic!("the first product places the others");
+        };
+        assert_eq!(placed.len(), 3, "it is still placed");
+    }
+}
+
+/// The number is in the poles of the wavy face alone, which no vertex or edge of the disc shows.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_spline_with_a_number_too_large_to_work_with_is_damaged() {
+    wasm_libc::init();
+    let disc = include_str!("../../modeling-module/tests/data/wavy-disc.step");
+    let pole = "#173 = CARTESIAN_POINT('',(-4.641487365217,-18.95281618857,0.));";
+    assert!(disc.contains(pole));
+    let read = |disc: &str| read_tree(disc.as_bytes(), &ReadWatch::new()).unwrap();
+    assert!(damaged(&read(disc)).is_empty());
+    for odd in ["-4.641487365217,1.1E11", "1.1E11,-18.95281618857"] {
+        let odd = format!("#173 = CARTESIAN_POINT('',({odd},0.));");
+        assert_eq!(damaged(&read(&disc.replace(pole, &odd))), ["Wavy disc"]);
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_whose_placement_has_no_usable_number_lies_at_the_origin_of_its_assembly() {
+    wasm_libc::init();
+    for odd in ["1E400", "2E11"] {
+        let mut file = three_rods();
+        let y = file.text.match_indices("(20.,77.25,").next().unwrap().0;
+        file.text.replace_range(y + 5..y + 10, odd);
+        let tree = file.read();
+        assert_eq!(tree.misplaced, ["Middle"], "{odd}");
+        assert!(damaged(&tree).is_empty(), "{odd}: {:?}", damaged(&tree));
+        assert_eq!(faces(&tree), [3, 3, 3], "{odd}");
+        let (min, max) = tree.flat.solids[1].shape.bounding_box().unwrap();
+        assert!((min[0] + max[0]).abs() < 1e-6 && (min[1] + max[1]).abs() < 1e-6);
+        let TreeContent::Assembly(placed) = &tree.products[tree.roots[0].product].content else {
+            panic!("the rods lie in an assembly");
+        };
+        assert_eq!(placed.len(), 3, "it keeps its place among the others");
+        assert_eq!((placed[1].location, placed[1].scale), (IDENTITY, 1.0));
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_file_with_nothing_but_a_damaged_part_still_names_it() {
+    wasm_libc::init();
+    let mut file = Edited::new(&part("Wheel", 7.5));
+    let point = file.text.find("CARTESIAN_POINT('',(7.5,").unwrap() + 20;
+    file.text.replace_range(point..point + 3, "1E400");
+    let tree = file.read();
+    assert_eq!(damaged(&tree), ["Wheel"]);
+    assert_eq!(faces(&tree), [0]);
+}
+
+/// The east value of the second has the zone in front, as maps of Germany do. In mm.
+#[wasm_bindgen_test(unsupported = test)]
+fn a_part_as_far_away_as_a_map_puts_it_can_be_worked_with() {
+    wasm_libc::init();
+    for east in [6.9e8, 3.25e10] {
+        let far = [
+            [1.0, 0.0, 0.0, east],
+            [0.0, 1.0, 0.0, 5.93e9],
+            [0.0, 0.0, 1.0, 5e5],
+        ];
+        let part = Product {
+            name: "Column".into(),
+            content: Content::Part(column(), None),
+        };
+        // The second time the coordinates are in the points of the part.
+        let mut file = Edited::new(&assembly("Site", vec![(far, part)]));
+        for exported in [false, true] {
+            let tree = file.read();
+            assert!(damaged(&tree).is_empty() && tree.misplaced.is_empty());
+            assert_eq!(faces(&tree), [3], "{east}, exported: {exported}");
+            let part = &tree.flat.solids[0].shape;
+            let (min, max) = part.bounding_box().unwrap();
+            for (axis, (middle, size)) in [(east, 600.0), (5.93e9, 600.0)].into_iter().enumerate() {
+                assert!((f64::midpoint(min[axis], max[axis]) - middle).abs() < 1.0);
+                assert!((max[axis] - min[axis] - size).abs() < 1.0);
+            }
+            assert!(!part.mesh().unwrap().indices().is_empty());
+            let mut fillet = part.fillet().unwrap();
+            let rim = part.edges().next().unwrap();
+            fillet.add(30.0, &rim).unwrap();
+            let rounded = fillet.build().unwrap();
+            assert_eq!(rounded.faces().count(), 4);
+            assert!(!rounded.mesh().unwrap().indices().is_empty());
+            file = Edited::new(&Product {
+                name: "Column".into(),
+                content: Content::Part(part.clone(), None),
+            });
+        }
+    }
+}
+
+/// A round column 60 cm wide and 2.5 m high.
+fn column() -> Shape {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    Shape::cylinder(&base, 300.0, 2500.0).unwrap()
 }

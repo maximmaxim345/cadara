@@ -3,10 +3,11 @@
 
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::operation::import::{
-    FaceCounts, FileFormat, FilePart, Import, Replacement, Revision,
+    not_compared, FaceCounts, FileFormat, FilePart, Import, Replacement, Revision,
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
+use modeling_module::step_error::ImportError;
 use modeling_module::ModelingModule;
 use project::{Attachment, ChangeBuilder, DataView};
 use std::sync::Arc;
@@ -234,7 +235,13 @@ impl PartWorkspace {
                 } else if let Comparison::Running(comparing) = &read.comparison {
                     if let Some(mut outcomes) = comparing.take_outcome() {
                         let outcome = outcomes.pop().expect("one import was compared");
-                        read.comparison = Comparison::Done(outcome);
+                        // An Assembly takes such a part among others, but here it is all there is.
+                        read.comparison = Comparison::Done(match outcome {
+                            Ok(revision) if revision.faces.after == 0 => {
+                                Err(ImportError::Numbers.to_string())
+                            }
+                            outcome => outcome,
+                        });
                     }
                 }
             }
@@ -376,12 +383,23 @@ impl PartWorkspace {
                         "{name} can't be used. {e}"
                     ))]
                 }
-                Comparison::Done(Ok(revision)) if revision.faces.kept == 0 => {
-                    vec![icara::StatusLine::warning(
-                        "Nothing lies where it lay. The file may use another origin.",
-                    )]
+                Comparison::Done(Ok(revision)) => {
+                    let whole = read.replacement.as_ref().is_some_and(|r| r.part.is_none());
+                    let mut lines = if whole {
+                        read.file.outline.warnings()
+                    } else {
+                        Vec::new()
+                    };
+                    lines.extend(not_compared(&revision.not_compared));
+                    let FaceCounts { before, kept, .. } = revision.faces;
+                    if before > 0 && kept == 0 && revision.not_compared.is_empty() {
+                        lines.push(
+                            "Nothing lies where it lay. The file may use another origin.".into(),
+                        );
+                    }
+                    lines.into_iter().map(icara::StatusLine::warning).collect()
                 }
-                _ => Vec::new(),
+                Comparison::Running(_) => Vec::new(),
             },
         }
     }
@@ -482,7 +500,10 @@ fn told(faces: FaceCounts) -> Vec<String> {
         kept,
         after,
     } = faces;
-    let mut lines = vec![format!("{kept} of {before} faces kept")];
+    let mut lines = Vec::new();
+    if before > 0 {
+        lines.push(format!("{kept} of {before} faces kept"));
+    }
     let gone = (before > kept).then(|| format!("{} changed or gone", before - kept));
     let new = (after > kept).then(|| format!("{} new", after - kept));
     let changed: Vec<String> = gone.into_iter().chain(new).collect();

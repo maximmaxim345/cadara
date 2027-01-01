@@ -56,7 +56,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `annotations` | A document's comments: threads pinned to a face, an edge, a placed part or the document, and the look-up of a pin in the finished model |
 | `drawing-module` | Drawing data: sheets with their views, dimensions, notes and parts lists, and the tool with every edit of them (section 3.8) |
 | `model-cache` | Built models shared by tabs, thumbnails and export, background and worker builds, assembly part quantities |
-| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities and the documents a STEP or STL file imports as, without a UI |
+| `model-io` | STL, 3MF and OBJ export of solids, DXF export of flat faces, sketches, views and bent sheet laid flat, PDF and DXF of the sheets of a drawing with the font they are written in, the reading of DXF drawings, Measure's quantities, the documents a STEP or STL file imports as and the child process that reads STEP files, without a UI |
 | `storage` | The projects root and its project folders on disk and in the browser's IndexedDB: folder layout, file access, project logs, autosave, `.cadara` archives and the recovery file, without a UI |
 | `merge-review` | What the review of a merge or a branch lists, grouped by document and worded, without a UI |
 | `sync` | What peers of one project send each other: versions, entries, files by hash and unsaved values, without a transport or a UI |
@@ -3056,11 +3056,74 @@ and `std::vector` pushes, and `Face_edge_ends` returns early on a null
 vertex before `BRep_Tool::Pnt` could throw (`Face::edge_ends`). Those
 three are verified in the source, the others one by one are not.
 
+**Reading STEP files.** A damaged STEP file crashes the kernel in its own
+code, often through a reference to an entity the file lacks, or keeps it busy
+for good, so no wrapper can catch it. Every read of a file of the user goes through
+`import::away` of `modeling-module`, which asks the hook `AWAY` where an app set one. Only
+`checked_step` of `crates/cadara/src/assistants/design/export.rs` reads in the app's
+process, the file it just wrote itself. The
+desktop app sets `model_io::step_reader::Reader`: `main` starts the program
+again with a hidden argument, which it handles before anything else
+(`serve_if_asked`). The child takes the bytes from its standard input, reads
+them (`import::answer`) and writes what it read to its standard output, as the
+bytes `kept.rs` also keeps between sessions. The app loads those
+(`Shape::read_binary`). The verdict and what was read are memos of the
+`Attachment`, so a rebuild starts no child. An error that says nothing about the
+file (`ImportError::may_pass`: no memory, no child) is dropped from them. For a
+file whose child was cut off, `operation/import.rs` remembers that (`CUT_OFF`), so
+an edit of the part takes the failed step over and starts no child. An import
+(`read_ahead`) and `ModelCache::read_again`, which opening a tab calls, forget it.
+The latter also lets go of the models of that document the error left incomplete. They
+stay until then, so drawing doesn't start the same read each frame. Weighed against that:
+
+- *A child that only says whether it survived, and the app reads the file again.*
+  A large file would be read twice, 9 s each time for 49 MB, and the
+  app would still run the kernel's reader on it. A crash that depends on where
+  memory lies could pass in the child and hit the app.
+- *Checks for the missing references before the translation*, in the wrapper or
+  the fork. They cover the causes somebody has found, in a reader with hundreds
+  of entity types, and neither endless loops nor lack of memory. They
+  may be added beside the child, for the web most of all, but can't replace it.
+
+What a child gives up (`step_reader/confine.rs`): on unix it can open no file or
+connection and start no process, on Linux and macOS it can use no path either,
+and on Linux the system ends it before the app when memory runs out. On Windows
+it only crashes without a dialog. It gets no environment
+variables but those that say where libraries lie. It catches the
+signals of a crash, so the system writes no report that the app crashed. On
+Windows a handler that runs before all others ends it with the code of the crash,
+since MSVC with the `/EHa` the kernel needs lets `catch (...)` take an access
+violation, which then looked like an ordinary error of the file. A program that
+reads in its own process ends there too (`EndsOnCrash` in `crates/occara/include/crash.hpp`).
+It closes the files it inherited, and ends once its standard input closes, so
+also when the app is killed. On Linux it is started from `/proc/self/exe`, on
+macOS from where the running program lies now, on Windows from where it was
+started. An update may have replaced that file: then the version in the head of
+the answer doesn't match, and the read fails. The app bounds the size of each part
+of an answer and ends a child that answers nonsense. The hash in the answer is made
+by the child, so it guards against a damaged answer, not against a child that
+somebody took over: the kernel in the app trusts the shapes in it.
+
+`step_reader/turns.rs` lets reads run at once as far as their files fit a part of
+the memory together, in the order they came. It guesses what a file needs from its
+size until a read of it told how much its child took (`step_reader/peak.rs`). A read
+that has its turn waits for no other one, so all come to an end. `crates/model-io/tests/own_program.rs` starts a
+program and its child as the app does, and `ci/release-smoke.sh` has the app that
+ships read a STEP file on each system.
+
+A program that sets no hook, as tests, benches and tools do, reads in its own
+process. One that reads files of others calls `serve_if_asked` and
+`Reader::this_program().install()` first in its `main`. The web sets none, since
+its worker may end like a child (section 3.12). Of the other files a user can
+bring, STL, DXF, images and fonts are parsed by Rust code. The kernel only
+gets the triangles of an STL file once they are checked.
+
 **Where crashes can still come from.**
 
 1. OCCT rarely checks for a null shape or handle, so one that reaches it
    inside a `Result` wrapper becomes a segfault that `trycatch` cannot
-   catch. Some wrappers guard against it (`built_shape`, `Face::surface`,
+   catch. On Windows it does take one, and the app goes on with whatever
+   the crash left behind. Only reading a STEP file ends the process there. Some wrappers guard against it (`built_shape`, `Face::surface`,
    `cpp/shape.cpp`). Nobody has checked the wrappers one by one. Range,
    type and not done errors throw: `opencascade-sys` turns off
    `BUILD_RELEASE_DISABLE_EXCEPTIONS`, with which OCCT's Release build
@@ -3081,6 +3144,19 @@ three are verified in the source, the others one by one are not.
    the first allocation that finds no memory instead. The page keeps null,
    which `operator new` throws as `std::bad_alloc` and `Standard::Allocate`
    as `Standard_OutOfMemory`, since ending there would end the app.
+5. A shape from a damaged STEP file that the reader took can still crash a
+   later step, an export or the mesher, in the app's process, or keep it busy
+   until Stop. The known cause, numbers that are none or too large, is refused while
+   a file is read: each of 40 crashing files among 3500 had one, and no other shape did.
+   `is_usable` in `cpp/step.cpp` has the kernel write each solid as text to a stream that
+   looks at every number and keeps none. So whatever the kernel can save is looked at, and
+   a kind of curve or surface it can't save counts as unusable. The check is
+   part of the reader's version (`STEP_READER`), so a change to it drops kept reads.
+   A solid that fails stays in its place without faces, as names go by position.
+   Shapes skewed by a large number can still keep a build, a fillet or an offset busy.
+   `Shape::is_valid` refuses shapes that work, and takes up to half as long as the read.
+   `crates/model-io/tests/step_fuzz.rs` builds, meshes, fillets, offsets and exports
+   files with random changes, and builds files with odd numbers, to look for other causes.
 
 `Shape`, `Mesh` and the geometry types are `unsafe impl Send + Sync`
 (`src/shape.rs`, `src/geom.rs`). `crates/occara/tests/thread_safety.rs`
@@ -3960,7 +4036,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
    once (section 3.7). Adding a feature that needs new state usually means
    a field in a part, a field in the workspace and a sync between them.
 5. **Crash paths the bridge cannot catch.** (user-visible, rare) Release
-   segfaults inside `Result` wrappers, `expect`s in `occara` that turn
+   segfaults inside `Result` wrappers, but for reading STEP files, which the
+   desktop app does in a child process (section 3.11), `expect`s in `occara` that turn
    caught errors into panics, the panicking `wasm-libc` stubs, and panics
    on wasm aborting the instance (section 3.11). `wasm-libc` itself is
    hand written libc with no tests of its own, and the web build runs on

@@ -16,6 +16,7 @@ use model_io::step_import;
 use modeling_module::expression::LengthUnit;
 use modeling_module::operation::import::Outline;
 use modeling_module::placement::Placement;
+use modeling_module::step_error::ImportError;
 use modeling_module::ModelingModule;
 use project::{
     ChangeBuilder, DataId, DocumentId, FolderPath, ModuleId, Path as DocPath, PathCreationError,
@@ -178,6 +179,10 @@ impl App {
                 Ok(file) if self.asks_how(&target, &file.outline) => {
                     self.ask_step_import(StepImport::new(target, file));
                 }
+                Ok(file) if file.outline.bodies == 0 => {
+                    let e = ImportError::Numbers;
+                    self.report_file_error(format!("Importing {} failed. {e}", target.file_name()));
+                }
                 Ok(file) => self.import_step(target, file, false),
                 Err(e) if matches!(target.place, Place::Replace(_)) => {
                     self.report_file_error(format!("{} can't be used. {e}", target.file_name()));
@@ -256,8 +261,10 @@ impl App {
     }
 
     /// Whether the parts of the file may become documents of their own, which a Part can't hold.
+    /// Also asked for a single one that has no shape where the file places it.
     fn asks_how(&self, target: &StepTarget, outline: &Outline) -> bool {
-        !self.goes_into_part(target) && step_import::counts(outline).placed > 1
+        !self.goes_into_part(target)
+            && (outline.bodies == 0 || step_import::counts(outline).placed > 1)
     }
 
     /// Whether the file becomes a step of an open Part.

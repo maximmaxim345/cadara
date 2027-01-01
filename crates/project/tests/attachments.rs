@@ -225,3 +225,15 @@ fn a_file_of_the_log_stays_one_when_held_again() {
     assert_eq!(reloaded.hold_attachment(b"font".to_vec()), id);
     assert!(!reloaded.is_unlogged(id) && reloaded.missing_attachments().is_empty());
 }
+
+#[test]
+fn a_stale_memo_is_computed_again() {
+    let file = Attachment::new(vec![1, 2, 3]);
+    file.forget_memo(|_: &usize| panic!("nothing is kept yet"));
+    assert_eq!(*file.memo(|bytes| bytes.len()), 3);
+    file.forget_memo(|kept: &usize| *kept != 3);
+    assert_eq!(*file.memo(|_| 4_usize), 3);
+    file.forget_memo(|kept: &usize| *kept == 3);
+    assert!(file.memoized::<usize>().is_none());
+    assert_eq!(*file.memo(|_| 4_usize), 4);
+}

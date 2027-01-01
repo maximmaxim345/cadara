@@ -2,26 +2,30 @@
 
 use crate::step_error::ImportError;
 use occara::geom::{Point, Transformation};
-use occara::shape::Shape;
+use occara::shape::{Compound, Shape};
 use occara::step::{
-    Location, Occurrence, ReadWatch, Srgb, StepModel, StepReadError, StepSolid, StepTree,
-    TreeContent, TreeProduct, TreeSolid,
+    self, Location, Occurrence, ReadWatch, Srgb, StepModel, StepSolid, StepTree, TreeContent,
+    TreeProduct, TreeSolid,
 };
-use project::Attachment;
+use project::{Attachment, AttachmentId};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+texts::area!(words, "import");
+
+mod away;
 mod kept;
 pub(crate) mod names;
 mod revision;
 pub(crate) mod stl;
 
 use crate::expression::LengthUnit;
+pub use away::{answer, Away, AWAY};
 pub use kept::{unkept, KeepError, Unkept, KEPT_FROM};
 pub use names::ImportNames;
-pub use revision::{compare, FaceCounts, Replacement, Revision};
+pub use revision::{compare, not_compared, FaceCounts, Replacement, Revision};
 pub use stl::TRIANGLES;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -136,6 +140,7 @@ fn of_solids((solids, skipped): (Vec<Shape>, usize)) -> StepTree {
             },
         }],
         missing_files: Vec::new(),
+        misplaced: Vec::new(),
         distorts: false,
     }
 }
@@ -263,8 +268,15 @@ pub struct Outline {
     pub skipped: usize,
     /// Names of the other files parts of this one lie in.
     pub missing_files: Vec<String>,
+    /// What comes in without a shape, by the names of the parts.
+    pub damaged: Vec<Damage>,
+    /// Names of the products at the origin of what places them, as the file is damaged where it
+    /// says their place. Empty for those without one.
+    pub misplaced: Vec<String>,
     /// How the file was read. One without a unit was read in millimeters, as `size` and `corner` are.
     pub format: FileFormat,
+    /// How many of the solids have a shape, counted where the file places them.
+    pub bodies: usize,
     /// How many faces all solids have.
     pub faces: usize,
 }
@@ -280,9 +292,10 @@ pub struct OutlineProduct {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum OutlineContent {
-    /// A part and how many solids it has.
+    /// A part, how many solids it has and how many of them are damaged.
     Part {
         solids: usize,
+        damaged: usize,
     },
     Assembly(Vec<PlacedProduct>),
 }
@@ -321,6 +334,7 @@ impl Outline {
                 content: match &product.content {
                     TreeContent::Part { solids, .. } => OutlineContent::Part {
                         solids: solids.len(),
+                        damaged: solids.iter().filter(|solid| solid.is_damaged()).count(),
                     },
                     TreeContent::Assembly(occurrences) => {
                         OutlineContent::Assembly(placed(occurrences))
@@ -347,7 +361,10 @@ impl Outline {
             corner: low.map(|least| if least.is_finite() { least } else { 0.0 }),
             skipped: tree.flat.skipped,
             missing_files: tree.missing_files.clone(),
+            damaged: Damage::of(&tree.flat.solids),
+            misplaced: tree.misplaced.clone(),
             format,
+            bodies: usable(&tree.flat.solids).count(),
             faces: tree
                 .flat
                 .solids
@@ -355,6 +372,24 @@ impl Outline {
                 .map(|solid| solid.shape.faces().count())
                 .sum(),
         }
+    }
+
+    /// This outline, for a file that is new to the project.
+    ///
+    /// # Errors
+    /// Returns [`ImportError::Numbers`] when all its parts are damaged.
+    pub fn for_import(self) -> Result<Self, ImportError> {
+        let damaged = |part: &OutlineProduct| matches!(part.content, OutlineContent::Part { solids, damaged } if solids == damaged);
+        if self.parts().next().is_some() && self.parts().all(damaged) {
+            return Err(ImportError::Numbers);
+        }
+        Ok(self)
+    }
+
+    /// What is wrong with the parts of the file, a line for each kind.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        damages(&self.damaged, &self.misplaced)
     }
 
     /// This outline of a file without a unit, when its lengths are in `unit`.
@@ -394,7 +429,7 @@ impl Outline {
     /// The parts of the file a step can import.
     pub fn parts(&self) -> impl Iterator<Item = &OutlineProduct> {
         self.products.iter().filter(
-            |product| matches!(product.content, OutlineContent::Part { solids } if solids > 0),
+            |product| matches!(product.content, OutlineContent::Part { solids, .. } if solids > 0),
         )
     }
 }
@@ -406,10 +441,11 @@ impl Import {
         if self.placed_as_written || !contents.as_ref().as_ref().is_ok_and(|tree| tree.distorts) {
             return contents;
         }
-        let old = file.memo(|bytes| {
-            let read = occara::step::read_tree_as_kernel(bytes, &ReadWatch::new());
-            AsKernel(Arc::new(read.map_err(|_| ImportError::Unreadable)))
+        let old = file.memo(|_| {
+            let read = unless_cut_off(file, || away::read(file, true, &ReadWatch::new()));
+            AsKernel(Arc::new(read))
         });
+        file.forget_memo(|old: &AsKernel| may_pass(&old.0));
         Arc::clone(&old.0)
     }
 }
@@ -420,26 +456,57 @@ struct AsKernel(Arc<FileContents>);
 /// What reading an imported file gives.
 pub type FileContents = Result<StepTree, ImportError>;
 
+fn may_pass(contents: &FileContents) -> bool {
+    contents.as_ref().is_err_and(ImportError::may_pass)
+}
+
+/// The files whose read was cut off as memory ran out. A read of one is likely cut off again, so no
+/// step starts one for a change of its part.
+static CUT_OFF: Mutex<BTreeSet<AttachmentId>> = Mutex::new(BTreeSet::new());
+
+fn cut_off() -> MutexGuard<'static, BTreeSet<AttachmentId>> {
+    CUT_OFF.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Has steps read the files again whose read was cut off, as when the user opens a document.
+pub fn try_again() {
+    cut_off().clear();
+}
+
+/// Whether reading `file` was cut off, and nobody asked for another try since.
+pub(crate) fn was_cut_off(file: AttachmentId) -> bool {
+    cut_off().contains(&file)
+}
+
+/// What `read` gives for `file`, not called when an earlier read was cut off.
+fn unless_cut_off(file: &Attachment, read: impl FnOnce() -> FileContents) -> FileContents {
+    if was_cut_off(file.id()) {
+        return Err(ImportError::NoMemory);
+    }
+    let read = read();
+    if matches!(read, Err(ImportError::NoMemory)) {
+        cut_off().insert(file.id());
+    }
+    read
+}
+
 /// What the STEP file `file` holds, read on the first call, or loaded when a session before kept what it read,
-/// and held as long as `file`.
+/// and held as long as `file`, but for an error that may pass.
 #[must_use]
 pub fn contents(file: &Attachment) -> Arc<FileContents> {
-    let contents = file.memo(|bytes| {
-        kept::load(file).map_or_else(
-            || {
-                occara::step::read_tree(bytes, &ReadWatch::new())
-                    .map_err(|_| ImportError::Unreadable)
-            },
-            Ok,
-        )
-    });
+    let read = || unless_cut_off(file, || away::read(file, false, &ReadWatch::new()));
+    let contents = file.memo(|_| kept::load(file).map_or_else(read, Ok));
     // Only now, so another thread finds the kept bytes or the contents at any time.
     file.forget_read();
+    file.forget_memo(may_pass);
     contents
 }
 
 /// Reads `file` ahead of the steps that import it, seen and stopped through `watch`, and says
-/// what it holds, or why no step can. `None` when `watch` stopped it, which keeps nothing.
+/// what it holds, or why no step can.
+///
+/// `None` when `watch` stopped it, which keeps nothing. A file whose read was cut off is tried
+/// again.
 #[must_use]
 pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline, ImportError>> {
     let format = FileFormat::of(file);
@@ -462,13 +529,15 @@ pub fn read_ahead(file: &Attachment, watch: &ReadWatch) -> Option<Result<Outline
     } else if let Some(contents) = file.memoized::<FileContents>() {
         return Some(outline(&contents));
     } else {
-        occara::step::read_tree(file, watch)
+        cut_off().remove(&file.id());
+        unless_cut_off(file, || away::read(file, false, watch))
     };
-    if matches!(read, Err(StepReadError::Stopped)) {
+    if watch.stopped() {
         return None;
     }
-    let contents = file.memo::<FileContents>(|_| read.map_err(|_| ImportError::Unreadable));
+    let contents = file.memo::<FileContents>(|_| read);
     file.forget_read();
+    file.forget_memo(may_pass);
     Some(outline(&contents))
 }
 
@@ -520,11 +589,102 @@ pub(crate) fn solids_of(contents: &FileContents) -> Result<&StepTree, ImportErro
     Ok(tree)
 }
 
+/// `names` as a list, where the empty one stands for the parts without a name.
+fn listed(names: &[String]) -> String {
+    let unnamed = words::import_unnamed_parts();
+    let names = names.iter().map(|name| match name.as_str() {
+        "" => unnamed,
+        name => name,
+    });
+    names.collect::<Vec<_>>().join(", ")
+}
+
+/// Bodies of the parts of one name that come in without a shape, as the file is damaged there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Damage {
+    /// Empty for parts without a name.
+    pub part: String,
+    pub missing: usize,
+    /// How many bodies the parts have, the missing ones included.
+    pub bodies: usize,
+}
+
+impl Damage {
+    /// The damage in `solids`, sorted by name.
+    pub(crate) fn of(solids: &Solids) -> Vec<Self> {
+        let mut parts: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        for solid in solids {
+            let name = solid.name.as_deref().unwrap_or_default();
+            let (missing, bodies) = parts.entry(name).or_default();
+            *missing += usize::from(solid.is_damaged());
+            *bodies += 1;
+        }
+        let damaged = parts.into_iter().filter(|(_, (missing, _))| *missing > 0);
+        damaged
+            .map(|(part, (missing, bodies))| Self {
+                part: part.to_owned(),
+                missing,
+                bodies,
+            })
+            .collect()
+    }
+}
+
+impl std::fmt::Display for Damage {
+    /// The name of the part, with how many bodies are missing unless all are.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let part = match self.part.as_str() {
+            "" => words::import_unnamed_parts(),
+            part => part,
+        };
+        if self.missing == self.bodies {
+            f.write_str(part)
+        } else {
+            f.write_str(&words::import_damaged_bodies(
+                part,
+                self.missing,
+                self.bodies,
+            ))
+        }
+    }
+}
+
+/// Says which bodies come in without a shape and which parts away from their place.
+pub(crate) fn damages(damaged: &[Damage], misplaced: &[String]) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !damaged.is_empty() {
+        let damaged: Vec<_> = damaged.iter().map(ToString::to_string).collect();
+        lines.push(words::import_damaged_parts(damaged.join(", ")));
+    }
+    if !misplaced.is_empty() {
+        lines.push(words::import_misplaced_parts(listed(misplaced)));
+    }
+    lines
+}
+
 /// The solids an import brings in with the names of their parts and their colors.
 pub(crate) type Solids = [StepSolid];
 
-/// The solids of `part` where the part has them, or with `None` every one where the file places it.
+/// What [`all_solids`] gives, unless each of them is damaged.
 pub(crate) fn solids(
+    contents: &FileContents,
+    part: Option<&FilePart>,
+) -> Result<Vec<StepSolid>, ImportError> {
+    let solids = all_solids(contents, part)?;
+    if usable(&solids).next().is_none() {
+        return Err(ImportError::Numbers);
+    }
+    Ok(solids)
+}
+
+/// Those of `solids` that are not damaged.
+fn usable(solids: &Solids) -> impl Iterator<Item = &StepSolid> {
+    solids.iter().filter(|solid| !solid.is_damaged())
+}
+
+/// The solids of `part` where the part has them, or with `None` every one where the file places it,
+/// also the damaged ones ([`StepSolid::is_damaged`]).
+fn all_solids(
     contents: &FileContents,
     part: Option<&FilePart>,
 ) -> Result<Vec<StepSolid>, ImportError> {
@@ -542,16 +702,22 @@ pub(crate) fn solids(
     solids
         .iter()
         .map(|solid| {
-            let shape = if part.scale.is_one() {
+            let shape = if solid.is_damaged() || part.scale.is_one() {
                 solid.shape.clone()
             } else {
                 let scaling =
                     Transformation::scaling(&Point::new(0.0, 0.0, 0.0), part.scale.factor());
-                solid
+                let scaled = solid
                     .shape
                     .transform_op(&scaling)
                     .shape()
-                    .map_err(|_| ImportError::Kernel)?
+                    .map_err(|_| ImportError::Kernel)?;
+                // Scaling makes new numbers, which can be too large to work with.
+                if step::is_usable(&scaled) {
+                    scaled
+                } else {
+                    Compound::builder().build()
+                }
             };
             Ok(StepSolid {
                 shape,

@@ -596,3 +596,212 @@ fn a_sweep_runs_along_an_imported_rim_unless_its_edges_meet_loosely() {
         }
     }
 }
+
+/// Three rods of an assembly, the one in the middle damaged when asked.
+fn rods(damaged: bool) -> Vec<u8> {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = |(name, radius): (&str, f64)| Product {
+        name: name.into(),
+        content: Content::Part(Shape::cylinder(&base, radius, 2.0).unwrap(), None),
+    };
+    let rods = [("Left", 1.0), ("Middle", 7.5), ("Right", 3.0)];
+    let file = occara::step::write(&Product {
+        name: "Rods".into(),
+        content: Content::Assembly(
+            rods.map(|r| (occara::step::IDENTITY, rod(r)))
+                .into_iter()
+                .collect(),
+        ),
+    });
+    let file = String::from_utf8(file.unwrap()).unwrap();
+    let point = "CARTESIAN_POINT('',(7.5,";
+    assert!(file.contains(point));
+    let odd = if damaged {
+        "CARTESIAN_POINT('',(1E400,"
+    } else {
+        point
+    };
+    file.replacen(point, odd, 1).into_bytes()
+}
+
+#[test]
+fn the_other_parts_of_a_file_keep_their_names_beside_a_damaged_one() {
+    let build = |damaged| {
+        let (files, id) = attached(rods(damaged));
+        imported(id).build_with(&files)
+    };
+    let (healthy, built) = (build(false), build(true));
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(
+        messages,
+        ["Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Middle. Move them closer to the origin or export the file again in the program it comes from."]
+    );
+    let ids = |built: &BuiltModel| -> Vec<_> {
+        let bodies = built.bodies.iter();
+        bodies
+            .map(|body| (body.id.clone(), body.default_name()))
+            .collect()
+    };
+    let [left, _, right] = &ids(&healthy)[..] else {
+        panic!("the file has three bodies");
+    };
+    assert_eq!(ids(&built), [left.clone(), right.clone()]);
+    let face = TopoName {
+        step: Uuid::from_u128(IMPORT),
+        kind: SubshapeKind::Face,
+        tag: NameTag::Imported { body: 2, index: 0 },
+        parents: vec![],
+    };
+    let fingerprint = |built: &BuiltModel| built.names.resolve(&face)[0].fingerprint;
+    assert_eq!(fingerprint(&built), fingerprint(&healthy));
+}
+
+#[test]
+fn a_step_that_imports_the_damaged_part_of_a_file_says_so_and_the_others_build() {
+    let (files, attachment) = attached(rods(true));
+    let errors = |product: &str| {
+        let mut pd = PersistentData::default();
+        let import = Import {
+            attachment,
+            file_name: "rods.step".into(),
+            placed_as_written: true,
+            part: Some(FilePart {
+                product: product.into(),
+                nth: 0,
+                scale: Scale::default(),
+            }),
+            names: None,
+            format: FileFormat::Step,
+        };
+        add(&mut pd, IMPORT, ModelingOperation::Import(import));
+        let built = pd.build_with(&files);
+        let errors = built.errors.into_iter().map(|error| error.error);
+        errors.collect::<Vec<_>>()
+    };
+    assert_eq!(errors("Middle"), [WalkError::Import(ImportError::Numbers)]);
+    assert_eq!(errors("Right"), []);
+}
+
+/// One part of rods with these radii, 20 mm from each other from `x` on.
+fn rods_of_one_part(x: f64, radii: &[f64]) -> Vec<u8> {
+    let mut rods = Compound::builder();
+    for (rod, radius) in (0u32..).zip(radii) {
+        let at = Point::new(x + f64::from(20 * rod), 0.0, 0.0);
+        let base = at.plane_axis_with(&Direction::z());
+        rods.add(&Shape::cylinder(&base, *radius, 200.0).unwrap());
+    }
+    let part = Product {
+        name: "Gearbox".into(),
+        content: Content::Part(rods.build(), None),
+    };
+    occara::step::write(&part).unwrap()
+}
+
+fn gearbox(attachment: project::AttachmentId, scale: Option<f64>) -> PersistentData {
+    let mut pd = PersistentData::default();
+    let import = Import {
+        attachment,
+        file_name: "gearbox.step".into(),
+        placed_as_written: true,
+        part: scale.map(|scale| FilePart {
+            product: "Gearbox".into(),
+            nth: 0,
+            scale: Scale::new(scale),
+        }),
+        names: None,
+        format: FileFormat::Step,
+    };
+    add(&mut pd, IMPORT, ModelingOperation::Import(import));
+    pd
+}
+
+const ONE_LEFT_OUT: &str = "Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Gearbox (1 of 3 bodies). Move them closer to the origin or export the file again in the program it comes from.";
+
+#[test]
+fn a_damaged_body_leaves_the_others_of_its_part_and_the_step_says_how_many_are_missing() {
+    let whole = String::from_utf8(rods_of_one_part(0.0, &[1.0, 7.5, 3.0])).unwrap();
+    assert!(whole.contains("('',(27.5,"));
+    let broken = whole.replacen("('',(27.5,", "('',(1E400,", 1);
+    for scale in [None, Some(1.0), Some(2.0)] {
+        let build = |file: &str| {
+            let (files, id) = attached(file.as_bytes().to_vec());
+            gearbox(id, scale).build_with(&files)
+        };
+        let (healthy, built) = (build(&whole), build(&broken));
+        assert!(built.errors.is_empty(), "{scale:?}: {:?}", built.errors);
+        let messages: Vec<_> = built.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(messages, [ONE_LEFT_OUT], "{scale:?}");
+        let ids = |built: &BuiltModel| -> Vec<_> {
+            let bodies = built.bodies.iter();
+            bodies
+                .map(|body| (body.id.clone(), body.default_name()))
+                .collect()
+        };
+        let mut expected = ids(&healthy);
+        assert_eq!(expected.remove(1).1, "Gearbox");
+        assert_eq!(ids(&built), expected, "{scale:?}");
+    }
+}
+
+#[test]
+fn a_scaled_copy_beyond_what_the_kernel_works_with_is_refused_and_the_plain_one_builds() {
+    let far = |x: f64| attached(rods_of_one_part(x, &[300.0, 200.0, 100.0]));
+    let (files, id) = far(6e10);
+    assert_eq!(gearbox(id, Some(1.0)).build_with(&files).bodies.len(), 3);
+    let built = gearbox(id, Some(2.0)).build_with(&files);
+    let errors: Vec<_> = built.errors.iter().map(|error| &error.error).collect();
+    assert_eq!(errors, [&WalkError::Import(ImportError::Numbers)]);
+    assert!(built.bodies.is_empty());
+    // Twice as far, the last rod alone lies beyond the limit.
+    let (files, id) = far(5e10 - 280.0);
+    let built = gearbox(id, Some(2.0)).build_with(&files);
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(built.bodies.len(), 2);
+    assert_eq!(built.warnings[0].message, ONE_LEFT_OUT);
+}
+
+/// A part placed once, where a number of its placement is none.
+#[test]
+fn a_healthy_part_with_a_broken_placement_builds_and_the_whole_file_says_where_it_lies() {
+    let base = Point::new(0.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let mut at = occara::step::IDENTITY;
+    at[1][3] = 77.25;
+    let wheel = Product {
+        name: "Wheel".into(),
+        content: Content::Part(Shape::cylinder(&base, 7.5, 2.0).unwrap(), None),
+    };
+    let file = occara::step::write(&Product {
+        name: "Car".into(),
+        content: Content::Assembly(vec![(at, wheel)]),
+    });
+    let file = String::from_utf8(file.unwrap()).unwrap();
+    assert!(file.contains("(0.,77.25,"));
+    let (files, attachment) = attached(file.replacen("77.25", "1E400", 1).into_bytes());
+    let built = |part: Option<&str>| {
+        let mut pd = PersistentData::default();
+        let import = Import {
+            attachment,
+            file_name: "car.step".into(),
+            placed_as_written: true,
+            part: part.map(|product| FilePart {
+                product: product.into(),
+                nth: 0,
+                scale: Scale::default(),
+            }),
+            names: None,
+            format: FileFormat::Step,
+        };
+        add(&mut pd, IMPORT, ModelingOperation::Import(import));
+        let built = pd.build_with(&files);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert_eq!(built.bodies.len(), 1);
+        let warnings = built.warnings.into_iter().map(|warning| warning.message);
+        warnings.collect::<Vec<_>>()
+    };
+    assert_eq!(built(Some("Wheel")), Vec::<String>::new());
+    assert_eq!(
+        built(None),
+        ["Parts of the file lie at the origin of their assembly, as a number in their placement is broken or beyond 100,000 km: Wheel. Move them where they belong or export the file again in the program it comes from."]
+    );
+}

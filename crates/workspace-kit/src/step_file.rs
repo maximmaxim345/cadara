@@ -63,7 +63,13 @@ mod away {
     impl Reading {
         #[must_use]
         pub fn start(file: PathBuf) -> Self {
-            Self(picked_file::Reading::start(file, outline))
+            Self(picked_file::Reading::start(file, |contents, watch| {
+                let read = import::read_ahead(contents, watch)?;
+                Some(
+                    read.and_then(Outline::for_import)
+                        .map_err(|e| e.to_string()),
+                )
+            }))
         }
 
         /// Reads a file the project holds.
@@ -132,8 +138,7 @@ mod away {
     use project::Attachment;
     use std::sync::Arc;
 
-    const FAILED: &str =
-        "The browser could not read it. It may be too large for the memory a page gets.";
+    texts::area!(words, "import");
 
     /// A file the worker of a project works on.
     struct Request {
@@ -171,6 +176,8 @@ mod away {
     pub struct Reading {
         request: Request,
         contents: Arc<Attachment>,
+        /// Whether the project doesn't hold the file yet.
+        new: bool,
     }
 
     impl Reading {
@@ -185,11 +192,12 @@ mod away {
             Self::read(cache, contents, false)
         }
 
-        fn read(cache: Arc<ModelCache>, contents: Arc<Attachment>, to_store: bool) -> Self {
-            let id = cache.read_file(Arc::clone(&contents), to_store);
+        fn read(cache: Arc<ModelCache>, contents: Arc<Attachment>, new: bool) -> Self {
+            let id = cache.read_file(Arc::clone(&contents), new);
             Self {
                 request: Request::new(cache, id),
                 contents,
+                new,
             }
         }
 
@@ -206,9 +214,16 @@ mod away {
             let read = match self.request.state() {
                 ReadState::Running(_) => return None,
                 ReadState::Read(read) => read,
-                ReadState::Failed | ReadState::Compared(_) => return Some(Err(FAILED.into())),
+                ReadState::Failed | ReadState::Compared(_) => {
+                    return Some(Err(words::import_page_failed().into()));
+                }
                 ReadState::Abandoned => import::read_ahead(&self.contents, &ReadWatch::new())
                     .expect("nothing stops this read"),
+            };
+            let read = if self.new {
+                read.and_then(import::Outline::for_import)
+            } else {
+                read
             };
             Some(
                 read.map(|outline| StepFile {
@@ -252,7 +267,10 @@ mod away {
                 ReadState::Running(_) => return None,
                 ReadState::Compared(compared) => compared,
                 ReadState::Failed | ReadState::Read(_) => {
-                    return Some(vec![Err(FAILED.into()); self.replacements.len()]);
+                    return Some(vec![
+                        Err(words::import_page_failed().into());
+                        self.replacements.len()
+                    ]);
                 }
                 ReadState::Abandoned => self
                     .replacements

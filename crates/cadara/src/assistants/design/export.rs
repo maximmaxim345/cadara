@@ -120,6 +120,7 @@ pub fn checked_step(
     let watch = step_watch().ok_or(Error::Cancelled)?;
     let checked = step::read_tree(&bytes, &watch).map_err(|error| match error {
         step::StepReadError::Stopped => Error::Cancelled,
+        step::StepReadError::NoMemory => Error::Failed,
         step::StepReadError::Kernel(_) => invalid_step(),
     })?;
     if watch.stopped() {

@@ -154,8 +154,6 @@ pub struct Counts {
     pub placed: usize,
     /// Assemblies, the top one included.
     pub assemblies: usize,
-    /// Solids of all placed parts, which importing it as one Part makes bodies of.
-    pub bodies: usize,
 }
 
 /// What importing a file as an Assembly makes, before the project changes.
@@ -165,14 +163,8 @@ pub fn counts(outline: &Outline) -> Counts {
     let assemblies = documents.made.iter().filter(|d| d.assembly).count();
     Counts {
         parts: documents.made.len() - assemblies,
-        placed: documents.leaves(&documents.top, &|_| 1),
+        placed: documents.leaves(&documents.top),
         assemblies: assemblies + usize::from(documents.root.is_none()),
-        bodies: documents.leaves(&documents.top, &|part| match outline.products[part.product]
-            .content
-        {
-            OutlineContent::Part { solids } => solids,
-            OutlineContent::Assembly(_) => 0,
-        }),
     }
 }
 
@@ -356,7 +348,7 @@ impl Documents {
             return true;
         }
         let assembly = match &outline.products[variant.product].content {
-            OutlineContent::Part { solids: 0 } => return false,
+            OutlineContent::Part { solids: 0, .. } => return false,
             OutlineContent::Part { .. } => false,
             OutlineContent::Assembly(placed) => {
                 let inside = self.place(outline, placed, variant.scale);
@@ -372,13 +364,13 @@ impl Documents {
     }
 
     /// The sum of `count` over the parts `placed` places, through its assemblies.
-    fn leaves(&self, placed: &[Placed], count: &impl Fn(Variant) -> usize) -> usize {
+    fn leaves(&self, placed: &[Placed]) -> usize {
         placed
             .iter()
             .map(|place| {
                 self.places
                     .get(&place.variant)
-                    .map_or_else(|| count(place.variant), |inner| self.leaves(inner, count))
+                    .map_or(1, |inner| self.leaves(inner))
             })
             .sum()
     }

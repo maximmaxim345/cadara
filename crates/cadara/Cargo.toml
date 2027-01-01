@@ -293,6 +293,14 @@ name = "baselines"
 path = "tests/baselines.rs"
 
 [[test]]
+name = "cut_off_step"
+path = "tests/cut_off_step.rs"
+
+[[test]]
+name = "damaged_step"
+path = "tests/damaged_step.rs"
+
+[[test]]
 name = "file_colors"
 path = "tests/file_colors.rs"
 

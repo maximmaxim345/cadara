@@ -1830,6 +1830,11 @@ inline std::unique_ptr<StepWatch> StepWatch_new(rust::Fn<void(std::uint8_t)> rep
 
 inline std::uint8_t StepWatch_percent(const StepWatch& watch) { return watch.percent; }
 
+// The half keeps a percent from rounding down to the one before.
+inline void StepWatch_reach(const StepWatch& watch, std::uint8_t percent) {
+    watch.reach((percent + 0.5) / 100.0);
+}
+
 inline void StepWatch_stop(const StepWatch& watch) { watch.stopped = true; }
 
 inline bool StepWatch_stopped(const StepWatch& watch) { return watch.stopped; }
@@ -1904,9 +1909,9 @@ inline rust::Vec<std::uint8_t> StepTree_occurrence_color(const StepTree& tree, s
 // The rows of the rigid part of the placement, its last column the translation, then its scale.
 inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std::size_t parent,
                                                        std::size_t index) {
+    rust::Vec<double> values;
     const gp_Trsf trsf = StepTree_placed(tree, parent).at(index).placement.Transformation();
     const gp_Mat& turned = trsf.HVectorialPart();
-    rust::Vec<double> values;
     for (int row = 1; row <= 3; ++row) {
         for (int column = 1; column <= 3; ++column) {
             values.push_back(turned.Value(row, column));
@@ -1917,12 +1922,16 @@ inline rust::Vec<double> StepTree_occurrence_placement(const StepTree& tree, std
     return values;
 }
 
-inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
-    rust::Vec<rust::String> files;
-    for (const std::string& file : tree.missing_files) {
-        files.push_back(rust::String::lossy(file));
+inline rust::Vec<rust::String> lossy(const std::vector<std::string>& texts) {
+    rust::Vec<rust::String> all;
+    for (const std::string& text : texts) {
+        all.push_back(rust::String::lossy(text));
     }
-    return files;
+    return all;
+}
+
+inline rust::Vec<rust::String> StepTree_missing_files(const StepTree& tree) {
+    return lossy(tree.missing_files);
 }
 
 inline const std::vector<occara::shape::Shape>& StepModel_solids(const StepModel& model) {
@@ -1939,6 +1948,10 @@ inline rust::Vec<std::uint8_t> StepModel_color(const StepModel& model, std::size
 
 inline std::size_t StepModel_skipped(const StepModel& model) {
     return model.skipped;
+}
+
+inline rust::Vec<rust::String> StepModel_misplaced(const StepModel& model) {
+    return lossy(model.misplaced);
 }
 
 inline std::unique_ptr<StepWriter> StepWriter_new() {

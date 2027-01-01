@@ -201,3 +201,136 @@ fn a_file_without_the_part_asks_which_one_takes_its_place() {
     let (_, import) = import(&shell);
     assert_eq!(import.part.unwrap().product, "Plate");
 }
+
+/// A rig of a slab and a lid beside it, which holds a number no shape can have when `broken`.
+fn slab_and_lid(files: &Files, name: &str, broken: bool) -> PathBuf {
+    let lid = Shape::cylinder(
+        &Point::new(80.0, 0.0, 0.0).plane_axis_with(&Direction::z()),
+        7.375,
+        5.0,
+    );
+    let path = files.write(
+        name,
+        &together(vec![part("Slab", slab()), part("Lid", lid.unwrap())]),
+    );
+    if broken {
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(file.contains("(87.375,"));
+        std::fs::write(&path, file.replace("(87.375,", "(1E400,")).unwrap();
+    }
+    path
+}
+
+const NOT_COMPARED: &str = "Damaged in the file before, so not compared: Lid. Steps and joints that use their faces or edges say so and need a new pick.";
+
+/// The dialog of the Import step of a rig with a broken lid, as one Part or of the lid alone.
+fn dialog_of_a_broken_lid(alone: bool) -> (ShellHarness, Files) {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    let files = Files::new(&shell);
+    shell.import_step(&slab_and_lid(&files, "rig.step", true));
+    shell.settle();
+    shell.msg(if alone {
+        "stepimport:assembly"
+    } else {
+        "stepimport:part"
+    });
+    shell.msg("stepimport:accept");
+    shell.settle();
+    if alone {
+        // Lid, Rig and Slab, by name.
+        shell.msg("opendoc:0");
+        shell.settle();
+    }
+    assert_eq!(shell.tab_kind(), Some("Part"));
+    shell.driver_msg("edit:0");
+    (shell, files)
+}
+
+#[test]
+fn a_repaired_file_takes_the_place_of_one_with_a_damaged_part() {
+    for (alone, faces) in [(true, "3 new"), (false, "6 of 6 faces kept")] {
+        let (mut shell, files) = dialog_of_a_broken_lid(alone);
+        let repaired = slab_and_lid(&files, "rig_b.step", false);
+        replace_with(&mut shell, &repaired);
+        assert_shows(&shell, &["was rig.step", faces, NOT_COMPARED]);
+        assert!(!shell.shows_text("Nothing lies where it lay. The file may use another origin."));
+        shell.click_text("Accept");
+        shell.settle_drawn();
+        assert_eq!(import(&shell).1.file_name, "rig_b.step", "alone: {alone}");
+        assert!(!shell.drawn_mesh().unwrap().mesh.indices.is_empty());
+    }
+}
+
+#[test]
+fn a_new_file_with_the_part_still_damaged_is_refused_for_what_is_wrong_with_it() {
+    let (mut shell, files) = dialog_of_a_broken_lid(true);
+    let same = slab_and_lid(&files, "rig_b.step", true);
+    let mut text = std::fs::read_to_string(&same).unwrap();
+    text.push('\n');
+    std::fs::write(&same, text).unwrap();
+    replace_with(&mut shell, &same);
+    assert_shows(
+        &shell,
+        &["rig_b.step can't be used. Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from."],
+    );
+    shell.click_text("Accept");
+    assert_eq!(import(&shell).1.file_name, "rig.step");
+}
+
+/// Parts that two placements together move beyond what the kernel works with, though each of them
+/// and the parts themselves are fine.
+fn far_parts(parts: &[&str]) -> Product {
+    let mut far = IDENTITY;
+    far[0][3] = 6e10;
+    let parts = parts.iter().map(|name| (far, part(name, slab())));
+    let inner = Product {
+        name: "Inner".into(),
+        content: Content::Assembly(parts.collect()),
+    };
+    Product {
+        name: "Far".into(),
+        content: Content::Assembly(vec![(far, inner)]),
+    }
+}
+
+const NOTHING: &str = "Nothing can be imported, as a number in the shape is broken or beyond 100,000 km. Move it closer to the origin or export the file again in the program it comes from.";
+
+#[test]
+fn a_new_file_that_leaves_nothing_is_refused() {
+    let (mut shell, files) = dialog_of_a_slab();
+    replace_with(&mut shell, &files.write("far.step", &far_parts(&["Slab"])));
+    assert_shows(&shell, &[&format!("far.step can't be used. {NOTHING}")]);
+    shell.click_text("Accept");
+    assert_eq!(import(&shell).1.file_name, "slab.step");
+}
+
+#[test]
+fn a_file_with_nothing_for_one_part_comes_in_as_an_assembly_alone() {
+    for parts in [&["Plate", "Cover"][..], &["Plate"]] {
+        let mut shell = ShellHarness::new();
+        shell.resize(1440.0, 900.0);
+        shell.msg("newproject:Personal");
+        let files = Files::new(&shell);
+        let far = files.write("far.step", &far_parts(parts));
+        shell.import_step(&far);
+        shell.settle();
+        shell.msg("stepimport:part");
+        shell.msg("stepimport:accept");
+        shell.settle();
+        assert_eq!(shell.tab_kind(), Some("Assembly"), "{parts:?}");
+    }
+}
+
+#[test]
+fn a_part_takes_no_file_that_has_nothing_for_it() {
+    let (mut shell, files) = dialog_of_a_slab();
+    shell.workspace_msg("cancel");
+    shell.import_into(&files.write("far.step", &far_parts(&["Plate", "Cover"])));
+    shell.settle();
+    assert_eq!(
+        shell.file_banner(),
+        Some(&*format!("Importing far.step failed. {NOTHING}"))
+    );
+}

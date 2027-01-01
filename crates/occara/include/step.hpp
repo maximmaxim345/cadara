@@ -18,6 +18,7 @@ namespace occara::step {
 using StepColor = std::optional<std::array<std::uint8_t, 3>>;
 
 struct StepModel {
+  // Those that are damaged have no faces.
   std::vector<occara::shape::Shape> solids;
   // Part name of each solid, empty when the file names none.
   std::vector<std::string> names;
@@ -25,6 +26,9 @@ struct StepModel {
   std::vector<StepColor> colors;
   // Shells and faces outside any solid, which are not imported.
   std::size_t skipped = 0;
+  // Names of the products at the origin of what places them, as the file doesn't say where they
+  // lie, each once.
+  std::vector<std::string> misplaced;
 };
 
 // A product placed at the top of the file or in an assembly.
@@ -35,12 +39,15 @@ struct StepOccurrence {
   TopLoc_Location placement;
   // Color of all it places, over what that has itself.
   StepColor color;
+  // Whether the file says where. `placement` is the origin where its numbers are not usable.
+  bool placed = true;
 };
 
 struct StepTreeProduct {
   std::string name;
   bool assembly = false;
-  // Solids of a part, where the part has them.
+  // Solids of a part, where the part has them. One with a number that is none or too large to work
+  // with has no faces.
   std::vector<occara::shape::Shape> solids;
   // Color of each solid: its own, else that of the part, else the one most of its surface has.
   std::vector<StepColor> colors;
@@ -71,6 +78,9 @@ struct StepWatch {
   // Notes that `fraction` of the read is done, telling `report` of each new percent.
   void reach(double fraction) const;
 };
+
+// Whether each number `shape` holds is one the kernel can work with.
+bool is_usable(const occara::shape::Shape &shape);
 
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
                                     const StepWatch &watch, bool as_kernel);

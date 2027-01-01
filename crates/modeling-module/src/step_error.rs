@@ -15,6 +15,8 @@ use crate::topo::name::TopoRef;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+texts::area!(words, "import");
+
 /// A step that could not be applied. The walk skips it and continues.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StepError {
@@ -1487,6 +1489,20 @@ pub enum ImportError {
     MissingFile,
     #[error("The imported file is not a readable STEP or STL file.")]
     Unreadable,
+    /// The kernel crashed on it, in a process of its own.
+    #[error("{}", words::import_damaged())]
+    Damaged,
+    /// None of its solids has a shape, since a number in them is none or too large.
+    #[error("{}", words::import_numbers())]
+    Numbers,
+    #[error("{}", words::import_too_slow())]
+    TooSlow,
+    /// The system ended the process that read it, or the kernel found no memory.
+    #[error("{}", words::import_no_memory())]
+    NoMemory,
+    /// No process could be started to read it.
+    #[error("{}", words::import_no_reader())]
+    NoReader,
     #[error("The imported file holds no solids. Import another file.")]
     NoSolids,
     /// How many triangles an STL file has.
@@ -1527,6 +1543,14 @@ pub enum ImportError {
     Names,
     #[error("The imported solids could not be copied. Import the file again.")]
     Kernel,
+}
+
+impl ImportError {
+    /// Whether it says nothing about the file, so reading it again may go well.
+    #[must_use]
+    pub const fn may_pass(&self) -> bool {
+        matches!(self, Self::NoMemory | Self::NoReader)
+    }
 }
 
 /// `count` with a comma between thousands.

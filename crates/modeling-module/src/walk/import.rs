@@ -1,12 +1,13 @@
 use super::{body_is_empty, WalkState};
 use crate::body::{FileColor, Given};
 use crate::operation::import::names::{BodyNames, FileName};
-use crate::operation::import::{self, Import, ImportNames};
+use crate::operation::import::{self, Damage, Import, ImportNames};
 use crate::step_error::{ImportError, StepWarning};
 use crate::topo::name::{NameTag, SubshapeKind, TopoName};
 use crate::topo::registry::NameRegistry;
-use occara::shape::{Compound, Shape};
-use occara::step::{StepTree, TreeContent};
+use occara::shape::{Compound, OperationError, Shape};
+use occara::step::{StepSolid, StepTree, TreeContent};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -19,6 +20,15 @@ impl WalkState<'_> {
         let solids = match import::solids(&contents, import.part.as_ref()) {
             Ok(solids) => solids,
             Err(error) => {
+                if matches!(
+                    error,
+                    ImportError::Numbers
+                        | ImportError::Damaged
+                        | ImportError::TooSlow
+                        | ImportError::NoMemory
+                ) {
+                    self.names.note_damaged(step, BTreeSet::new());
+                }
                 self.fail(step, error);
                 return;
             }
@@ -30,8 +40,13 @@ impl WalkState<'_> {
                 return;
             }
         };
+        if solids.iter().any(StepSolid::is_damaged) {
+            let brought_in = (names.iter().zip(&solids)).filter(|(_, solid)| !solid.is_damaged());
+            let bodies = brought_in.filter_map(|(names, _)| Some(names.identity()?.body));
+            self.names.note_damaged(step, bodies.collect());
+        }
         let tree = contents.as_ref().as_ref().ok();
-        for message in tree.map_or_default(|tree| warnings(import, tree)) {
+        for message in tree.map_or_default(|tree| warnings(import, tree, &solids)) {
             self.warnings.push(StepWarning {
                 step,
                 message,
@@ -39,11 +54,11 @@ impl WalkState<'_> {
                 pick_again: None,
             });
         }
+        let whole = (names.iter().zip(&solids)).filter(|(_, solid)| !solid.is_damaged());
         // Meshing writes into shapes, so every walk gets its own copy of the cached ones.
-        let Ok(copies) = solids
-            .iter()
-            .map(|solid| solid.shape.deep_copy())
-            .collect::<Result<Vec<_>, _>>()
+        let Ok(copies) = whole
+            .map(|(names, solid)| Ok((names, solid, solid.shape.deep_copy()?)))
+            .collect::<Result<Vec<_>, OperationError>>()
         else {
             self.fail(step, ImportError::Kernel);
             return;
@@ -52,12 +67,12 @@ impl WalkState<'_> {
         if !body_is_empty(&self.body) {
             compound.add(&self.body);
         }
-        for ((names, solid), shape) in names.iter().zip(solids).zip(copies) {
+        for (names, solid, shape) in copies {
             name_solid(&mut self.names, step, names, &shape);
             if let Some(first) = names.faces.iter().next() {
                 let face = |name| imported(step, SubshapeKind::Face, name);
                 let given = Given {
-                    label: solid.name,
+                    label: solid.name.clone(),
                     color: solid.color.map(|color| FileColor {
                         color,
                         file: import.file_name.clone(),
@@ -94,8 +109,8 @@ impl WalkState<'_> {
     }
 }
 
-/// What `import` lacks of its file or reads wrong.
-fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
+/// What `import` lacks of its file or reads wrong, `solids` being those it brings in.
+fn warnings(import: &Import, tree: &StepTree, solids: &import::Solids) -> Vec<String> {
     let mut messages = Vec::new();
     if tree.distorts && !import.placed_as_written {
         messages.push(
@@ -122,6 +137,10 @@ fn warnings(import: &Import, tree: &StepTree) -> Vec<String> {
             tree.missing_files.join(", ")
         ));
     }
+    // Neither does a part tell where the file places it.
+    let misplaced = import.part.is_none().then_some(&tree.misplaced[..]);
+    let damaged = Damage::of(solids);
+    messages.extend(import::damages(&damaged, misplaced.unwrap_or_default()));
     messages
 }
 

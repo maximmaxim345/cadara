@@ -6,11 +6,15 @@ use assembly_module::assembly::Instance;
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use model_io::mesh_export::{stl, Refinement, Triangles};
+use model_io::step_import::add_assembly;
+use modeling_module::expression::LengthUnit;
+use modeling_module::operation::import::read_ahead;
 use occara::geom::{Direction, Point, Vector};
 use occara::shape::{AddableToWire, Edge, Shape, Wire};
-use occara::step::{Content, Location, Product, IDENTITY};
-use project::AttachmentId;
-use std::path::PathBuf;
+use occara::step::{Content, Location, Product, ReadWatch, IDENTITY};
+use project::{Attachment, AttachmentId, ChangeBuilder, FolderPath, Project};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A block of 40 by 20 by 5 mm.
 fn slab() -> Shape {
@@ -359,4 +363,133 @@ fn a_part_with_a_file_of_its_own_name_says_that_it_keeps_it() {
         panic!("the slab is imported");
     };
     assert_eq!(import.file_name, "slab_v2.step");
+}
+
+/// A STEP file with the names of revision A and round parts, `broken` ones with a number no shape can
+/// have.
+fn with_broken(broken: &[&str]) -> Vec<u8> {
+    let parts = [
+        ("Slab", 9.125, 0.0),
+        ("Pin", 2.375, 60.0),
+        ("Lid", 4.625, 80.0),
+    ];
+    let rig = rig(parts
+        .map(|(name, radius, x)| (name, rod(0.0, radius), x))
+        .to_vec());
+    let mut file = String::from_utf8(occara::step::write(&rig).unwrap()).unwrap();
+    for (name, radius, _) in parts {
+        let number = format!("({radius},");
+        assert!(file.contains(&number), "{name}");
+        if broken.contains(&name) {
+            file = file.replace(&number, "(2E11,");
+        }
+    }
+    file.into_bytes()
+}
+
+const NOT_COMPARED: &str = "Damaged in the file before, so not compared: Pin. Steps and joints that use their faces or edges say so and need a new pick.";
+
+fn imported_broken(broken: &[&str]) -> ShellHarness {
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    shell.msg("newproject:Personal");
+    let file = write(&shell, "rig.step", &with_broken(broken));
+    shell.import_step(&file);
+    shell.settle();
+    shell.msg("stepimport:accept");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    shell
+}
+
+#[test]
+fn a_repaired_file_takes_the_place_of_one_with_a_damaged_part() {
+    let mut shell = imported_broken(&["Pin"]);
+    let before = instances(&shell);
+    replace(&mut shell, &with_broken(&[]));
+    assert_shows(&shell, &["2 parts unchanged, 1 changed", NOT_COMPARED]);
+    shell.click_text("Accept");
+    shell.settle();
+    assert_eq!(names(&shell), ["Lid", "Pin", "Rig", "Slab"]);
+    let ids = |instances: &[Instance]| instances.iter().map(|i| i.id).collect::<Vec<_>>();
+    assert_eq!(ids(&instances(&shell)), ids(&before));
+    // Lid, Pin, Rig and Slab, by name.
+    shell.msg("opendoc:1");
+    shell.settle_drawn();
+    assert!(!shell.drawn_mesh().unwrap().mesh.indices.is_empty());
+}
+
+#[test]
+fn a_file_that_repairs_one_of_two_damaged_parts_names_the_other() {
+    let mut shell = imported_broken(&["Pin", "Lid"]);
+    replace(&mut shell, &with_broken(&["Lid"]));
+    assert_shows(
+        &shell,
+        &["Bodies of the file were left out, as a number in them is broken or beyond 100,000 km: Lid. Move them closer to the origin or export the file again in the program it comes from."],
+    );
+    shell.click_text("Accept");
+    shell.settle();
+    assert!(!shell.shows_text("Replace file"), "Accept took it");
+}
+
+/// Such a file comes in no more, but a project saved before the limit may hold one.
+#[test]
+fn an_assembly_of_damaged_parts_alone_takes_the_repaired_file() {
+    let bytes = with_broken(&["Slab", "Pin", "Lid"]);
+    let mut shell = ShellHarness::new();
+    shell.resize(1440.0, 900.0);
+    let archive = write(&shell, "Old.cadara", &project_with_an_assembly_of(&bytes));
+    shell.import_archive(&archive);
+    shell.settle();
+    // Lid, Pin, Rig and Slab, by name.
+    shell.msg("opendoc:2");
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    replace(&mut shell, &with_broken(&[]));
+    assert_shows(
+        &shell,
+        &[
+            "3 parts changed",
+            &NOT_COMPARED.replace("Pin", "Lid, Pin, Slab"),
+        ],
+    );
+    shell.click_text("Accept");
+    shell.settle_drawn();
+    assert_eq!(instances(&shell).len(), 3);
+    assert!(!shell.drawn_mesh().unwrap().mesh.indices.is_empty());
+}
+
+fn project_with_an_assembly_of(bytes: &[u8]) -> Vec<u8> {
+    let reg = modules::registry();
+    let file = Arc::new(Attachment::new(bytes.to_vec()));
+    let outline = read_ahead(&file, &ReadWatch::new()).unwrap().unwrap();
+    let mut project = Project::new();
+    let view = project.create_view(&reg).unwrap();
+    let mut changes = ChangeBuilder::from(&view);
+    let id = file.id();
+    add_assembly(
+        &view,
+        &mut changes,
+        &FolderPath::Root,
+        Path::new("rig.step"),
+        file,
+        &outline,
+        LengthUnit::Millimeter,
+    )
+    .unwrap();
+    project.apply_changes(changes, &reg).unwrap();
+    let log = storage::files::serialize_project(&project, &reg).unwrap();
+    storage::files::archive_project(&log, [(id, bytes)]).unwrap()
+}
+
+#[test]
+fn a_file_of_damaged_parts_alone_does_not_come_in() {
+    let mut shell = imported();
+    replace(&mut shell, &with_broken(&["Slab", "Pin", "Lid"]));
+    let told = shell.file_banner().unwrap_or_default().to_owned();
+    assert!(
+        told.contains("beyond 100,000 km"),
+        "{told} {:?}",
+        shell.texts()
+    );
 }

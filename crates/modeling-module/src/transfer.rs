@@ -31,7 +31,7 @@ use occara::shape::{Compound, OperationError, Shape};
 use project::DataId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use uuid::Uuid;
 
@@ -206,6 +206,7 @@ impl Writer {
                 })
                 .collect(),
             lofts: model.names.lofts().clone(),
+            damaged: model.names.damaged().clone(),
         });
         Model {
             id,
@@ -460,6 +461,7 @@ impl Reader {
             });
             let pieces = model.origins.split_pieces().clone();
             let names = NameRegistry::from_entries(names.collect::<Option<_>>()?, own.lofts)
+                .with_damaged(own.damaged)
                 .with_split_pieces(pieces);
             (shape(own.shape)?, names.into())
         } else {
@@ -726,6 +728,8 @@ struct OwnShape {
     names: Vec<(TopoName, Vec<(usize, Fingerprint)>)>,
     /// The loft steps, see [`NameRegistry::lofts`].
     lofts: BTreeSet<Uuid>,
+    /// See [`NameRegistry::damaged`].
+    damaged: BTreeMap<Uuid, BTreeSet<u32>>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

@@ -3,12 +3,14 @@
 
 mod common;
 use common::{add, rect_sketch};
+use modeling_module::body::{Body, BodyId};
 use modeling_module::inputs::ProjectInputs;
 use modeling_module::operation::extrude::ExtrudeExtent;
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
 use modeling_module::operation::hole::Hole;
 use modeling_module::operation::import::{
-    compare, FaceCounts, FileFormat, FilePart, Import, ImportChange, Replacement, Revision, Scale,
+    compare, FaceCounts, FileContents, FileFormat, FilePart, Import, ImportChange, Replacement,
+    Revision, Scale,
 };
 use modeling_module::operation::sketch::{PlaneFrame, Point2D, SketchPlane};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
@@ -19,7 +21,7 @@ use modeling_module::topo::name::{NameTag, TopoRef};
 use modeling_module::ModelingModule;
 use module::DataSection;
 use occara::geom::{Direction, Point, Vector};
-use occara::shape::{AddableToWire, Edge, Shape, Wire};
+use occara::shape::{AddableToWire, Compound, Edge, Shape, Wire};
 use occara::step::{Content, Product, IDENTITY};
 use project::{Attachment, AttachmentId, ProjectView};
 use std::collections::BTreeSet;
@@ -97,7 +99,7 @@ impl Part {
     }
 
     fn replace(&mut self, file: Vec<u8>) -> FaceCounts {
-        let Revision { names, faces } = self.compared(&file).unwrap();
+        let Revision { names, faces, .. } = self.compared(&file).unwrap();
         let import = Import {
             attachment: self.attach(file),
             file_name: "revision_b.step".into(),
@@ -771,4 +773,255 @@ fn the_same_file_again_corrects_mirrored_parts_saved_wrong() {
     let corrected = saved_before.built().shape.volume();
     let new = Shared::importing(file, true).built().shape.volume();
     assert!((corrected - new).abs() < 1e-6, "{corrected} {new}");
+}
+
+/// A slab, a round post and a slab beside each other. The post has a number no shape can have when
+/// `damaged`.
+fn three_parts(damaged: bool, names: [&str; 3]) -> Vec<u8> {
+    let slab = |x: f64| block([x, 0.0, 0.0], [x + 10.0, 20.0, 5.0]);
+    let axis = Point::new(100.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let post = Shape::cylinder(&axis, 7.375, 5.0).unwrap();
+    let parts = names.into_iter().zip([slab(0.0), post, slab(200.0)]);
+    let file = together(parts.map(|(name, shape)| part(name, shape)).collect());
+    let file = String::from_utf8(file).unwrap();
+    assert!(file.contains("(107.375,"));
+    let file = if damaged {
+        file.replacen("(107.375,", "(2E11,", 1)
+    } else {
+        file
+    };
+    file.into_bytes()
+}
+
+const PARTS: [&str; 3] = ["Left", "Middle", "Right"];
+
+/// A part saved while its file was read whole, whose `Middle` counts as damaged now.
+fn saved_before(import: Option<FilePart>) -> (Part, BuiltModel) {
+    let mut saved = Part::new(three_parts(false, PARTS), import);
+    saved.fillet(|built| edge_at(built, [100.0, 0.0, 5.0]));
+    let healthy = saved.built();
+    let import = Import {
+        attachment: saved.attach(three_parts(true, PARTS)),
+        ..saved.import()
+    };
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    (saved, healthy)
+}
+
+/// The ids of the bodies from left to right.
+fn ids(built: &BuiltModel) -> Vec<BodyId> {
+    let mut bodies: Vec<_> = built.bodies.iter().collect();
+    let left = |body: &Body| body.shape.bounding_box().unwrap().0[0];
+    bodies.sort_by(|a, b| left(a).total_cmp(&left(b)));
+    bodies.iter().map(|body| body.id.clone()).collect()
+}
+
+fn middle() -> FilePart {
+    FilePart {
+        product: "Middle".into(),
+        nth: 0,
+        scale: Scale::default(),
+    }
+}
+
+#[test]
+fn a_repaired_file_gives_a_damaged_body_back_and_what_uses_its_faces_asks() {
+    let (mut whole, healthy) = saved_before(None);
+    let left = ids(&healthy);
+    assert_eq!(ids(&whole.built()), [left[0].clone(), left[2].clone()]);
+    let repaired = three_parts(false, PARTS);
+    let revision = whole.compared(&repaired).unwrap();
+    assert_eq!(revision.not_compared, ["Middle"]);
+    let faces = whole.replace(repaired.clone());
+    assert_eq!((faces.before, faces.kept, faces.after), (12, 12, 15));
+    assert_eq!(ids(&whole.built()), left, "each body stays itself");
+    whole.assert_asks();
+    // It lasts through the next file.
+    whole.replace(repaired);
+    assert_eq!(ids(&whole.built()), left);
+}
+
+#[test]
+fn a_step_of_the_damaged_part_alone_takes_the_repaired_one() {
+    let (mut alone, healthy) = saved_before(Some(middle()));
+    assert_eq!(alone.built().errors[0].error, ImportError::Numbers.into());
+    let repaired = three_parts(false, PARTS);
+    assert_eq!(alone.compared(&repaired).unwrap().not_compared, ["Middle"]);
+    alone.replace(repaired);
+    assert_eq!(ids(&alone.built()), ids(&healthy));
+    alone.assert_asks();
+}
+
+#[test]
+fn a_damaged_body_no_name_leads_to_comes_back_as_a_new_one() {
+    for names in [["Left", "Hub", "Right"], ["Middle", "Middle", "Right"]] {
+        let (mut whole, healthy) = saved_before(None);
+        // The left one keeps its faces, but the names of the others say nothing.
+        whole.replace(three_parts(false, names));
+        let (before, after) = (ids(&healthy), ids(&whole.built()));
+        assert_eq!(after.len(), 3);
+        assert_eq!((&after[0], &after[2]), (&before[0], &before[2]));
+        assert_eq!(after[1] == before[1], names[1] == "Middle", "{names:?}");
+    }
+}
+
+#[test]
+fn an_old_file_that_crashes_the_kernel_keeps_no_new_one_out() {
+    let part = Part::new(step("Slab", slab()), None);
+    let (view, import) = (part.view(), part.import());
+    // As the process that reads it for the app answers.
+    let old = view.attachment(import.attachment).unwrap();
+    old.memo(|_| FileContents::Err(ImportError::Damaged));
+    let replacement = Replacement {
+        import,
+        part: None,
+        format: FileFormat::Step,
+    };
+    let new = Attachment::new(step("Slab", drilled(&slab(), 10.0, 10.0)));
+    let revision = compare(&view, &replacement, &new).unwrap();
+    assert_eq!(revision.not_compared, ["revision_a.step"]);
+    assert_eq!((revision.faces.kept, revision.faces.after), (0, 7));
+}
+
+/// The kernel makes no solid of a block without one of its corners.
+#[test]
+fn an_old_part_without_a_solid_keeps_no_new_one_out() {
+    let healthy = String::from_utf8(step("Slab", slab())).unwrap();
+    let broken = healthy.replace("(40.,20.,5.)", "(1E400,20.,5.)");
+    let mut part = Part::new(broken.into_bytes(), None);
+    assert_eq!(part.built().errors[0].error, ImportError::NoSolids.into());
+    let faces = part.replace(healthy.into_bytes());
+    assert_eq!((faces.before, faces.kept, faces.after), (0, 0, 6));
+    assert_eq!(part.assert_silent(), 6);
+}
+
+/// Two parts with the same rod in the same place, the first of them damaged when asked.
+fn twins(damaged: bool) -> Vec<u8> {
+    let axis = Point::new(100.0, 0.0, 0.0).plane_axis_with(&Direction::z());
+    let rod = |name| part(name, Shape::cylinder(&axis, 7.375, 5.0).unwrap());
+    let file = String::from_utf8(together(vec![rod("Rod"), rod("Spare")])).unwrap();
+    assert!(file.contains("(107.375,"));
+    let odd = if damaged { "(2E11," } else { "(107.375," };
+    file.replacen("(107.375,", odd, 1).into_bytes()
+}
+
+/// Fails unless the fillet is lost and the only rod left is as its file has it.
+fn assert_nothing_moved(part: &Part) {
+    let built = part.built();
+    assert!(
+        built
+            .errors
+            .iter()
+            .any(|e| e.step == Uuid::from_u128(FILLET)),
+        "the fillet moved to the other rod: {:?}",
+        built.warnings
+    );
+    assert_eq!(built.bodies.len(), 1);
+    assert_eq!(built.shape.faces().count(), 3);
+}
+
+#[test]
+fn a_pick_on_a_body_the_file_lost_does_not_move_to_another_one() {
+    let mut saved = Part::new(twins(false), None);
+    saved.fillet(|built| edge_at(built, [100.0, 0.0, 5.0]));
+    let whole = saved.steps.clone();
+    let import = Import {
+        attachment: saved.attach(twins(true)),
+        ..saved.import()
+    };
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    assert_nothing_moved(&saved);
+    // Nor when the damaged file came in by Replace file, which then gives the body back.
+    saved.steps = whole;
+    let before = ids(&saved.built());
+    saved.replace(twins(true));
+    assert_nothing_moved(&saved);
+    saved.replace(twins(false));
+    let after = ids(&saved.built());
+    assert!(before.iter().all(|id| after.contains(id)));
+    saved.assert_asks();
+}
+
+#[test]
+fn a_pick_on_a_file_that_fails_as_a_whole_does_not_move_to_another_import() {
+    let rod = |name: &str| FilePart {
+        product: name.into(),
+        nth: 0,
+        scale: Scale::default(),
+    };
+    let mut saved = Part::new(twins(false), Some(rod("Rod")));
+    let spare = Import {
+        part: Some(rod("Spare")),
+        ..saved.import()
+    };
+    add(&mut saved.steps, 3, ModelingOperation::Import(spare));
+    saved.fillet(|built| edge_at(built, [100.0, 0.0, 5.0]));
+    let import = Import {
+        attachment: saved.attach(twins(true)),
+        ..saved.import()
+    };
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    assert_nothing_moved(&saved);
+}
+
+/// A part of three rods in a row, those at `broken` damaged.
+fn row(broken: &[&str]) -> Vec<u8> {
+    let mut rods = Compound::builder();
+    for (x, radius) in [(0.0, 1.25), (20.0, 7.5), (40.0, 3.0)] {
+        let axis = Point::new(x, 0.0, 0.0).plane_axis_with(&Direction::z());
+        rods.add(&Shape::cylinder(&axis, radius, 5.0).unwrap());
+    }
+    let mut file = String::from_utf8(step("Gearbox", rods.build())).unwrap();
+    for number in broken {
+        assert!(file.contains(number));
+        file = file.replacen(number, "(2E11,", 1);
+    }
+    file.into_bytes()
+}
+
+/// The names were saved as the file was replaced, before a damaged body was left out.
+#[test]
+fn saved_names_keep_their_bodies_when_a_body_of_the_file_is_damaged() {
+    let mut saved = Part::new(row(&[]), None);
+    saved.fillet(|built| edge_at(built, [40.0, 0.0, 5.0]));
+    let mut again = row(&[]);
+    again.push(b'\n');
+    saved.replace(again);
+    let healthy = ids(&saved.built());
+    let import = Import {
+        attachment: saved.attach(row(&["(27.5,"])),
+        ..saved.import()
+    };
+    assert!(import.names.is_some());
+    saved.steps.apply(ModelingTransaction::Edit {
+        step_id: Uuid::from_u128(IMPORT),
+        change: ModelingChange::Import(ImportChange::ReplaceFile(import)),
+    });
+    let built = saved.built();
+    assert!(built.errors.is_empty(), "{:?}", built.errors);
+    assert_eq!(ids(&built), [healthy[0].clone(), healthy[2].clone()]);
+    assert_eq!(
+        built.shape.faces().count(),
+        3 + 4,
+        "the last one is rounded"
+    );
+}
+
+#[test]
+fn several_damaged_bodies_of_one_part_come_back_as_themselves() {
+    let mut saved = Part::new(row(&[]), None);
+    let healthy = ids(&saved.built());
+    saved.replace(row(&["(27.5,", "(1.25,"]));
+    assert_eq!(ids(&saved.built()), healthy[2..]);
+    saved.replace(row(&[]));
+    assert_eq!(ids(&saved.built()), healthy);
 }

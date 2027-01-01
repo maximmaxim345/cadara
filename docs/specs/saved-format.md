@@ -1045,6 +1045,24 @@ promise covers more than the bytes:
   warns to import the file again. A step saved before loses the bodies that lay
   in another file and warns, as only the picked file is kept. New steps set the
   flag (`attachments-and-step-import.md`).
+- Damaged bodies of an imported file, an exception to the promise: a solid of a
+  STEP file is left out when it holds a value that is not finite or larger than
+  1e11 (lengths in mm), also once its part is scaled, and so is what a
+  placement puts beyond such a value together with those around it. One that holds
+  such a value itself puts its product at the origin of its parent. This also
+  holds for a project saved before, since such a shape can end the app or keep
+  it busy for good. The step warns and keeps the other bodies, with their ids and
+  those of their faces and edges, by position as by saved names. Bodies without a
+  name in the file may get another number in `Part N`. The step fails when nothing
+  whole is left. Later steps on a body that was left out fail, as their picks
+  never move to another body. The project opens, and the file and all steps stay
+  saved.
+- The limit of 1e11 (`LARGEST` in `crates/occara/cpp/step.cpp`): above it the
+  kernel hangs, crashes or takes all memory on some shapes, and below it lie the
+  largest map coordinates in mm, 6.1e10 for an east value with the zone number
+  in front. A lower limit takes parts out of saved projects. A higher one gives
+  parts back that a file replaced in the meantime saved no names for, and their
+  step fails (`import::ImportNames`). So either is a change of the format.
 - End planes: a To face extrude saved without `Extrude::ends_on_plane`
   ends flat at the depth its flat End face's plane has on the sketch
   normal through the sketch origin, also under a tilted face, until

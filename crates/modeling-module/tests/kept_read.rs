@@ -3,6 +3,7 @@
 use modeling_module::operation::import::{contents, read_ahead, unkept, KEPT_FROM};
 use occara::step::{ReadWatch, StepTree, TreeContent};
 use project::Attachment;
+use std::collections::BTreeSet;
 
 const FILES: [&[u8]; 4] = [
     include_bytes!("../../occara/tests/data/bracket.step"),
@@ -44,12 +45,15 @@ fn described(tree: &StepTree) -> String {
         .map(|s| (&s.name, measured(&s.shape), s.color))
         .collect();
     format!(
-        "{products:#?} {:?} {solids:#?} {} {:?} {}",
-        tree.roots, tree.flat.skipped, tree.missing_files, tree.distorts
+        "{products:#?} {:?} {solids:#?} {} {:?} {:?} {}",
+        tree.roots, tree.flat.skipped, tree.missing_files, tree.misplaced, tree.distorts
     )
 }
 
 fn measured(solid: &occara::shape::Shape) -> (usize, usize, String) {
+    if solid.faces().next().is_none() {
+        return (0, 0, "damaged".into());
+    }
     let volume = solid.volume();
     let counts = (solid.faces().count(), solid.edges().count());
     (counts.0, counts.1, format!("{volume:.9}"))
@@ -69,6 +73,36 @@ fn a_kept_read_holds_everything_the_file_does() {
         );
         assert!(later.kept_read().is_none(), "the bytes are dropped");
     }
+}
+
+#[test]
+fn a_kept_read_holds_which_parts_are_damaged_or_misplaced_and_their_place_among_the_others() {
+    let mut damaged = String::from_utf8(FILES[1].to_vec()).unwrap();
+    let placement = damaged.find("CARTESIAN_POINT('',(4.").unwrap();
+    // On the rim of a round part.
+    let rim = damaged
+        .find("CARTESIAN_POINT('',(4.,-9.797174393179E-16,10.)")
+        .unwrap();
+    for from in [placement, rim] {
+        let at = from + damaged[from..].find("('',(").unwrap() + "('',(".len();
+        let end = at + damaged[at..].find(',').unwrap();
+        damaged.replace_range(at..end, &format!("{:>1$}", "2E11", end - at));
+    }
+    let damaged = damaged.as_bytes();
+    let read = contents(&large(damaged));
+    let read = read.as_ref().as_ref().unwrap();
+    let solids = read.flat.solids.iter();
+    let parts: BTreeSet<_> = (solids.filter(|solid| solid.is_damaged()))
+        .map(|solid| &solid.name)
+        .collect();
+    assert_eq!((parts.len(), read.misplaced.len()), (1, 1));
+    let later = large(damaged);
+    later.keep_read(kept_of(damaged));
+    let loaded = contents(&later);
+    assert_eq!(
+        described(loaded.as_ref().as_ref().unwrap()),
+        described(read)
+    );
 }
 
 #[test]

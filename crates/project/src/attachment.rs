@@ -205,6 +205,23 @@ impl Attachment {
             .remove(&TypeId::of::<KeptRead>());
     }
 
+    /// Drops the value [`Self::memo`] keeps for `T` when `is_stale` says so, so the next call
+    /// computes it again.
+    ///
+    /// # Panics
+    /// Panics when another thread panicked while holding the memo lock.
+    pub fn forget_memo<T: Any + Send + Sync>(&self, is_stale: impl FnOnce(&T) -> bool) {
+        let mut memos = self
+            .memos
+            .lock()
+            .expect("no code panics while holding the memo lock");
+        let kept = memos.get(&TypeId::of::<T>()).and_then(|memo| memo.get());
+        let kept = kept.and_then(|kept| kept.downcast_ref::<T>());
+        if kept.is_some_and(is_stale) {
+            memos.remove(&TypeId::of::<T>());
+        }
+    }
+
     /// The value `compute` makes from the bytes, kept per type `T` as long as the attachment. Other
     /// threads asking for it meanwhile wait for the one computing it.
     ///

@@ -1,8 +1,13 @@
 #include "step.hpp"
+#include "crash.hpp"
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepGProp.hxx>
+#include <BRepTools_ShapeSet.hxx>
+#include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
+#include <GeomTools.hxx>
+#include <GeomTools_UndefinedTypeHandler.hxx>
 #include <IFSelect_ReturnStatus.hxx>
 #include <Interface_EntityIterator.hxx>
 #include <Interface_Graph.hxx>
@@ -49,6 +54,8 @@
 #include <gp_XYZ.hxx>
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <locale>
 #include <sstream>
 #include <streambuf>
 #if !defined(__wasm__)
@@ -404,6 +411,119 @@ occara::shape::Shape moved(const TopoDS_Shape &solid, const TopLoc_Location &loc
       BRepBuilderAPI_Transform(solid.Located(TopLoc_Location()), trsf, true).Shape()};
 }
 
+// The kernel hangs, crashes or takes all memory on shapes with far larger numbers, or with none. Map
+// coordinates in mm reach 6.1e10, an east value with the zone in front. Saved projects build by this
+// limit (`saved-format.md` section 11).
+constexpr double LARGEST = 1e11;
+
+bool usable(double number) {
+  // False for what is no number too.
+  return std::abs(number) <= LARGEST;
+}
+
+// Looks at the numbers written to a stream in place of writing them.
+class Numbers : public std::num_put<char> {
+public:
+  explicit Numbers(bool &all_usable) : all_usable(all_usable) {}
+
+protected:
+  iter_type do_put(iter_type out, std::ios_base &, char, double number) const override {
+    all_usable = all_usable && usable(number);
+    return out;
+  }
+  iter_type do_put(iter_type out, std::ios_base &, char, long double number) const override {
+    all_usable = all_usable && usable(static_cast<double>(number));
+    return out;
+  }
+  iter_type do_put(iter_type out, std::ios_base &, char, bool) const override { return out; }
+  iter_type do_put(iter_type out, std::ios_base &, char, long) const override { return out; }
+  iter_type do_put(iter_type out, std::ios_base &, char, unsigned long) const override {
+    return out;
+  }
+  iter_type do_put(iter_type out, std::ios_base &, char, long long) const override { return out; }
+  iter_type do_put(iter_type out, std::ios_base &, char, unsigned long long) const override {
+    return out;
+  }
+
+private:
+  bool &all_usable;
+};
+
+class Nowhere : public std::streambuf {
+protected:
+  int_type overflow(int_type character) override { return traits_type::not_eof(character); }
+  std::streamsize xsputn(const char *, std::streamsize count) override { return count; }
+};
+
+// Gives a kind of geometry the kernel can't write a number that is not usable, so a shape with one
+// is refused.
+class UnknownKinds : public GeomTools_UndefinedTypeHandler {
+public:
+  void PrintCurve(const Handle(Geom_Curve) &, Standard_OStream &out, const bool) const override {
+    refuse(out);
+  }
+  void PrintCurve2d(const Handle(Geom2d_Curve) &, Standard_OStream &out,
+                    const bool) const override {
+    refuse(out);
+  }
+  void PrintSurface(const Handle(Geom_Surface) &, Standard_OStream &out,
+                    const bool) const override {
+    refuse(out);
+  }
+
+private:
+  static void refuse(Standard_OStream &out) { out << std::numeric_limits<double>::infinity(); }
+};
+
+// Whether every number `shape` holds is usable. The kernel's own writer hands them over, which
+// goes through all a shape is made of: points, curves and surfaces of every kind with those
+// inside them, curves on surfaces, triangles, ranges, tolerances and locations.
+bool holds_usable_numbers(const TopoDS_Shape &shape) {
+  static const bool refused = [] {
+    GeomTools::SetUndefinedTypeHandler(new UnknownKinds());
+    return true;
+  }();
+  (void)refused;
+  bool all_usable = true;
+  Nowhere nowhere;
+  std::ostream out(&nowhere);
+  out.imbue(std::locale(std::locale::classic(), new Numbers(all_usable)));
+  try {
+    BRepTools_ShapeSet set(true, true);
+    // The one that also writes where a curve on a surface starts and ends.
+    set.SetFormatNb(TopTools_FormatVersion_VERSION_2);
+    set.Add(shape);
+    // Not `Write`, which takes the locale of the stream away.
+    set.Locations().Write(out);
+    set.WriteGeometry(out);
+    for (int i = 1; i <= set.NbShapes() && all_usable; ++i) {
+      set.WriteGeometry(set.Shape(i), out);
+    }
+  } catch (const Standard_Failure &) {
+    return false;
+  }
+  return all_usable;
+}
+
+bool holds_usable_numbers(const TopLoc_Location &location) {
+  const gp_Trsf trsf = location.Transformation();
+  bool all_usable = usable(trsf.ScaleFactor());
+  for (int row = 1; row <= 3; ++row) {
+    for (int column = 1; column <= 4; ++column) {
+      all_usable = all_usable && usable(trsf.Value(row, column));
+    }
+  }
+  return all_usable;
+}
+
+// Stands in for a damaged solid, so that those behind it keep their position in the file, which
+// names their faces.
+occara::shape::Shape no_shape() {
+  TopoDS_Solid empty;
+  BRep_Builder().MakeSolid(empty);
+  return occara::shape::Shape{empty};
+}
+
 using Indices = NCollection_DataMap<TDF_Label, std::size_t>;
 
 StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices) {
@@ -416,8 +536,12 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     color = surface_color(label);
   }
   const std::string name = label_name(label);
+  const bool placed = holds_usable_numbers(placement);
+  if (!placed) {
+    placement = TopLoc_Location();
+  }
   if (const std::size_t *known = indices.Seek(part)) {
-    return {name, *known, placement, color};
+    return {name, *known, placement, color, placed};
   }
   const std::size_t index = tree.products.size();
   indices.Bind(part, index);
@@ -436,6 +560,11 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     const StepColor whole = surface_color(part);
     const ShapeColors inner = inner_colors(part);
     for (TopExp_Explorer solid(shape, TopAbs_SOLID); solid.More(); solid.Next()) {
+      if (!holds_usable_numbers(solid.Current())) {
+        product.colors.push_back(std::nullopt);
+        product.solids.push_back(no_shape());
+        continue;
+      }
       StepColor own = whole;
       if (const StepColor *set = inner.Seek(solid.Current())) {
         own = *set;
@@ -455,20 +584,41 @@ StepOccurrence collect(const TDF_Label &label, StepTree &tree, Indices &indices)
     }
   }
   tree.products[index] = std::move(product);
-  return {name, index, placement, color};
+  return {name, index, placement, color, placed};
 }
 
-// Adds what `occurrence` places, in the color `around` where an occurrence around it has one.
+void add_once(std::vector<std::string> &names, const std::string &name) {
+  if (std::find(names.begin(), names.end(), name) == names.end()) {
+    names.push_back(name);
+  }
+}
+
+// Adds what `occurrence` places, in the color `around` where an occurrence around it has one,
+// without shapes unless all around it is `whole`.
 void place(const StepTree &tree, const StepOccurrence &occurrence,
-           const TopLoc_Location &location, const StepColor &around, StepModel &model) {
+           const TopLoc_Location &location, const StepColor &around, bool whole,
+           StepModel &model) {
   const StepTreeProduct &product = tree.products[occurrence.product];
-  const TopLoc_Location placed = location * occurrence.placement;
+  if (!occurrence.placed) {
+    add_once(model.misplaced, product.name);
+  }
+  const TopLoc_Location placed = whole ? location * occurrence.placement : location;
+  whole = whole && holds_usable_numbers(placed);
   const StepColor color = around ? around : occurrence.color;
   for (const StepOccurrence &inner : product.occurrences) {
-    place(tree, inner, placed, color, model);
+    place(tree, inner, placed, color, whole, model);
   }
   for (std::size_t i = 0; i < product.solids.size(); ++i) {
-    model.solids.push_back(moved(product.solids[i].shape, placed, tree.as_kernel));
+    const TopoDS_Shape &own = product.solids[i].shape;
+    occara::shape::Shape solid = no_shape();
+    if (whole && TopExp_Explorer(own, TopAbs_FACE).More()) {
+      solid = moved(own, placed, tree.as_kernel);
+      // A scale made new numbers.
+      if (solid.shape.TShape() != own.TShape() && !holds_usable_numbers(solid.shape)) {
+        solid = no_shape();
+      }
+    }
+    model.solids.push_back(solid);
     model.names.push_back(product.name);
     model.colors.push_back(color ? color : product.colors[i]);
   }
@@ -485,8 +635,11 @@ void StepWatch::reach(double fraction) const {
   }
 }
 
+bool is_usable(const occara::shape::Shape &shape) { return holds_usable_numbers(shape.shape); }
+
 std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
                                     const StepWatch &watch, bool as_kernel) {
+  const EndsOnCrash ends;
 #if !defined(__wasm__)
   std::unique_lock<std::timed_mutex> lock(translating, std::defer_lock);
   while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
@@ -545,7 +698,7 @@ std::unique_ptr<StepTree> read_tree(const std::uint8_t *data, std::size_t len,
 std::unique_ptr<StepModel> flat(const StepTree &tree) {
   auto model = std::make_unique<StepModel>();
   for (const StepOccurrence &root : tree.roots) {
-    place(tree, root, TopLoc_Location(), std::nullopt, *model);
+    place(tree, root, TopLoc_Location(), std::nullopt, true, *model);
   }
   return model;
 }

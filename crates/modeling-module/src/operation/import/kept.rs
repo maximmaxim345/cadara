@@ -1,5 +1,6 @@
 //! What reading a STEP file gave as bytes, which a later session loads instead of reading the
-//! file again. A read by another version of the reader or of another file counts as none.
+//! file again, and which the process that reads it for the app sends back. A read by another
+//! version of the reader or of another file counts as none.
 
 use super::FileContents;
 use occara::shape::{Compound, Shape};
@@ -15,7 +16,7 @@ use std::sync::Arc;
 pub const KEPT_FROM: usize = 1 << 20;
 
 /// Raised when [`Kept`] changes, so older bytes count as none.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 5;
 
 /// A [`StepTree`] without its shapes, which follow as the children of one compound: the solids of
 /// each product, then those of the whole file.
@@ -27,6 +28,7 @@ struct Kept {
     solids: Vec<(Option<String>, Option<Srgb>)>,
     skipped: usize,
     missing_files: Vec<String>,
+    misplaced: Vec<String>,
     distorts: bool,
 }
 
@@ -101,7 +103,7 @@ pub(super) fn load(file: &Attachment) -> Option<StepTree> {
     tree
 }
 
-fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
+pub(super) fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
     let mut shapes = Compound::builder();
     let products = tree.products.iter().map(|product| {
         let content = match &product.content {
@@ -130,6 +132,7 @@ fn write(file: AttachmentId, tree: &StepTree) -> Result<Vec<u8>, KeepError> {
             .collect(),
         skipped: tree.flat.skipped,
         missing_files: tree.missing_files.clone(),
+        misplaced: tree.misplaced.clone(),
         distorts: tree.distorts,
     };
     let json = serde_json::to_vec(&kept)?;
@@ -166,7 +169,8 @@ fn placed(occurrences: &[Occurrence]) -> Vec<Placed> {
         .collect()
 }
 
-fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
+/// The contents [`write()`] made these bytes of, `None` as for [`load`].
+pub(super) fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
     let (hash, rest) = bytes
         .strip_prefix(head(file).as_bytes())?
         .split_first_chunk::<64>()?;
@@ -207,6 +211,7 @@ fn read(file: AttachmentId, bytes: &[u8]) -> Option<StepTree> {
             skipped: kept.skipped,
         },
         missing_files: kept.missing_files,
+        misplaced: kept.misplaced,
         distorts: kept.distorts,
     })
 }

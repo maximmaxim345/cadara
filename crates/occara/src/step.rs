@@ -3,6 +3,7 @@
 use crate::error::logged;
 use crate::shape::Shape;
 use crate::{ffi, KernelError};
+use std::collections::BTreeSet;
 use std::pin::Pin;
 
 /// Changes with the kernel and the code that reads a STEP file, so what an earlier version read
@@ -18,6 +19,8 @@ fn srgb(codes: &[u8]) -> Option<Srgb> {
 /// The solids of a STEP file, flattened out of its assemblies in file order.
 #[derive(Debug, Clone)]
 pub struct StepModel {
+    /// Those that are damaged have no faces, so the others keep their position in the file. The
+    /// kernel hangs or crashes on shapes with numbers that are none or too large.
     pub solids: Vec<StepSolid>,
     /// Shells and faces outside any solid, which are left out.
     pub skipped: usize,
@@ -33,6 +36,14 @@ pub struct StepSolid {
     pub color: Option<Srgb>,
 }
 
+impl StepSolid {
+    /// Whether it only stands for a damaged solid of the file.
+    #[must_use]
+    pub fn is_damaged(&self) -> bool {
+        self.shape.faces().next().is_none()
+    }
+}
+
 /// Error returned when bytes cannot be read as STEP.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum StepReadError {
@@ -40,6 +51,8 @@ pub enum StepReadError {
     Kernel(#[from] KernelError),
     #[error("Reading the file was stopped.")]
     Stopped,
+    #[error("Reading the file took more memory than there is.")]
+    NoMemory,
 }
 
 /// The products of a STEP file and where it places them.
@@ -53,6 +66,9 @@ pub struct StepTree {
     pub flat: StepModel,
     /// Names of the other files parts of this one lie in, without their folders. Their parts are left out.
     pub missing_files: Vec<String>,
+    /// Names of the products that lie at the origin of what places them, as a number of their
+    /// placement is none or too large. Empty for those without one.
+    pub misplaced: Vec<String>,
     /// Whether the file mirrors or scales what it places, which [`read_tree_as_kernel`] reads wrong.
     pub distorts: bool,
 }
@@ -87,6 +103,7 @@ pub struct TreeProduct {
 #[derive(Debug, Clone)]
 pub enum TreeContent {
     Part {
+        /// Those that are damaged have no faces.
         solids: Vec<TreeSolid>,
         /// Shells and faces outside any solid.
         skipped: usize,
@@ -100,6 +117,14 @@ pub struct TreeSolid {
     pub shape: Shape,
     /// Its own color, else that of the part, else the one most of its surface has.
     pub color: Option<Srgb>,
+}
+
+impl TreeSolid {
+    /// Whether it only stands for a damaged solid of the file.
+    #[must_use]
+    pub fn is_damaged(&self) -> bool {
+        self.shape.faces().next().is_none()
+    }
 }
 
 /// A product placed once.
@@ -138,6 +163,11 @@ impl ReadWatch {
         ffi::StepWatch_percent(&self.0)
     }
 
+    /// Notes that a read elsewhere, such as in another process, got to `percent`.
+    pub fn reach(&self, percent: u8) {
+        ffi::StepWatch_reach(&self.0, percent);
+    }
+
     /// Ends the read at its next check, with [`StepReadError::Stopped`].
     pub fn stop(&self) {
         ffi::StepWatch_stop(&self.0);
@@ -170,6 +200,12 @@ unsafe impl Send for ReadWatch {}
 // SAFETY: threads sharing the C++ type only load and store its atomics.
 unsafe impl Sync for ReadWatch {}
 
+/// Whether the kernel can work with every number `shape` holds, unlike with those of a damaged solid.
+#[must_use]
+pub fn is_usable(shape: &Shape) -> bool {
+    logged(ffi::is_usable(&shape.0)).unwrap_or(false)
+}
+
 /// Reads the solids of a STEP file, their colors and the names of their parts.
 ///
 /// # Errors
@@ -199,6 +235,11 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
     let tree = ffi::StepTree_read(bytes, &watch.0, as_kernel).map_err(|e| {
         if watch.stopped() {
             StepReadError::Stopped
+        } else if ["std::bad_alloc", "Standard_OutOfMemory"]
+            .iter()
+            .any(|error| e.what().starts_with(error))
+        {
+            StepReadError::NoMemory
         } else {
             KernelError::from(e).into()
         }
@@ -249,12 +290,22 @@ fn read_with(bytes: &[u8], watch: &ReadWatch, as_kernel: bool) -> Result<StepTre
             skipped: ffi::StepModel_skipped(&model),
         },
         distorts: ffi::StepTree_distorts(&tree),
+        misplaced: given_names(ffi::StepModel_misplaced(&model)),
         missing_files: ffi::StepTree_missing_files(&tree)
             .iter()
             .filter_map(|file| file.rsplit(['/', '\\']).next())
             .map(str::to_owned)
             .collect(),
     })
+}
+
+/// Each of `names` once, all without one as the empty name.
+fn given_names(names: Vec<String>) -> Vec<String> {
+    let names = names.into_iter();
+    let given: BTreeSet<_> = names
+        .map(|name| given_name(name).unwrap_or_default())
+        .collect();
+    given.into_iter().collect()
 }
 
 /// What the product at `parent` places, or the file for the number of products.
