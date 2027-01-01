@@ -2,8 +2,8 @@
 ### folder with documents, a document is a Part, an Assembly or a Drawing, and a collection is a
 ### group of projects.
 
-# Loading screen while an older tab holds the browser database open. Closing
-# the other tabs lets this one finish starting without a reload.
+# Sentence on the loading screen of the app in a browser, while an older tab still holds the saved
+# projects open. Closing the other tabs lets this one finish starting without a reload.
 projects-storage-blocked = Close other Hinagata tabs so browser storage can be upgraded.
 
 # Sentence on the card "+ New project", the last one under Recent projects on the first page, where a
