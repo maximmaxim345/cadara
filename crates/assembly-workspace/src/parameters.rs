@@ -244,7 +244,7 @@ impl AssemblyWorkspace {
             });
             let typed = self.numbers.values_mut();
             let typed_overrides = self.typed_overrides.values_mut().filter(|_| overrides);
-            for text in typed.chain(typed_overrides) {
+            for text in typed.chain(typed_overrides.map(|typed| &mut typed.text)) {
                 *text = expression::replace_name(text, from, to);
             }
             if Self::draft(&cx.read()).is_some() {
@@ -291,8 +291,8 @@ impl AssemblyWorkspace {
             if let Some((edited, _)) = &mut self.edited {
                 edited.replace_in_overrides(&from, &to);
             }
-            for text in self.typed_overrides.values_mut() {
-                *text = expression::replace_name(text, &from, &to);
+            for typed in self.typed_overrides.values_mut() {
+                typed.text = expression::replace_name(&typed.text, &from, &to);
             }
             Self::commit_session(cx, SessionChange::ReplaceInOverrides { from, to });
         }

@@ -143,7 +143,7 @@ pub struct AssemblyWorkspace {
     /// The live drag of a handle of the open Pattern dialog.
     pattern_drag: Option<assembly_module::tool::pattern::PatternDialog>,
     /// Text typed into the open dialog's parameter fields, by parameter id.
-    typed_overrides: BTreeMap<Uuid, String>,
+    typed_overrides: BTreeMap<Uuid, overrides::TypedOverride>,
     /// The parameter field typed into since it took the focus, whose Enter keeps the value.
     typed_override: Option<Uuid>,
     /// Text typed into the open dialog's fields of a flexible instance's joints.

@@ -16,6 +16,14 @@ use modeling_module::ModelingModule;
 use project::DataId;
 use uuid::Uuid;
 
+/// A text typed into a parameter field of the open dialog.
+#[derive(Debug)]
+pub struct TypedOverride {
+    pub text: String,
+    /// The draft took it. One it refused waits until it reads.
+    taken: bool,
+}
+
 impl AssemblyWorkspace {
     /// The design of the part `source` places, `None` for a placed assembly.
     pub(crate) fn placed_part<'v>(cx: &ViewCx<'v>, source: DataId) -> Option<&'v PersistentData> {
@@ -135,9 +143,16 @@ impl AssemblyWorkspace {
         })
     }
 
-    /// Whether a parameter field of the open dialog holds text that can't be set.
+    /// Whether a parameter field of the open dialog shows text the draft has not taken or that
+    /// no longer reads.
     pub(crate) fn has_invalid_override(&self, cx: &ViewCx<'_>) -> bool {
-        !self.refused_overrides(cx).is_empty()
+        let outer = Self::override_scope(cx);
+        let Some(tool) = Self::override_tool(cx, &outer) else {
+            return false;
+        };
+        let units = Self::units(cx);
+        (self.typed_overrides.iter())
+            .any(|(id, typed)| !typed.taken || tool.typed(*id, &typed.text, units).is_err())
     }
 
     /// Writes the units `before` out in the texts typed into parameter fields, once the assembly's changed.
@@ -154,7 +169,7 @@ impl AssemblyWorkspace {
             .parameter_reads(&outer, None)
             .shown_in(Self::units(cx));
         let tool = OverrideTool::new(part, &outer, instance);
-        for (id, text) in &mut self.typed_overrides {
+        for (id, TypedOverride { text, .. }) in &mut self.typed_overrides {
             let set = overridden.parameters().iter().find(|p| p.id == *id);
             if let Some(set) = set {
                 // Emptied or refused text stays as it was typed.
@@ -176,7 +191,8 @@ impl AssemblyWorkspace {
             return;
         };
         let overrides = tool.typed(id, &text, Self::units(&read));
-        self.typed_overrides.insert(id, text);
+        let taken = overrides.is_ok();
+        (self.typed_overrides).insert(id, TypedOverride { text, taken });
         self.typed_override = Some(id);
         if let Ok(overrides) = overrides {
             self.set_overrides(cx, Some(Batch::Override(id)), tool.set(overrides));
@@ -191,33 +207,38 @@ impl AssemblyWorkspace {
         batch: Option<Batch>,
         edits: Vec<AssemblyTransaction>,
     ) {
-        let refused = self.refused_overrides(&cx.read());
         self.edit_draft(cx, batch, edits);
-        for (id, text) in refused {
-            let read = cx.read();
-            let outer = Self::override_scope(&read);
-            let edits = Self::override_tool(&read, &outer).and_then(|tool| {
-                let typed = tool.typed(id, &text, Self::units(&read)).ok()?;
-                Some(tool.set(typed))
-            });
-            if let Some(edits) = edits.filter(|edits| !edits.is_empty()) {
-                self.edit_draft(cx, Some(Batch::Override(id)), edits);
+        self.apply_waiting_overrides(cx);
+    }
+
+    /// Sets what the texts say that the draft refused and that read now, since another field or a
+    /// change of the part can make them readable.
+    pub(crate) fn apply_waiting_overrides(&mut self, cx: &mut Cx<'_>) {
+        if cx.read_only.is_some() {
+            return;
+        }
+        // Each one set can break a cycle that kept another from applying.
+        while let Some((id, edits)) = self.readable_override(&cx.read()) {
+            if let Some(typed) = self.typed_overrides.get_mut(&id) {
+                typed.taken = true;
             }
+            self.edit_draft(cx, Some(Batch::Override(id)), edits);
         }
     }
 
-    /// The texts in the parameter fields of the open dialog that can't be set.
-    fn refused_overrides(&self, cx: &ViewCx<'_>) -> Vec<(Uuid, String)> {
+    /// The first field whose text the draft refused and that reads now, with what it sets.
+    fn readable_override(&self, cx: &ViewCx<'_>) -> Option<(Uuid, Vec<AssemblyTransaction>)> {
+        let mut waiting = (self.typed_overrides.iter())
+            .filter(|(_, typed)| !typed.taken)
+            .peekable();
+        waiting.peek()?;
         let outer = Self::override_scope(cx);
-        let Some(tool) = Self::override_tool(cx, &outer) else {
-            return Vec::new();
-        };
+        let tool = Self::override_tool(cx, &outer)?;
         let units = Self::units(cx);
-        self.typed_overrides
-            .iter()
-            .filter(|(id, text)| tool.typed(**id, text, units).is_err())
-            .map(|(id, text)| (*id, text.clone()))
-            .collect()
+        waiting.find_map(|(id, typed)| {
+            let set = tool.typed(*id, &typed.text, units).ok()?;
+            Some((*id, tool.set(set)))
+        })
     }
 
     /// Puts the part's own value back into the field of parameter `id`, which says why when it
@@ -232,7 +253,11 @@ impl AssemblyWorkspace {
             self.typed_overrides.remove(&id);
             self.set_overrides(cx, None, tool.set(overrides));
         } else if let Some(own) = tool.own_text(id, Self::units(&read)) {
-            self.typed_overrides.insert(id, own);
+            let typed = TypedOverride {
+                text: own,
+                taken: false,
+            };
+            self.typed_overrides.insert(id, typed);
         }
     }
 
@@ -259,7 +284,7 @@ impl AssemblyWorkspace {
         for parameter in part.parameters().iter() {
             let id = parameter.id;
             let stored = instance.overrides.get(&id);
-            let typed = self.typed_overrides.get(&id);
+            let typed = self.typed_overrides.get(&id).map(|typed| &typed.text);
             let with = |expression| Parameter {
                 expression,
                 ..parameter.clone()
