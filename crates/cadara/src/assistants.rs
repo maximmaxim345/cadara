@@ -8,6 +8,8 @@ mod design;
 pub use design::inspection;
 #[path = "assistants/authority/host.rs"]
 mod host;
+mod request;
+pub use request::{News, Question};
 
 use crate::{session_boxes, settings::SettingsMessage, App, Message};
 use authority::{Authority, Connection, Target};
@@ -29,14 +31,14 @@ pub struct Assistants {
     chooser: chooser::Chooser,
     revert: Option<authority::revert::Revert>,
     pub shown: bool,
-    choice: Option<Choice>,
     error: Option<&'static str>,
-}
-
-struct Choice {
-    id: Uuid,
-    project: Target,
-    confirming: bool,
+    asked: Option<request::Asked>,
+    /// The request shows only its title line on a small window.
+    folded: bool,
+    /// After `Decline` no request opens by itself until the person opened one.
+    quiet: bool,
+    /// Those who changed something and disconnected on their own, until the person saw it.
+    done: Vec<request::Done>,
 }
 
 #[derive(Clone, Debug)]
@@ -44,10 +46,26 @@ pub enum Action {
     Open,
     Enable,
     Disable,
-    Choose(Uuid, Target),
+    /// The project, unless it stays as it is, and the access chosen on the request.
+    Choose(Question, Option<Target>, Role),
+    /// Goes back from the question about direct changes.
     Back,
-    Allow(Uuid, Role),
-    Confirm(Uuid),
+    /// Does what the button at the bottom right of the request does.
+    LetIn(Question),
+    Decline(Question),
+    NextRequest,
+    /// Folds the request to its title line on a small window, or opens it.
+    Fold(bool),
+    /// Closes the box and the menu Share and shows the request of this connection.
+    Answer(Uuid),
+    /// Hides the card of who is done.
+    Later(Uuid),
+    SeeChanges(Uuid),
+    /// What the debug driver answers on a request, the last question for `None`.
+    #[cfg(debug_driver)]
+    Drive(Uuid, Option<Role>),
+    #[cfg(debug_driver)]
+    DriveChoice(Uuid, request::Driven),
     Stop(Uuid),
     Export(Uuid, Uuid),
     CancelExport(Uuid, Uuid),
@@ -68,7 +86,6 @@ impl Assistants {
     pub fn close(&mut self) {
         self.shown = false;
         self.chooser.cancel();
-        self.choice = None;
         self.error = None;
     }
 
@@ -76,15 +93,19 @@ impl Assistants {
         self.listener = None;
         self.chooser.cancel();
         self.auth.clear();
-        self.choice = None;
+        self.asked = None;
+    }
+
+    /// Ends the connection `id`, which the person wants.
+    fn stop(&mut self, id: Uuid) {
+        if let Some(listener) = &mut self.listener {
+            listener.stop(id);
+        }
+        self.auth.stop(id);
     }
 
     pub const fn polling(&self) -> bool {
         self.enabled() || self.revert.is_some()
-    }
-
-    pub fn indicator(&self) -> String {
-        words::assistants_count(self.auth.connections().count())
     }
 }
 
@@ -101,6 +122,7 @@ impl App {
                     self.update_settings(SettingsMessage::Open);
                 }
                 state.shown = true;
+                self.share_open = false;
             }
             Action::Enable if state.shown && !state.enabled() => match Listener::start() {
                 Ok(listener) => state.listener = Some(listener),
@@ -117,6 +139,7 @@ impl App {
                         state.revert = Some(revert);
                     }
                 }
+                state.note_done();
                 if let Some(listener) = &mut state.listener {
                     self.poll_assistants(&mut state.auth, listener);
                 }
@@ -141,46 +164,35 @@ impl App {
             Action::ExportTo(id, handle, path) if state.shown => {
                 self.allow_export(&mut state, id, handle, &path);
             }
-            Action::Stop(id) => {
-                if let Some(listener) = &mut state.listener {
-                    listener.stop(id);
-                }
-                state.auth.stop(id);
-            }
-            Action::Choose(id, project) => {
-                state.choice = Some(Choice {
-                    id,
-                    project,
-                    confirming: false,
-                });
-            }
-            Action::Back => state.choice = None,
-            Action::Allow(id, role) if state.shown => {
-                if let (Some(listener), Some(mut choice)) =
-                    (&state.listener, state.choice.take().filter(|c| c.id == id))
-                {
-                    if role == Role::Main {
-                        choice.confirming = true;
-                        state.choice = Some(choice);
-                    } else if self
-                        .approve_assistant(&mut state.auth, listener, id, &choice.project, role)
-                        .is_err()
-                    {
-                        state.error = Some(words::assistants_failed());
-                    }
+            Action::Stop(id) => state.stop(id),
+            Action::Decline(question) => {
+                if let Some(id) = state.answered(&question) {
+                    state.quiet = true;
+                    state.stop(id);
                 }
             }
-            Action::Confirm(id) if state.shown => {
-                let choice = state.choice.take().filter(|c| c.id == id && c.confirming);
-                if let (Some(listener), Some(choice)) = (&state.listener, choice) {
-                    if self
-                        .confirm_assistant_main(&mut state.auth, listener, id, &choice.project)
-                        .is_err()
-                    {
-                        state.error = Some(words::assistants_failed());
-                    }
-                }
+            Action::Choose(question, project, role) => state.choose(&question, project, role),
+            Action::Back => state.back(self.boxes.settle_time()),
+            Action::LetIn(question) => self.let_assistant_in(&mut state, &question),
+            Action::NextRequest => state.next_request(self.boxes.settle_time()),
+            Action::Fold(folded) => state.folded = folded,
+            Action::Answer(id) => {
+                state.close();
+                self.share_open = false;
+                self.close_settings();
+                state.show_request(id, self.boxes.settle_time());
             }
+            Action::Later(id) => state.dismiss(id),
+            Action::SeeChanges(id) => {
+                self.share_open = false;
+                self.assistants = state;
+                self.see_assistant_changes(id);
+                return task;
+            }
+            #[cfg(debug_driver)]
+            Action::Drive(id, role) => self.drive_request(&mut state, id, role),
+            #[cfg(debug_driver)]
+            Action::DriveChoice(id, choice) => self.drive_choice(&mut state, id, choice),
             _ => {}
         }
         self.assistants = state;
@@ -206,6 +218,7 @@ impl App {
                 self.prune_assistants(&mut state.auth, listener);
             }
             state.chooser.prune(&state.auth);
+            self.sync_assistant_request(&mut state);
             self.assistants = state;
         }
     }
@@ -222,11 +235,10 @@ impl App {
         let mut body = column![].spacing(12);
         if state.enabled() {
             body = body
-                .push(hint(words::assistants_match()))
+                .push(hint(words::assistants_waiting()))
                 .push(hint(words::assistants_privacy()));
-            let targets = self.assistant_targets();
             for connection in state.auth.connections() {
-                body = body.push(self.connection_card(connection, &targets));
+                body = body.push(self.connection_card(connection));
             }
         } else {
             body = body
@@ -258,16 +270,8 @@ impl App {
         )
     }
 
-    fn connection_card(
-        &self,
-        connection: &Connection,
-        targets: &[Target],
-    ) -> Element<'static, Message> {
+    fn connection_card(&self, connection: &Connection) -> Element<'static, Message> {
         let id = connection.id;
-        let reported = connection.client.as_ref().map_or_else(
-            || words::assistants_unknown().to_owned(),
-            words::assistants_reported,
-        );
         let mut body = column![
             row![
                 text(connection.label.clone())
@@ -277,7 +281,7 @@ impl App {
                 button(words::assistants_stop(), Action::Stop(id))
             ]
             .align_y(iced::Center),
-            hint(reported),
+            hint(request::reported(connection.client.as_ref())),
         ]
         .spacing(8);
         if let Some(grant) = self.assistants.auth.get(id) {
@@ -304,56 +308,10 @@ impl App {
                     words::assistants_first_document()
                 }));
             }
-        } else if let Some(choice) = self.assistants.choice.as_ref().filter(|c| c.id == id) {
-            let name = self.assistant_project_name(&choice.project);
-            if choice.confirming {
-                body = body
-                    .push(
-                        text(words::assistants_confirm(
-                            &connection.label,
-                            &choice.project.main_name,
-                            name,
-                        ))
-                        .size(TEXT_ROW),
-                    )
-                    .push(button(words::assistants_allow(), Action::Confirm(id)));
-            } else {
-                body = body
-                    .push(
-                        text(words::assistants_project(name, &choice.project.branch_name))
-                            .size(TEXT_ROW),
-                    )
-                    .push(hint(words::assistants_levels(&choice.project.main_name)));
-                if !choice.project.has_documents {
-                    body = body.push(hint(words::assistants_first_document()));
-                }
-                body = body.push(
-                    row![
-                        button(words::assistants_view(), Action::Allow(id, Role::View)),
-                        button(words::assistants_own(), Action::Allow(id, Role::Own)),
-                        button(words::assistants_direct(), Action::Allow(id, Role::Main)),
-                    ]
-                    .spacing(6)
-                    .wrap(),
-                );
-            }
-            body = body.push(icara::link_button(
-                words::assistants_back(),
-                Some(send(Action::Back)),
-            ));
+        } else if connection.asks() {
+            body = body.push(button(words::assistants_answer(), Action::Answer(id)));
         } else {
-            body = body.push(hint(if targets.is_empty() {
-                words::assistants_empty()
-            } else {
-                words::assistants_choose()
-            }));
-            for target in targets {
-                let name = words::assistants_project(
-                    self.assistant_project_name(target),
-                    &target.branch_name,
-                );
-                body = body.push(button(name, Action::Choose(id, target.clone())));
-            }
+            body = body.push(hint(words::assistants_quiet()));
         }
         column![iced::widget::rule::horizontal(1), body]
             .spacing(10)
@@ -415,7 +373,7 @@ fn launch_lines() -> Option<Element<'static, Message>> {
     )
 }
 
-fn hint(words: impl Into<String>) -> iced::widget::Text<'static> {
+fn hint<'a>(words: impl Into<String>) -> iced::widget::Text<'a> {
     text(words.into()).size(TEXT_SMALL).color(DIMMED_INK)
 }
 
@@ -440,16 +398,30 @@ impl App {
             "" => Action::Open,
             "on" => Action::Enable,
             "off" => Action::Disable,
-            "select" => Action::Choose(
-                channel()?,
-                self.assistant_targets()
-                    .into_iter()
-                    .nth(args.next()?.parse::<usize>().ok()?.checked_sub(1)?)?,
-            ),
-            "view" => Action::Allow(channel()?, Role::View),
-            "own" => Action::Allow(channel()?, Role::Own),
-            "main" => Action::Allow(channel()?, Role::Main),
-            "confirm" => Action::Confirm(channel()?),
+            "select" => {
+                let at = args.next()?.parse::<usize>().ok()?.checked_sub(1)?;
+                let target = self.assistant_targets().into_iter().nth(at)?;
+                Action::DriveChoice(channel()?, request::Driven::Project(target))
+            }
+            "choose" => {
+                let role = match args.next()? {
+                    "view" => Role::View,
+                    "own" => Role::Own,
+                    "main" => Role::Main,
+                    _ => return None,
+                };
+                Action::DriveChoice(channel()?, request::Driven::Role(role))
+            }
+            "view" => Action::Drive(channel()?, Some(Role::View)),
+            "own" => Action::Drive(channel()?, Some(Role::Own)),
+            "main" => Action::Drive(channel()?, Some(Role::Main)),
+            "confirm" => Action::Drive(channel()?, None),
+            "answer" => Action::Answer(channel()?),
+            "back" => Action::Back,
+            "next" => Action::NextRequest,
+            "fold" => Action::Fold(!self.assistants.folded),
+            "later" => Action::Later(self.assistants.done.first()?.id),
+            "changes" => Action::SeeChanges(self.assistants.done.first()?.id),
             "stop" => Action::Stop(channel()?),
             "export" => {
                 let id = channel()?;

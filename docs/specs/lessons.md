@@ -245,6 +245,8 @@ the card makes room (`lessons/around.rs`).
 - The Projects page shows each lesson as a card with its name, a line on
   what it makes, a drawing and about how long it takes. The section is the
   last one, and the first one while the offer is on.
+- On the desktop the last card is `Work with an AI assistant`. It is no
+  lesson: `Connect` opens the box of the assistants (`mcp.md`).
 - `Start` makes a Part, for the hinge an Assembly, with the lesson's name,
   such as `Key tag`, in the project `Lessons` of Personal, opens it and
   starts the lesson. The project is made the first time. A

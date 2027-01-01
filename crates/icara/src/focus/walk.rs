@@ -264,6 +264,16 @@ impl Walk {
             .collect()
     }
 
+    /// The controls of every area that take a press, by name, each with its bounds.
+    #[must_use]
+    pub fn pressable(&self) -> Vec<(String, Rectangle)> {
+        self.stops
+            .iter()
+            .filter(|stop| stop.enabled && !stop.greyed)
+            .map(|stop| (stop.name.clone(), self.shown_at(stop)))
+            .collect()
+    }
+
     /// The controls of every area that take no press, by name, each with its bounds.
     #[must_use]
     pub fn greyed(&self) -> Vec<(String, Rectangle)> {

@@ -3612,13 +3612,13 @@ stop halfway.
   shows lines through parts that touch. `tests/opposite.rs` needs neither the
   kernel nor a record: a view from the other side draws the same lines.
 
-### 3.15 Desktop assistants (`desktop-mcp`, `cadara/src/assistants`)
+### 3.15 AI assistants (`desktop-mcp`, `cadara/src/assistants`)
 
 A client starts `hinagata-mcp` over stdio. The binary uses `rmcp` for MCP
 discovery, schemas, calls and results. Its library has the local transport
 and the request types the window accepts. Neither needs the project store,
 the CAD kernel or an iced application. The native shell only starts accepting
-connections on request in [App settings](specs/mcp.md). No helper, listener,
+connections on request in the box of [assistants](specs/mcp.md). No helper, listener,
 grants or polling subscription are needed for ordinary startup or the web.
 The box in App settings shows the command of this install (`setup.rs`), for
 a Flatpak the one that starts the helper inside the sandbox.
@@ -3656,7 +3656,12 @@ These descriptions never read a project or identify a connection. Only
    conversations using the same stdio process share its access. On macOS
    a 64 KiB send buffer lets a reader drain even a full image reply within
    the transfer deadline at the window's normal polling rate.
-2. `assistants.rs` has the connection controls. `authority/host.rs` connects
+2. `assistants.rs` has the connection controls. `assistants/request.rs` has
+   the card that is the only way to grant access, and the one of an assistant
+   that is done. A press on it carries the connection, project and access that
+   were drawn, and does nothing once one of them changed. The button and menu
+   of `share.rs`, which the web build has too, only lead to the box and the
+   card. `authority/host.rs` connects
    them to the window's open projects. `authority.rs` pins a grant to the
    project instance, user, branch, access and channel. View and Own branch
    start from the chosen branch. Main requires confirmation of the original

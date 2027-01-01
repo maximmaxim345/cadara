@@ -131,7 +131,8 @@ pub use field::{
 pub use finger_tap::finger_tap;
 pub use first_input::short_end;
 pub use floating::{
-    floating_button, floating_ink_button, floating_menu_button, panel_button, PanelButton,
+    floating_accent_button, floating_button, floating_ink_button, floating_menu_button,
+    panel_button, PanelButton,
 };
 pub use gallery::{all_tools_button, find_tools, search_tools_button, tool_gallery, FoundTool};
 pub use grab::{grab, under_grabs};

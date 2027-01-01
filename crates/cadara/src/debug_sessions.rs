@@ -34,6 +34,7 @@ impl App {
         let settings = self.sessions.settings();
         let shown = || self.debug_session_project();
         let message = match head {
+            "share" => return Some(Message::ToggleShare),
             "signaling" => SessionMessage::Settings(Settings {
                 service: if arg.is_empty() {
                     None

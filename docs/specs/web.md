@@ -54,6 +54,12 @@ of its own (`interference.md`), the keyboard bridge is in `ux-core.md` section
   app and never reaches the browser's own buttons (`ux-core.md` 6.5).
 - While a text field has the hidden `<input>`, F6 goes to the browser.
 
+## Share
+
+No assistant connects to the app in a browser, so the button Share would open
+a menu with one line. It opens the Invite box instead (`ux-core.md` section
+5.5), and the Learning Center has no card for assistants.
+
 ## Reading files
 
 The project's Web Worker reads STEP files. The page itself reads images and

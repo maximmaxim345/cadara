@@ -50,7 +50,8 @@ word.
 
 - The project's menu (on its card, its page title and its breadcrumb
   segment, `projects.md`) and the title menu of its documents have
-  `Invite…`, which opens the Invite box (open point 3).
+  `Invite…`, which opens the Invite box (open point 3). `Invite people` in the
+  menu of the button Share does the same (`ux-core.md` section 5.5).
 - Before showing a code, the Invite box says "Everyone you admit gets a
   full copy of the project and can keep it, even viewers. Anyone who asks to
   join sees your name." Below the name it says who sees the host's IP

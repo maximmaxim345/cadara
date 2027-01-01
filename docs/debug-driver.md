@@ -363,11 +363,23 @@ without its › is cut off, one without accents is not in the catalog
 On desktop, `msg assistants` opens the [assistant controls](specs/mcp.md).
 `msg assistants:on` and `msg assistants:off` turn local connections on and
 off. In a scratch run, start the stdio client after turning connections on.
-Use its `status` label in `msg assistants:select=LABEL=1` (one-based project
-in the displayed order), then `msg assistants:own=LABEL`,
-`msg assistants:view=LABEL` or `msg assistants:main=LABEL`. Main needs
-`msg assistants:confirm=LABEL` too. `msg assistants:stop=LABEL` disconnects
-one helper. With Assistants open, `msg assistants:export=LABEL=PATH`
+Once it called `status`, a card asks for access. These messages answer it
+without waiting for its grey buttons, and each first shows the request of
+`LABEL`, the one `status` gave: `msg assistants:select=LABEL=1` chooses a
+project (one-based in the displayed order), `msg assistants:choose=LABEL=main`
+(or `own`, `view`) an access without letting it in, and
+`msg assistants:own=LABEL`, `msg assistants:view=LABEL` or
+`msg assistants:main=LABEL` let it in. Main needs
+`msg assistants:confirm=LABEL` too, or `msg assistants:back`.
+`msg assistants:next` shows the next request, `msg assistants:fold` folds the
+card on a small window or opens it, and `msg assistants:answer=LABEL` does
+what `Answer its request` in the box does. `msg assistants:changes` and
+`msg assistants:later` press the buttons of the card of an assistant that is
+done. `msg share` opens or closes the menu of Share, or opens the request that
+waits there after `Decline`. `dump` logs a
+`debug dump assistant:` line per connection, for the request on the card and
+for each assistant that is done. `msg assistants:stop=LABEL` disconnects
+one helper. With the box open, `msg assistants:export=LABEL=PATH`
 approves the pending export to a new absolute scratch path ending in
 `.step`, `.stl`, `.3mf`, `.obj` or `.pdf`, skipping the native picker. The client must still call
 `export_file`. For a debug build on macOS or Linux, set `CADARA_MCP_DIR` on

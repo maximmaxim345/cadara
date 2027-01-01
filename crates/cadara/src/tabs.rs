@@ -1,7 +1,7 @@
 //! Document tabs: several documents open at once, each keeping its own
 //! viewport and workspace while another tab shows.
 
-use crate::layout::{SizeClass, FINISH_WIDTH, PHONE_ROW};
+use crate::layout::{SizeClass, FINISH_WIDTH, PHONE_ROW, SHARE_WIDTH};
 use crate::project_io::ErrorOn;
 use crate::{home, App, Message};
 use iced::time::{Duration, Instant};
@@ -203,6 +203,8 @@ const PROJECTS_TAB_SPACE: f32 = 130.0;
 const TAB_GAP: f32 = 4.0;
 
 /// Height of the row of tabs, without the strip's top padding.
+/// Least room the floating button shows a part of a name in.
+const LEAST_NAME: f32 = 30.0;
 pub const STRIP_HEIGHT: f32 = icara::tab::TAB_HEIGHT;
 
 /// Tab strip interactions.
@@ -913,24 +915,9 @@ impl App {
         }
     }
 
-    /// The Projects tab followed by every document tab.
+    /// The Projects tab followed by every document tab. The sensor measures only the space
+    /// available for tabs.
     pub(crate) fn tab_bar(&self) -> iced::Element<'_, Message> {
-        let strip = self.tab_strip();
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.assistants.enabled() {
-            let open = Message::Assistant(crate::assistants::Action::Open);
-            return iced::widget::row![
-                strip,
-                icara::link_button(self.assistants.indicator(), Some(open))
-            ]
-            .align_y(iced::Center)
-            .into();
-        }
-        strip
-    }
-
-    /// The sensor measures only the space available for tabs.
-    fn tab_strip(&self) -> iced::Element<'_, Message> {
         let on_projects = self.active_tab == home::ActiveTab::Projects;
         let target = match self.landing() {
             Some((crate::place_drop::Landing::Tab(index), Ok(_))) => Some(index),
@@ -1063,13 +1050,18 @@ impl App {
         };
         let max_label = if upright {
             let finish = if finish { FINISH_WIDTH } else { 0.0 };
-            (page.window.width - PHONE_ROW - finish).clamp(0.0, 90.0)
+            let share = if page.share_fits(finish > 0.0) {
+                SHARE_WIDTH
+            } else {
+                0.0
+            };
+            (page.window.width - PHONE_ROW - finish - share).clamp(0.0, 90.0)
         } else {
             150.0
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let name = if self.assistants.enabled() {
-            format!("{} · {name}", self.assistants.indicator())
+        // A letter or two say less than the icon alone.
+        let name = if max_label < LEAST_NAME {
+            String::new()
         } else {
             name
         };

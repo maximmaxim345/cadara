@@ -153,6 +153,8 @@ fn exercise(inline: bool) {
     assert!(response["result"].is_object(), "{response}");
     if !inline {
         assert_eq!(response["result"]["protocolVersion"], "2025-11-25");
+        let instructions = response["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("the card in Hinagata"));
         client.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     }
     client.call("tools/list", json!({}));

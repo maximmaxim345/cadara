@@ -35,7 +35,7 @@ document, and the box never shows it.
   in `3D print` (`print.md`).
 - Working with others: `Your display name`, and `Connection settings…`, which
   opens the box of that name (`joining.md` section 3) over this one.
-  On desktop, [Assistants (MCP)](mcp.md) opens the controls for local
+  On desktop, [AI assistants (MCP)](mcp.md) opens the controls for local
   assistant connections. They start turned off. Each connection needs
   its own project and access choice.
 

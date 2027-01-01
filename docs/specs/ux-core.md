@@ -829,6 +829,7 @@ What changes per class:
 | Step dialogs | Float next to the panels, else right of the panel button | Float next to the open drawer, else right of the panel button | Bottom sheet, side sheet in landscape | Bottom sheet | Side sheet on the left |
 | Toolbar | `Invalid` tools greyed, those that don't fit in a menu of their group | same, then `All tools` | same | None, `More` in the suggestion bar, a tool strip in a sketch (5.5) | same |
 | Document tabs | Tabs | Tabs, scroll sideways | Document switcher floating next to the panel button | same | same |
+| Share | Right end of the tabs | same | Round button floating at the bottom right | same, left of Undo | same |
 | History group | Undo, Redo, Export, 3D print | same | Undo, Redo | Undo and Redo floating at the bottom right, in History `Tools` | same |
 | Header | Tab strip and toolbar | same | Toolbar only | None | None |
 | Suggestion bar | Bottom center | same | Bottom, right of the floating buttons | Right above the floating buttons | Between the floating buttons |
@@ -1265,6 +1266,23 @@ switcher next to the panel button, on the Projects page too (5.6).
   Compact keeps its toolbar header.
 - Phone has no bar at all, held upright or sideways. Undo and Redo float at
   the bottom right, the view cube stays at the top right.
+- Share is where people and AI assistants get into a project
+  (`crates/cadara/src/share.rs`). It is at the right end of the tabs, on
+  Compact and Phone a round button at the bottom right, on every page.
+  - Its menu has `Invite people`, which is `Live session` while the project is
+    in one and greyed on a page without a project, and `Connect an AI
+    assistant` (`mcp.md`). Esc, Tab, a press beside it or another page closes
+    the menu. `Invite…` stays in the menus of a project (`sessions.md`).
+  - While an assistant asks, the button is blue and says so. After `Decline` a
+    press on it opens the request instead of the menu. While one works
+    it carries its name and a dot, with several their number, and the menu has
+    a line for each with `Stop`. Once one is done it is blue again
+    (`mcp.md`). The round button shows this by its icon, its color and a dot,
+    and keeps its size.
+  - In a browser no assistant connects, so Share opens the Invite box right
+    away and shows only where a project is on screen (`web.md`).
+  - A phone has no room for it beside `Finish`, `‹ Table` and in History,
+    where it is left out.
 - In sketch mode a tool strip sits above the suggestion bar: one row that
   stands still, with Select, Line, Rect, Circle, Dimension and `More`
   (`Panels::strip`, `icara::tool_strip`). `More` opens the tool gallery with
@@ -1306,7 +1324,7 @@ switcher next to the panel button, on the Projects page too (5.6).
   in a document. Phone has no top bar: the wordmark
   heads the home page, the breadcrumb, collapsed to the
   parent (`‹ Personal`), heads the content, `Join with a code`, `Import` and `Settings`
-  sit under Recent projects, and Search is a round button at the bottom right that opens its
+  sit under Recent projects, and Search is a round button at the bottom right, beside Share, that opens its
   field above the keyboard.
 - Document rows in the explorer get 44 px height on touch, drag to move
   starts after a long press (a plain drag scrolls).
@@ -1458,7 +1476,7 @@ Keyboard.
   order: the toolbar, the title box, the side panels from the top (their rows
   are in `design-panel.md`, Keyboard), the controls of an exploded view, the
   suggestion bar, the card of a lesson, the buttons over the view with the
-  notices, and the document tabs (`icara::focus::Part`). A part without a button is
+  notices, the document tabs, and Share beside them (`icara::focus::Part`). A part without a button is
   passed over. After the last comes the first, and Shift+Tab goes back.
 - F6 and Shift+F6 go from part to part at any time, also out of an open step
   dialog and back into it. Without a ring F6 goes to the part used last, like
@@ -1501,6 +1519,9 @@ macOS, on Windows and in the browser it finds nothing yet.
   box, panels, suggestions, the buttons over the view, tabs, dialog, menu), and
   in each its controls and texts. A dialog or a menu that covers the page is
   all it is told.
+- The button Share is told with its news, like "Share, Studio works". The card
+  of an assistant that asks for access or is done is said by itself, like a
+  notice.
 - A control has the name the keyboard's ring goes by, its kind and its state:
   greyed, checked, chosen, selected or in use. A field adds what it holds with
   its unit, like Depth, 10 mm, and a row or a button the texts beside its name,

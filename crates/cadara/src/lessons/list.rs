@@ -21,6 +21,11 @@ impl App {
         let cards = LESSONS
             .iter()
             .filter_map(|lesson| self.lesson_card(lesson))
+            .collect::<Vec<_>>();
+        #[cfg(not(target_arch = "wasm32"))]
+        let cards = cards
+            .into_iter()
+            .chain([Self::assistant_lesson()])
             .collect();
         column![
             icara::display_heading(texts().list.title.as_str()),

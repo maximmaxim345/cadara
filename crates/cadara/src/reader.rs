@@ -206,6 +206,8 @@ impl Shown<'_> {
             Some(Area::Part(Part::Suggestions)) => (Role::Toolbar, Some("Suggestions")),
             Some(Area::Part(Part::View)) => (Role::Group, Some("View")),
             Some(Area::Part(Part::Tabs)) => (Role::TabList, Some("Documents")),
+            // Its one button says it all.
+            Some(Area::Part(Part::Share)) => (Role::Group, None),
             Some(Area::Part(Part::Panel(_) | Part::Card) | Area::Popover) | None => {
                 (Role::Group, None)
             }
@@ -223,7 +225,9 @@ impl Shown<'_> {
         let mut children = Vec::new();
         let mut nodes = Vec::new();
         for seen in &self.inside {
-            if seen.role.is_none() && repeats(seen) {
+            // The title of a card that just appeared is said before what the card asks.
+            let announced = seen.alert && Some(seen.name.as_str()) == name;
+            if seen.role.is_none() && repeats(seen) && !announced {
                 continue;
             }
             let (node, text) = control(seen);
