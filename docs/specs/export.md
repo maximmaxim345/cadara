@@ -190,8 +190,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   is a pipe or a device. Such a file can end up incomplete when writing it
   fails.
 - An app that is killed or crashes while it writes can leave its temporary
-  file, `.cadara-export-` and numbers, beside the place. Nothing removes it
-  later.
+  file, `.cadara-export-` and numbers, beside the place. An export of one
+  file per part can leave the files it finished so far. Nothing removes them
+  later. An app that is closed as usual removes them before it ends.
 - Where a browser starts no worker the page makes the files itself and
   stands still until the download starts. A DXF file the page always makes
   itself, since that takes no time once the dialog shows its outline or has
@@ -250,6 +251,8 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   accent encoded in another way.
 - Every file keeps its part where the document has it, an instance where the
   Assembly places it, so the files opened together line up.
+- A part that would take too many triangles, which the error names, is
+  refused before the first file is made.
 
 On the desktop:
 
@@ -266,7 +269,8 @@ On the desktop:
   files are never touched: when one of these names turns up while the export
   is made, that file stays and the part gets the next free number.
 - Every file is made and written under a temporary name before the first
-  takes its place, and what is there is replaced as a single file is. A part
+  takes its place, and what is there is replaced as a single file is. Each is
+  written before the next is made, so only one at a time takes memory. A part
   that can't be meshed or a file that may not be written, which the error
   names, a full disk or Cancel leaves the folder as it was. When a file can't take
   its place after others did, such as one another program holds open, the

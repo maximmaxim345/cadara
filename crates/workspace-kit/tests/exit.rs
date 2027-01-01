@@ -2,13 +2,16 @@
 //! destroys the kernel's statics under them and crashes or hangs.
 #![cfg(not(target_arch = "wasm32"))]
 
+use model_io::mesh_export::Refinement;
 use occara::geom::{Direction, Point};
-use occara::shape::Shape;
+use occara::shape::{Edge, Shape, Wire};
+use occara::step::{Content, Product};
 use std::io::{Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use workspace_kit::background;
+use workspace_kit::export::{files::write_each, Choices, Format, Progress};
 
 /// Set in the processes the test starts of itself.
 const CHILD: &str = "CADARA_TEST_EXIT_CHILD";
@@ -105,4 +108,77 @@ fn the_process_ends_well_while_builds_run() {
             "run {run} went on after `exit` or lost its last output: {said}"
         );
     }
+}
+
+/// Set to the folder in the process that exports into it.
+const EXPORTS_TO: &str = "CADARA_TEST_EXPORTS_TO";
+
+/// Ends this process through `background::exit` while an export into `folder` holds one finished
+/// file and meshes the next part.
+fn end_while_exporting(folder: std::path::PathBuf) {
+    let part = |name: &str, shape| Product {
+        name: name.into(),
+        content: Content::Part(shape, None),
+    };
+    let axis = Point::origin().plane_axis_with(&Direction::z());
+    let small = Shape::cylinder(&axis, 2.0, 5.0).unwrap();
+    // Its million triangles take many seconds.
+    let [bottom, middle, top] =
+        [(0.0, -250.0), (250.0, 0.0), (0.0, 250.0)].map(|(x, z)| Point::new(x, 0.0, z));
+    let arc = Edge::arc_of_circle(&bottom, &middle, &top).unwrap();
+    let line = Edge::line(&top, &bottom).unwrap();
+    let half = Wire::new(&[&arc, &line]).unwrap().face().unwrap();
+    let axis = Point::origin().axis_with(&Direction::z());
+    let ball = half.revolve_op(&axis, 2.0 * std::f64::consts::PI);
+    let parts = vec![part("Pin", small), part("Ball", ball.shape().unwrap())];
+    let choices = Choices {
+        format: Format::Stl,
+        refinement: Refinement::High,
+        ..Choices::default()
+    };
+    let to = folder.clone();
+    background::spawn_kernel_work(move || {
+        let _ = write_each(parts, None, choices, &to, &[], &Progress::default());
+    });
+    let written = || {
+        let mut files = std::fs::read_dir(&folder).unwrap().map(Result::unwrap);
+        files.any(|file| file.metadata().is_ok_and(|file| file.len() > 0))
+    };
+    while !written() {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _ = write!(std::io::stdout(), "one is written");
+    background::exit();
+}
+
+#[test]
+fn an_app_that_ends_during_an_export_leaves_no_file_of_it() {
+    if let Some(folder) = std::env::var_os(EXPORTS_TO) {
+        end_while_exporting(folder.into());
+        return;
+    }
+    let folder = std::env::temp_dir().join(format!("cadara-exit-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let child = Command::new(std::env::current_exe().expect("the test knows its program"))
+        .args([
+            "--exact",
+            "an_app_that_ends_during_an_export_leaves_no_file_of_it",
+        ])
+        .arg("--nocapture")
+        .env(EXPORTS_TO, &folder)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the test starts itself");
+    let mut ended = Ended(child);
+    let status = ended.within(Duration::from_secs(60));
+    let left = std::fs::read_dir(&folder).unwrap().count();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let mut said = String::new();
+    let mut stdout = ended.0.stdout.take().expect("the output is piped");
+    stdout
+        .read_to_string(&mut said)
+        .expect("the child wrote text");
+    assert!(status.is_some_and(|status| status.success()), "{status:?}");
+    assert!(said.ends_with("one is written"), "it exported all: {said}");
+    assert_eq!(left, 0);
 }

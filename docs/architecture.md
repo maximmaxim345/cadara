@@ -2899,7 +2899,8 @@ instances.
   no straight pull takes apart (`crates/model-io/src/interlock.rs`), draws them in software on a
   canvas whose pixels know their face (`export/picture.rs`) and hands the
   file to a program (`export/slicer.rs`). `export/files.rs` names the files of an export per part
-  and writes them into a folder, or into one zip on the web. `export/size.rs`
+  and writes them into a folder, or into one zip on the web, each before the
+  next is made, so only one lies in memory. `export/size.rs`
   refuses one with too many triangles before any is made. The STL, 3MF and
   OBJ writers are in
   `crates/model-io/src/mesh_export.rs`. `export/objects.rs` groups the bodies

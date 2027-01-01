@@ -789,10 +789,26 @@ const MOST_ROUNDED: f64 = 0.05;
 
 /// The file of `product` in the format `choices` names, unless `progress` is stopped.
 fn bytes(product: &Product, choices: Choices, progress: &Progress) -> Result<Vec<u8>, ExportError> {
+    check(product, choices, progress)?;
+    rounded_bytes(product, choices, progress)
+}
+
+/// Fails when the file of `product` takes more memory than there is, which takes far less time
+/// than making it.
+fn check(product: &Product, choices: Choices, progress: &Progress) -> Result<(), ExportError> {
     progress.go_on()?;
-    if !matches!(choices.format, Format::Step | Format::Dxf) {
-        size::check(product, choices.refinement, progress)?;
+    if matches!(choices.format, Format::Step | Format::Dxf) {
+        return Ok(());
     }
+    size::check(product, choices.refinement, progress)
+}
+
+/// [`bytes`] of a `product` that passed [`check`]. Fails when rounding spoils a body.
+fn rounded_bytes(
+    product: &Product,
+    choices: Choices,
+    progress: &Progress,
+) -> Result<Vec<u8>, ExportError> {
     let several = product.parts().len() > 1;
     checked_bytes(
         product,

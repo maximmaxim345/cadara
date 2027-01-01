@@ -1335,6 +1335,61 @@ fn an_export_with_too_many_triangles_says_what_to_choose_and_writes_no_file() {
 }
 
 #[test]
+fn a_late_part_with_too_many_triangles_is_refused_before_any_part_is_made() {
+    let folder = folder("late-too-many");
+    let choices = Choices {
+        format: Format::Stl,
+        refinement: Refinement::High,
+        ..Choices::default()
+    };
+    let all = || {
+        let mut all = parts(&["Base", "Lid"]);
+        all.push(product(disc(4e3, true)));
+        all
+    };
+    let progress = Progress::default();
+    let zipped = archive(all(), None, choices, &progress).map(|_| ());
+    let written = write_each(all(), None, choices, &folder, &[], &progress).map(|_| ());
+    for refused in [zipped, written] {
+        let error = refused.unwrap_err().to_string();
+        let start = "Disc: High quality would take about 3.1 million triangles";
+        assert!(error.starts_with(start), "{error}");
+    }
+    let progress = format!("{progress:?}");
+    assert!(progress.contains("made: 0"), "{progress}");
+    assert!(names_in(&folder).is_empty());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_file_per_part_leaves_the_memory_before_the_next_is_made() {
+    let folder = folder("one-at-a-time");
+    // No STEP file squeezes a part to nothing, so the second part fails once it is made.
+    let nowhere = [[0.0; 4]; 3];
+    let broken = Product {
+        name: "Broken".into(),
+        content: Content::Assembly(vec![(nowhere, parts(&["Lid"]).remove(0))]),
+    };
+    let export = |progress: &Progress| {
+        let mut all = parts(&["Base"]);
+        all.push(broken.clone());
+        let choices = Choices::default();
+        let written = write_each(all, None, choices, &folder, &[], progress);
+        written.unwrap_err()
+    };
+    let error = export(&Progress::default()).to_string();
+    assert!(error.starts_with("Broken: "), "{error}");
+    assert!(names_in(&folder).is_empty(), "Base went with the export");
+
+    let progress = Progress::default();
+    let taken = progress.staged(&folder, 0);
+    std::fs::create_dir(&taken).unwrap();
+    let error = export(&progress);
+    assert!(matches!(error, ExportError::Write(_)), "{error}");
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
 fn a_part_of_many_small_round_faces_exports_with_more_triangles_than_one_large_face_may_take() {
     let folder = folder("many-small");
     let mut buttons = Compound::builder();
