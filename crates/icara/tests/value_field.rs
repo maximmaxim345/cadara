@@ -1,11 +1,11 @@
 use iced::advanced::layout::{self, Node};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
-use iced::{Element, Font, Pixels, Size};
+use iced::{Element, Pixels, Size};
 
 fn renderer() -> iced::Renderer {
     iced::futures::executor::block_on(iced::Renderer::new(
-        Font::DEFAULT,
+        icara::TEXT_FONT,
         Pixels(16.0),
         Some("tiny-skia"),
     ))
