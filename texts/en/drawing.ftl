@@ -368,7 +368,7 @@ drawing-list-left-over = { $count ->
 # $view: the name of that view, for example Front.
 drawing-list-on-view = The parts list lies on { $view }. Drag it, or choose a larger sheet.
 
-# Selection in Dimension when the ends of a section line cannot be followed.
+# Label of what is picked in Dimension, where the ends of a section line cannot be followed.
 drawing-cut-piece = Part of a section line
 
 # Error when changing the unit of a drawing would make two tolerance limits read alike.

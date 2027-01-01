@@ -408,7 +408,7 @@ impl CutFace {
         let Self { item, place, shows } = self;
         let near = DRAWN * looking.factor;
         match shows {
-            Shows::Whole => None,
+            Shows::Whole | Shows::Line { single: true, .. } => None,
             Shows::Sides(ways) => {
                 let side = ways.iter().find_map(|way| {
                     let side = ItemRef {
@@ -427,7 +427,6 @@ impl CutFace {
                     beside: side?,
                 })
             }
-            Shows::Line { single: true, .. } => None,
             Shows::Line { ends, passes, .. } => {
                 let whole = |[a, b]: [P; 2]| {
                     length(sub(ends[0], a)) < near && length(sub(ends[1], b)) < near
