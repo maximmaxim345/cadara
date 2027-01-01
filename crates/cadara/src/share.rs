@@ -198,6 +198,11 @@ impl App {
             || words::sharing_work_together().to_owned(),
             |path| words::sharing_share_project(workspace_kit::ui::library::project_name(path)),
         );
+        // A tab shows one document, and people and assistants get all of the project.
+        let whole = path.map(|_| {
+            let says = text(words::sharing_whole_project());
+            says.size(theme::TEXT_SMALL).color(theme::DIMMED_INK)
+        });
         let invite = path.map(|path| Message::SessionBox(BoxMessage::Invite(path.to_path_buf())));
         let (label, says) = match path {
             None => (words::sharing_invite(), words::sharing_invite_no_project()),
@@ -218,7 +223,7 @@ impl App {
             .spacing(6);
         let page = self.page();
         let width = MENU_WIDTH.min(2.0f32.mul_add(-FLOAT_MARGIN, page.window.width));
-        let title = icara::heading(title);
+        let title = column![icara::heading(title)].push(whole).spacing(4);
         let body = iced::widget::scrollable(body).width(Fill);
         let panel = container(column![title, body].spacing(6))
             .style(theme::panel_style)

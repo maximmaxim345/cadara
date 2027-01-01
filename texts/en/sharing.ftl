@@ -14,6 +14,9 @@ sharing-share-news = Share, { $news }
 # $project: the name of the project, for example "Desk lamp".
 sharing-share-project = Share { $project }
 
+# Sentence below that heading. People often think that they share only the document on screen.
+sharing-whole-project = The whole project with all its documents.
+
 # Heading of the menu on the Projects page, where no single project is on screen.
 sharing-work-together = Work with others
 
