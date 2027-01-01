@@ -17,8 +17,11 @@ pub const ANNOTATIONS: &str = "annotations";
 /// The purpose of what the project says about itself.
 pub const PROJECT_INFO: &str = "project info";
 
-/// The purposes of data that belongs to the project and to no document, which every branch shows
-/// alike.
+/// The purposes of data that belongs to the project and to no document.
+///
+/// [`Access::OwnBranch`](crate::Access::OwnBranch) refuses to write it. Every branch shows the same
+/// branch list. The material library has the same id on every branch, but each branch holds its
+/// own content.
 pub const PROJECT_PURPOSES: [&str; 2] = [MATERIAL_LIBRARY, BRANCH_LIST];
 
 /// The Materials module, which holds the material library.

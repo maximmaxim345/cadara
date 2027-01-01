@@ -1,8 +1,8 @@
 //! A regular polygon keeps its native corners, sides and construction circle.
 use super::{
-    length,
+    input, length,
     profile::{diameter, Center},
-    wire, Change, Constraint, Edit, Error, Expression, Input, PersistentData, Point2D, Profile,
+    wire, Change, Constraint, Edit, Error, Expression, Input, Parameter, Point2D, Profile,
     SketchPoint,
 };
 use modeling_module::operation::sketch_polygon::{
@@ -10,6 +10,7 @@ use modeling_module::operation::sketch_polygon::{
 };
 use serde_json::{json, Value};
 use sketch_solver::transform::rotated;
+use texts::untranslated;
 
 // Only corner 0 is an AddPoint. Check every corner the polygon will generate.
 fn first_corner(polygon: SketchPolygon, center: Point2D, radius: f64) -> Result<Point2D, Error> {
@@ -23,7 +24,7 @@ fn first_corner(polygon: SketchPolygon, center: Point2D, radius: f64) -> Result<
         .chain(generated)
         .any(|(x, y)| !wire::coordinate(x) || !wire::coordinate(y))
     {
-        return Err(Error::Invalid);
+        return Err(input(untranslated("The profile would reach beyond 1000000 mm from the origin of the sketch, or is smaller than 0.001 mm.")));
     }
     Ok(first)
 }
@@ -31,7 +32,7 @@ fn first_corner(polygon: SketchPolygon, center: Point2D, radius: f64) -> Result<
 impl Profile {
     pub(super) fn regular_polygon(
         self,
-        part: &PersistentData,
+        scope: &[Parameter],
         edit: &Edit,
         expressions: &mut Vec<(Input, Option<Expression>)>,
     ) -> Result<(Vec<Change>, Value), Error> {
@@ -46,10 +47,10 @@ impl Profile {
         else {
             return Err(Error::Invalid);
         };
-        let center = Center::new(part, x_mm, y_mm)?;
-        let (radius, formula) = length(part, radius_mm)?;
+        let center = Center::new(scope, x_mm, y_mm)?;
+        let (radius, formula) = length(scope, radius_mm)?;
         if !wire::length(2. * radius) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("The profile would reach beyond 1000000 mm from the origin of the sketch, or is smaller than 0.001 mm.")));
         }
         let id = self.seed;
         let polygon = SketchPolygon {

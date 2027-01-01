@@ -916,10 +916,10 @@ impl ModelCache {
                 used: 0,
                 own_used: None,
                 copy_used: None,
+                used_on: Vec::new(),
             };
             entries.entry(landed.key).or_default().insert(0, entry);
-            let own = self.used_by_project(view);
-            crate::use_entry(&mut entries, landed.key, 0, crate::now(), own);
+            crate::use_entry(&mut entries, landed.key, 0, self.used_by(view));
             resolved.insert(landed.key, value);
         }
         drop(entries);

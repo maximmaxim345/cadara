@@ -251,6 +251,41 @@ fn step_history(project: &mut Project, data: DataId, undo: bool, scoped: bool) {
     }
 }
 
+/// Checks that forks of `project` going on from its kept replays show `users` what forks that start
+/// over do, on each of `branches`, before and after they wrote to `data`, and that `project` then
+/// shows what it did and still goes on from its own.
+fn check_forks(project: &Project, users: &[UserId], branches: &[BranchId], data: DataId, at: &str) {
+    let reg = registry();
+    let all = |project: &Project| -> Vec<_> {
+        let view = |branch: &BranchId| project.create_view_at(&reg, *branch, u64::MAX);
+        let views = branches.iter().map(view);
+        views.map(|v| shown(&v.expect("registered"))).collect()
+    };
+    let before = all(project);
+    let whole = project.whole_replays();
+    let entries = project.log_len();
+    for &user in users {
+        let mut fork = project.fork_going_on(user);
+        assert_eq!(all(&fork), all(&project.fork_replica(user)), "{at}: a fork");
+        let wrote = |entry: &LogEntry| matches!(entry.payload(), LogPayload::NewSession { user: writer, .. } if *writer == user);
+        if user == project.user() || !project.log().iter().any(wrote) {
+            assert_eq!(fork.whole_replays(), 0, "{at}: the fork goes on");
+        }
+
+        record(&mut fork, &reg, data, 1_000_000, true, false);
+        record(&mut fork, &reg, data, 1_000_001, false, true);
+        new_document(&mut fork, &reg, 1_000_000);
+        record(&mut fork, &reg, data, 1_000_002, true, false);
+        fork.undo_in(data);
+        fork.merge_branch(fork.current_branch(), branches[0]);
+        let over = fork.fork_replica(user);
+        assert_eq!(all(&fork), all(&over), "{at}: a fork that wrote");
+    }
+    assert_eq!(all(project), before, "{at}: the project its forks wrote in");
+    assert_eq!(project.whole_replays(), whole, "{at}: it goes on");
+    assert_eq!(project.log_len(), entries);
+}
+
 /// The Undo and Redo steps of the random sequences that changed the log of format version 1 and
 /// of version 2, and those of them the view after went on from.
 #[derive(Default)]
@@ -282,6 +317,8 @@ fn run(seed: u64, steps: usize, counts: &mut Steps) {
         data.push(new_document(&mut project, &reg, name));
     }
     let mut peer: Option<Project> = None;
+    // Who wrote as the peer last, whose entries the project may hold by now.
+    let mut last_peer = None;
     let mut number = 0;
     // The views opened so far, for the report of a mismatch.
     let mut opened = String::new();
@@ -375,6 +412,7 @@ fn run(seed: u64, steps: usize, counts: &mut Steps) {
                 let peer = peer.get_or_insert_with(|| {
                     let mut peer = project.fork_replica(UserId::new());
                     peer.write_as_version_1(old);
+                    last_peer = Some(peer.user());
                     peer
                 });
                 for _ in 0..=random.below(3) {
@@ -444,6 +482,14 @@ fn run(seed: u64, steps: usize, counts: &mut Steps) {
                      differs from a replay from the start, the log and the views opened are in {}",
                     report.display()
                 );
+            }
+        }
+        if step % 24 == 23 {
+            let users = [project.user(), UserId::local(), UserId::new()];
+            let users: Vec<_> = users.into_iter().chain(last_peer).collect();
+            check_forks(&project, &users, &branches, pick, &at);
+            if let Some(peer) = &peer {
+                check_forks(peer, &users, &branches, pick, &format!("{at}, the peer"));
             }
         }
         // The next step finds a kept replay to go on from.
@@ -736,4 +782,61 @@ fn views_with_a_registry_lacking_a_module_fail_like_a_replay_from_the_start() {
         "the view at {as_of} without the other module returned {:?}",
         through_snapshots.map(|_| "a view")
     );
+}
+
+/// Only a faulty writer starts a session twice. The start with the lower key tells who wrote, so
+/// one arriving late moves the user state of the session to another user, also in what the project
+/// kept of its views and hands to its forks.
+#[test]
+fn a_late_start_moves_the_user_state_of_its_session_in_kept_views_and_forks() {
+    let _counting = COUNTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let reg = registry();
+    let main = BranchId::main();
+    let users = [UserId::local(), UserId::new(), UserId::new()];
+    let pairs = [(0, 1), (1, 0), (1, 2)];
+    for ((first, late), viewer) in pairs.into_iter().flat_map(|p| users.map(|u| (p, u))) {
+        let (mut project, data) = long_history(&reg, 3);
+        project.set_user(viewer, None);
+        let session = SessionId::new();
+        let entry = |lamport, seen, payload| {
+            LogEntry::new(LogKey { lamport, session }, 0, None, Some(seen), payload)
+        };
+        let next = |project: &Project| {
+            let clocks = project.log().iter().map(|entry| entry.key().lamport);
+            clocks.max().expect("entries") + 1
+        };
+        let start = |user: usize| LogPayload::NewSession {
+            user: users[user],
+            branch: main,
+            root: None,
+            name: None,
+        };
+        let lower = entry(next(&project), project.heads(), start(late));
+
+        let mut other = project.fork_replica(UserId::new());
+        record(&mut other, &reg, data, 10, false, false);
+        project.merge_remote(&other, &reg).expect("one project");
+        let higher = entry(next(&project), project.heads(), start(first));
+        let mut writer = project.fork_replica(users[first]);
+        record(&mut writer, &reg, data, 11, false, true);
+        let payload = writer.log().last().expect("user state").payload().clone();
+        let state = entry(higher.key().lamport + 1, vec![higher.key()], payload);
+        let at = state.key().lamport;
+        assert_eq!(project.receive(&[higher, state], &reg).exposed, 2);
+        // Keeps a snapshot at the user state.
+        drop(project.create_view_at(&reg, main, at).expect("registered"));
+        drop(project.create_view(&reg).expect("registered"));
+
+        assert_eq!(project.receive(&[lower], &reg).exposed, 1);
+        let view = |project: &Project| shown(&project.create_view(&reg).expect("registered"));
+        let over = |user| view(&project.fork_replica(user));
+        let case = format!("from user {first} to {late}");
+        assert_eq!(view(&project), over(viewer), "{case}: the project");
+        for user in users {
+            let fork = project.fork_going_on(user);
+            assert_eq!(view(&fork), over(user), "{case}: a fork");
+        }
+    }
 }

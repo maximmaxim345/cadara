@@ -4,7 +4,7 @@
 //! A press answers only what was drawn: it carries the connection, the project and the access the
 //! card showed, and nothing happens once any of them changed.
 
-use super::authority::{Connection, Grant, Target};
+use super::authority::{branches::Approval, Connection, Grant, Target};
 use super::{button, hint, send, words, Action, Assistants};
 use crate::history_mode::HistoryMessage;
 use crate::home::ActiveTab;
@@ -14,7 +14,8 @@ use icara::theme::{self, TEXT_BODY, TEXT_HEADING, TEXT_ROW, TEXT_SMALL};
 use iced::time::{Duration, Instant};
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill};
-use project::BranchId;
+use project::{BranchId, Change, DocumentId, LogKey};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use unicode_normalization::char::is_combining_mark;
 use uuid::Uuid;
@@ -115,9 +116,19 @@ pub struct Done {
     client: Option<String>,
     path: PathBuf,
     project: String,
-    /// Its own branch, `None` after it changed the main one.
-    own: Option<BranchId>,
-    branch: String,
+    /// It worked on branches of its own, not on the main one.
+    own: bool,
+    /// The branches it changed, never empty. The one it worked on last comes first.
+    branches: Vec<Changed>,
+}
+
+/// A branch an assistant changed.
+#[derive(Clone)]
+struct Changed {
+    id: BranchId,
+    name: String,
+    /// Its changes there, the last one at the end.
+    writes: Vec<LogKey>,
 }
 
 /// What the button Share says of the assistants.
@@ -213,10 +224,10 @@ pub fn reported(client: Option<&String>) -> String {
     )
 }
 
-/// It waits for a person to choose the file of an export.
-fn asks_export(grant: &Grant) -> bool {
-    let export = grant.export.as_ref();
-    export.is_some_and(|export| export.destination().is_none())
+/// It waits for a person to choose the file of an export, on any of its branches.
+fn asks_export(approval: &Approval) -> bool {
+    let mut exports = approval.branches.iter().filter_map(|g| g.export.as_ref());
+    exports.any(|export| export.destination().is_none())
 }
 
 impl Assistants {
@@ -225,7 +236,7 @@ impl Assistants {
         if let Some(asks) = self.first_asks() {
             return News::Asks(name(asks.client.as_ref()));
         }
-        let mut works = (self.auth.connections()).filter(|c| self.auth.get(c.id).is_some());
+        let mut works = (self.auth.connections()).filter(|c| self.auth.approval(c.id).is_some());
         match (works.next(), works.count(), self.done.first()) {
             (Some(one), 0, _) => News::Works(name(one.client.as_ref())),
             (Some(_), more, _) => News::Several(more + 1),
@@ -237,7 +248,7 @@ impl Assistants {
     /// Who the button Share says asks, for access or for the file of an export.
     fn first_asks(&self) -> Option<&Connection> {
         let mut all = self.auth.connections();
-        all.find(|c| c.asks() || self.auth.get(c.id).is_some_and(asks_export))
+        all.find(|c| c.asks() || self.auth.approval(c.id).is_some_and(asks_export))
     }
 
     /// Notes who is about to be dropped since the assistant ended the connection itself. Who was
@@ -248,15 +259,23 @@ impl Assistants {
         };
         let gone = (self.auth.connections()).filter(|c| !listener.is_live(c.id));
         let done = gone.filter_map(|c| {
-            let grant = self.auth.get(c.id).filter(|grant| grant.wrote())?;
-            let target = &grant.target;
+            let approval = self.auth.approval(c.id)?;
+            let mut wrote: Vec<_> = approval.branches.iter().filter(|g| g.wrote()).collect();
+            let current = approval.current().map(|grant| grant.target.branch);
+            wrote.sort_by_key(|grant| Some(grant.target.branch) != current);
+            let first = wrote.first()?;
+            let branches = wrote.iter().map(|grant| Changed {
+                id: grant.target.branch,
+                name: grant.target.branch_name.clone(),
+                writes: grant.writes.clone(),
+            });
             Some(Done {
                 id: c.id,
                 client: c.client.clone(),
-                path: target.path.clone(),
-                project: target.name.clone(),
-                own: (grant.role == Role::Own).then_some(target.branch),
-                branch: target.branch_name.clone(),
+                path: first.target.path.clone(),
+                project: first.target.name.clone(),
+                own: first.role == Role::Own,
+                branches: branches.collect(),
             })
         });
         let done: Vec<_> = done.collect();
@@ -402,6 +421,14 @@ impl App {
         let Some(done) = done.cloned() else {
             return;
         };
+        if !self.ensure_open(&done.path) {
+            self.assistants.dismiss(id);
+            return;
+        }
+        let changed = self.first_left(&done);
+        if let Some(document) = changed.and_then(|c| self.changed_document(&done.path, c)) {
+            self.open_tab(&done.path, document);
+        }
         if !self.show_document_of(&done.path) {
             self.assistants.dismiss(id);
             return;
@@ -411,10 +438,46 @@ impl App {
             // A notice says why, and the card comes back once History can open.
             return;
         }
-        if let Some(branch) = done.own {
-            self.update_history(HistoryMessage::Branch(branch));
+        if let Some(changed) = changed.filter(|_| done.own) {
+            self.update_history(HistoryMessage::Branch(changed.id));
         }
         self.assistants.dismiss(id);
+    }
+
+    /// The first branch `done` changed that is not deleted by now. The others are in the list of
+    /// History beside it.
+    fn first_left<'a>(&self, done: &'a Done) -> Option<&'a Changed> {
+        let (project, _) = self.project_of(&done.path)?;
+        let listed = project.branches(&self.reg).unwrap_or_default();
+        let mut all = done.branches.iter();
+        all.find(|changed| listed.iter().any(|b| b.id == changed.id))
+    }
+
+    /// The document on screen when it was changed there, else the one changed last. Only those of
+    /// the open branch have a tab, so one that the assistant made is left out until it is merged.
+    fn changed_document(&self, path: &std::path::Path, changed: &Changed) -> Option<DocumentId> {
+        let (project, open) = self.project_of(path)?;
+        let view = project.create_view_at(&self.reg, changed.id, u64::MAX);
+        let view = view.ok()?;
+        // The log is in the order entries came in, and one of the person can come before an older one.
+        let log: HashMap<_, _> = project.log().iter().map(|e| (e.key(), e)).collect();
+        let entries = changed.writes.iter().rev();
+        let documents: Vec<_> = entries
+            .filter_map(|key| log.get(key))
+            .flat_map(|entry| entry.changes().iter().rev())
+            .filter_map(|change| match change {
+                Change::RenameDocument { id, .. } | Change::MoveDocument { id, .. } => Some(*id),
+                Change::EnsureData { id, .. }
+                | Change::CreateData { id, .. }
+                | Change::Transaction { id, .. } => view.owner_of(*id),
+                _ => None,
+            })
+            .filter(|document| open.open_document(*document).is_some())
+            .collect();
+        let on_screen = self.on_screen().filter(|(at, ..)| at == path);
+        let shown = on_screen.map(|(_, document, ..)| document);
+        let shown = shown.filter(|document| documents.contains(document));
+        shown.or_else(|| documents.first().copied())
     }
 
     /// Brings a document of the project at `path` on screen, best the one that is, `false` when
@@ -429,9 +492,6 @@ impl App {
             let (document, data) = (tab.document, tab.data);
             self.open_data(path, document, data);
             return true;
-        }
-        if !self.ensure_open(path) {
-            return false;
         }
         let view = self.project_view_of(path);
         let first = view.and_then(|view| {
@@ -514,11 +574,13 @@ impl App {
         );
         let content = column![text(connection.label.clone()).size(TEXT_HEADING)];
         let content = match &question.target {
-            Some(target) if question.confirms => content.push(said(words::assistants_confirm(
-                &connection.label,
-                &target.main_name,
-                self.assistant_project_name(target),
-            ))),
+            Some(target) if question.confirms => content
+                .push(said(words::assistants_confirm(
+                    &connection.label,
+                    &target.main_name,
+                    self.assistant_project_name(target),
+                )))
+                .push(hint(words::assistants_materials())),
             target => content
                 .push(said(words::assistants_check()))
                 .push(hint(words::assistants_name_hint()))
@@ -597,8 +659,13 @@ impl App {
             Role::Own => words::assistants_own_explained().to_owned(),
             Role::Main => words::assistants_edit_explained(&target.main_name),
         };
-        let empty = question.role == Role::Own && !target.has_documents;
+        let own = question.role == Role::Own;
+        let writes = question.role != Role::View;
+        let empty = own && !target.has_documents;
+        let counts = || hint(words::assistants_start_count(&target.branch_name));
         column![access.spacing(2), said(explained)]
+            .push(own.then(counts))
+            .push(writes.then(|| hint(words::assistants_materials())))
             .push(empty.then(|| hint(words::assistants_first_document())))
             .spacing(10)
             .into()
@@ -644,17 +711,25 @@ impl App {
         )
     }
 
-    fn done_card(&self, done: &Done) -> Element<'_, Message> {
+    fn done_card<'a>(&'a self, done: &'a Done) -> Element<'a, Message> {
         let title = words::assistants_is_done(quoted(done.client.as_ref()));
-        let says = if done.own.is_some() {
-            words::assistants_done_own(&done.project, &done.branch)
-        } else {
-            words::assistants_done_direct(&done.branch, &done.project)
+        let content = match done.branches.as_slice() {
+            [one] if done.own => {
+                column![said(words::assistants_done_own(&done.project, &one.name))]
+            }
+            [one] => column![said(words::assistants_done_direct(
+                &one.name,
+                &done.project
+            ))],
+            several => {
+                let names = several.iter().map(|changed| said(&changed.name).into());
+                column![
+                    said(words::assistants_done_several(&done.project, several.len())),
+                    iced::widget::Column::from_iter(names).spacing(4),
+                ]
+            }
         };
-        let content = text(says)
-            .size(TEXT_BODY)
-            .width(Fill)
-            .wrapping(text::Wrapping::WordOrGlyph);
+        let content = scrollable(content.spacing(10).width(Fill));
         let footer = icara::dialog_footer(
             (
                 words::assistants_later(),
@@ -684,12 +759,16 @@ impl App {
             line(labeled(connection), says, show)
         });
         let works = state.auth.connections().filter_map(|connection| {
-            let grant = state.auth.get(connection.id)?;
+            let approval = state.auth.approval(connection.id)?;
+            let grant = approval.branches.first()?;
             let project = &grant.target.name;
-            let asks = asks_export(grant);
+            let asks = asks_export(approval);
             let says = match grant.role {
                 _ if asks => words::assistants_asks_export(project),
                 Role::View => words::assistants_looks_in(project),
+                Role::Own if approval.branches.len() > 1 => {
+                    words::assistants_works_on_several(approval.branches.len(), project)
+                }
                 Role::Own => words::assistants_works_in(project),
                 Role::Main => words::assistants_edits_in(project),
             };
@@ -741,7 +820,8 @@ impl App {
                 connection.client,
                 connection.asks(),
                 state.auth.get(connection.id).map(|grant| grant.role),
-                (state.auth.get(connection.id)).is_some_and(Grant::wrote),
+                (state.auth.approval(connection.id))
+                    .is_some_and(|approval| approval.branches.iter().any(Grant::wrote)),
             ));
         }
         if let Some(asked) = &state.asked {
@@ -757,9 +837,12 @@ impl App {
         }
         for done in &state.done {
             lines.push(format!(
-                "done project={:?} branch={:?} held={}",
+                "done project={:?} branches={:?} held={}",
                 done.project,
-                done.branch,
+                done.branches
+                    .iter()
+                    .map(|changed| &changed.name)
+                    .collect::<Vec<_>>(),
                 !self.is_at_rest()
             ));
         }

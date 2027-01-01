@@ -8,12 +8,16 @@ use model_io::page::Page;
 use project::DataId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 texts::area!(drawing_words, "drawing");
 
 const MAX_VIEWS: usize = 128;
-pub(super) const MAX_SEGMENTS: usize = 262_144;
+/// Straight pieces of line in all views. An assembly with threads has tens of thousands per view.
+pub(super) const MAX_SEGMENTS: usize = 1_048_576;
+/// How many of the views a refusal lists with their lines.
+const LISTED_VIEWS: usize = 4;
 pub(super) const MAX_CHARACTERS: usize = 16_384;
 
 /// One allowance for the entire request, including pages kept for the PDF.
@@ -63,6 +67,34 @@ pub(super) struct Pages<'a> {
     name: String,
     checked: BTreeSet<DataId>,
     budget: Budget,
+    /// The views so far with how many pieces of line each has.
+    drawn: Vec<(usize, Uuid)>,
+}
+
+/// The refusal of a drawing whose view `last` no longer fits after those `drawn`. The `lines` it
+/// draws can be too many, or the work to find them.
+fn too_detailed(last: Uuid, drawn: &mut [(usize, Uuid)], lines: bool) -> Error {
+    drawn.sort_unstable_by(|a, b| b.cmp(a));
+    let limit = if lines {
+        let most = untranslated(
+            "The views drawn together have too many lines. At most this many straight pieces fit:",
+        );
+        format!("{most} {MAX_SEGMENTS}.")
+    } else {
+        untranslated("The views drawn together are too detailed.").to_owned()
+    };
+    let at = untranslated("No room was left for this view:");
+    let help = untranslated("Put views on another sheet, leave parts out of them or show a simpler source. A smaller picture does not help.");
+    let mut why = format!("{limit} {at} {last}.");
+    if !drawn.is_empty() {
+        let most = drawn.iter().take(LISTED_VIEWS);
+        let most: Vec<_> = most
+            .map(|(count, view)| format!("{view} {count}"))
+            .collect();
+        let costly = untranslated("The views with the most pieces before it:");
+        why = format!("{why} {costly} {}.", most.join(", "));
+    }
+    Error::TooMuch(format!("{why} {help}"))
 }
 
 impl<'a> Pages<'a> {
@@ -76,12 +108,12 @@ impl<'a> Pages<'a> {
             .ok_or(Error::Stale)?;
         let drawing = view
             .open_data_by_id::<DrawingModule>(doc.primary())
-            .ok_or(Error::Invalid)?
+            .ok_or_else(|| Error::input(design_tools::commands::NO_DRAWING))?
             .persistent;
         let mut budget = Budget {
             projection: ProjectionBudget {
-                inputs: 1_000_000,
-                looks: 16_000_000,
+                inputs: 4_000_000,
+                looks: 64_000_000,
             },
             segments: MAX_SEGMENTS,
             annotations: 4096,
@@ -97,6 +129,7 @@ impl<'a> Pages<'a> {
             name: name.into_owned(),
             budget,
             checked: BTreeSet::new(),
+            drawn: Vec::new(),
         })
     }
 
@@ -111,7 +144,9 @@ impl<'a> Pages<'a> {
     fn page(&mut self, sheet: &Sheet) -> Result<Page, Error> {
         let drawing = self.drawing;
         if sheet.views().is_empty() {
-            return Err(Error::Invalid);
+            return Err(Error::input(untranslated(
+                "A sheet without a view cannot be drawn. Add a view first.",
+            )));
         }
         self.budget.sheet(sheet)?;
         let mut projections = BTreeMap::new();
@@ -121,6 +156,7 @@ impl<'a> Pages<'a> {
             if self.checked.insert(source) {
                 design_tools::inspection::complete(self.cache, self.view, source)?;
             }
+            let left = self.budget.segments;
             let p = drawing_edit::projection_bounded(
                 self.view,
                 self.cache,
@@ -128,7 +164,15 @@ impl<'a> Pages<'a> {
                 v.id,
                 &mut self.budget.projection,
                 &mut self.budget.segments,
-            )?;
+            )
+            .map_err(|error| match Error::from(error) {
+                // Only the lines themselves have a limit to name.
+                error if error.code() == "too_large" => {
+                    too_detailed(v.id, &mut self.drawn, error.limit().is_some())
+                }
+                error => error,
+            })?;
+            self.drawn.push((left - self.budget.segments, v.id));
             views.push((v, Arc::clone(&p.lines)));
             projections.insert(v.id, p);
         }
@@ -138,7 +182,7 @@ impl<'a> Pages<'a> {
             let measured = p.looking.read(&p.model, d, drawing.length());
             if !matches!(measured.trust, Trust::Sure) {
                 return Err(Error::Design(
-                    texts::untranslated(
+                    untranslated(
                         "Check lost or repaired dimensions in the drawing before rendering or exporting it.",
                     )
                     .to_owned(),
@@ -182,7 +226,9 @@ pub fn pdf(view: &Arc<ProjectView>, cache: &ModelCache, document: Uuid) -> Resul
     let mut source = Pages::open(view, cache, document)?;
     let drawing = source.drawing;
     if drawing.sheets().is_empty() {
-        return Err(Error::Invalid);
+        return Err(Error::input(untranslated(
+            "The Drawing has no sheet yet. Start one first.",
+        )));
     }
     if drawing.sheets().len() > 32
         || drawing

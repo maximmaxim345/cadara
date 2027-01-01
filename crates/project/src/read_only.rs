@@ -92,6 +92,7 @@ impl Project {
         let private = match user_state {
             UserStateAt::Present => Private {
                 copied: self.private.changes.len(),
+                material_library: false,
                 ..self.private.clone()
             },
             UserStateAt::Point => Private {
@@ -144,7 +145,7 @@ impl Project {
     ) -> Result<ProjectView, ProjectViewError> {
         let cut = (point.lamport, point.session);
         let state = self.replay_browsing(reg, branch, cut, |replay| replay.state.clone())?;
-        Ok(self.view_of(reg, state.into_view(reg), self.user))
+        Ok(self.view_of(reg, state.into_view(reg), self.user, branch))
     }
 
     /// What `take` takes of the replay of the log up to `cut`. It goes on from the replay it kept

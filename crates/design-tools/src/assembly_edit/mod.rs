@@ -11,19 +11,21 @@ mod picks;
 mod report;
 
 use super::inspection::GeometryKey;
-use super::wire::assembly_edit::{Edit, Target};
+use super::wire::assembly_edit::{first_placement, Edit, Target, MAX_INLINE_PARTS};
+use crate::input;
 use crate::PlanError as Error;
 use assembly_module::{
     assembly::{Assembly, AssemblyTransaction as Tx, Instance},
-    build::{BuiltAssembly, JointError},
+    build::{BuiltAssembly, JointError, SourceError},
     freedom::Freedom,
     joint::Snap,
+    new_part_writes,
     references::insertable,
     session::{AssemblyDraft, AssemblySession, DraftItem, SessionChange},
     tool::{motion_link::LinkTeeth, numbers::moved_instance, ItemId, ItemTool, Writes},
     AssemblyModule,
 };
-pub use diagnostics::Failures;
+pub use diagnostics::{is_new_part, Failures};
 pub use explosions::{duplicated_explosion, suggested_explosion, validate_explosion};
 use model_cache::ModelCache;
 use modeling_module::{persistent_data::ModelingTransaction, placement::Placement, ModelingModule};
@@ -32,9 +34,12 @@ use module::{
     DataSection,
 };
 pub use overrides::override_unit_conflict;
-pub use parameters::{check_inline_budget, inline_part, number_of};
+pub use parameters::{check_inline_budget, hosted, inline_part, number_of};
 use patterns::pattern_edit;
-use project::{ChangeBuilder, DataId, DataView, DocumentId, ModuleRegistry, Project, ProjectView};
+use project::{
+    Change, ChangeBuilder, DataId, DataView, DocumentId, ModuleId, ModuleRegistry, Project,
+    ProjectView,
+};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -42,6 +47,14 @@ use std::{
 };
 use texts::untranslated;
 use uuid::Uuid;
+
+/// The selections an edit names, with the state of the project they were picked in. A batch runs
+/// its edits one after the other, so that is the one it starts from.
+#[derive(Clone, Copy)]
+pub struct Picked<'a> {
+    pub view: &'a Arc<ProjectView>,
+    pub keys: &'a BTreeMap<Uuid, GeometryKey>,
+}
 
 pub struct Plan {
     pub data: DataId,
@@ -51,6 +64,30 @@ pub struct Plan {
     pub id: Uuid,
     pub changed_ids: BTreeSet<Uuid>,
     pub result: Value,
+    /// Set for a joint that stands where it did and not where the edit asked. Then there are no
+    /// writes, and `result` says where it stands.
+    pub held: Option<Held>,
+}
+
+/// A number of a joint that a limit or another joint keeps from what was asked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Held {
+    pub requested: f64,
+    pub reached: f64,
+}
+
+/// The data of the new part that `writes` list in the assembly of `document`. It has to be made
+/// right before them.
+#[must_use]
+pub fn creation(document: Uuid, writes: &[Tx]) -> Option<Change> {
+    writes.iter().find_map(|tx| match tx {
+        Tx::AddInlinePart(part) => Some(Change::CreateData {
+            id: part.data,
+            module: ModuleId::from_module::<ModelingModule>(),
+            owner: Some(DocumentId::from_uuid(document)),
+        }),
+        _ => None,
+    })
 }
 
 fn problem(message: &'static str) -> Error {
@@ -65,6 +102,22 @@ fn primary(view: &ProjectView, document: Uuid) -> Result<DataId, Error> {
     view.open_document(DocumentId::from_uuid(document))
         .map(|d| d.primary())
         .ok_or(Error::Stale)
+}
+
+/// Whether `id` is a part modeled in `assembly`.
+fn models(assembly: &Assembly, id: Uuid) -> bool {
+    let mut parts = assembly.parts().iter();
+    parts.any(|part| part.data.uuid() == id)
+}
+
+/// Why `id`, which no placement of `assembly` has, is none.
+fn no_placement(assembly: &Assembly, id: Uuid) -> Error {
+    if !models(assembly, id) {
+        return Error::Stale;
+    }
+    problem(untranslated(
+        "This names the part itself, not its placement. Use the instance from the result in a later batch, or name a place_inline with as.",
+    ))
 }
 
 /// Build the committed assembly, ignoring the session of each placement.
@@ -119,21 +172,15 @@ pub fn plan(
     edit: &Edit,
     new_id: Uuid,
 ) -> Result<Plan, Error> {
-    plan_selected(
-        project,
-        reg,
-        cache,
-        document,
-        edit,
-        new_id,
-        &BTreeMap::new(),
-    )
+    let prepared = prepare(project, reg, cache, document, edit, new_id, None)?;
+    prepared.checked(reg, cache, document, edit)
 }
 
 /// Plan an assembly edit with the geometry keys the desktop bound to its selections.
 ///
 /// # Errors
-/// As for [`plan`]. A selected snap must still match exactly on its placement.
+/// As for [`plan`]. A selected snap must still match exactly on its placement, which other edits
+/// may have moved since it was picked.
 pub fn plan_selected(
     project: &Project,
     reg: &ModuleRegistry,
@@ -141,9 +188,9 @@ pub fn plan_selected(
     document: Uuid,
     edit: &Edit,
     new_id: Uuid,
-    keys: &BTreeMap<Uuid, GeometryKey>,
+    picked: Picked<'_>,
 ) -> Result<Plan, Error> {
-    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    let prepared = prepare(project, reg, cache, document, edit, new_id, Some(picked))?;
     prepared.checked(reg, cache, document, edit)
 }
 
@@ -162,9 +209,9 @@ pub fn writes(
     document: Uuid,
     edit: &Edit,
     new_id: Uuid,
-    keys: &BTreeMap<Uuid, GeometryKey>,
+    picked: Picked<'_>,
 ) -> Result<(DataId, Split), Error> {
-    let prepared = prepare(project, reg, cache, document, edit, new_id, keys)?;
+    let prepared = prepare(project, reg, cache, document, edit, new_id, Some(picked))?;
     Ok((prepared.data, (prepared.writes, prepared.parts)))
 }
 
@@ -187,17 +234,17 @@ fn prepare(
     document: Uuid,
     edit: &Edit,
     new_id: Uuid,
-    keys: &BTreeMap<Uuid, GeometryKey>,
+    picked: Option<Picked<'_>>,
 ) -> Result<Prepared, Error> {
     if !edit.valid() {
         return Err(Error::Invalid);
     }
-    let mut scratch = project.fork_replica(project.user());
+    let mut scratch = project.fork_going_on(project.user());
     let view = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
     let data = primary(&view, document)?;
     let owner = view
         .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(Error::Invalid)?;
+        .ok_or_else(|| input(crate::commands::NO_ASSEMBLY))?;
     let before = build(cache, &view, data)?;
     let previous = Failures::collect(cache, &view, owner.persistent, &before)?;
     let mut dialog = Dialog {
@@ -205,7 +252,7 @@ fn prepare(
         session: AssemblySession::default(),
         built: &before,
         failures: &previous,
-        snaps: picks::resolve(&view, cache, document, &before, edit, keys)?,
+        snaps: picks::resolve(&view, cache, document, &before, edit, picked)?,
         shown: (cache, &view),
         parts: Vec::new(),
     };
@@ -250,6 +297,9 @@ impl Prepared {
             .open_data_by_id::<AssemblyModule>(data)
             .ok_or(Error::Failed)?;
         let mut cb = ChangeBuilder::from(&owner);
+        if let Some(created) = creation(document, &writes) {
+            cb.push(created);
+        }
         // The replica still has the dialog open that made the writes.
         owner.apply_session(SessionChange::CloseDraft, &mut cb);
         for tx in &writes {
@@ -279,16 +329,34 @@ impl Prepared {
         }
         let failures = Failures::collect(cache, &updated, assembly, &after)?;
         failures.check(&self.previous)?;
-        validate(&self.before, &after)?;
+        // A new part starts without a body.
+        let made = matches!(edit, Edit::CreateInline { .. }).then(|| first_placement(id));
+        validate(&self.before, &after, made)?;
         let mut changed_ids = report::changes(owner.persistent, assembly, &self.before, &after);
         // Where a changed part of the assembly itself is placed.
         let placed = assembly.instances().iter();
         let placed = placed.filter(|i| parts.iter().any(|(part, _)| *part == i.source));
         changed_ids.extend(placed.map(|i| i.id));
-        if changed_ids.is_empty() && !matches!(edit, Edit::DriveJoint { .. }) {
-            return Err(problem(untranslated(
-                "The requested edit would leave the assembly unchanged.",
-            )));
+        let mut next = owner.persistent.clone();
+        let idle = changed_ids.is_empty()
+            && parts.is_empty()
+            && writes.iter().all(|tx| {
+                next.apply(tx.clone());
+                next == *owner.persistent
+            });
+        let held = idle.then(|| report::held(&updated, (assembly, &*after), edit, id));
+        let held = held.flatten();
+        if changed_ids.is_empty() && held.is_none() && !matches!(edit, Edit::DriveJoint { .. }) {
+            // One a joint took back is refused.
+            return Err(if idle {
+                Error::Unchanged(untranslated(
+                    "Nothing changed, the assembly already is as asked.",
+                ))
+            } else {
+                problem(untranslated(
+                    "The requested edit would leave the assembly unchanged.",
+                ))
+            });
         }
         let mut result = report::result(
             document,
@@ -305,11 +373,12 @@ impl Prepared {
         }
         Ok(Plan {
             data,
-            writes,
+            writes: if held.is_some() { Vec::new() } else { writes },
             parts,
             id,
             changed_ids,
             result,
+            held,
         })
     }
 }
@@ -419,7 +488,11 @@ fn new<T: PartialEq>(previous: &[T], next: &[T]) -> bool {
     next.iter().any(|e| !previous.contains(e))
 }
 
-fn validate(before: &BuiltAssembly, after: &BuiltAssembly) -> Result<(), Error> {
+fn validate(
+    before: &BuiltAssembly,
+    after: &BuiltAssembly,
+    made: Option<Uuid>,
+) -> Result<(), Error> {
     if new(&before.joint_warnings, &after.joint_warnings)
         || new(&before.pattern_warnings, &after.pattern_warnings)
     {
@@ -427,7 +500,9 @@ fn validate(before: &BuiltAssembly, after: &BuiltAssembly) -> Result<(), Error> 
             "A snap or axis was found by position. Inspect and repick it.",
         )));
     }
-    if new(&before.instance_errors, &after.instance_errors)
+    let empty = made.map(|id| (id, SourceError::Empty));
+    let mut errors = after.instance_errors.iter();
+    if errors.any(|error| Some(*error) != empty && !before.instance_errors.contains(error))
         || new(&before.failures, &after.failures)
     {
         return Err(problem(untranslated(
@@ -544,7 +619,9 @@ impl Dialog<'_> {
     fn instance(&self, t: &Target) -> Result<&Instance, Error> {
         let id = target(t)?;
         let mut found = self.assembly.instances().iter().filter(|i| i.id == id);
-        let item = found.next().ok_or(Error::Stale)?;
+        let item = found
+            .next()
+            .ok_or_else(|| no_placement(self.assembly, id))?;
         if found.next().is_some() {
             return Err(Error::Invalid);
         }
@@ -559,7 +636,13 @@ impl Dialog<'_> {
         source_document: &Target,
         placement: Placement,
     ) -> Result<(), Error> {
-        let source = primary(view, target(source_document)?)?;
+        let document = target(source_document)?;
+        if models(self.assembly, document) {
+            return Err(problem(untranslated(
+                "This names a part inside this assembly, not a document. Use place_inline with it as inline_part.",
+            )));
+        }
+        let source = primary(view, document)?;
         self.place(view, data, new_id, source, placement)
     }
 
@@ -573,6 +656,29 @@ impl Dialog<'_> {
             )));
         }
         Ok(part)
+    }
+
+    /// Adds the part `id` without a step and places it once, as New part does.
+    fn new_part(
+        &self,
+        view: &ProjectView,
+        id: Uuid,
+        name: &str,
+        placement: Placement,
+    ) -> Result<Vec<Tx>, Error> {
+        let (data, placed) = (DataId::from_uuid(id), first_placement(id));
+        self.check_new(id)?;
+        self.check_new(placed)?;
+        if view.module_of(data).is_some() {
+            return Err(Error::Invalid);
+        }
+        if self.assembly.parts().len() >= MAX_INLINE_PARTS {
+            return Err(problem(untranslated(
+                "This assembly already has 256 parts of its own, which is the limit. Create the part as a document and insert it.",
+            )));
+        }
+        let name = name.trim().to_owned();
+        Ok(new_part_writes(self.assembly, data, placed, name, placement).into())
     }
 
     fn place(
@@ -671,16 +777,18 @@ impl Dialog<'_> {
                 self.session(ItemTool::open(DraftItem::MotionLink(item), false, false));
                 let changes = if matches!(edit, Edit::UseTeeth { .. }) {
                     if used {
-                        return Err(problem(untranslated(
+                        return Err(Error::Unchanged(untranslated(
                             "The link already turns by the teeth of its gears.",
                         )));
                     }
                     self.tool().with_teeth_used(Some(self.built))
                 } else if pair.interlocked() == Some(false) {
                     self.tool().interlocked(Some(self.built))
+                } else if pair.interlocked() == Some(true) {
+                    return Err(Error::Unchanged(untranslated("The teeth mesh already.")));
                 } else {
                     return Err(problem(untranslated(
-                        "The teeth mesh already, or no turn of the second gear makes them.",
+                        "No turn of the second gear makes the teeth mesh.",
                     )));
                 };
                 self.edit(changes);
@@ -735,7 +843,7 @@ impl Dialog<'_> {
                 translation_mm,
                 rotation_deg,
             } => {
-                let source = self.inline_part(view, data, *inline_part)?;
+                let source = self.inline_part(view, data, target(inline_part)?)?;
                 let placement = Placement {
                     translation: *translation_mm,
                     rotation_deg: *rotation_deg,
@@ -743,10 +851,22 @@ impl Dialog<'_> {
                 self.place(view, data, new_id, source, placement)?;
                 new_id
             }
+            Edit::CreateInline {
+                name,
+                translation_mm,
+                rotation_deg,
+            } => {
+                let placement = Placement {
+                    translation: *translation_mm,
+                    rotation_deg: *rotation_deg,
+                };
+                writes = self.new_part(view, new_id, name, placement)?;
+                new_id
+            }
             Edit::RenameInline { inline_part, name } => {
-                let part = self.inline_part(view, data, *inline_part)?;
+                let part = self.inline_part(view, data, target(inline_part)?)?;
                 writes = persistent(self.tool().rename_part(part, name));
-                *inline_part
+                part.uuid()
             }
             Edit::Move {
                 instance,
@@ -888,12 +1008,12 @@ pub fn inspect(
     document: Uuid,
     offset: usize,
 ) -> Result<Value, Error> {
-    let scratch = project.fork_replica(project.user());
+    let scratch = project.fork_going_on(project.user());
     let view = Arc::new(scratch.create_view(reg).map_err(|_| Error::Failed)?);
     let data = primary(&view, document)?;
     let owner = view
         .open_data_by_id::<AssemblyModule>(data)
-        .ok_or(Error::Invalid)?;
+        .ok_or_else(|| input(crate::commands::NO_ASSEMBLY))?;
     let built = build(cache, &view, data)?;
     let failures = Failures::collect(cache, &view, owner.persistent, &built)?;
     Ok(report::page(

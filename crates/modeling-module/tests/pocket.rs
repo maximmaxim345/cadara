@@ -26,7 +26,7 @@ use std::f64::consts::PI;
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, assert_names_in_messages_follow, rect_sketch};
 
 const HOLE: u128 = 3;
 const MOVE: u128 = 5;
@@ -621,6 +621,7 @@ fn a_pocket_lined_up_with_an_edge_of_a_suppressed_step_names_it() {
     };
     assert!(warning.message.contains(&format!("Step {}", REMOVER + 1)));
     assert!(warning.accept.is_empty());
+    assert_names_in_messages_follow(&pd);
 }
 
 #[test]

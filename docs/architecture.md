@@ -543,7 +543,9 @@ The complete list found, since it is the part most likely to matter:
 - View creation on every commit. A view shares each data with the kept replay
   behind an `Arc` and copies only the data the change writes. An
   ordinary edit replays only the entries it appended, on top of the kept
-  replay of the branch (`Replay::extend`).
+  replay of the branch (`Replay::extend`). The forks an assistant's command
+  is planned and checked in go on from copies of it
+  (`Project::fork_going_on`).
 - An Undo or Redo outside a draft applies the changes after the newest
   replay snapshot below the entry it reaches again (section 3.13), sketch
   solves inside `apply` included. `Replay::follow`
@@ -727,7 +729,11 @@ the file format.
   `write_refusal`) and keeps the user state of a viewer beside the log,
   applied to the latest view and written as one entry once the
   viewer may write. A guest's project also keeps the key its host gave it,
-  which `ensure_session` makes session ids from. `renumber.rs` makes the copy of `Save a copy`, with
+  which `ensure_session` makes session ids from. The working copy of an
+  assistant has `Access::OwnBranch` and, beside it, may write the material
+  library of that branch (`allow_material_library`) if its grant may write
+  and the person has `Access::Edit`. No other data all branches share goes
+  with it, and no fork, file or guest has it. `renumber.rs` makes the copy of `Save a copy`, with
   the clocks numbered anew where the log has no next one. The shell shows
   a refusal in the file banner (`edit_project`, `Context::commit`).
 - `admission.rs` is the host's side of a live session: `Admission` holds whom
@@ -1174,7 +1180,9 @@ points the pins at the copy through `RemapReferences`. A part moved to its
 own document leaves its threads behind, so a tab reads those about its data
 from every annotations data (`annotations::threads_about`), also from one no
 document owns since Undo took the move back, and writes an answer where its
-thread is (`plan_change_in`). For a part edited in place the part's own model
+thread is (`plan_change_in`). Answers that stand on another branch only are
+found in the log (`annotations::answers_elsewhere`), which `Comments::sync`
+reads when the log grew, and `Request::OpenBranch` goes there. For a part edited in place the part's own model
 decides whether a pin is found, and the model of the placement where it
 shows. `look_up/counterpart.rs` finds the face of one in the other by its name.
 
@@ -1403,8 +1411,14 @@ large body, which a later pattern of it can't copy (`patterned_reaches`),
 and the full walk state after it (`Link::after`, so memory per open
 part grows with steps times model size). `Walking::resume` restores the
 state after the longest prefix whose links match the planned steps by
-equality of the resolved `Step` and those flags, the reserved part numbers
-and the suppressed steps. `WalkedStep` (`src/inputs.rs`, a hash of the
+equality of the resolved `Step` but its name and the texts of its expressions,
+whose values are in the operation (`Step::applies_like`), and those flags,
+the reserved part numbers and the suppressed steps. A walk takes the names of
+steps and bodies for its messages from `Names` (`src/walk/given_names.rs`),
+which notes what it read, and after each step the texts of its messages are
+searched for step names as well, so one taken some other way counts too. A link holds while the names its messages read up
+to there are the same. A walk that read any says so
+(`ProjectInputs::names_read`). `WalkedStep` (`src/inputs.rs`, a hash of the
 values of a step and the steps before it) does not decide reuse: it names a
 step for Stop, halts and progress. When a walk goes past the reused prefix,
 or ends inside the chain before its last link, it first deep copies every
@@ -1823,9 +1837,11 @@ registered for its module (`src/kind.rs`): `PartKind` (`src/part.rs`),
 (`ModelCache::new`, `in_background`, `remote`, `Replica::new`). A kind
 builds through `KindBuild` (the view, the session or not, the inputs and
 `prepare`), says when the session changes what it shows, records what a
-build reads (a part's build reads `persistent_part(WALKED)`, the steps,
-parameters and units, so a body name or material changes no build), gives the model that stands in for a first build, and writes
-and reads its build for the web worker. A `Shown` is the model plus what
+build reads (a part's build reads `persistent_part(WALKED)`, the steps but
+their names, parameters and units, and only one whose messages name a step or
+body also `persistent_part(NAMES)`, so any other build holds through a rename
+and a material change), gives the model that stands in for a first build, and
+writes and reads its build for the web worker. A `Shown` is the model plus what
 the kind built beside it, `BuiltAssembly` for an assembly, read with
 `Shown::output`. Three builds per data: `Built` (to the
 end, ignoring the session), `Shown` (as the session shows it) and
@@ -3335,6 +3351,47 @@ place of the page's start function. It is a crate of its own since
   `ProjectView` it was built on, and views share every data alike in them
   (section 2), so an old view that lives as long as the entries built on it
   costs the data changed since.
+- **Shelves of assistants** (`Shelf`, `crates/model-cache/src/shelf.rs`), one
+  per branch of an approval (and one for a Revert). The window takes from all
+  in use and from the three retired last (`RETIRED`). Every call of a grant
+  works on a disposable cache, whose builds and walks stay on the shelf for
+  the next call, bounded like the window's cache. The window takes any build
+  it lacks from its shelves. The other way there is one look per approval
+  (`ModelCache::begun_of`), when the person approves: the plain builds the
+  window showed of the shared design on its branch. No draft, no override by
+  itself, no build of another branch, not even one that would hold, and no
+  walk. The approval keeps this `Begun` until its last grant ends. The
+  first branch and every idea from the shared design begin with it
+  (`ModelCache::shelf`), and an idea from another branch of the assistant
+  begins with the shelf of that one (`ModelCache::shelf_after`), which holds
+  only what the assistant built itself. Nothing an assistant can cause looks
+  at the window again: not a new idea, not a deleted branch, not steps left
+  out or built again. So neither a result nor the time a call takes tells
+  whether another branch holds what the assistant tries. What the user changes
+  while a grant stands is built again for the grant, and a step the user
+  stopped is left out in the window only (`ModelCache::shared_halts`).
+  One case still tells: the window has no finished model to lend of a part
+  that holds a step stopped on another branch with the same values up to it.
+  An assistant that guesses all of them on the shared branch sees its first
+  look cost one build more, once the user showed that branch and approved
+  again.
+  `ModelCache::work` counts builds, walked steps and meshes of the window and
+  its shelves together, and `work_once.rs` compares them for right and wrong
+  guesses.
+- **Walks ahead** (`Ahead`, `crates/model-cache/src/ahead.rs`), one per
+  approval that may edit, held by its `Begun` and its shelves. The first look
+  at a part has it walked in the shared design, from nothing and whatever the
+  window holds, since a walk lent by the window would tell what it built last.
+  One part at a time, behind the other build threads (`Background::spawn_behind`).
+  An edit borrows that walk like one kept on a shelf and waits only for the
+  steps they share (`WalkCache`). A part that still waits its turn is walked
+  at once when an edit needs it. The walks of the four parts used last are
+  kept, about 20 MB for one of 62 steps, and a look has each part walked only
+  once. They end with the approval, and with their part on a branch the
+  assistant works on itself. A step that never ends keeps the thread of its
+  walk also after that, and an edit waiting for it keeps its worker. The walk
+  is made even when the person stopped that step, since leaving it out would
+  tell of the Stop, which may have been on another branch.
 - **Builds of visited points** (`Copies`,
   `crates/model-cache/src/copies.rs`), one bound for all open projects: the
   builds only History's copies used, at most 96 and at most 384 MB, 128 MB
@@ -3424,9 +3481,23 @@ place of the page's start function. It is a crate of its own since
   the drawing thread, one file at a time (`Decode`, `reference_images/decode.rs`): on a
   native thread, or in a Web Worker started for the file and ended with it, which frees
   what decoding took. A file dropped while it decodes ends on its thread before the
-  next one starts. The page holds the levels until they are uploaded, the first of
-  them the full size image unless it is larger than a texture can be. The view draws the image's outline until the levels land,
-  which asks for a frame with `appearance::refine`, and uploads them in that frame.
+  next one starts. The levels, the first of them the full size image unless it is
+  larger than a texture can be, keep the channels of the file and are scaled row by
+  row (`decode/scale.rs`), with the same pixels as the `image` crate gives. They
+  land cut into strips, which asks for a frame with `appearance::refine`. Each frame
+  then uploads up to 16 MB of them (`Levels::next_parts`) and asks for the next, and
+  the view draws the image's outline until the last one. Pixels lie in a `Buffer`
+  (`decode/buffer.rs`), memory from the system instead of the allocator, since macOS
+  keeps every large block the allocator frees. On the web the strips stay outside the
+  memory of the page's program, which never shrinks, until their frame. A file that
+  does not decode leaves its reason in `Outbox::unread_images` for the panels.
+  `decodable` refuses a file by the size in its header before anything decodes.
+- **Images for assistants** (`KeptImages`, `reference_images/decode/kept.rs`), one for
+  the whole app and native only: the reference images the pictures of assistants drew
+  last, with at most 2048 pixels on their longer side and 128 MiB in total. It is not in a
+  model cache because each call of an assistant has one of its own. It holds the files
+  weakly, so an image goes with the last project that has its file. Decoding takes turns
+  with that of the window. Once a call ends early, no further image decodes for it.
 - **Ray tracing** (`rendering/tracer/`), one shown scene per window.
   The portable backend builds a bounding volume hierarchy (BVH) per
   source mesh and a tree over its instances on a native thread or in a
@@ -3659,6 +3730,8 @@ earlier request through an enum index.
 For compact replies `server/compact.rs` removes repeated or unrequested
 fields after the window has checked the result. A retry can get the full
 reply. The window always verifies complete picks and retains full receipts.
+When the window answers no more than that a call is invalid, `server/faults.rs`
+checks the call against these schemas and names the field that does not fit.
 These descriptions never read a project or identify a connection. Only
 `status` reports live access. The window does not accept a discovery request.
 
@@ -3681,11 +3754,23 @@ These descriptions never read a project or identify a connection. Only
    start from the chosen branch. Main requires confirmation of the original
    main branch by its current name. The grant and read revision live in this
    window only. A tab change never retargets them.
+   `authority/branches.rs` holds the `Approval`, one `Grant` per branch. Own
+   branch can add branches, which the window makes itself from the shared state
+   or from a branch of the same approval. Its `Grant` is made on a replica
+   first, so no branch reaches the project without one. All that was issued (revision, picks,
+   request IDs, job, export, last write) lives in the `Grant` of its branch, so
+   none of it can be found from another. `begin` writes the branch into the
+   call, and `finish` uses that one, whatever is current by then.
 3. `policy` decodes the limited operation again in the window. A counted
    kernel worker runs `design` on a disposable `Project::fork_with_files`
    with an assistant author. Only referenced attachments added by
-   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes and
-   respects halted steps. A model image comes from a fresh mesh and the
+   effective edits on this branch supply bytes to the worker. Its model cache uses the native build notes,
+   respects halted steps and keeps its builds on the shelf of the grant
+   (`Shelf`, section 3.13). A preview and its write plan as the same user
+   (`planner` in `authority.rs`, made of the grant, its branch, the revision and the operations), so the steps they add have the same IDs and
+   share their models. The checks of sizes go on from the same walks
+   (`Trials`, `crates/model-cache/src/trials.rs`), and the steps between the
+   operations of a batch are built without a mesh (`ModelCache::between`). A model image comes from a fresh mesh and the
    thumbnail renderer. For `render`, `design/render.rs` projects the shown
    leaves into a temporary orthographic frame, preserving placement paths
    and body membership for focus. For a saved exploded view, the inspector
@@ -3693,6 +3778,12 @@ These descriptions never read a project or identify a connection. Only
    drawing views. It passes the temporary placements from `BuiltAssembly::apart`
    to the renderer. The model in the cache stays assembled, so measurements
    and later renders keep their usual coordinates.
+   The reference images of a Part are drawn between its bodies
+   (`design/render/photos.rs`, `thumbnail/pictures.rs`). The renderer asks for an image
+   only once it knows that some of it shows and what it costs, so nothing else decodes.
+   Which ones the person hides is read from the window's project, since the fork has no
+   user state of theirs: `scope::hide_images` in `begin`, and `scope::still_shown` again
+   in `finish`, which refuses a picture that shows one hidden meanwhile.
    The same software rasterizer limits
    work for crops and hatches cuts where the nearest kept surface faces
    away, as in the viewport. For long, thin triangles, the rasterizer
@@ -3712,28 +3803,42 @@ These descriptions never read a project or identify a connection. Only
    trial. For a write, `authority/changes.rs` checks the resulting entries
    against the operation and tries the complete delivery on a replica.
    On the app thread the live grant and the effective branch revision must
-   still match before returning data or accepting work. A retry of the latest
-   successful write can return its result without adding entries.
+   still match before returning data or accepting work. A write hands out the
+   revision of the state it left when the host holds exactly its entries, so
+   the next edit builds on it without a read. `authority/expiry.rs` keeps what
+   ended a revision and words the refusal. A retry of the latest successful
+   write can return its result without adding entries. The replies of a batch
+   follow it in a session of the assistant itself (`authority/replies.rs`),
+   part of the same delivery, and `authority/review.rs` puts what was asked
+   beside each result. `authority/unread.rs` counts the open threads
+   with something the assistant has not read, per branch, and what it read on
+   one branch counts on all of the `Approval`. `authority/start.rs` counts the
+   comments people add to the shared branch since the approval, the only
+   thing a grant tells of a branch it does not cover.
 5. The window uses `Project::receive` to preserve the host's session and Undo.
    It refreshes outdated views and lets autosave pick up the new log entries,
    without switching the user's branch or replacing drafts. A stopped
    connection loses its pending results. Dropping the `Worker` of a call, also
    of a cancelled or expired job, ends the builds of its cache before their
    next step (`ModelCache::stop_builds`). Its thread still counts toward
-   the concurrency limit and safe kernel shutdown until it finishes.
+   the concurrency limit and safe kernel shutdown until it finishes. A call
+   that runs for 45 s goes on as a job of its grant (`Authority::overdue`).
 
 6. `authority/scope.rs` retains issued selection tuples and evidence per
-   grant. Branch History, build stops and changes to committed file
-   availability expire reads, selections and staged jobs. The window
+   branch of a grant. Branch History, a step that crashed or builds again and
+   changes to committed file availability expire reads, selections and staged
+   jobs. The window
    also checks buffered replies before flushing more bytes.
    `authority/jobs.rs` binds ordered chunks and cancellation to one
    request. Finalization runs the same `design/batch.rs` as a direct call.
    It checks intermediate edits on a private trial, replays the ordered
    transactions into one change and compares dependent diagnostics.
+   Picks on placements are looked up in the state the batch started from.
    The worker checks the exact delta. The host checks the entire reply
    size and tries delivery on a replica before its final live check.
-7. For editor operations `design/batch/planner.rs` resolves aliases in
-   document scope and runs the four planners in `design-tools`
+7. For editor operations `design/batch/planner.rs` resolves aliases in the
+   scope of a document, or of a part modeled in it, and runs the four
+   planners in `design-tools`
    on successive views of a private replica. It replays their transactions
    together and compares the resulting data and dependent diagnostics.
    `authority/typed.rs` checks the ordered groups before delivery.
@@ -3745,7 +3850,32 @@ These descriptions never read a project or identify a connection. Only
    declares the parts modeled in it that read the parameter, each with its
    own allowed writes. Only a part that lives in the document of the grant
    counts. When a formula to rewrite is in a part another document owns, the
-   command is refused. The planner has no part in that comparison and a
+   command is refused. The material library belongs to no document, so
+   the checks, Revert and the list of affected documents ask
+   `design_tools::BranchLibrary` whether a change is about the library of
+   this branch, and nothing else without a document fits it. Only the four
+   commands on materials declare writes there. A deleted material also
+   comes off bodies of other documents, which `Effects::cleared` lists,
+   and those Parts take nothing but that. `part_edit::plan_library` plans
+   the four through `materials::MaterialDraft`, the draft of the Material
+   dialog, and the window plans them again and compares every write.
+   For any other command `design_tools::edited` finds the one data it
+   writes, for the planner, the declaration and the reads: the primary data
+   of the document or the part its Assembly lists under `inline_part`. So
+   one operation never writes an Assembly and models in its part, while a
+   batch can do both in turn. History sees no operations, only the writes
+   in a row. `typed/permissions/receipts.rs` therefore takes a model step
+   in such a part only when the last parameter edit of the Assembly has
+   written all its texts, and checks it with the parameters around the part
+   at that point. Which texts a part gets, or that the edit is refused for
+   it, says `written_into` (`crates/assembly-module/src/tool/parameters.rs`)
+   to the tool and to History alike. New data comes only with
+   `create_inline`: `Effects::created` names it, and `parts_come_whole`
+   (`typed/permissions.rs`), which History asks too, takes a `CreateData`
+   only with the entry in the list of parts and the placement right after
+   it. Revert deletes that data again when nothing since writes, places,
+   shows or comments on it. The planner has no part in the
+   comparison with the declaration and a
    transaction nobody declared is refused. The checks after it take only
    the `Declared` group it hands out. They plan sketch commands, most solid
    steps, parameters, new sheets and edited views again and compare every
@@ -3828,8 +3958,8 @@ For exact measurements, `design_tools::inspection` walks committed placements
 through the model cache. It transforms measurements into the root document's
 frame. The worker keeps kernel objects local. The window retains bounded
 selection evidence in `authority/scope/geometry.rs`, including the placement
-path and the source state. It checks each continuation against the original
-query and each pick against its issued snapshot. A measurement resolves
+path and the source state. Any page of the current snapshot can be read in
+any order, and each pick is checked against its issued snapshot. A measurement resolves
 the exact item again on the worker before calling the shared measuring code.
 
 The integration tests in `desktop-mcp/tests` drive the executable and

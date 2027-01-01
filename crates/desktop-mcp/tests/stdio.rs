@@ -3,6 +3,8 @@
 
 #[path = "stdio/compact.rs"]
 mod compact;
+#[path = "stdio/faults.rs"]
+mod faults;
 #[path = "stdio/private.rs"]
 mod private;
 #[path = "stdio/read_policy.rs"]
@@ -258,7 +260,8 @@ fn check_action(row: &Value, tools: &[Value], index: &Value) -> Option<String> {
     let access = row["requires"].as_str().unwrap();
     assert!(index["access"][access].is_array(), "{id}");
     assert_eq!(
-        matches!(access, "write" | "export"),
+        // Who only reads can still end their job or go to another of their branches.
+        matches!(access, "write" | "export") || matches!(name, "cancel_job" | "switch_branch"),
         tool["annotations"]["readOnlyHint"] == false,
         "{id}"
     );
@@ -418,7 +421,8 @@ fn check_brief_actions(client: &mut Client, window: &mut Listener, guide: &Value
         assert!(known.keys().eq(inputs.keys()), "{action}");
         assert!(known.values().all(|input| *input != json!({})), "{action}");
     }
-    assert_eq!(brief > 0, name == "part", "{name} shortens {brief}");
+    let long = ["part", "sketch"].contains(&name);
+    assert_eq!(brief > 0, long, "{name} shortens {brief}");
 }
 
 /// Every guide, whole or of one action, leaves room for the rest of a reply.
@@ -454,6 +458,23 @@ fn check_action_guide(client: &mut Client, window: &mut Listener, guide: &Value)
         discover(client, window, query("extrude"), true)["code"],
         "unsupported"
     );
+    // The actions of the guide come with the refusal, and a task names those it takes.
+    let part = |action: &str| json!({"guide":"part", "action":action});
+    let refused = discover(client, window, part("edit_image"), true);
+    assert_eq!(refused["guide"], "part");
+    let mut offset = json!(0);
+    let row = loop {
+        let query = json!({"group":"part","offset":offset});
+        let page = discover(client, window, query, false);
+        let mut rows = page["items"].as_array().unwrap().iter();
+        if let Some(row) = rows.find(|row| row["id"] == "part.edit_image") {
+            break row.clone();
+        }
+        offset = page["next_offset"].clone();
+    };
+    let action = &row["actions"][0];
+    assert!(refused["actions"].as_array().unwrap().contains(action));
+    discover(client, window, part(action.as_str().unwrap()), false);
 }
 
 fn catalog(client: &mut Client, window: &mut Listener, tools: &[Value]) {

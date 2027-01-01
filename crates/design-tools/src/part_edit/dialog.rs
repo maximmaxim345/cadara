@@ -7,9 +7,11 @@ use super::super::wire::{
     Selection, SelectionKind,
 };
 use super::{
-    id, patterns, problem, profile, step, BuiltModel, Error, ModelingOperation, PersistentData, Tx,
+    id, input, patterns, problem, profile, step, BuiltModel, Error, ModelingOperation,
+    PersistentData, Tx,
 };
 use modeling_module::{
+    expression::Parameter,
     inputs::ProjectInputs,
     number::Number,
     operation::{
@@ -63,11 +65,17 @@ impl<'a> Picks<'a> {
 
     /// The face or edge `pick` selects, as a step stores it.
     pub(super) fn shape(self, pick: &Selection) -> Result<TopoRef, Error> {
-        let (inspection, keys) = self.from.ok_or(Error::Invalid)?;
+        let (inspection, keys) = self.from.ok_or_else(|| {
+            input(untranslated(
+                "This field takes a face or an edge picked with geometry.",
+            ))
+        })?;
         let kind = match pick.kind {
             SelectionKind::Face => SubshapeKind::Face,
             SelectionKind::Edge => SubshapeKind::Edge,
-            _ => return Err(Error::Invalid),
+            _ => {
+                return Err(input(untranslated("This field takes a face or an edge, and the pick is of another kind. Pick one with the geometry queries faces or edges.")))
+            }
         };
         let key = keys.get(&pick.id).ok_or(Error::Stale)?;
         let placed = inspection.placed_subshape(key, kind);
@@ -85,6 +93,8 @@ pub(super) struct New<'a> {
     pub(super) picks: Picks<'a>,
     /// What building the part reads of its project.
     pub(super) inputs: &'a dyn ProjectInputs,
+    /// The parameters of the assembly around it, which its formulas read too.
+    pub(super) outer: &'a [Parameter],
 }
 
 impl<'a> New<'a> {
@@ -98,7 +108,7 @@ impl<'a> New<'a> {
     ) -> Result<NewDraft<'a>, Error> {
         let session = SessionData::default();
         let last = Sizes::default();
-        let sheet = StepTool::new(self.part, &session).last_sheet(None, &[]);
+        let sheet = StepTool::new(self.part, &session).last_sheet(None, self.outer);
         let bounds = self.model.bounds();
         let sides = bounds.map(|(min, max)| [0, 1, 2].map(|i| max[i] - min[i]));
         let sides = sides.into_iter().flatten().filter(|side| *side > 0.0);
@@ -140,7 +150,7 @@ impl<'a> New<'a> {
         for pick in picks {
             let shape = self.picks.shape(pick)?;
             if refs.iter().any(|held| self.model.picks_same(held, &shape)) {
-                return Err(Error::Invalid);
+                return Err(super::input(untranslated("The same face or edge is picked twice, or two picks run together into one. Name each once.")));
             }
             refs.push(shape);
         }
@@ -216,15 +226,24 @@ impl<'a> New<'a> {
 
     /// The plane of the datum step `target`.
     pub(super) fn datum(self, target: Uuid) -> Result<SketchPlane, Error> {
-        let datum = step(self.part, target)?;
-        let mut frames = self.model.datum_frames.iter();
-        if datum.suppressed || !frames.any(|(id, _)| *id == target) {
-            return Err(problem(untranslated(
-                "Use a datum plane step of this Part.",
-            )));
-        }
-        Ok(SketchPlane::Datum(target))
+        datum_plane(self.part, self.model, target)
     }
+}
+
+/// The plane of the datum step `target`.
+pub fn datum_plane(
+    part: &PersistentData,
+    model: &BuiltModel,
+    target: Uuid,
+) -> Result<SketchPlane, Error> {
+    let datum = step(part, target)?;
+    let mut frames = model.datum_frames.iter();
+    if datum.suppressed || !frames.any(|(id, _)| *id == target) {
+        return Err(problem(untranslated(
+            "Use a datum plane step of this Part.",
+        )));
+    }
+    Ok(SketchPlane::Datum(target))
 }
 
 /// A new step in its open dialog.

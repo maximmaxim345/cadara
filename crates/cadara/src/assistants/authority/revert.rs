@@ -1,6 +1,11 @@
 //! One compensating session. History identity survives a save, unlike a grant or an undo stack.
-use super::super::design::{batch, extrusion};
-use super::{changes, Error, Target};
+pub use super::super::design::authors::is_batch;
+use super::super::design::{
+    authors::{BATCH, TYPED},
+    batch, extrusion,
+};
+use super::{changes, Error, Models, Target};
+use design_tools::BranchLibrary;
 use desktop_mcp::policy::{Operation, StepTarget};
 use model_cache::{Halt, ModelCache, PartStep};
 use modeling_module::{
@@ -19,11 +24,6 @@ use std::sync::{
 };
 use uuid::Uuid;
 
-// A new assistant session for each batch. The request names a past change
-// even after reopening. This marker grants no access and never selects a branch.
-const BATCH: [u8; 4] = *b"MCB1";
-// Distinguish the richer inverse even for a plan that only sets an extent.
-const TYPED: [u8; 4] = *b"MCT1";
 pub fn typed_author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
     let mut bytes = author(project, branch, request).uuid().into_bytes();
     bytes[..4].copy_from_slice(&TYPED);
@@ -36,11 +36,39 @@ pub fn author(project: Uuid, branch: BranchId, request: Uuid) -> UserId {
     UserId::from_uuid(Uuid::from_bytes(bytes))
 }
 
-pub fn is_batch(user: UserId) -> bool {
-    user.uuid().get_version_num() == 5
-        && [BATCH, TYPED]
-            .iter()
-            .any(|tag| user.uuid().as_bytes().starts_with(tag))
+/// Whether Revert of the batch at `key` changes anything. A batch that writes only the material
+/// library may leave nothing to take back, as what it added stays.
+pub fn takes_back(project: &Project, reg: &ModuleRegistry, branch: BranchId, key: LogKey) -> bool {
+    let entry = project.log().iter().find(|entry| entry.key() == key);
+    let Some((entry, LogPayload::Changes(changes))) = entry.map(|entry| (entry, entry.payload()))
+    else {
+        return false;
+    };
+    let library = BranchLibrary::of(project);
+    changes.iter().any(|change| library.write(change).is_none())
+        || around(project, reg, branch, entry).is_ok_and(|(before, after)| {
+            library
+                .undo(&before, &after)
+                .is_some_and(|undo| !undo.is_empty())
+        })
+}
+
+/// The project right before and right after `entry`, without what happened beside it.
+pub(super) fn around(
+    project: &Project,
+    reg: &ModuleRegistry,
+    branch: BranchId,
+    entry: &LogEntry,
+) -> Result<(ProjectView, ProjectView), Error> {
+    let view = |heads: &[_]| {
+        project
+            .view_at_history(reg, branch, heads, project.user())
+            .map_err(|_| Error::Failed)
+    };
+    Ok((
+        view(entry.seen().ok_or(Error::Stale)?)?,
+        view(&[entry.key()])?,
+    ))
 }
 
 pub fn committed(project: &Project, request: Uuid) -> bool {
@@ -75,7 +103,7 @@ fn batch_entry<'a>(project: &'a Project, start: &LogEntry) -> Option<&'a LogEntr
         return None;
     };
     if user.uuid().as_bytes().starts_with(&TYPED) {
-        return (super::typed::allowed(changes)
+        return (super::typed::allowed(BranchLibrary::of(project), changes)
             && super::typed::allowed_steps(project, *branch, edit, changes))
         .then_some(edit);
     }
@@ -231,22 +259,26 @@ pub struct Revert {
     halts: HashMap<PartStep, Halt>,
     files: BTreeSet<project::AttachmentId>,
     receiver: Receiver<Result<Vec<LogEntry>, Error>>,
+    _models: Models,
 }
 
 impl Revert {
     pub fn start(
         target: Target,
         host: &Project,
-        source: &ModelCache,
+        source: &Arc<ModelCache>,
         mut cache: Arc<ModelCache>,
         key: LogKey,
     ) -> Result<Self, Error> {
         let halts = source.halt_snapshot();
-        Arc::get_mut(&mut cache)
-            .ok_or(Error::Failed)?
-            .inherit_halts(&halts);
+        let project = host.fork_going_on(UserId::new());
+        let shown = project.create_view(&modules::registry()).ok();
+        let begun = shown.map(|shown| source.begun_of(&shown, project.current_branch()));
+        let models = Models::new(source, begun.as_ref());
+        let own = Arc::get_mut(&mut cache).ok_or(Error::Failed)?;
+        own.inherit_halts(&halts);
+        own.build_on(&models.shelf);
         let files = host.missing_attachments();
-        let project = host.fork_replica(UserId::new());
         let (send, receiver) = channel();
         workspace_kit::background::spawn_kernel_work(move || {
             let _ = send.send(proposal(project, key, &cache));
@@ -257,6 +289,7 @@ impl Revert {
             halts,
             files,
             receiver,
+            _models: models,
         })
     }
 

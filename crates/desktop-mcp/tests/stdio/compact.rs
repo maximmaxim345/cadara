@@ -180,7 +180,7 @@ fn compact_preserves_warnings_limits_and_receipts() {
         for key in ["motion", "comparison"] {
             assert_eq!(sample[key], pose[key]);
         }
-        let reply = json!({"result":{"request_id":Uuid::new_v4(),"committed_revision":Uuid::new_v4(),
+        let reply = json!({"result":{"request_id":Uuid::new_v4(),"revision":Uuid::new_v4(),
             "result":{"preview":false,"operations":[pose],"aliases":{"joints":{"id":joint}},
                 "changed_ids":[joint],"affected_documents":[Uuid::new_v4()],
                 "diagnostics":[{"severity":"warning","id":joint}]}}});

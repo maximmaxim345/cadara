@@ -30,7 +30,7 @@ pub(super) fn other(c: &Create, step: Uuid) -> bool {
     !step.is_nil() && step != c.id
 }
 
-fn plane(c: &Create, plane: Option<&SketchPlane>) -> bool {
+pub(super) fn plane(c: &Create, plane: Option<&SketchPlane>) -> bool {
     plane.is_some_and(|plane| match plane {
         SketchPlane::World(_) | SketchPlane::Face { .. } => true,
         SketchPlane::Datum(step) => other(c, *step),

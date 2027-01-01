@@ -1,20 +1,25 @@
 //! Plan persistent sketch changes using only the committed Part and its matching build.
 use super::wire::sketch_edit::{self as wire, Edit, Target};
+use crate::input;
+use crate::inspection::GeometryKey;
 use crate::PlanError as Error;
+use ::project::{DataId, ProjectView};
+use model_cache::ModelCache;
 use modeling_module::{
-    expression::{Expression, Units},
+    expression::{Expression, Parameter, Units},
     inputs::{NoProject, ProjectInputs},
     number::{Input, Unit},
     operation::{
         sketch::{
-            axis_ends, DimensionPlacement, Plane, Point2D, Sketch, SketchChange as Change,
-            SketchConstraint as Constraint, SketchEntity as Entity, SketchPlane, SketchPoint,
-            ORIGIN, X_AXIS, Y_AXIS,
+            axis_ends, axis_line, DimensionPlacement, Plane, Point2D, Sketch,
+            SketchChange as Change, SketchConstraint as Constraint, SketchEntity as Entity,
+            SketchPlane, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
         },
         sketch_commit::{
             constraint_value, drive_dimension, set_dimension_value, solve_edit, DriveError,
             ValueError,
         },
+        sketch_diagnostics::sketch_diagnostics,
         sketch_edit::{extension, trim_changes},
         sketch_rectangle::{dimensioned, Anchor, Dimensioned},
         sketch_solve::{defining_driven, solve_sketch, SolvedSketch},
@@ -24,10 +29,12 @@ use modeling_module::{
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData, Step},
     tool::{self, sketch::keep, sketch_curves::set_construction},
     topo::name::{SubshapeKind, TopoRef},
+    ModelingModule,
 };
 use module::DataSection;
 use serde_json::{json, Value};
 use sketch_solver::{ConstraintState, SolveStatus};
+use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 use texts::untranslated;
 use uuid::Uuid;
 
@@ -47,8 +54,8 @@ mod spline;
 pub(crate) mod text;
 pub(crate) use pattern::numbers;
 pub use profile::profile_changes;
-pub use project::{plan_in, plan_projection, plan_selected};
-pub use read::inspect;
+pub use project::plan_projection;
+pub use read::{frame_report, inspect, plane_report};
 pub(crate) use size::check_counts;
 pub use size::{counts_by_formula, curve_count, without_copies, MOST_CURVES};
 pub(crate) use spline::has_spline;
@@ -64,6 +71,22 @@ fn conflicts(ids: &[Uuid]) -> Error {
     Error::Design(format!("{message} {:?}", &ids[..ids.len().min(12)]))
 }
 
+/// Names what holds an edited sketch in two places at once.
+fn inconsistent(stored: &Sketch, solved: &Sketch) -> Error {
+    let ids = sketch_diagnostics(stored, solved)
+        .definition
+        .map_or_else(Vec::new, |definition| definition.conflicts);
+    if ids.is_empty() {
+        return problem(untranslated(
+            "The edited sketch cannot solve. Inspect its constraints.",
+        ));
+    }
+    let message = untranslated(
+        "The edited sketch cannot solve. These constraints or fixed points contradict each other.",
+    );
+    Error::Design(format!("{message} {:?}", &ids[..ids.len().min(12)]))
+}
+
 fn id(target: &Target) -> Result<Uuid, Error> {
     target.id().ok_or(Error::Invalid)
 }
@@ -71,6 +94,12 @@ fn id(target: &Target) -> Result<Uuid, Error> {
 // These IDs are part of the sketch frame and cannot name stored geometry.
 fn reserved(id: Uuid) -> bool {
     matches!(id, ORIGIN | X_AXIS | Y_AXIS) || axis_ends().iter().any(|(end, _)| id == *end)
+}
+
+fn no_value() -> Error {
+    input(untranslated(
+        "This constraint has no value. Give a dimension, listed with its value by sketch.",
+    ))
 }
 
 fn unique<T>(items: &[(Uuid, T)], wanted: Uuid) -> Result<&T, Error> {
@@ -82,11 +111,11 @@ fn unique<T>(items: &[(Uuid, T)], wanted: Uuid) -> Result<&T, Error> {
     Ok(value)
 }
 
-const fn sketch(step: &Step) -> Result<&Sketch, Error> {
+fn sketch(step: &Step) -> Result<&Sketch, Error> {
     if let ModelingOperation::Sketch(s) = &step.operation {
         Ok(s)
     } else {
-        Err(Error::Invalid)
+        Err(input(untranslated("sketch takes a sketch step, and the step given is none. List the sketches with inspect steps.")))
     }
 }
 
@@ -96,6 +125,30 @@ pub(super) const fn base(plane: wire::Plane) -> SketchPlane {
         wire::Plane::Xz => Plane::XZ,
         wire::Plane::Yz => Plane::YZ,
     })
+}
+
+/// The plane a sketch goes on: an origin plane or the datum plane of an earlier step.
+fn drawn_on(
+    part: &PersistentData,
+    model: &BuiltModel,
+    (plane, datum): (Option<wire::Plane>, Option<&Target>),
+    sketch: Option<Uuid>,
+) -> Result<SketchPlane, Error> {
+    match (plane, datum) {
+        (Some(plane), None) => Ok(base(plane)),
+        (None, Some(datum)) => {
+            let datum = id(datum)?;
+            let plane = super::part_edit::datum_plane(part, model, datum)?;
+            let position = |step| part.steps().iter().position(|s| s.id == step);
+            if sketch.is_some_and(|sketch| position(sketch) < position(datum)) {
+                return Err(problem(untranslated(
+                    "The datum plane comes after this sketch. Move it before the sketch with reorder first.",
+                )));
+            }
+            Ok(plane)
+        }
+        _ => Err(Error::Invalid),
+    }
 }
 
 fn solver_report(solved: &SolvedSketch) -> (SolveStatus, Value) {
@@ -117,31 +170,38 @@ fn solver_report(solved: &SolvedSketch) -> (SolveStatus, Value) {
 }
 
 struct Editor<'a> {
+    part: &'a PersistentData,
+    model: &'a BuiltModel,
     step: &'a Step,
     stored: &'a Sketch,
     shown: &'a Sketch,
     seed: Uuid,
+    /// The parameters of the assembly around the Part.
+    outer: &'a [Parameter],
+    /// All parameters a formula can name, the Part's own first.
+    scope: Cow<'a, [Parameter]>,
     /// What the part of the sketch reads of its project.
     inputs: &'a dyn ProjectInputs,
 }
 
-fn formula(part: &PersistentData, text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
+fn formula(scope: &[Parameter], text: &str, unit: Unit) -> Result<(f64, Expression), Error> {
     let expression = Expression::new(text, Units::default());
-    let value = expression.evaluate(unit, part.parameters()).map_err(|_| {
-        problem(untranslated(
-            "Check the expression, parameter names and units.",
-        ))
+    let value = expression.evaluate(unit, scope).map_err(|error| {
+        let refusal = crate::formula::refusal(&expression, Some(unit), scope, scope, &error);
+        Error::Design(refusal)
     })?;
     Ok((value, expression))
 }
 
-fn length(part: &PersistentData, size: &wire::Length) -> Result<(f64, Option<Expression>), Error> {
+fn length(scope: &[Parameter], size: &wire::Length) -> Result<(f64, Option<Expression>), Error> {
     match size {
         wire::Length::Millimeters(value) => Ok((*value, None)),
         wire::Length::Expression(text) => {
-            let (value, expression) = formula(part, text, Unit::Millimeter)?;
+            let (value, expression) = formula(scope, text, Unit::Millimeter)?;
             if !wire::length(value) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "The expression gives a length outside of 0.001 to 1000000 mm.",
+                )));
             }
             Ok((value, Some(expression)))
         }
@@ -186,7 +246,9 @@ impl Editor<'_> {
         let added = |entity: Entity| {
             let ids = entity.points();
             if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "The curve names one point twice. Give a different point for each place.",
+                )));
             }
             Ok((
                 self.seed,
@@ -251,22 +313,29 @@ impl Editor<'_> {
                 ..
             } => {
                 let id = self.entity(entity)?;
-                if stored.shape_owning(id).is_some() || stored.is_projected(id) {
-                    return Err(Error::Invalid);
+                let owned = stored.shape_owning(id).is_some() || stored.is_projected(id);
+                if owned || axis_line(id).is_some() {
+                    return Err(input(untranslated("The curve belongs to a polygon, a text or a projection, or is an axis. These keep their own.")));
                 }
-                let change = set_construction(stored, id, *construction).ok_or(Error::Invalid)?;
+                let change = set_construction(stored, id, *construction).ok_or(
+                    Error::Unchanged(untranslated("The curve already is as asked.")),
+                )?;
                 Ok((id, vec![change]))
             }
             Edit::Keep { constraint, .. } => {
                 let id = id(constraint)?;
                 unique(&stored.constraints, id)?;
-                let change = keep(stored, id).ok_or(Error::Invalid)?;
+                let change = keep(stored, id).ok_or(Error::Unchanged(untranslated(
+                    "This constraint is no automatic one, so it stays already.",
+                )))?;
                 Ok((id, vec![change]))
             }
             Edit::RemoveConstraint { constraint, .. } => {
                 let id = id(constraint)?;
                 if stored.fillet_owning(id).is_some() {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "This constraint belongs to a sketch fillet or chamfer and goes with it.",
+                    )));
                 }
                 if !stored.is_anchored(id) {
                     unique(&stored.constraints, id)?;
@@ -281,7 +350,7 @@ impl Editor<'_> {
                 ..
             } => {
                 let id = id(constraint)?;
-                constraint_value(unique(&stored.constraints, id)?).ok_or(Error::Invalid)?;
+                constraint_value(unique(&stored.constraints, id)?).ok_or_else(no_value)?;
                 Ok((
                     id,
                     vec![Change::PlaceDimension {
@@ -293,10 +362,15 @@ impl Editor<'_> {
                     }],
                 ))
             }
-            Edit::Plane { plane, .. } => Ok((self.step.id, vec![Change::SetBase(base(*plane))])),
+            Edit::Plane { plane, datum, .. } => {
+                let sketch = self.step.id;
+                let picked = (*plane, datum.as_ref());
+                let base = drawn_on(self.part, self.model, picked, Some(sketch))?;
+                Ok((sketch, vec![Change::SetBase(base)]))
+            }
             Edit::Offset { offset_mm, .. } => {
                 if self.step.formula(&Input::SketchOffset).is_some() {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated("The offset of this sketch follows a formula. Change the parameter it reads.")));
                 }
                 Ok((self.step.id, vec![Change::SetOffset(*offset_mm)]))
             }
@@ -307,10 +381,12 @@ impl Editor<'_> {
             } => {
                 let id = self.entity(entity)?;
                 if stored.is_projected(id) {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "The curve is a projection of the model and cannot be trimmed.",
+                    )));
                 }
                 let changes = trim_changes(self.shown, id, Point2D::new(*x, *y), next)
-                    .ok_or(Error::Invalid)?;
+                    .ok_or_else(|| input(untranslated("Nothing crosses the curve around at_mm, or at_mm is not on it. Give a point of the part to remove.")))?;
                 Ok((id, changes))
             }
             Edit::Extend {
@@ -318,7 +394,11 @@ impl Editor<'_> {
             } => {
                 let id = self.entity(entity)?;
                 let changes = extension(self.shown, id, self.point(endpoint)?, next)
-                    .ok_or(Error::Invalid)?
+                    .ok_or_else(|| {
+                        input(untranslated(
+                            "The curve meets nothing beyond this end, or endpoint is no end of it.",
+                        ))
+                    })?
                     .changes(self.shown)
                     .map_err(|e| problem(e.reason()))?;
                 Ok((id, changes))
@@ -396,11 +476,13 @@ impl Editor<'_> {
         let c = unique(&self.shown.constraints, id)?;
         let angle = matches!(c, Constraint::Angle { .. });
         if angle != (unit == wire::Unit::Deg) || !wire::length(value) || (angle && value > 180.) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "An angle takes deg up to 180, every other dimension mm from 0.001 to 1000000.",
+            )));
         }
         let mut typed = self.shown.clone();
         typed.set_dimension(id, value);
-        let value = constraint_value(unique(&typed.constraints, id)?).ok_or(Error::Invalid)?;
+        let value = constraint_value(unique(&typed.constraints, id)?).ok_or_else(no_value)?;
         let changes = if self.shown.is_driven(id) {
             drive_dimension(self.shown, id, value)
                 .map_err(|DriveError::Defined(ids)| conflicts(&ids))?
@@ -415,7 +497,6 @@ impl Editor<'_> {
 
     fn rectangle(
         &self,
-        part: &PersistentData,
         anchor: wire::Anchor,
         [x, y]: [f64; 2],
         [width, height]: [&wire::Length; 2],
@@ -425,8 +506,8 @@ impl Editor<'_> {
             wire::Anchor::Corner => Anchor::Corner,
             wire::Anchor::Center => Anchor::Center,
         };
-        let (width, width_formula) = length(part, width)?;
-        let (height, height_formula) = length(part, height)?;
+        let (width, width_formula) = length(&self.scope, width)?;
+        let (height, height_formula) = length(&self.scope, height)?;
         let shape = dimensioned(
             anchor,
             (self.seed, Point2D::new(x, y)),
@@ -478,7 +559,9 @@ impl Editor<'_> {
             match change {
                 Change::AddPoint { id, point } => {
                     if !wire::coordinate(point.pos.x) || !wire::coordinate(point.pos.y) {
-                        return Err(Error::Invalid);
+                        return Err(input(untranslated(
+                            "A point would lie beyond 1000000 mm from the origin of the sketch.",
+                        )));
                     }
                     fresh(*id)?;
                 }
@@ -514,9 +597,11 @@ impl Editor<'_> {
         }
         let updated = super::part_edit::step(&next, target)?;
         if updated == self.step {
-            return Err(Error::Invalid);
+            return Err(Error::Unchanged(untranslated(
+                "Nothing changed, the sketch already is as asked.",
+            )));
         }
-        let resolved = next.resolve(updated, &[]).map_err(|_| {
+        let resolved = next.resolve(updated, self.outer).map_err(|_| {
             problem(texts::untranslated(
                 "The new sketch inputs could not be evaluated.",
             ))
@@ -539,11 +624,7 @@ impl Editor<'_> {
         let (status, report) = solver_report(&solution);
         match status {
             SolveStatus::TooLarge => return Err(Error::TooLarge),
-            SolveStatus::Inconsistent => {
-                return Err(problem(texts::untranslated(
-                    "The edited sketch cannot solve. Inspect its constraints.",
-                )))
-            }
+            SolveStatus::Inconsistent => return Err(inconsistent(edited, &solved)),
             SolveStatus::Converged => {}
         }
         spline::check_edit(self.shown, &solved, &solution)?;
@@ -555,7 +636,7 @@ impl Editor<'_> {
             modified(edit, sketches, &solution, object, self.inputs, &mut result)?;
         }
         // A changed contour can also multiply the work of a later pattern or sweep.
-        super::part_edit::check_budget(part, &next, self.inputs)?;
+        super::part_edit::check_budget_with_host(part, &next, self.outer, self.inputs)?;
         result["sketch"] = json!(target);
         result["object"] = json!(object);
         result["solver"] = report;
@@ -575,13 +656,8 @@ impl Editor<'_> {
                 height_mm,
                 ..
             } => {
-                let shape = self.rectangle(
-                    part,
-                    *anchor,
-                    *xy_mm,
-                    [width_mm, height_mm],
-                    &mut expressions,
-                )?;
+                let shape =
+                    self.rectangle(*anchor, *xy_mm, [width_mm, height_mm], &mut expressions)?;
                 result = json!({
                     "width_constraint":shape.width_constraint, "height_constraint":shape.height_constraint,
                     "corners":shape.rectangle.corners, "lines":shape.rectangle.lines,
@@ -595,19 +671,19 @@ impl Editor<'_> {
                 ..
             } => {
                 let (changes, profile) =
-                    self.round_profile(part, [x_mm, y_mm], radius_mm, &mut expressions)?;
+                    self.round_profile([x_mm, y_mm], radius_mm, &mut expressions)?;
                 result = profile;
                 (self.seed, changes)
             }
             Edit::RegularPolygon { .. } => {
                 let (changes, polygon) =
                     self.profile()
-                        .regular_polygon(part, edit, &mut expressions)?;
+                        .regular_polygon(&self.scope, edit, &mut expressions)?;
                 result = polygon;
                 (self.seed, changes)
             }
             Edit::Slot { .. } => {
-                let (changes, slot) = self.profile().slot(part, edit, &mut expressions)?;
+                let (changes, slot) = self.profile().slot(&self.scope, edit, &mut expressions)?;
                 slot::check_slot(&changes)?;
                 result = slot;
                 (self.seed, changes)
@@ -617,13 +693,9 @@ impl Editor<'_> {
                 offset_mm,
                 replace_expression,
                 ..
-            } => self.set_coordinate(
-                part,
-                constraint,
-                offset_mm,
-                *replace_expression,
-                &mut expressions,
-            )?,
+            } => {
+                self.set_coordinate(constraint, offset_mm, *replace_expression, &mut expressions)?
+            }
             Edit::Dimension {
                 constraint,
                 value,
@@ -647,9 +719,10 @@ impl Editor<'_> {
                 ..
             } => {
                 let input = Input::Dimension(id(constraint)?);
-                let (value, formula) = formula(part, expression, input.unit(&self.step.operation))?;
-                if self.holds(part, input, &formula) && !self.shown.is_driven(id(constraint)?) {
-                    return Err(problem(super::part_edit::STORED));
+                let (value, formula) =
+                    formula(&self.scope, expression, input.unit(&self.step.operation))?;
+                if self.holds(input, &formula) && !self.shown.is_driven(id(constraint)?) {
+                    return Err(Error::Unchanged(super::part_edit::STORED));
                 }
                 expressions.push((input, Some(formula)));
                 self.dimension(constraint, *unit, value)?
@@ -700,12 +773,10 @@ impl Editor<'_> {
     }
 
     /// Whether `input` reads `formula` already.
-    fn holds(&self, part: &PersistentData, input: Input, formula: &Expression) -> bool {
+    fn holds(&self, input: Input, formula: &Expression) -> bool {
         let unit = input.unit(&self.step.operation);
         let stored = self.step.formula(&input);
-        stored.is_some_and(|stored| {
-            tool::expressions::is_shown(stored, formula, unit, part.parameters())
-        })
+        stored.is_some_and(|stored| tool::expressions::is_shown(stored, formula, unit, &self.scope))
     }
 
     fn transactions(
@@ -734,7 +805,7 @@ impl Editor<'_> {
 }
 
 fn editor<'a>(
-    part: &'a PersistentData,
+    (part, outer): (&'a PersistentData, &'a [Parameter]),
     model: &'a BuiltModel,
     target: Uuid,
     seed: Uuid,
@@ -743,7 +814,9 @@ fn editor<'a>(
 ) -> Result<Editor<'a>, Error> {
     let step = super::part_edit::step(part, target)?;
     if step.suppressed {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The sketch is suppressed. Turn it on with suppress before changing it.",
+        )));
     }
     let stored = sketch(step)?;
     let shown = unique(&model.sketches, target)?;
@@ -759,14 +832,18 @@ fn editor<'a>(
     if new_profile {
         // Bound existing patterns and check their references before solve_edit
         // regenerates copies or follows projected geometry.
-        image::check_edit_input(part, step, stored)?;
+        image::check_edit_input((part, outer), step, stored)?;
         image::check_solver_input(shown)?;
     }
     Ok(Editor {
+        part,
+        model,
         step,
         stored,
         shown,
         seed,
+        outer,
+        scope: part.parameters().scoped(outer),
         inputs,
     })
 }
@@ -801,6 +878,9 @@ fn modified(
 /// Derive the writes again on the host from the same committed build and operation seed.
 /// Reads nothing outside `part`. For one of a project use [`plan_in`].
 ///
+/// Reads nothing outside `part`. For one of a project use [`plan_in`], as a part modeled in an
+/// assembly also reads the parameters around it.
+///
 /// Constraints may reference the origin and axes returned by [`inspect`].
 /// The origin is a point, and each axis is an infinite line without a length
 /// or midpoint. Geometry edits and Fix still require stored items.
@@ -813,11 +893,38 @@ pub fn plan(
     edit: &Edit,
     seed: Uuid,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    plan_with(part, model, edit, seed, &NoProject)
+    plan_with((part, &[]), model, edit, seed, &NoProject)
+}
+
+/// Like [`plan`] for the Part `data` as it stands in `view`.
+///
+/// Its formulas also read the parameters of the assembly around it, and its steps and texts the
+/// files of the project. `keys` holds the handles the host bound to its picks.
+///
+/// # Errors
+/// Like [`plan`], and rejects missing, stale or repeated picks and those of another document.
+pub fn plan_in(
+    view: &Arc<ProjectView>,
+    cache: &ModelCache,
+    data: DataId,
+    edit: &Edit,
+    seed: Uuid,
+    keys: &BTreeMap<Uuid, GeometryKey>,
+) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    if !edit.selections().is_empty() {
+        return project::plan_selected(view, cache, data, edit, seed, keys);
+    }
+    let part = view
+        .open_data_by_id::<ModelingModule>(data)
+        .ok_or(Error::Invalid)?
+        .persistent;
+    let model = crate::inspection::build(cache, view, data)?;
+    let inputs = super::part_edit::Inputs::of(view, data, &model);
+    plan_with((part, &inputs.outer), &model, edit, seed, &inputs)
 }
 
 fn plan_with(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     model: &BuiltModel,
     edit: &Edit,
     seed: Uuid,
@@ -830,10 +937,12 @@ fn plan_with(
         Edit::Create {
             name,
             plane,
+            datum,
             offset_mm,
         } => {
+            let plane = drawn_on(part, model, (*plane, datum.as_ref()), None)?;
             let s = Sketch {
-                plane: base(*plane).with_offset(*offset_mm),
+                plane: plane.with_offset(*offset_mm),
                 ..Sketch::default()
             };
             let writes = super::part_edit::create(part, seed, name, ModelingOperation::Sketch(s))?;
@@ -874,14 +983,14 @@ fn plan_with(
         | Edit::DrivenDimension { sketch, .. }
         | Edit::Text { sketch, .. }
         | Edit::EditText { sketch, .. } => id(sketch)?,
-        // Its picks need the handles of the connection, see `plan_selected`.
+        // Its picks need the handles of the connection, see `plan_in`.
         Edit::Project { .. } => return Err(Error::Invalid),
     };
     let new_profile = matches!(
         edit,
         Edit::RegularPolygon { .. } | Edit::Slot { .. } | Edit::Spline { .. }
     );
-    let editor = editor(part, model, target, seed, new_profile, inputs)?;
+    let editor = editor((part, outer), model, target, seed, new_profile, inputs)?;
     let planned = editor.writes(part, edit)?;
     editor.finish(part, Some(edit), new_profile, planned)
 }

@@ -3,12 +3,16 @@
 use crate::Kinds;
 use assembly_module::references::insertable;
 use assembly_module::AssemblyModule;
+use modeling_module::persistent_data::NAMES;
+use modeling_module::ModelingModule;
 use project::{AttachmentId, DataId, TrackedProjectView};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Read {
     /// The module and persistent data of a part or assembly.
     Data(DataId),
+    /// What the steps and bodies of a part are called, which its messages name.
+    Names(DataId),
     Session(DataId),
     Attachment(AttachmentId),
     /// The parameters of the assembly `part` sits inline in.
@@ -27,6 +31,11 @@ impl Read {
             Self::Data(data) => {
                 if let Some(kind) = view.module_of(data).and_then(|module| kinds.of(module)) {
                     kind.read(view, data, false);
+                }
+            }
+            Self::Names(data) => {
+                if let Some(part) = view.open_data_by_id::<ModelingModule>(data) {
+                    let _ = part.persistent_part(NAMES);
                 }
             }
             Self::Session(data) => {

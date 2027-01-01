@@ -55,7 +55,7 @@ pub fn render(view: &Arc<ProjectView>, cache: &ModelCache, request: &RenderSheet
         "center_mm":[w / 2.0, h / 2.0], "mm_per_px":zoom.recip(),
     });
     if !desktop_mcp::transport::fits_reply(&result) {
-        return Err(Error::TooLarge);
+        return Err(desktop_mcp::transport::reply_too_large());
     }
     Ok(result)
 }

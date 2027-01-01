@@ -990,7 +990,7 @@ fn commanded(
             "document":document,"kind":"face","id":id,"path":[]}});
         keys.insert(id, key);
         let edit: Edit = serde_json::from_value(edit).unwrap();
-        part_edit::plan_selected(view, &cache, document.uuid(), &edit, Uuid::new_v4(), &keys)
+        part_edit::plan_selected(view, &cache, part.data(), &edit, Uuid::new_v4(), &keys)
     } else {
         let edit: Edit = serde_json::from_value(edit).unwrap();
         let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
@@ -1030,7 +1030,10 @@ fn a_command_saves_what_the_dialog_saves_and_tells_the_flat_size() {
     // The same choice again changes nothing.
     for same in [json!({"k_factor":0.4}), json!({"base":{"kind":"largest"}})] {
         let refusal = commanded(&part, same, None);
-        assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+        assert!(
+            matches!(refusal, Err(PlanError::Unchanged(_))),
+            "{refusal:?}"
+        );
     }
 
     // The inner face of the long leg, which keeps the K factor.
@@ -1048,11 +1051,18 @@ fn a_command_saves_what_the_dialog_saves_and_tells_the_flat_size() {
 fn a_command_is_refused_with_the_reason_the_dialog_shows() {
     let mut part = WorkspaceHarness::part();
     sharp_angle(&mut part);
-    let refusal = commanded(&part, json!({"k_factor":0.4}), None);
-    assert!(
-        matches!(&refusal, Err(PlanError::Design(why)) if why.contains("no bend")),
-        "{refusal:?}"
-    );
+    // The last two are what a body without choices has, which still does not lie flat.
+    for edit in [
+        json!({"k_factor":0.4}),
+        json!({"k_factor":0.44}),
+        json!({"base":{"kind":"largest"}}),
+    ] {
+        let refusal = commanded(&part, edit, None);
+        assert!(
+            matches!(&refusal, Err(PlanError::Design(why)) if why.contains("no bend")),
+            "{refusal:?}"
+        );
+    }
     let part = bracket();
     let refusal = commanded(&part, json!({"k_factor":0.44}), None);
     assert!(refusal.is_err(), "it is laid flat so already: {refusal:?}");

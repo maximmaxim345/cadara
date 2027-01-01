@@ -2,6 +2,8 @@
 // Reading from a pipe holds a read until the test writes the file.
 #![cfg(all(debug_driver, unix))]
 
+#[path = "../../modeling-workspace/tests/common/claimed_png.rs"]
+mod claimed_png;
 #[path = "common/pipe.rs"]
 mod pipe;
 
@@ -132,4 +134,27 @@ fn a_file_that_is_no_image_says_so() {
         Some("Adding board.png failed. The file is not a PNG or JPEG image.")
     );
     assert!(!shell.shows_text(DIALOG));
+}
+
+#[test]
+fn an_image_with_too_many_pixels_says_so() {
+    let (mut shell, pipe) = reading();
+    pipe.feed(&claimed_png::claiming(22_000, 18_000));
+    shell.settle();
+    assert_eq!(
+        shell.file_banner(),
+        Some(
+            "Adding board.png failed. The image has 22000 x 18000 pixels, too many to show. Make it smaller, to at most 200 million pixels and 65535 on a side."
+        )
+    );
+    assert!(!shell.shows_text(DIALOG));
+}
+
+#[test]
+fn a_scan_too_large_for_an_assistant_opens() {
+    let (mut shell, pipe) = reading();
+    pipe.feed(&claimed_png::claiming(9_933, 14_043));
+    shell.settle();
+    assert_eq!(shell.file_banner(), None);
+    assert!(shell.shows_text(DIALOG));
 }

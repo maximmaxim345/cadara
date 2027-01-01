@@ -77,11 +77,6 @@ pub(super) fn edit(
         _ => return Err(Error::Invalid),
     }
     let writes = bodies::lay_flat(part, model, &body.id, &pattern).into_persistent();
-    if writes.is_empty() {
-        return Err(problem(untranslated(
-            "The body is laid flat with these choices already.",
-        )));
-    }
     let face = pattern
         .base
         .as_ref()
@@ -96,6 +91,12 @@ pub(super) fn edit(
     let share = pattern.bend.k_factor();
     let sheet = Unfolded::of(&body.shape, face.as_ref(), share)
         .map_err(|refusal| Error::Design(refusal.text(LengthUnit::Millimeter)))?;
+    // A body that can't lie flat has the same choices as one nobody chose any for.
+    if writes.is_empty() {
+        return Err(Error::Unchanged(untranslated(
+            "The body is laid flat with these choices already.",
+        )));
+    }
     let mut result = report(&sheet);
     // The face saved before is gone, and one like it stands in for it.
     let base = pattern.base.as_ref();

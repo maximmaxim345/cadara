@@ -10,20 +10,20 @@ pub(super) fn check(tools: &[Value]) {
             .unwrap_or_else(|| panic!("missing {name}"))
     };
     for (name, read_only, required, fields) in [
-        ("check_design", true, json!(["grant", "document"]), 3),
+        ("check_design", true, json!(["grant", "document"]), 4),
         (
             "render_sketch",
             true,
             json!(["grant", "document", "sketch"]),
-            5,
+            7,
         ),
         (
             "request_export",
             false,
             json!(["grant", "document", "format", "revision"]),
-            4,
+            5,
         ),
-        ("export_file", false, json!(["grant", "handle"]), 2),
+        ("export_file", false, json!(["grant", "handle"]), 3),
     ] {
         let tool = listed(name);
         assert_eq!(tool["annotations"]["readOnlyHint"], read_only, "{name}");
@@ -38,6 +38,23 @@ pub(super) fn check(tools: &[Value]) {
             fields,
             "{name}"
         );
+    }
+    // Every project call takes its branch, in one form.
+    for tool in tools {
+        let schema = &tool["inputSchema"];
+        let named = &schema["properties"]["branch"];
+        match tool["name"].as_str().unwrap() {
+            "status" | "capabilities" | "create_branch" => assert!(named.is_null(), "{tool}"),
+            name => {
+                assert_eq!(named, &json!({"type":"string","format":"uuid"}), "{name}");
+                let required = schema["required"].as_array().unwrap();
+                assert_eq!(
+                    required.contains(&json!("branch")),
+                    name == "switch_branch",
+                    "{name}"
+                );
+            }
+        }
     }
     let check = &listed("check_design")["inputSchema"]["properties"];
     for field in ["grant", "document", "parameter"] {

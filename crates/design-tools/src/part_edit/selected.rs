@@ -3,12 +3,16 @@
 use super::super::inspection::{GeometryKey, Inspection, Source};
 use super::super::wire::{part_edit::ChamferSecond, Selection};
 use super::{
-    bodies, checked, create_feature, datum, dialog::Picks, flat, id, pattern_changes::Inputs,
+    bodies, checked, create_feature, datum,
+    dialog::{New, Picks},
+    flat, id, image, input,
+    pattern_changes::Inputs,
     plan_with, profiles, step, wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData,
     Sketch, Tx,
 };
 use model_cache::{ModelCache, PartStep};
 use modeling_module::{
+    expression::Parameter,
     inputs::{Halt, ProjectInputs, WalkedStep},
     number::Number,
     operation::{chamfer::Chamfer, extrude::RegionSelection, fillet::Fillet, shell::Shell},
@@ -22,23 +26,30 @@ use modeling_module::{
     topo::name::{RefSelector, SubshapeKind, TopoRef},
     ModelingModule,
 };
-use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectView};
+use module::DataSection;
+use project::{Attachment, AttachmentId, DataId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 // Check the source before building profiles for either live picks or History.
 // A stored selection must be reproducible without the host's session keys.
-fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
+fn region_source(
+    (part, outer): (&PersistentData, &[Parameter]),
+    id: Uuid,
+) -> Result<Sketch, Error> {
     let source = step(part, id)?;
     if source.suppressed {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The sketch is suppressed. Turn it on with suppress before using it.",
+        )));
     }
     let mut remaining = profiles::MAX_PROFILE_WORK;
-    let sketch = profiles::resolved(part, source, &[], &mut remaining)?;
+    let sketch = profiles::resolved(part, source, outer, &mut remaining)?;
     if too_busy_for_regions(&sketch) {
-        return Err(Error::TooLarge);
+        return Err(crate::health::busy_crossings(id));
     }
     Ok(sketch)
 }
@@ -51,14 +62,14 @@ fn region_source(part: &PersistentData, id: Uuid) -> Result<Sketch, Error> {
 /// # Errors
 /// Rejects unsupported sketches and missing, ambiguous, repeated or altered picks.
 pub fn check_region_picks(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     id: Uuid,
     picks: &[RegionRef],
 ) -> Result<(), Error> {
     if !(1..=wire::MAX_PICKS).contains(&picks.len()) || id.is_nil() {
         return Err(Error::Invalid);
     }
-    let sketch = region_source(part, id)?;
+    let sketch = region_source((part, outer), id)?;
     let profile = build_profile(id, &sketch);
     if profile.too_large {
         return Err(Error::TooLarge);
@@ -80,42 +91,39 @@ pub fn check_region_picks(
 
 /// The Part a command edits, with what its picks were in it.
 pub struct Picked<'a> {
-    pub data: DataId,
     pub part: &'a PersistentData,
     pub inspection: Inspection<'a>,
     pub keys: Vec<&'a GeometryKey>,
 }
 
-/// Look up the handles of `picks` that the host bound to this grant.
+/// Look up the handles of `picks` in the Part `data` that the host bound to this grant.
 ///
 /// # Errors
 /// Reject picks of another document and those the host did not bind.
 pub fn picked<'a, 'b>(
     view: &'a Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     picks: impl IntoIterator<Item = &'b Selection>,
     keys: &'a BTreeMap<Uuid, GeometryKey>,
 ) -> Result<Picked<'a>, Error> {
-    let root = DocumentId::from_uuid(document);
-    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let document = view.owner_of(data).ok_or(Error::Stale)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?
+        .ok_or_else(|| input(crate::commands::NO_PART))?
         .persistent;
     let keys = picks
         .into_iter()
         .map(|pick| {
-            if pick.document != document {
+            if pick.document != document.uuid() {
                 return Err(Error::Stale);
             }
             keys.get(&pick.id).ok_or(Error::Stale)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let inspection =
-        Inspection::open(view, cache, root, Source::Definition(data)).map_err(|_| Error::Stale)?;
+    let inspection = Inspection::open(view, cache, document, Source::Definition(data))
+        .map_err(|_| Error::Stale)?;
     Ok(Picked {
-        data,
         part,
         inspection,
         keys,
@@ -126,6 +134,7 @@ pub fn picked<'a, 'b>(
 struct Around<'a> {
     view: &'a ProjectView,
     part: DataId,
+    outer: Vec<Parameter>,
     halts: HashMap<PartStep, Halt>,
 }
 
@@ -138,17 +147,20 @@ impl ProjectInputs for Around<'_> {
         let part = self.part;
         self.halts.get(&PartStep { part, step }).copied()
     }
+
+    fn outer_parameters(&self, _: &[String]) -> Vec<Parameter> {
+        self.outer.clone()
+    }
 }
 
-/// The Part as the datum `step` finds it, `None` when no later step can have changed that.
+/// The Part `part` as the datum `step` finds it, `None` when no later step can have changed that.
 fn found_by<'a>(
     view: &'a Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    part: DataId,
     step: Uuid,
 ) -> Result<Option<Inspection<'a>>, Error> {
-    let root = DocumentId::from_uuid(document);
-    let part = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let document = view.owner_of(part).ok_or(Error::Stale)?;
     let data = view.open_data_by_id::<ModelingModule>(part);
     let steps = data.ok_or(Error::Stale)?.persistent.steps();
     let mut later = steps.iter().skip_while(|s| s.id != step).skip(1);
@@ -156,13 +168,18 @@ fn found_by<'a>(
         return Ok(None);
     }
     let halts = cache.halt_snapshot();
-    let around = Around { view, part, halts };
-    let earlier = Inspection::open(view, cache, root, Source::Definition(part))
+    let around = Around {
+        view,
+        part,
+        outer: model_cache::outer_parameters(view, part),
+        halts,
+    };
+    let earlier = Inspection::open(view, cache, document, Source::Definition(part))
         .and_then(|end| end.before(step, &around));
     earlier.map(Some).map_err(|_| Error::Stale)
 }
 
-/// Plan `edit` for the Part of `document` as it stands in `view`.
+/// Plan `edit` for the Part `data` as it stands in `view`.
 ///
 /// `keys` holds the handles the host bound to its picks. The edit may also take something from the
 /// project around the Part, such as a material.
@@ -172,29 +189,50 @@ fn found_by<'a>(
 pub fn plan_in(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     edit: &Edit,
     seed: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if !edit.selections().is_empty() {
-        return plan_selected(view, cache, document, edit, seed, keys);
+        return plan_selected(view, cache, data, edit, seed, keys);
     }
-    let root = DocumentId::from_uuid(document);
-    let data = view.open_document(root).ok_or(Error::Stale)?.primary();
+    if matches!(edit, Edit::SetUnits { .. }) && assembly_module::host_of(view, data).is_some() {
+        return Err(super::problem(texts::untranslated(
+            "A part modeled in an assembly shows its sizes in the units of the assembly. It has none of its own to set.",
+        )));
+    }
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?
+        .ok_or_else(|| input(crate::commands::NO_PART))?
         .persistent;
     let model = crate::inspection::build(cache, view, data)?;
     let inputs = Inputs::of(view, data, &model);
     if matches!(edit, Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. }) {
         let library = materials::library_in(view).and_then(|id| materials::library(view, id));
         let made = bodies::assign(part, &model, library, edit)?;
-        return checked(part, &model, &inputs, made);
+        return checked((part, &inputs.outer), &model, &inputs, made);
     }
-    let all = RegionSelection::All;
-    plan_with(part, &model, edit, seed, all, (Picks::default(), &inputs))
+    let new = New {
+        part,
+        model: &model,
+        id: seed,
+        picks: Picks::default(),
+        inputs: &inputs,
+        outer: &inputs.outer,
+    };
+    let planned = plan_with(new, edit, RegionSelection::All)?;
+    if matches!(
+        edit,
+        Edit::RenameParameter { .. } | Edit::RemoveParameter { .. }
+    ) {
+        let mut next = part.clone();
+        for tx in &planned.0 {
+            next.apply(tx.clone());
+        }
+        super::placements::check_names_read(view, data, part, &next)?;
+    }
+    Ok(planned)
 }
 
 /// Prepare a new feature from handles bound to this grant by the host.
@@ -205,7 +243,7 @@ pub fn plan_in(
 pub fn plan_selected(
     view: &Arc<ProjectView>,
     cache: &ModelCache,
-    document: Uuid,
+    data: DataId,
     edit: &Edit,
     seed: Uuid,
     keys: &BTreeMap<Uuid, GeometryKey>,
@@ -215,16 +253,23 @@ pub fn plan_selected(
     }
     let picks = edit.selections();
     let Picked {
-        data,
         part,
         inspection,
         keys: found,
-    } = picked(view, cache, document, picks.iter().copied(), keys)?;
+    } = picked(view, cache, data, picks.iter().copied(), keys)?;
     if found.is_empty() {
         return Err(Error::Invalid);
     }
     let picks = Picks::new(&inspection, keys);
     let inputs = Inputs::of(view, data, inspection.model());
+    let new = New {
+        part,
+        model: inspection.model(),
+        id: seed,
+        picks,
+        inputs: &inputs,
+        outer: &inputs.outer,
+    };
     if let Edit::Extrude {
         sketch,
         regions: Some(regions),
@@ -238,18 +283,11 @@ pub fn plan_selected(
     {
         // The regions are the first of the picks.
         let sketch = id(sketch)?;
-        let source = region_source(part, sketch)?;
+        let source = region_source((part, &inputs.outer), sketch)?;
         let refs = inspection
             .pick_regions(sketch, &source, &found[..regions.len()])
             .map_err(|_| Error::Stale)?;
-        return plan_with(
-            part,
-            inspection.model(),
-            edit,
-            seed,
-            RegionSelection::Regions(refs),
-            (picks, &inputs),
-        );
+        return plan_with(new, edit, RegionSelection::Regions(refs));
     }
     if let (Edit::SetFlatPattern { .. }, [key]) = (edit, &found[..]) {
         let mut base = inspection
@@ -268,7 +306,7 @@ pub fn plan_selected(
         let shown = inspection.model();
         // A changed datum reads the Part before the steps after it, but the picks are of the end.
         let earlier = match edit {
-            Edit::EditDatum { step, .. } => found_by(view, cache, document, id(step)?)?,
+            Edit::EditDatum { step, .. } => found_by(view, cache, data, id(step)?)?,
             _ => None,
         };
         let read = datum::Inputs {
@@ -277,7 +315,12 @@ pub fn plan_selected(
             pick: &pick,
         };
         let made = datum::plan(part, &read, edit, seed)?;
-        return checked(part, shown, &inputs, made);
+        return checked((part, new.outer), shown, new.inputs, made);
+    }
+    if let Edit::EditReferenceImage { step, .. } = edit {
+        let earlier = found_by(view, cache, data, id(step)?)?;
+        let made = image::plan(new, earlier.as_ref().map(Inspection::model), edit)?;
+        return checked((part, &inputs.outer), inspection.model(), &inputs, made);
     }
     match edit {
         Edit::Fillet { .. } | Edit::Chamfer { .. } | Edit::Shell { .. } => {
@@ -285,14 +328,7 @@ pub fn plan_selected(
             let writes = create_feature(part, seed, name, operation)?;
             Ok((writes, seed, json!({"object":seed})))
         }
-        _ => plan_with(
-            part,
-            inspection.model(),
-            edit,
-            seed,
-            RegionSelection::All,
-            (picks, &inputs),
-        ),
+        _ => plan_with(new, edit, RegionSelection::All),
     }
 }
 
@@ -302,7 +338,9 @@ fn distinct(picks: Picks, selections: &[Selection]) -> Result<Vec<TopoRef>, Erro
     for pick in selections {
         let shape = picks.shape(pick)?;
         if shapes.contains(&shape) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "The same face or edge is picked twice. Name each once.",
+            )));
         }
         shapes.push(shape);
     }

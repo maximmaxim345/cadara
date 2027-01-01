@@ -233,3 +233,48 @@ fn undo_names_say_what_changed() {
         "Delete material"
     );
 }
+
+#[test]
+fn changes_compete_over_one_field_or_over_being_deleted() {
+    let [id, other] = [pla().id, OWN];
+    let name = |id, name: &str| edit(id, MaterialChange::SetName(name.into()));
+    let density = edit(id, MaterialChange::SetDensity(None));
+    let add = LibraryChange::Add(pla());
+    let delete = LibraryChange::Delete(id);
+    assert!(name(id, "A").competes_with(&name(id, "B")));
+    assert!(add.competes_with(&delete));
+    assert!(!name(id, "A").competes_with(&name(other, "A")));
+    assert!(!name(id, "A").competes_with(&density));
+    assert!(!name(id, "A").competes_with(&delete));
+    assert!(!delete.competes_with(&LibraryChange::Delete(other)));
+}
+
+#[test]
+fn every_field_goes_back_to_what_it_was() {
+    let id = pla().id;
+    let old = library([LibraryChange::Add(pla())]);
+    let mut new = old.clone();
+    for change in [
+        LibraryChange::Add(Material::new(OWN, "Blue")),
+        edit(id, MaterialChange::SetName("Dust".into())),
+        edit(id, MaterialChange::SetDensity(None)),
+        edit(id, MaterialChange::SetBaseColor([0.1, 0.2, 0.3])),
+        edit(id, MaterialChange::SetBaseMetalness(1.0)),
+        edit(id, MaterialChange::SetSpecularRoughness(0.9)),
+        LibraryChange::Delete(id),
+    ] {
+        new.apply(change);
+    }
+    assert!(old.changes_back_to(&old).is_empty());
+    let back = new.changes_back_to(&old);
+    assert_eq!(back.len(), 6);
+    for change in back {
+        new.apply(change);
+    }
+    assert_eq!(new.get(id), old.get(id));
+    assert!(new.get(OWN).is_some(), "the added one stays");
+
+    // One the old state had deleted stays listed.
+    let gone = library([LibraryChange::Add(pla()), LibraryChange::Delete(id)]);
+    assert!(old.changes_back_to(&gone).is_empty());
+}

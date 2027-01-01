@@ -1,13 +1,14 @@
 //! History has no command or alias table. Read the dimensions of each new
 //! profile at its position in the batch and reproduce the authored geometry
 //! without building the Part. The live check compares the entire solved plan.
-use super::{Change, ModelingModule, Part};
+use super::{receipts::Scoped, Change, ModelingModule, Part};
 use design_tools::sketch_edit::{curve_count, without_copies, MOST_CURVES};
 use desktop_mcp::policy::sketch_edit::{
     self as wire, Coordinate::Millimeters as Position, Edit as SketchEdit,
     Length::Millimeters as Size, Target,
 };
 use modeling_module::{
+    expression::Parameter,
     free_curve::SAME_POINT,
     number::{Input, Unit},
     operation::{
@@ -139,7 +140,7 @@ pub(super) const fn correction(tx: &Part) -> bool {
 
 // The pattern that following the walk restores, as the original expressions
 // evaluate it. The sources and the way copies get their IDs stay.
-fn settles(part: &PersistentData, step: Uuid, id: Uuid, pattern: &SketchPattern) -> bool {
+fn settles((part, outer): Scoped<'_>, step: Uuid, id: Uuid, pattern: &SketchPattern) -> bool {
     let Some((step, stored)) = sketch(part, step) else {
         return false;
     };
@@ -148,7 +149,7 @@ fn settles(part: &PersistentData, step: Uuid, id: Uuid, pattern: &SketchPattern)
             && old.sources == pattern.sources
             && old.mixed_ids == pattern.mixed_ids
             && pattern.kind.fits()
-            && part.resolve(step, &[]).is_ok_and(|resolved| {
+            && part.resolve(step, outer).is_ok_and(|resolved| {
                 matches!(&resolved.operation, Feature::Sketch(s) if s.pattern(id) == Some(pattern))
             })
     })
@@ -156,7 +157,7 @@ fn settles(part: &PersistentData, step: Uuid, id: Uuid, pattern: &SketchPattern)
 
 // A pattern made or edited on its own, or a polygon deleted with its center
 // in place, as opposed to what the walk and a trim write along with others.
-pub(super) fn reshapes(part: &PersistentData, tx: &Part) -> bool {
+pub(super) fn reshapes((part, outer): Scoped<'_>, tx: &Part) -> bool {
     let Part::Edit {
         step_id,
         change: ModelingChange::Sketch(change),
@@ -165,7 +166,7 @@ pub(super) fn reshapes(part: &PersistentData, tx: &Part) -> bool {
         return false;
     };
     match change {
-        S::SetPattern { id, pattern } => !settles(part, *step_id, *id, pattern),
+        S::SetPattern { id, pattern } => !settles((part, outer), *step_id, *id, pattern),
         S::DeletePolygon { id } => sketch(part, *step_id).is_some_and(|(_, stored)| {
             stored
                 .polygon(*id)
@@ -214,7 +215,7 @@ fn is_point(sketch: &Sketch, mut id: Uuid) -> bool {
 // had already is not judged again. A number with a formula
 // keeps what that gives, as no command changes it here.
 fn pattern_fits(
-    part: &PersistentData,
+    (part, outer): Scoped<'_>,
     (step, stored): (&Step, &Sketch),
     id: Uuid,
     pattern: &SketchPattern,
@@ -272,7 +273,7 @@ fn pattern_fits(
     });
     let written: Vec<_> = written.collect();
     let evaluated = written.is_empty()
-        || part.resolve(step, &[]).is_ok_and(|resolved| {
+        || part.resolve(step, outer).is_ok_and(|resolved| {
             let Feature::Sketch(now) = &resolved.operation else {
                 return false;
             };
@@ -431,7 +432,10 @@ fn trimmed(sketch: &Sketch, id: Uuid, points: &[SplinePoint]) -> bool {
 
 // A grouped write has already proved its expression target, including an
 // axis snap's removal. A standalone expression still needs a live dimension.
-pub(super) fn apply_single(part: &mut PersistentData, tx: &Part) -> Option<()> {
+pub(super) fn apply_single(
+    (part, outer): (&mut PersistentData, &[Parameter]),
+    tx: &Part,
+) -> Option<()> {
     if let Part::SetExpression {
         step_id,
         input: input @ Input::Dimension(_),
@@ -443,10 +447,10 @@ pub(super) fn apply_single(part: &mut PersistentData, tx: &Part) -> Option<()> {
             return None;
         }
     }
-    apply(part, tx)
+    apply((part, outer), tx)
 }
 
-pub(super) fn apply(part: &mut PersistentData, tx: &Part) -> Option<()> {
+pub(super) fn apply((part, outer): (&mut PersistentData, &[Parameter]), tx: &Part) -> Option<()> {
     use module::DataSection;
 
     if let Part::Edit {
@@ -460,9 +464,9 @@ pub(super) fn apply(part: &mut PersistentData, tx: &Part) -> Option<()> {
             // original expressions. Any other change has to prove itself. It
             // never stands on the authority of a profile in the same batch.
             S::SetPattern { id, pattern } => {
-                settles(part, *step_id, *id, pattern) || {
+                settles((part, outer), *step_id, *id, pattern) || {
                     let (step, stored) = target()?;
-                    pattern_fits(part, (step, stored), *id, pattern)
+                    pattern_fits((part, outer), (step, stored), *id, pattern)
                 }
             }
             // Trimming can remove a center or leave an open piece of a spline.
@@ -740,7 +744,7 @@ impl Writes<'_> {
 
     // The expression suffix follows the solver moves. Its numbers are the
     // displayed dimensions, so a circle's diameter is twice its radius.
-    fn with_formulas(&self, part: &PersistentData, expected: &[S]) -> Option<usize> {
+    fn with_formulas(&self, (part, outer): Scoped<'_>, expected: &[S]) -> Option<usize> {
         let mut inputs = expected.iter().filter_map(|s| match s {
             S::AddConstraint {
                 id,
@@ -752,6 +756,7 @@ impl Writes<'_> {
             } => Some((*id, *value)),
             _ => None,
         });
+        let scope = part.parameters().scoped(outer);
         let mut end = self.after_moves(expected.len());
         while let Some(Part::SetExpression {
             step_id,
@@ -768,7 +773,7 @@ impl Writes<'_> {
             if !super::receipts::valid_formula(formula) || formula.is_plain() || settled.is_some() {
                 return None;
             }
-            let value = formula.evaluate(Unit::Millimeter, part.parameters()).ok()?;
+            let value = formula.evaluate(Unit::Millimeter, &scope).ok()?;
             if !value.is_finite() || (value - want).abs() > 1e-9 * want.abs().max(1.) {
                 return None;
             }
@@ -801,7 +806,7 @@ fn fresh(step: &Step, sketch: &Sketch, id: Uuid) -> bool {
 
 pub(super) fn check(
     initial: &PersistentData,
-    part: &PersistentData,
+    (part, outer): Scoped<'_>,
     data: DataId,
     tx: &Part,
     group: &[Change],
@@ -815,7 +820,7 @@ pub(super) fn check(
                     sketch(part, id)?;
                 }
                 RegionSelection::Regions(picks) => {
-                    design_tools::part_edit::check_region_picks(part, id, picks).ok()?;
+                    design_tools::part_edit::check_region_picks((part, outer), id, picks).ok()?;
                 }
             }
         }
@@ -877,7 +882,7 @@ pub(super) fn check(
         // Only the grouped cases above may emit SetPolygon or spline arms.
         return None;
     }
-    new_profile(part, (step, stored), &writes).or_else(|| {
+    new_profile((part, outer), (step, stored), &writes).or_else(|| {
         // The center and first corner of a copied polygon look like a new
         // profile up to here. The polygon itself is checked in its turn.
         let Some(S::SetPolygon { id: copy, polygon }) = writes.change(2) else {
@@ -891,7 +896,7 @@ pub(super) fn check(
 }
 
 fn new_profile(
-    part: &PersistentData,
+    scoped: Scoped<'_>,
     (step, stored): (&Step, &Sketch),
     writes: &Writes<'_>,
 ) -> Option<usize> {
@@ -916,5 +921,5 @@ fn new_profile(
             return None;
         }
     }
-    writes.with_formulas(part, &expected)
+    writes.with_formulas(scoped, &expected)
 }

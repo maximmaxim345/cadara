@@ -4,6 +4,7 @@ use super::{
     id, rail, revert, rod, Feature, Fixture, Input, ModelingModule, Parameter, Sketch, Tx, UserId,
     Window,
 };
+use crate::bare::bare;
 use assembly_module::assembly::{AssemblyTransaction as A, InstanceChange};
 use design_tools::drawing_edit;
 use drawing_module::{Dimension, DimensionChange, DrawingTransaction as D};
@@ -48,7 +49,7 @@ fn a_redo_of_a_parameter_must_fit_an_independently_restored_formula() {
     );
     placed.project.undo();
     let len = placed.project.log_len();
-    assert_eq!(placed.undo_batch(key), Err(Error::Invalid));
+    assert_eq!(placed.undo_batch(key).map_err(bare), Err(Error::Invalid));
     assert_eq!(placed.project.log_len(), len);
 
     let mut source_edit = Window::new(a.project.fork_replica(UserId::new()));
@@ -129,7 +130,7 @@ fn a_redo_removing_a_placement_cannot_hide_another_sessions_override() {
         if safe {
             b.undo_batch(key).unwrap();
         } else {
-            assert_eq!(b.undo_batch(key), Err(Error::Invalid));
+            assert_eq!(b.undo_batch(key).map_err(bare), Err(Error::Invalid));
             assert_eq!(b.project.log_len(), len);
         }
         b.project.redo();
@@ -157,19 +158,19 @@ fn a_later_diameter_formula_can_read_the_parameter_on_redo() {
     direct.manual(&source, diameter("span * 0.15"));
     direct.project.undo();
     let len = direct.project.log_len();
-    assert_eq!(direct.undo_batch(key), Err(Error::Invalid));
+    assert_eq!(direct.undo_batch(key).map_err(bare), Err(Error::Invalid));
     assert_eq!(direct.project.log_len(), len);
 
     w.manual(&source, diameter("span * gain"));
     w.manual(&source, Tx::SetParameter(Parameter::new("gain", "0.15")));
     w.project.undo();
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::Invalid));
+    assert_eq!(w.undo_batch(key).map_err(bare), Err(Error::Invalid));
     assert_eq!(w.project.log_len(), len);
     // Both changes can also be dormant on the same stack.
     w.project.undo();
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::Invalid));
+    assert_eq!(w.undo_batch(key).map_err(bare), Err(Error::Invalid));
     assert_eq!(w.project.log_len(), len);
 }
 
@@ -186,7 +187,7 @@ fn the_restored_diameter_must_fit_the_wall_after_redo_of_a_different_parameter()
     };
     let refuse = |w: &mut Window| {
         let len = w.project.log_len();
-        assert_eq!(w.undo_batch(key), Err(Error::Invalid));
+        assert_eq!(w.undo_batch(key).map_err(bare), Err(Error::Invalid));
         assert_eq!(w.project.log_len(), len);
     };
     w.manual(&source, set("0.15"));

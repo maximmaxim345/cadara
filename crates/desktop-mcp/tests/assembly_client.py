@@ -191,3 +191,122 @@ async def assembly_tools_workflow(call, plate, workshop):
     steps = [r["step"] for r in (await read())[1] if r.get("explosion") == apart["explosion"] and "step" in r]
     assert steps == apart["step_ids"]
     print("assembly_tools_workflow passed. Meshed two gears, swung a door, filled three holes and took the assembly apart.")
+
+
+async def inline_part_workflow(call, workshop):
+    """Give the gear modeled in the workshop a hub that follows a parameter of the workshop."""
+    async def rows(section, **fields):
+        page = await call("inspect", document=workshop, section=section, **fields)
+        items = page["result"]["items"]
+        while (offset := page["result"]["next_offset"]) is not None:
+            page = await call("inspect", document=workshop, section=section, offset=offset, **fields)
+            items += page["result"]["items"]
+        return items
+
+    placed = [r for r in await rows("assembly") if "instance" in r and "inline_part" in r]
+    inline, = {r["inline_part"] for r in placed}
+    assert len(placed) == 2
+
+    def around(action, alias=None, **fields):
+        item = dict(op="assembly_edit", document=workshop, edit=dict(action=action, **fields))
+        return item | ({"as": alias} if alias else {})
+
+    def model(op, action, alias=None, **fields):
+        return around(action, alias, **fields) | dict(op=op, inline_part=inline)
+
+    revision = (await call("documents"))["revision"]
+
+    async def run(*operations, **fields):
+        nonlocal revision
+        reply = await call("batch", revision=revision, operations=list(operations), **fields)
+        if fields.get("expect_error"):
+            return reply
+        revision = reply["revision"]
+        return reply["result"]["operations"]
+
+    async def top():
+        """The faces of the gear, and how high the highest of them lies."""
+        page = await call("geometry", document=workshop, inline_part=inline, query="faces")
+        faces = page["result"]["items"]
+        while (offset := page["result"]["next_offset"]) is not None:
+            page = await call("geometry", document=workshop, inline_part=inline, query="faces",
+                              snapshot=page["snapshot"], offset=offset)
+            faces += page["result"]["items"]
+        highest = max(faces, key=lambda f: f["centroid_mm"][2])
+        return page, highest, highest["centroid_mm"][2]
+
+    flat = (await top())[2]
+    hub = {"ref": "hub"}
+    made = await run(
+        around("add_parameter", "height", name="hub_height", expression="25 mm"),
+        model("sketch_edit", "create", "hub", name="Hub", plane="xy"),
+        model("sketch_edit", "round_profile", sketch=hub, x_mm=0, y_mm=0, radius_mm=4),
+        model("part_edit", "extrude", "boss", sketch=hub, name="Hub", mode="add", depth_mm=20),
+        model("part_edit", "expression", step={"ref": "boss"}, field="depth", unit="mm",
+              expression="hub_height"),
+    )
+    height = made[0]["id"]
+    assert [r["placements"] for r in made[1:]] == [2] * 4, made
+    steps = await rows("steps", inline_part=inline)
+    assert [s["name"] for s in steps[-2:]] == ["Hub", "Hub"], steps
+    parameter, = [r for r in await rows("parameters", inline_part=inline)
+                  if r["name"] == "hub_height"]
+    assert parameter["of_assembly"] and parameter["value"] == 25
+    high = (await top())[2]
+    assert math.isclose(high, 25, abs_tol=1e-6) and high > flat, (flat, high)
+
+    # The name belongs to the workshop, and another edit of it puts picks in the gear out of date.
+    taken = await run(model("part_edit", "add_parameter", name="hub_height", expression="1 mm"),
+                      expect_error=True)
+    assert taken["code"] == "design" and '"hub_height"' in taken["error"], taken
+    page, face, _ = await top()
+    assert page["revision"] == revision
+    lower = around("edit_parameter", parameter=height, expression="24 mm")
+    shell = model("part_edit", "offset_face", name="Trim", faces=[face["selection"]], offset_mm=-1)
+    late = await call("batch", revision=page["revision"], operations=[lower, shell],
+                      expect_error=True)
+    assert "again after the assembly edit" in late["error"], late
+    await call("batch", revision=page["revision"], operations=[shell, lower])
+    assert math.isclose((await top())[2], 23, abs_tol=1e-6)
+    print("inline_part_workflow passed. Gave a gear inside an assembly a hub that follows it.")
+
+
+async def new_part_workflow(call, workshop):
+    """Make a pin in the workshop, as high as one of its parameters, and place it twice."""
+    def around(action, alias=None, **fields):
+        item = dict(op="assembly_edit", document=workshop, edit=dict(action=action, **fields))
+        return item | ({"as": alias} if alias else {})
+
+    def model(op, action, alias=None, **fields):
+        return around(action, alias, **fields) | dict(op=op, inline_part={"ref": "pin"})
+
+    still = dict(rotation_deg=[0, 0, 0])
+    outline, body = {"ref": "outline"}, {"ref": "body"}
+    page = await call("documents")
+    reply = await call("batch", revision=page["revision"], operations=[
+        around("create_inline", "pin", name="Pin", translation_mm=[0, 200, 0], **still),
+        model("sketch_edit", "create", "outline", name="Outline", plane="xy"),
+        model("sketch_edit", "round_profile", sketch=outline, x_mm=0, y_mm=0, radius_mm=2),
+        model("part_edit", "extrude", "body", sketch=outline, name="Body", mode="new_body",
+              depth_mm=5),
+        model("part_edit", "expression", step=body, field="depth", unit="mm",
+              expression="hub_height / 2"),
+        around("place_inline", "second", inline_part={"ref": "pin"},
+               translation_mm=[20, 200, 0], **still),
+    ])
+    made = reply["result"]["operations"]
+    pin, first = made[0]["id"], made[0]["inline_part"]["instance"]
+    page = await call("inspect", document=workshop, section="geometry", inline_part=pin)
+    size, = page["result"]["items"]
+    assert math.isclose(size["volume_mm3"], math.pi * 4 * 12, rel_tol=1e-6), size
+    # Its first placement goes by the ID in the result.
+    moved = around("move", instance=first, translation_mm=[0, 220, 0], **still)
+    await call("batch", revision=page["revision"], operations=[moved])
+    page = await call("inspect", document=workshop, section="assembly")
+    rows = page["result"]["items"]
+    while (offset := page["result"]["next_offset"]) is not None:
+        page = await call("inspect", document=workshop, section="assembly", offset=offset)
+        rows += page["result"]["items"]
+    placed = {r["instance"] for r in rows if r.get("inline_part") == pin and "instance" in r}
+    assert placed == {first, made[-1]["id"]}, rows
+    print("new_part_workflow passed. Made a pin inside an assembly and placed it twice.")

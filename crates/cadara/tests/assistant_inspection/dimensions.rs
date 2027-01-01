@@ -41,11 +41,13 @@ fn read(f: &Fixture, doc: DocumentId, sketch: Uuid) -> (Value, Value) {
         |tool| design::execute(&mut project, &tool, &cache, Default::default()).unwrap();
     let steps = execute(Tool::Inspect {
         document,
+        inline_part: None,
         section: Section::Steps,
         offset: 0,
     });
     let detail = execute(Tool::Sketch {
         document,
+        inline_part: None,
         sketch,
         offset: 0,
     });

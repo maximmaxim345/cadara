@@ -298,6 +298,7 @@ fn an_unused_override_still_blocks_a_cycle_in_a_source_parameter() {
     assert!(matches!(
         dependents(&cache, &before, &after),
         Err(DependencyError::Plan(PlanError::Design(message))) if message.starts_with("A placement override became invalid.")
+            && message.contains(&doc.uuid().to_string())
     ));
     assert!(check(&cache, &after, &before).introduced.is_empty());
 
@@ -415,10 +416,11 @@ fn neither_mode_truncates_a_large_repair_or_accepts_an_unreported_regression() {
     let partial = check(&cache, &initial, &limit);
     assert_eq!(partial.diagnostics.len(), 256);
     assert!(partial.introduced.is_empty());
-    let too_large = DependencyError::Plan(PlanError::TooLarge);
-    assert_eq!(report(&cache, &initial, &over).unwrap_err(), too_large);
-    assert_eq!(dependents(&cache, &initial, &over).unwrap_err(), too_large);
-    assert_eq!(report(&cache, &before, &over).unwrap_err(), too_large);
+    let too_large =
+        |error: DependencyError| matches!(error, DependencyError::Plan(e) if e.is_too_large());
+    assert!(too_large(report(&cache, &initial, &over).unwrap_err()));
+    assert!(too_large(dependents(&cache, &initial, &over).unwrap_err()));
+    assert!(too_large(report(&cache, &before, &over).unwrap_err()));
     assert!(matches!(
         dependents(&cache, &before, &over),
         Err(DependencyError::Plan(PlanError::Design(_)))

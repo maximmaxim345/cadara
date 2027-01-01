@@ -222,9 +222,11 @@ impl Window {
 fn the_encoded_file_limit_includes_exactly_64_mib() {
     let limit = 64 * 1024 * 1024;
     assert_eq!(design::export::check_file_size(limit), Ok(()));
+    let refused = design::export::check_file_size(limit + 1).unwrap_err();
+    let named = refused.limit().unwrap();
     assert_eq!(
-        design::export::check_file_size(limit + 1),
-        Err(Error::TooLarge)
+        (named.most, named.needs),
+        (limit as u64, Some(limit as u64 + 1))
     );
 }
 
@@ -1273,4 +1275,183 @@ fn quitting_during_sync_removes_the_temporary_file_before_kernel_exit() {
     assert!(output.status.success(), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stdout).contains("sync paused"));
     assert_eq!(std::fs::read_dir(&w.dir).unwrap().count(), 0);
+}
+
+impl Window {
+    fn approve_own(&mut self, channel: Uuid) {
+        let view = self.project.create_view(&self.reg).unwrap();
+        let name = "Sample".to_owned();
+        let target =
+            Target::new(self.dir.clone(), name, &self.project, &self.cache, &view).unwrap();
+        let open = Open {
+            project: &mut self.project,
+            cache: &self.cache,
+            reg: &self.reg,
+        };
+        self.auth
+            .approve(channel, &target, Role::Own, open, || true)
+            .unwrap();
+    }
+
+    fn idea(&mut self, channel: Uuid, name: &str) -> Value {
+        let args = json!({"grant":self.auth.get(channel).unwrap().id,"name":name});
+        let call = Call::parse("create_branch", args).unwrap();
+        let open = Open {
+            project: &mut self.project,
+            cache: &self.cache,
+            reg: &self.reg,
+        };
+        let made = self.auth.create_branch(channel, open, &call, || true);
+        made.unwrap()["branch"].clone()
+    }
+}
+
+#[test]
+fn a_file_comes_from_the_branch_that_asked_and_the_person_sees_one_request() {
+    let mut w = Window::new();
+    let channel = Uuid::new_v4();
+    w.auth.connect(channel, "A".into());
+    w.approve_own(channel);
+    let first = w.auth.get(channel).unwrap().target.branch;
+    let handle = w.request(channel, w.part, "stl");
+    let second = w.idea(channel, "round base");
+    let done = w.run(channel, "documents", json!({}));
+    let revision = w.finish(channel, done).unwrap()["revision"].clone();
+    let args = json!({"revision":revision,"document":w.part,"format":"stl"});
+    assert!(matches!(
+        w.begin(channel, "request_export", args.clone()),
+        Err(Error::ExportWaiting)
+    ));
+    let path = w.dir.join("first.stl");
+    let (on, export) = w.auth.export(channel).unwrap();
+    assert_eq!((on.target.branch, export.handle), (first, handle));
+    w.auth.approve_export(channel, handle, &path).unwrap();
+    // The current branch is the second, which never issued this handle.
+    for branch in [None, Some(&second)] {
+        let mut args = json!({"handle":handle});
+        if let Some(branch) = branch {
+            args["branch"] = branch.clone();
+        }
+        assert!(matches!(
+            w.begin(channel, "export_file", args),
+            Err(Error::Stale)
+        ));
+    }
+    let done = w.run(
+        channel,
+        "export_file",
+        json!({"handle":handle,"branch":first}),
+    );
+    // Another idea does not withdraw the approval.
+    w.idea(channel, "square base");
+    let reply = w.finish(channel, done).unwrap();
+    assert_eq!(reply["result"]["state"], "exported");
+    assert_eq!(reply["branch"], json!(first));
+    check_boxes(&std::fs::read(path).unwrap(), "stl", false);
+    let mut args = args;
+    args["branch"] = second;
+    let Dispatch::Retry(reply) = w.begin(channel, "request_export", args).unwrap() else {
+        panic!()
+    };
+    assert_eq!(reply["result"]["state"], "pending");
+}
+
+/// A connection with the ideas `first` and `second` that waits for the reply to a call.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+struct Waiting {
+    w: Window,
+    listener: desktop_mcp::transport::Listener,
+    _socket: std::os::unix::net::UnixStream,
+    ipc: PathBuf,
+    id: Uuid,
+    first: project::BranchId,
+    second: project::BranchId,
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl Waiting {
+    fn new() -> Self {
+        use std::io::{Read, Write};
+        let mut w = Window::new();
+        let ipc = PathBuf::from(format!("/tmp/cadara-export-{}", Uuid::new_v4()));
+        let mut listener = desktop_mcp::transport::Listener::start_in(&ipc).unwrap();
+        let mut socket = std::os::unix::net::UnixStream::connect(ipc.join("window.sock")).unwrap();
+        socket.write_all(b"CADARA/1\n").unwrap();
+        assert!(listener.poll().is_empty());
+        socket.read_exact(&mut [0; 10]).unwrap();
+        socket.write_all(b"{\"name\":\"render\"}\n").unwrap();
+        let id = listener.poll()[0].channel.id;
+        w.auth.connect(id, "A".into());
+        w.approve_own(id);
+        let first = w.auth.get(id).unwrap().target.branch;
+        let second = serde_json::from_value(w.idea(id, "round base")).unwrap();
+        Self {
+            w,
+            listener,
+            _socket: socket,
+            ipc,
+            id,
+            first,
+            second,
+        }
+    }
+
+    /// Sends the start of a long reply to the call `name` with `args`.
+    fn half_send(&mut self, name: &str, args: Value) {
+        let done = self.w.run(self.id, name, args);
+        self.w.finish(self.id, done).unwrap();
+        let image = json!({"result":{"image_png":"x".repeat(1024*1024)}});
+        self.w.auth.respond(&mut self.listener, self.id, image);
+        assert!(self.listener.sending(self.id));
+    }
+
+    /// Whether the connection goes on, as the window finds before it sends more.
+    fn goes_on(&mut self) -> bool {
+        let w = &mut self.w;
+        w.auth.guard_replies(&mut self.listener, |auth, id| {
+            auth.check(id, &w.project, &w.cache, &w.reg)
+        });
+        self.listener.is_live(self.id)
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.ipc);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_partly_sent_reply_stops_only_when_its_own_branch_changes() {
+    let mut waiting = Waiting::new();
+    let (first, second) = (waiting.first, waiting.second);
+    // The reply is about the first branch while the second is current.
+    waiting.half_send("documents", json!({"branch":first}));
+    for (branch, live) in [(second, true), (first, false)] {
+        let w = &mut waiting.w;
+        w.project.switch_branch(branch);
+        let view = w.project.create_view(&w.reg).unwrap();
+        let mut cb = project::ChangeBuilder::from(&view);
+        let _ = view.create_document::<DrawingModule>(&mut cb, "/Later".try_into().unwrap());
+        w.project.apply_changes(cb, &w.reg).unwrap();
+        assert_eq!(waiting.goes_on(), live);
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn a_partly_sent_comparison_stops_when_either_of_its_branches_goes() {
+    for compared in [true, false] {
+        let mut waiting = Waiting::new();
+        let (first, second) = (waiting.first, waiting.second);
+        let third = waiting.w.idea(waiting.id, "tall");
+        let with = if compared { json!(second) } else { third };
+        let args = json!({"branch":first,"with":with});
+        waiting.half_send("compare_branches", args);
+        let w = &mut waiting.w;
+        w.project.delete_branch(second, &w.reg).unwrap();
+        assert_eq!(waiting.goes_on(), !compared);
+    }
 }

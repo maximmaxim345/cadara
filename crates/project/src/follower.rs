@@ -347,7 +347,8 @@ impl Project {
         snapshots(self).go_on_from(caught_up.snapshots);
         let mut parts = caught_up.parts;
         self.apply_private(reg, self.branch, &mut parts.0)?;
-        Ok((self.finish_view(reg, parts, self.user)?, delivery))
+        let view = self.finish_view(reg, parts, self.user, self.branch)?;
+        Ok((view, delivery))
     }
 
     /// Whether entries wait for a replay that a [`Follower`] has not taken over.

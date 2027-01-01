@@ -528,7 +528,23 @@ fn a_deleted_material_chosen_for_a_body_still_weighs_when_the_merge_is_undone() 
 
 #[test]
 fn someone_who_may_only_edit_their_branch_chooses_nothing_for_a_material() {
-    let own = |shop: &mut Workshop| shop.peer.project.set_access(Access::OwnBranch(shop.tall));
+    chooses_nothing(false);
+}
+
+/// The material library an assistant may write is an exception for its commands only.
+#[test]
+fn a_copy_that_may_write_the_library_chooses_nothing_for_a_material_either() {
+    chooses_nothing(true);
+}
+
+fn chooses_nothing(library: bool) {
+    let own = |shop: &mut Workshop| {
+        let project = &mut shop.peer.project;
+        project.set_access(Access::OwnBranch(shop.tall));
+        if library {
+            project.allow_material_library();
+        }
+    };
     let shared = WriteRefusal::SharedByBranches;
     let conflict = || {
         let density = |value| MaterialChange::SetDensity(Some(value));

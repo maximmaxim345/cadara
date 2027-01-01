@@ -22,6 +22,16 @@ pub const MAX_COPIES: usize = 64;
 /// Flexible placements one inside the other down to a joint.
 pub const MAX_POSITION_PATH: usize = 8;
 
+/// Parts modeled in one Assembly beyond which no command adds another.
+pub const MAX_INLINE_PARTS: usize = 256;
+
+/// A command that makes a part inside an Assembly returns the ID of the part. The one placement it
+/// comes with needs a second stable ID.
+#[must_use]
+pub fn first_placement(part: Uuid) -> Uuid {
+    Uuid::new_v5(&part, b"first_placement")
+}
+
 /// Creating a view returns its ID. Its initial step needs a second stable ID.
 #[must_use]
 pub fn first_explosion_step(explosion: Uuid) -> Uuid {
@@ -117,6 +127,25 @@ pub enum NumberField {
     DirectionDeg,
     Count,
     SpacingMm,
+}
+
+impl NumberField {
+    pub const ALL: [Self; 14] = [
+        Self::XMm,
+        Self::YMm,
+        Self::ZMm,
+        Self::RotateXDeg,
+        Self::RotateYDeg,
+        Self::RotateZDeg,
+        Self::AngleDeg,
+        Self::OffsetMm,
+        Self::FirstAcrossMm,
+        Self::SecondAcrossMm,
+        Self::TiltDeg,
+        Self::DirectionDeg,
+        Self::Count,
+        Self::SpacingMm,
+    ];
 }
 
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -497,16 +526,25 @@ pub enum Edit {
     },
     // Places a part modeled in this Assembly once more.
     PlaceInline {
-        inline_part: Uuid,
+        inline_part: Target,
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         translation_mm: [f64; 3],
         #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
         rotation_deg: [f64; 3],
     },
     RenameInline {
-        inline_part: Uuid,
+        inline_part: Target,
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
+    },
+    // Adds an empty part modeled in this Assembly and places it once.
+    CreateInline {
+        #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
+        name: String,
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        translation_mm: [f64; 3],
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        rotation_deg: [f64; 3],
     },
 }
 }
@@ -573,7 +611,8 @@ impl Action {
             | Self::ReorderStep
             | Self::SuggestExplosion
             | Self::PlaceInline
-            | Self::RenameInline => Exposure::Open,
+            | Self::RenameInline
+            | Self::CreateInline => Exposure::Open,
         }
     }
 }
@@ -651,8 +690,10 @@ impl Edit {
             }
             Self::AddParameter { .. }
             | Self::SuggestExplosion { .. }
-            | Self::PlaceInline { .. }
-            | Self::RenameInline { .. } => true,
+            | Self::CreateInline { .. } => true,
+            Self::PlaceInline { inline_part, .. } | Self::RenameInline { inline_part, .. } => {
+                visit(inline_part)
+            }
             Self::EditParameter { parameter, .. }
             | Self::RenameParameter { parameter, .. }
             | Self::RemoveParameter { parameter } => visit(parameter),
@@ -749,16 +790,17 @@ impl Edit {
                 translation_mm,
                 rotation_deg,
                 ..
-            } => translation_mm.iter().chain(rotation_deg).copied().all(size),
-            Self::PlaceInline {
-                inline_part,
+            }
+            | Self::PlaceInline {
                 translation_mm,
                 rotation_deg,
-            } => {
-                !inline_part.is_nil()
-                    && translation_mm.iter().chain(rotation_deg).copied().all(size)
-            }
-            Self::RenameInline { inline_part, name } => !inline_part.is_nil() && text(name),
+                ..
+            } => translation_mm.iter().chain(rotation_deg).copied().all(size),
+            Self::CreateInline {
+                name,
+                translation_mm,
+                rotation_deg,
+            } => text(name) && translation_mm.iter().chain(rotation_deg).copied().all(size),
             Self::Move {
                 translation_mm,
                 rotation_deg,
@@ -777,6 +819,7 @@ impl Edit {
             | Self::RenameExplosion { name, .. }
             | Self::RenameParameter { name, .. }
             | Self::RenamePattern { name, .. }
+            | Self::RenameInline { name, .. }
             | Self::SuggestExplosion { name }
             | Self::RenameLink { name, .. } => text(name),
             Self::CreateLinearPattern {

@@ -3,9 +3,9 @@
 use super::{
     problem, target, Assembly, DataId, Dialog, DraftItem, Edit, Error, Split, Target, Tx, Uuid,
 };
+use crate::input;
 use crate::part_edit::{check_budget, check_values, needs_placement_check};
 use crate::wire::assembly_edit::{NumberField, MAX_PATTERN_COUNT};
-use crate::wire::text;
 use assembly_module::{
     assembly::{Instance, InstanceChange},
     freedom::Freedom,
@@ -21,6 +21,7 @@ use assembly_module::{
         ItemTool,
     },
 };
+use design_commands::quoted;
 use modeling_module::{
     expression::{parameter_literal, valid_name, Expression, Parameter, Units},
     inputs::ProjectInputs,
@@ -29,6 +30,7 @@ use modeling_module::{
 };
 use module::{tool::Write, DataSection};
 use project::ProjectView;
+use serde_json::{json, Value};
 use texts::untranslated;
 
 /// The number of a placement or a joint that `field` names.
@@ -179,13 +181,13 @@ fn parameter_writes(
         }
         Edit::RemoveParameter { parameter } => {
             let old = found(assembly, parameter)?;
-            parameter_literal(&old.name, parameters).ok_or(Error::Invalid)?;
+            parameter_literal(&old.name, parameters).ok_or_else(|| input(untranslated("This parameter has no value to leave in the formulas that use it. Fix it with edit_parameter first.")))?;
             let writes = tool.delete(&old.name).map_err(|stays| match stays {
                 Stays::TooLong(_) => Error::TooLarge,
                 Stays::Unsolved { part, .. } => Error::Design(format!(
                     "{} {} {}",
                     untranslated("A sketch in"),
-                    text(&part),
+                    quoted(&part),
                     untranslated("reads this parameter and its sizes contradict each other. Ask the user to fix that sketch, or keep the parameter."),
                 )),
             })?;
@@ -197,7 +199,8 @@ fn parameter_writes(
 }
 
 /// `part` with the parameters around it as its own, so it can be compared with another host.
-fn hosted(part: &PersistentData, outer: &[Parameter]) -> PersistentData {
+#[must_use]
+pub fn hosted(part: &PersistentData, outer: &[Parameter]) -> PersistentData {
     let mut hosted = part.clone();
     for parameter in outer {
         if part.parameters().iter().all(|p| p.name != parameter.name) {
@@ -305,14 +308,7 @@ impl Dialog<'_> {
             next.apply(tx.clone());
         }
         let after = next.parameters();
-        check_values(self.assembly.parameters(), after, after, id).map_err(|error| {
-            if error != Error::Invalid {
-                return error;
-            }
-            problem(untranslated(
-                "A parameter would have no value, one out of range or another kind of value than before. Check the formula and keep a length, an angle or a plain number what it is.",
-            ))
-        })?;
+        check_values(self.assembly.parameters(), after, after, id)?;
         check_counts(self.assembly, &next)?;
         check_inline_budget(self.assembly, &next, view, |data| {
             inline_part(view, data, &parts)
@@ -355,17 +351,29 @@ impl Dialog<'_> {
         number: Number,
         text: Option<&str>,
     ) -> Result<(Uuid, Vec<Tx>), Error> {
-        let Some(text) = text else {
-            if item.expressions().get(number).is_none() {
-                return Err(problem(untranslated("This number has no formula.")));
-            }
+        if text.is_none() && item.expressions().get(number).is_some() {
             return Ok((id, vec![item.typed(number, None)]));
-        };
-        if item.value(number).is_none() || !item.moves(number) {
-            return Err(problem(untranslated(
-                "The item has no such number. Inspect its kind and choose another field.",
-            )));
         }
+        if item.value(number).is_none() || text.is_some() && !item.moves(number) {
+            let held = NumberField::ALL.into_iter().filter(|field| {
+                let number = number_of(*field);
+                item.value(number).is_some() && item.moves(number)
+            });
+            let held: Vec<_> = held.map(|field| json!(field)).collect();
+            let why = untranslated("The item has no such number.");
+            return Err(Error::Design(if held.is_empty() {
+                format!("{why} {}", untranslated("It has none a formula can set."))
+            } else {
+                let these = untranslated("It has these:");
+                let held: Vec<_> = held.iter().filter_map(Value::as_str).collect();
+                format!("{why} {these} {}.", held.join(", "))
+            }));
+        }
+        let Some(text) = text else {
+            return Err(Error::Unchanged(untranslated(
+                "This number has no formula.",
+            )));
+        };
         if !item.free(self) {
             return Err(problem(untranslated(
                 "A formula needs a free root placement. Unground it or set the number of its joint.",

@@ -1272,7 +1272,13 @@ impl PartWorkspace {
             .step_warnings
             .iter()
             .find(|w| w.step == step.id && !self.hides_warning(cx, w))
-            .map(|w| w.message.clone());
+            .map(|w| w.message.clone())
+            .or_else(|| match &step.operation {
+                ModelingOperation::ReferenceImage(image) if !step.suppressed => {
+                    crate::reference_images::outline_only(Some(&*state), image)
+                }
+                _ => None,
+            });
         (error, warning)
     }
 

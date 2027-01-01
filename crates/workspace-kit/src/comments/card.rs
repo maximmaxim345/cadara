@@ -4,9 +4,9 @@ use super::{
     thread, Card, CardHelp, CommentMessage, Comments, Pinned, SharesComments, FIELD, UNPOSTED,
 };
 use crate::words;
-use annotations::{Comment, Pin, PinState, Target, Thread};
+use annotations::{Comment, OtherAnswer, Pin, PinState, Target, Thread};
 use icara::theme::{DIMMED_INK, INK, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL};
-use iced::widget::{column, container, row, scrollable, space, text};
+use iced::widget::{column, container, row, scrollable, space, text, Column, Row};
 use iced::{Element, Length};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use texts::common;
@@ -190,6 +190,7 @@ impl Comments {
             let pinned = !matches!(thread.pin.on, Target::Whole)
                 && first.is_some_and(|c| c.id == comment.id);
             written = written.push(self.comment(cx, comment, pinned, help, sheet)?);
+            written = self.answered_after(cx, thread, comment, written);
         }
         let written: Element<'_, _> = if sheet {
             written.into()
@@ -249,6 +250,65 @@ impl Comments {
             )
         };
         Some(body.into())
+    }
+
+    /// Adds the answers that follow `comment` on other branches to `written`, to read only. A line
+    /// before them names their branch, with the way there.
+    fn answered_after<'a, S>(
+        &'a self,
+        cx: &ViewContext<'a, S>,
+        thread: &Thread,
+        comment: &Comment,
+        mut written: Column<'a, CommentMessage>,
+    ) -> Column<'a, CommentMessage> {
+        let answers = self.elsewhere.get(&thread.id).into_iter().flatten();
+        let mut on = None;
+        for (
+            OtherAnswer {
+                branch, comment, ..
+            },
+            name,
+        ) in answers.filter(|(answer, _)| answer.after == comment.id)
+        {
+            if on != Some(*branch) {
+                on = Some(*branch);
+                let line = icara::StatusLine::info(words::kit_comment_elsewhere(name)).action(
+                    words::kit_comment_elsewhere_open(),
+                    Some(CommentMessage::OpenBranch(*branch)),
+                );
+                written = written.push(icara::status_block([line]));
+            }
+            let head = self.signed(cx, comment);
+            written = written.push(column![head, said(comment)].spacing(2));
+        }
+        written
+    }
+
+    /// Who wrote `comment` and when.
+    fn signed<'a, S>(
+        &'a self,
+        cx: &ViewContext<'a, S>,
+        comment: &Comment,
+    ) -> Row<'a, CommentMessage> {
+        let when =
+            crate::local_time::Local::of_millis(comment.at).when(crate::local_time::Local::now());
+        let when = if comment.edited {
+            words::kit_comment_edited(&when)
+        } else {
+            when
+        };
+        row![
+            text(self.name(comment.by, cx.project.user()))
+                .size(TEXT_SMALL)
+                .font(iced::Font {
+                    weight: iced::font::Weight::Semibold,
+                    ..iced::Font::DEFAULT
+                }),
+            text(when).size(TEXT_CAPTION).color(DIMMED_INK),
+            space().width(Length::Fill),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center)
     }
 
     /// What is wrong with where `pin` sits, with what helps on the card of a thread, `None` on that
@@ -331,31 +391,11 @@ impl Comments {
                     .into(),
             );
         }
-        let when =
-            crate::local_time::Local::of_millis(comment.at).when(crate::local_time::Local::now());
-        let when = if comment.edited {
-            words::kit_comment_edited(&when)
-        } else {
-            when
-        };
         let mine = comment.by == cx.project.user();
         let writes = cx.read_only.is_none();
         let more = (writes && self.editing.is_none() && (mine || pinned))
             .then(|| icara::link_button("...", Some(CommentMessage::Menu(comment.id))));
-        let head = row![
-            text(self.name(comment.by, cx.project.user()))
-                .size(TEXT_SMALL)
-                .font(iced::Font {
-                    weight: iced::font::Weight::Semibold,
-                    ..iced::Font::DEFAULT
-                }),
-            text(when).size(TEXT_CAPTION).color(DIMMED_INK),
-            space().width(Length::Fill),
-        ]
-        .push(more)
-        .spacing(6)
-        .align_y(iced::Alignment::Center);
-        let mut shown = column![head].spacing(2);
+        let mut shown = column![self.signed(cx, comment).push(more)].spacing(2);
         if self.menu == Some(comment.id) {
             let mut choices = row![].spacing(4);
             if mine {
@@ -390,16 +430,7 @@ impl Comments {
                     .into(),
             );
         }
-        Some(
-            shown
-                .push(
-                    text(&comment.text)
-                        .size(TEXT_BODY)
-                        .color(INK)
-                        .wrapping(text::Wrapping::WordOrGlyph),
-                )
-                .into(),
-        )
+        Some(shown.push(said(comment)).into())
     }
 
     fn text_field<'a, S: SharesComments>(
@@ -444,6 +475,14 @@ impl Comments {
         .align_y(iced::Alignment::Center)
         .into()
     }
+}
+
+/// The text of `comment`.
+fn said(comment: &Comment) -> iced::widget::Text<'_> {
+    text(&comment.text)
+        .size(TEXT_BODY)
+        .color(INK)
+        .wrapping(text::Wrapping::WordOrGlyph)
 }
 
 fn delete_question<'a>() -> Element<'a, CommentMessage> {

@@ -8,7 +8,7 @@ use modeling_module::persistent_data::{BodyMaterial, BuiltModel, PersistentData}
 use modeling_module::topo::name::{GeometryKey as Surface, SubshapeKind};
 use modeling_module::ModelingModule;
 use occara::shape::Stop;
-use project::{DocumentId, ProjectView};
+use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use texts::untranslated;
@@ -142,15 +142,16 @@ fn quantity(q: Quantity) -> Value {
     }
 }
 
-fn diagnostic(d: Diagnostic<'_>) -> Value {
+fn diagnostic(names: &design_tools::part_edit::Names, d: Diagnostic<'_>) -> Value {
+    let says = |message: &str| names.says(message);
     match d {
         Diagnostic::Error(e) => {
-            json!({"step":e.step,"severity":"error","message":text(&e.to_string())})
+            json!({"step":e.step,"severity":"error","message":says(&e.to_string())})
         }
         Diagnostic::Warning(w) => {
-            json!({"step":w.step,"severity":"warning","message":text(&w.message)})
+            json!({"step":w.step,"severity":"warning","message":says(&w.message)})
         }
-        Diagnostic::Note(n) => json!({"step":n.step,"severity":"note","message":text(&n.message)}),
+        Diagnostic::Note(n) => json!({"step":n.step,"severity":"note","message":says(&n.message)}),
     }
 }
 
@@ -174,6 +175,25 @@ fn dependents(model: &Inspection<'_>, step: uuid::Uuid, offset: usize) -> Result
     Ok(json!({"items":items,"next_offset":next}))
 }
 
+const fn unweighed(reason: &materials::Unweighed) -> &'static str {
+    match reason {
+        materials::Unweighed::NoMaterial(_) => "no_material",
+        materials::Unweighed::NoDensity(_) => "no_density",
+        materials::Unweighed::Unowned => "no_solid",
+    }
+}
+
+/// The path of a pick, for a call that reads `data`, the part inside a document when `inline`.
+///
+/// A part has coordinates of its own, so its picks measure among themselves only.
+fn placed(key: &GeometryKey, data: DataId, inline: bool) -> Result<Vec<uuid::Uuid>, Error> {
+    let path = key.path().collect::<Vec<_>>();
+    if (path.is_empty() && key.source() != data) || (inline && !path.is_empty()) {
+        return Err(Error::Design(untranslated("A pick is of another part than this call reads. Pass the inline_part both picks were read with, or pick both on placements in the assembly.").into()));
+    }
+    Ok(path)
+}
+
 /// Answer a geometry query and return the keys for any new picks.
 ///
 /// # Errors
@@ -186,11 +206,13 @@ pub fn read(
 ) -> Result<(Value, Vec<GeometryKey>), Error> {
     let Tool::Geometry {
         document,
+        inline_part,
         path,
         query,
         offset,
         sketch,
         step,
+        filter,
         second,
         ..
     } = tool
@@ -198,16 +220,16 @@ pub fn read(
         return Err(Error::Invalid);
     };
     let root = DocumentId::from_uuid(*document);
-    let primary = view.open_document(root).ok_or(Error::Stale)?.primary();
+    let data = super::super::edited(view, *document, *inline_part)?;
     let open = |ids: &[uuid::Uuid]| {
         let source = if ids.is_empty() {
-            Source::Definition(primary)
+            Source::Definition(data)
         } else {
             Source::Occurrence(ids)
         };
         Inspection::open(view, cache, root, source).map_err(lookup)
     };
-    let from_pick = |key: &GeometryKey| open(&key.path().collect::<Vec<_>>());
+    let from_pick = |key: &GeometryKey| open(&placed(key, data, inline_part.is_some())?);
     let plain = |value| Ok((value, Vec::new()));
     match query {
         Query::Measure => {
@@ -241,13 +263,7 @@ pub fn read(
             }
             match p.mass_g {
                 Ok(mass) => value["mass_g"] = json!(mass),
-                Err(reason) => {
-                    value["mass_unavailable"] = json!(match reason {
-                        materials::Unweighed::NoMaterial(_) => "no_material",
-                        materials::Unweighed::NoDensity(_) => "no_density",
-                        materials::Unweighed::Unowned => "no_solid",
-                    });
-                }
+                Err(reason) => value["mass_unavailable"] = json!(unweighed(&reason)),
             }
             return plain(value);
         }
@@ -261,8 +277,9 @@ pub fn read(
         }
         Query::Diagnostics => {
             let (issues, next) = model.diagnostics(*offset);
+            let names = model.names();
             return plain(
-                json!({"items":issues.into_iter().map(diagnostic).collect::<Vec<_>>(),"next_offset":next}),
+                json!({"items":issues.into_iter().map(|issue| diagnostic(&names, issue)).collect::<Vec<_>>(),"next_offset":next}),
             );
         }
         Query::Bodies => Kind::Body,
@@ -274,7 +291,10 @@ pub fn read(
         Query::Lost => Kind::Lost,
         Query::Properties | Query::Measure => return Err(Error::Invalid),
     };
-    let (keys, next) = model.page(kind, *offset).map_err(lookup)?;
+    let every = design_tools::commands::GeometryFilter::default();
+    let (keys, next) = model
+        .page_of(kind, filter.as_deref().unwrap_or(&every), *offset)
+        .map_err(lookup)?;
     let items = keys
         .iter()
         .map(|key| describe(view, &model, key))

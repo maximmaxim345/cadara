@@ -342,8 +342,7 @@ impl WalkState<'_> {
             .iter()
             .map(|&i| self.snapshots[i].0)
             .find(|source| self.errors.iter().any(|e| e.step == *source));
-        let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
-        let named = failed.map(|feature| (name(feature), name(step)));
+        let named = failed.map(|feature| (self.called.step(feature), self.called.step(step)));
         let (add, sub) = &changes.sides;
         if body_is_empty(add) && body_is_empty(sub) {
             let error = if let Some((feature, name)) = named {
@@ -356,8 +355,8 @@ impl WalkState<'_> {
                 self.first_cut(sources).map_or_else(
                     || PatternError::NoMaterial.into(),
                     |cut| WalkError::FeatureCutsNothing {
-                        feature: name(cut),
-                        step: name(step),
+                        feature: self.called.step(cut),
+                        step: self.called.step(step),
                     },
                 )
             };
@@ -470,7 +469,7 @@ impl WalkState<'_> {
             }
         }
         if let Some(first) = gone.first() {
-            let error = if self.step_names.contains_key(first) {
+            let error = if self.steps.iter().any(|step| step.id == *first) {
                 PatternError::MissingSource
             } else {
                 PatternError::DeletedSource

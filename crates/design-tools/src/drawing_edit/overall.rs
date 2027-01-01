@@ -1,6 +1,6 @@
 //! Establish both extremes from the solid, independent of how finely the
 //! view draws curves. The saved dimension still needs real, visible edges.
-use super::{dimensions::Projection, input::Extent, Error};
+use super::{dimensions::Projection, input, input::Extent, Error};
 use drawing_module::{Area, ItemRef, Seen};
 use modeling_module::topo::name::GeometryKey;
 use std::collections::HashSet;
@@ -38,7 +38,7 @@ impl Projection {
         let (low, high) = (a.min(b), a.max(b));
         let span = high - low;
         if !span.is_finite() || span <= TOLERANCE {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("The model has no size in this direction of the view, so there is nothing to dimension.")));
         }
         let near = |x: f64, y: f64| (x - y).abs() <= TOLERANCE;
         let mut across = None;

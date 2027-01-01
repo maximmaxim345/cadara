@@ -53,18 +53,36 @@ mod noted {
     #[derive(Debug)]
     pub struct Builds {
         window: Arc<Window>,
-        caches: AtomicU64,
     }
 
     /// The note of this window, with what each of its caches builds.
     #[derive(Debug)]
     struct Window {
         note: BuildNote,
-        building: Mutex<BTreeMap<u64, Vec<(PartStep, Instant)>>>,
+        building: Mutex<Building>,
+        caches: AtomicU64,
+    }
+
+    /// The steps the caches of a window build, each since when.
+    type Building = BTreeMap<Cache, Vec<(PartStep, Instant)>>;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    struct Cache {
+        number: u64,
+        /// Whether it builds for an assistant only, which no notice in the window shows.
+        unseen: bool,
     }
 
     impl Window {
-        fn building(&self) -> MutexGuard<'_, BTreeMap<u64, Vec<(PartStep, Instant)>>> {
+        fn notes(self: &Arc<Self>, unseen: bool) -> Arc<CacheNotes> {
+            let number = self.caches.fetch_add(1, Ordering::Relaxed);
+            Arc::new(CacheNotes {
+                window: Arc::clone(self),
+                cache: Cache { number, unseen },
+            })
+        }
+
+        fn building(&self) -> MutexGuard<'_, Building> {
             self.building.lock().unwrap_or_else(PoisonError::into_inner)
         }
     }
@@ -75,32 +93,41 @@ mod noted {
                 window: Arc::new(Window {
                     note: BuildNote::new(root),
                     building: Mutex::default(),
+                    caches: AtomicU64::default(),
                 }),
-                caches: AtomicU64::default(),
             }
         }
 
         /// The model cache of a project the app opens, which leaves out the steps another run
         /// of the app closed on.
         pub fn model_cache(&self) -> Arc<ModelCache> {
-            let notes = CacheNotes {
-                window: Arc::clone(&self.window),
-                cache: self.caches.fetch_add(1, Ordering::Relaxed),
-            };
+            self.cache(false)
+        }
+
+        /// Like [`Self::model_cache`], for a call of an assistant.
+        pub fn assistant_cache(&self) -> Arc<ModelCache> {
+            self.cache(true)
+        }
+
+        fn cache(&self, unseen: bool) -> Arc<ModelCache> {
             Arc::new(
-                ModelCache::in_background(modules::kinds(), Arc::new(Threads))
-                    .with_notes(Arc::new(notes), self.window.note.left_over::<PartStep>()),
+                ModelCache::in_background(modules::kinds(), Arc::new(Threads)).with_notes(
+                    self.window.notes(unseen),
+                    self.window.note.left_over::<PartStep>(),
+                ),
             )
         }
 
         /// Ends the note as the window closes. Only a step long enough in the kernel for its
-        /// notice to offer Stop stays noted, any other was no reason to close the app.
+        /// notice to offer Stop stays noted, any other was no reason to close the app, nor was one
+        /// only an assistant builds.
         pub fn close(&self) {
             let long: Vec<PartStep> = self
                 .window
                 .building()
-                .values()
-                .flatten()
+                .iter()
+                .filter(|(cache, _)| !cache.unseen)
+                .flat_map(|(_, steps)| steps)
                 .filter(|(_, since)| since.elapsed() >= crate::build_notice::STOP_AFTER)
                 .map(|(step, _)| *step)
                 .collect();
@@ -112,7 +139,7 @@ mod noted {
     #[derive(Debug)]
     struct CacheNotes {
         window: Arc<Window>,
-        cache: u64,
+        cache: Cache,
     }
 
     impl model_cache::Notes for CacheNotes {
@@ -133,6 +160,10 @@ mod noted {
             self.window
                 .note
                 .forget(|noted: &PartStep| noted.part == part && noted.step.step == step);
+        }
+
+        fn beside(&self) -> Option<Arc<dyn model_cache::Notes>> {
+            Some(self.window.notes(true))
         }
     }
 }

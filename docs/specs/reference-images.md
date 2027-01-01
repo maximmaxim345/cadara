@@ -45,7 +45,9 @@ project attachments (attachments-and-step-import.md) for the image bytes.
    compute graph node, whose first output computes where it is asked, which
    is the one that takes long here, and which would keep the decoded image
    in each tab, and `Attachment::memo`, since the texture size depends on the device and a
-   draft's picked file is no attachment yet.
+   draft's picked file is no attachment yet. The pictures an assistant asks for share the
+   decoding but not the texture, so `KeptImages` keeps what they decoded, at most 128 MiB
+   for all projects.
 6. Moving and rotating reuse the placement manipulator in a planar mode:
    arrows along the image's X and Y, the ring about the plane normal, and a
    center square that drags within the plane. Rejected: corner scale
@@ -163,11 +165,36 @@ again. The image adds nothing to the shape, the names or the bodies.
 - A file decodes on a thread of its own, on the web in a Web Worker that
   ends with it, and the view draws the quad's outline until its texture is
   there. Orbit, picks and the dialog keep working meanwhile. Files decode one after
-  another, since a 24 megapixel photo takes 130 MB until it is uploaded. Natively
-  an image dropped while it decodes still holds up the next one until it is done.
-  On a page whose worker does not start, the page decodes the file.
-- A file that fails to decode draws only the quad's outline and logs the
-  error, the step itself stays valid.
+  another, since a sheet of A0 takes up to 0.7 GB more for about a second, and as a
+  progressive JPEG in color 1.2 GB. Natively an image dropped while it decodes still
+  holds up the next one until it is done.
+- The texture uploads in strips of up to 16 MB, one for each frame, so no frame
+  waits for a large image. Each strip leaves the app's memory once it is uploaded,
+  and after the last one only the texture stays.
+- In a browser the largest image of 8 bits per channel takes the worker up to
+  1.3 GB, one of 16 bits up to 2.1 GB and a progressive JPEG, whose passes are all
+  read before its first pixel, up to 2.2 GB, below the 4 GB a program can have there. A
+  device that gives the page less, such as a phone, may fail to decode it, which
+  shows as any other file that can't be read, or close the page. On a page whose
+  worker does not start, the page decodes the file and stands still meanwhile.
+- A file whose header claims more than 200 million pixels or more than 65535 on
+  a side is refused before anything decodes, since a small file can claim a size
+  that takes gigabytes. Picking such a file says so in the banner and adds
+  nothing. An image that is already in the Part keeps its place and its outline,
+  and its dialog and its row in the Design tree show the same sentence as a warning. A sheet of A0 scanned at 300
+  dots per inch stays below the limit with 139 million pixels. The pictures an
+  assistant asks for stop at 100 million, since it can ask for one after the other.
+- Any image below the limit decodes, also with transparency or 16 bits per channel.
+- A file that fails to decode, for example a damaged one, draws only the quad's
+  outline. The dialog and the row in the Design tree warn that the file can't be
+  read and say why. That shows once the view tried to draw the image, so not
+  for an image that was hidden all along. The step itself stays valid.
+
+An assistant gets its pictures from the software renderer of thumbnails instead
+(`crates/workspace-kit/src/ui/thumbnail/pictures.rs`), which draws the images of a
+Part by the same rules, except those the person hides. What it can ask for, and how it
+places an image with `edit_reference_image`, is in `mcp.md` (Model images). It
+never adds, replaces or reads out a file.
 
 ## UI (in `cadara`)
 

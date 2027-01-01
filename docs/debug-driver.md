@@ -1762,8 +1762,9 @@ commentwhole` takes the whole document. `msg commenttext:<text>` pastes into
 the field of the open card (`\n` starts a line), `msg commentpost` posts or
 saves it. `msg commentopen:<n>` opens thread n by its number, `msg
 commentclose` closes the card, and `msg commentresolve`, `commentreopen`,
-`commentaccept` (Looks right), `commentrepick` (Pick again) and
-`commentlook` (Look at) press its buttons. `msg commentmenu:<n>`,
+`commentaccept` (Looks right), `commentrepick` (Pick again),
+`commentlook` (Look at) and `commentbranch` (Open branch, whose question
+takes `branchaccept` or `branchcancel`) press its buttons. `msg commentmenu:<n>`,
 `commentedit:<n>` and `commentdelete:<n>` mean the n-th comment of the open
 thread, from 1, and `msg commentdeletenow` confirms the question. `msg
 commentpins:<on|off>` ticks `Pins shown`, `msg commentmine:<on|off>` presses

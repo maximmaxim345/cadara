@@ -1,14 +1,17 @@
 //! Joint inputs follow the ordered snap frames, including a flip chosen by
 //! the caller. Driving a joint only changes a free, literal motion.
 use super::super::wire::assembly_edit::{Axis, Bound, Field, Kind, SnapSide};
-use super::{problem, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx, Uuid};
+use super::{input, problem, target, Dialog, DraftItem, Edit, Error, ItemTool, Target, Tx, Uuid};
 use assembly_module::{
     joint::{Joint, JointAxis, JointKind, Snap},
     number::Number,
     tool::joint::{JointDialog, SnapField},
-    tool::numbers::{limit_refusal, with_joint_value, with_limit, LimitEnd, LimitRefusal},
+    tool::numbers::{
+        limit_of, limit_refusal, with_joint_value, with_limit, LimitEnd, LimitRefusal,
+    },
 };
 use modeling_module::{operation::pattern::WorldAxis, snap::SnapGeometry};
+use texts::untranslated;
 
 const fn kind(value: Kind) -> JointKind {
     match value {
@@ -58,10 +61,20 @@ fn limit(joint: &Joint, field: Field, bound: Bound, value: Option<f64>) -> Resul
         Bound::Min => LimitEnd::Min,
         Bound::Max => LimitEnd::Max,
     };
-    let edits = with_limit(joint, n, end, value);
-    if edits.is_empty() {
-        return Err(Error::Invalid);
+    let mut limits = joint.limits;
+    let Some(held) = limit_of(&mut limits, n, end) else {
+        return Err(input(untranslated(
+            "A joint has no such limit in this field.",
+        )));
+    };
+    if *held == value {
+        return Err(Error::Unchanged(untranslated(if value.is_some() {
+            "The joint has this limit already."
+        } else {
+            "The joint has no such limit."
+        })));
     }
+    let edits = with_limit(joint, n, end, value);
     let refusal = value.and_then(|value| limit_refusal(joint, n, end, value));
     // The command itself bounds a tilt.
     if refusal.is_some_and(|refusal| refusal != LimitRefusal::Tilt) {

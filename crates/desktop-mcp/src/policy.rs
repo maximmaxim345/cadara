@@ -2,14 +2,15 @@
 //! The app parses again at its own boundary. A client schema is only a guide.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use texts::untranslated;
 use uuid::Uuid;
 
 use design_commands::hidden;
 pub use design_commands::{
-    assembly_edit, datum, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm, Operation,
-    Selection, SelectionKind, StepTarget, MAX_OPERATIONS,
+    assembly_edit, datum, drawing_edit, part_edit, sketch_edit, text, valid_distance_mm,
+    GeometryFilter, GeometryType, Limit, Operation, Selection, SelectionKind, StepTarget,
+    MAX_OPERATIONS,
 };
 
 mod geometry;
@@ -24,15 +25,30 @@ impl From<design_commands::PlanError> for Error {
         match error {
             PlanError::Sample { index, source } => Self::from(*source).at(index),
             PlanError::Invalid => Self::Invalid,
+            PlanError::Input(reason) => Self::Input(reason),
+            PlanError::Unchanged(reason) => Self::Unchanged(reason),
             PlanError::Stale => Self::Stale,
             PlanError::TooLarge => Self::TooLarge,
+            PlanError::Limit(limit) => Self::Limit(limit),
             PlanError::Failed => Self::Failed,
             PlanError::Design(reason) => Self::Design(reason),
         }
     }
 }
+
+impl From<Limit> for Error {
+    fn from(limit: Limit) -> Self {
+        Self::Limit(limit)
+    }
+}
+
 const MAX_OFFSET: usize = 1_000_000;
-const MAX_TEXT: usize = 1024;
+pub use design_commands::MAX_TEXT;
+/// The branches a grant for Own branch can have at a time.
+pub const MAX_BRANCHES: usize = 8;
+pub const MAX_IDEA: usize = 60;
+/// What the name of an idea may hold, for the schema and a refusal.
+pub const IDEA: &str = untranslated("Name the idea in up to 60 characters. Letters of any language, digits, single spaces and - _ . , : + / ' ( ) & # % × ° are allowed. Start with a letter or digit and leave out what the app says about a branch, such as working here.");
 const MAX_VALUE: f64 = 1_000_000.0;
 
 /// The role is set in the window. It is never a request parameter.
@@ -44,8 +60,11 @@ pub enum Role {
     Main,
 }
 
-/// Only these errors cross the connection. In particular never forward a
-/// storage error, panic, serialized transaction or untrusted input.
+/// Only these errors cross the connection.
+///
+/// In particular never forward a storage error, panic, serialized transaction or untrusted
+/// input. A sentence may quote a name from the call or from a design the grant can read, cut
+/// short.
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
     #[error(
@@ -53,6 +72,12 @@ pub enum Error {
         untranslated("Check the tool name, fields, units and limits against the tool schema.")
     )]
     Invalid,
+    /// [`Error::Invalid`] that names the field and what it takes.
+    #[error("{0}")]
+    Input(String),
+    /// An edit that asks for what the design already is.
+    #[error("{0}")]
+    Unchanged(&'static str),
     #[error(
         "{}",
         untranslated("Check status and use the grant approved for this connection.")
@@ -68,6 +93,9 @@ pub enum Error {
         untranslated("The design changed. Read it again before proposing an edit.")
     )]
     Stale,
+    /// [`Error::Stale`] that names what is out of date.
+    #[error("{0}")]
+    Outdated(String),
     #[error(
         "{}",
         untranslated("This request ID was used for another edit. Choose a new ID.")
@@ -75,6 +103,11 @@ pub enum Error {
     Reused,
     #[error("{}", untranslated("The project is busy. Read it again and retry."))]
     Busy,
+    #[error(
+        "{}",
+        untranslated("The user has not answered the export request of another branch yet.")
+    )]
+    ExportWaiting,
     #[error(
         "{}",
         untranslated("The operation could not be completed. Inspect the design and try again.")
@@ -85,6 +118,11 @@ pub enum Error {
         untranslated("The result exceeds the size limit. Request a smaller batch or page.")
     )]
     TooLarge,
+    #[error("{0}")]
+    Limit(Limit),
+    /// [`Error::TooLarge`] that says what is too large.
+    #[error("{0}")]
+    TooMuch(String),
     #[error("{}", untranslated("The job was cancelled before commit."))]
     Cancelled,
     #[error("{source}")]
@@ -107,6 +145,21 @@ pub enum Section {
     Items,
     Assembly,
     Drawing,
+}
+
+impl Section {
+    /// Whether a part modeled in an assembly has it. The others belong to a whole document.
+    const fn of_a_part(self) -> bool {
+        match self {
+            Self::Steps
+            | Self::Parameters
+            | Self::Materials
+            | Self::Geometry
+            | Self::Image
+            | Self::Issues => true,
+            Self::Comments | Self::Items | Self::Assembly | Self::Drawing => false,
+        }
+    }
 }
 
 /// Only single-document deliverables. The destination stays in the window.
@@ -134,6 +187,18 @@ pub enum DocumentKind {
     Drawing,
 }
 
+/// The most threads one batch answers.
+pub const MAX_REPLIES: usize = 16;
+
+/// An answer to an open thread that is saved together with the edits of a batch.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadReply {
+    pub document: Uuid,
+    pub thread: Uuid,
+    pub text: String,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Tool {
@@ -147,6 +212,9 @@ pub enum Tool {
     },
     Sketch {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, read in place of the assembly.
+        #[serde(default, deserialize_with = "present_id")]
+        inline_part: Option<Uuid>,
         sketch: Uuid,
         #[serde(default)]
         offset: usize,
@@ -170,6 +238,9 @@ pub enum Tool {
     RenderSketch(render::RenderSketch),
     Geometry {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, read in place of the assembly.
+        #[serde(default, deserialize_with = "present_id")]
+        inline_part: Option<Uuid>,
         snapshot: Option<Uuid>,
         #[serde(default)]
         path: Vec<Uuid>,
@@ -178,6 +249,7 @@ pub enum Tool {
         offset: usize,
         sketch: Option<Uuid>,
         step: Option<Uuid>,
+        filter: Option<Box<GeometryFilter>>,
         first: Option<Selection>,
         second: Option<Selection>,
     },
@@ -192,6 +264,8 @@ pub enum Tool {
         #[serde(default)]
         preview: bool,
         operations: Vec<Operation>,
+        #[serde(default)]
+        replies: Vec<ThreadReply>,
     },
     StageChunk {
         #[serde(default)]
@@ -204,6 +278,8 @@ pub enum Tool {
         chunks: usize,
         #[serde(default)]
         preview: bool,
+        #[serde(default)]
+        replies: Vec<ThreadReply>,
     },
     JobStatus {
         job: Uuid,
@@ -222,12 +298,26 @@ pub enum Tool {
         #[serde(default)]
         offset: usize,
     },
+    /// Starts a branch of this grant from `from`, one of its own, or from what the owner shared.
+    CreateBranch {
+        name: String,
+        from: Option<Uuid>,
+    },
+    /// Calls without a branch use the named one from now on.
+    SwitchBranch,
+    /// Compares with another branch of this grant, or with what the owner shared.
+    CompareBranches {
+        with: Option<Uuid>,
+    },
     History {
         #[serde(default)]
         offset: usize,
     },
     Inspect {
         document: Uuid,
+        /// A part modeled in the assembly of `document`, read in place of the assembly.
+        #[serde(default, deserialize_with = "present_id")]
+        inline_part: Option<Uuid>,
         section: Section,
         #[serde(default)]
         offset: usize,
@@ -285,15 +375,80 @@ fn document_name(name: &str) -> bool {
             .all(|c| c.is_alphanumeric() || " _-.()".contains(c))
 }
 
-fn valid_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> bool {
-    !document.is_nil()
-        && snapshot.is_none_or(|id| !id.is_nil())
-        && offset <= MAX_OFFSET
-        && (offset == 0 || snapshot.is_some())
+/// A present value, so null does not read like a field that was left out.
+fn present_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
+    Uuid::deserialize(d).map(Some)
+}
+
+/// Whether a call names a document, and no part in it by a nil ID.
+fn named(document: Uuid, inline_part: Option<Uuid>) -> bool {
+    !document.is_nil() && inline_part.is_none_or(|id| !id.is_nil())
+}
+
+fn check_page(document: Uuid, snapshot: Option<Uuid>, offset: usize) -> Result<(), Error> {
+    schema(!document.is_nil() && snapshot.is_none_or(|id| !id.is_nil()) && offset <= MAX_OFFSET)?;
+    if offset > 0 && snapshot.is_none() {
+        return Err(Error::input(untranslated("offset needs the snapshot of an earlier page. Pass the snapshot and next_offset of that answer, or leave out offset to start at the first page.")));
+    }
+    Ok(())
+}
+
+fn schema(fits: bool) -> Result<(), Error> {
+    fits.then_some(()).ok_or(Error::Invalid)
+}
+
+/// The words after the label in the name of a branch. The window adds the label. People pick what
+/// to merge and delete by it, so two names never look the same through what nobody sees, and none
+/// holds the dot the connections box marks the current branch with.
+fn idea(name: &str) -> Result<String, Error> {
+    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+    // Marks without a shape of their own.
+    let bare = |c| matches!(c, '\u{34f}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}');
+    // Letters that are blank or look like the dot.
+    let odd = |c| {
+        matches!(
+            c,
+            '\u{115f}'
+                | '\u{1160}'
+                | '\u{3164}'
+                | '\u{ffa0}'
+                | '\u{1427}'
+                | '\u{318d}'
+                | '\u{a78f}'
+        )
+    };
+    // A letter with its accent is one character, however it was typed.
+    let name: String = name.nfc().take(MAX_IDEA + 1).collect();
+    let mut before = ' ';
+    let mut marks = 0;
+    let allowed = name.chars().all(|c| {
+        let mark = is_combining_mark(c);
+        let fits = if mark {
+            // A few on one letter, never enough to cover the lines around it.
+            (before.is_alphanumeric() || marks > 0) && marks < 4 && !bare(c)
+        } else {
+            c.is_alphanumeric() && !odd(c)
+                || "-_.,:+/'()&#%×°".contains(c)
+                || c == ' ' && before != ' '
+        };
+        marks = if mark { marks + 1 } else { 0 };
+        before = c;
+        fits
+    });
+    if allowed
+        && before != ' '
+        && name.starts_with(char::is_alphanumeric)
+        && name.chars().count() <= MAX_IDEA
+    {
+        Ok(name)
+    } else {
+        Err(Error::Design(IDEA.into()))
+    }
 }
 
 impl Tool {
-    /// Changes the project log. File delivery needs its own one-use permission.
+    /// Changes the project log through a worker. File delivery needs its own one-use permission,
+    /// and the window itself makes a branch.
     #[must_use]
     pub const fn writes(&self) -> bool {
         match self {
@@ -308,6 +463,9 @@ impl Tool {
             | Self::ExportFile { .. }
             | Self::Documents { .. }
             | Self::Branches { .. }
+            | Self::CreateBranch { .. }
+            | Self::SwitchBranch
+            | Self::CompareBranches { .. }
             | Self::History { .. }
             | Self::Inspect { .. }
             | Self::CheckDesign { .. }
@@ -328,55 +486,96 @@ impl Tool {
         }
     }
 
-    fn valid(&self) -> bool {
+    /// The answers saved together with a batch.
+    #[must_use]
+    pub fn replies(&self) -> &[ThreadReply] {
         match self {
-            Self::RequestExport {
-                document, revision, ..
-            } => !document.is_nil() && !revision.is_nil(),
-            Self::ExportFile { handle } => !handle.is_nil(),
-            Self::Geometry { .. } => geometry::valid(self),
-            Self::Sketch {
-                document,
-                sketch,
-                offset,
-            } => !document.is_nil() && !sketch.is_nil() && *offset <= MAX_OFFSET,
-            Self::CheckDesign {
-                document,
-                parameter,
-            } => !document.is_nil() && parameter.is_none_or(|id| !id.is_nil()),
-            Self::SampleMotion { document, motion } => !document.is_nil() && motion.valid(),
+            Self::Batch { replies, .. } | Self::FinalizeBatch { replies, .. } => replies,
+            _ => &[],
+        }
+    }
+
+    fn replies_fit(&self) -> bool {
+        let fits = |r: &ThreadReply| !r.document.is_nil() && !r.thread.is_nil() && comment(&r.text);
+        self.replies().len() <= MAX_REPLIES && self.replies().iter().all(fits)
+    }
+
+    fn check(&self) -> Result<(), Error> {
+        match self {
+            Self::Geometry { .. } => geometry::check(self),
             Self::DrawingItems {
                 document,
                 snapshot,
                 offset,
-            } => valid_page(*document, *snapshot, *offset),
-            Self::Render(request) => request.valid(),
-            Self::RenderSheet(request) => request.valid(),
-            Self::RenderSketch(request) => request.valid(),
+            } => check_page(*document, *snapshot, *offset),
             Self::Snapshot {
                 document,
                 snapshot,
                 offset,
                 lookup,
-            } => valid_page(*document, *snapshot, *offset) && lookup.is_none_or(|id| !id.is_nil()),
+            } => {
+                check_page(*document, *snapshot, *offset)?;
+                schema(lookup.is_none_or(|id| !id.is_nil()))
+            }
+            Self::Inspect {
+                document,
+                inline_part,
+                section,
+                offset,
+            } => {
+                schema(named(*document, *inline_part) && *offset <= MAX_OFFSET)?;
+                if inline_part.is_some() && !section.of_a_part() {
+                    return Err(Error::input(untranslated(
+                        "inline_part goes with the sections steps, parameters, materials, geometry, image and issues. The others belong to the whole document, so leave inline_part out.",
+                    )));
+                }
+                Ok(())
+            }
+            _ => schema(self.fits_schema()),
+        }
+    }
+
+    fn fits_schema(&self) -> bool {
+        match self {
+            Self::Geometry { .. }
+            | Self::Inspect { .. }
+            | Self::DrawingItems { .. }
+            | Self::Snapshot { .. } => false,
+            Self::RequestExport {
+                document, revision, ..
+            } => !document.is_nil() && !revision.is_nil(),
+            Self::ExportFile { handle } => !handle.is_nil(),
+            Self::Sketch {
+                document,
+                inline_part,
+                sketch,
+                offset,
+            } => named(*document, *inline_part) && !sketch.is_nil() && *offset <= MAX_OFFSET,
+            Self::CheckDesign {
+                document,
+                parameter,
+            } => !document.is_nil() && parameter.is_none_or(|id| !id.is_nil()),
+            Self::SampleMotion { document, motion } => !document.is_nil() && motion.valid(),
+            Self::Render(request) => request.valid(),
+            Self::RenderSheet(request) => request.valid(),
+            Self::RenderSketch(request) => request.valid(),
             Self::StageChunk { index, .. } if *index >= MAX_OPERATIONS => false,
             Self::Batch { operations, .. } | Self::StageChunk { operations, .. } => {
-                !operations.is_empty()
+                self.replies_fit()
+                    && !operations.is_empty()
                     && operations.len() <= MAX_OPERATIONS
                     && operations.iter().all(Operation::valid)
             }
             Self::FinalizeBatch { job, chunks, .. } => {
-                !job.is_nil() && (1..=MAX_OPERATIONS).contains(chunks)
+                !job.is_nil() && (1..=MAX_OPERATIONS).contains(chunks) && self.replies_fit()
             }
             Self::JobStatus { job } | Self::CancelJob { job } | Self::JobResult { job } => {
                 !job.is_nil()
             }
+            Self::CreateBranch { .. } | Self::SwitchBranch | Self::CompareBranches { .. } => true,
             Self::Documents { offset } | Self::Branches { offset } | Self::History { offset } => {
                 *offset <= MAX_OFFSET
             }
-            Self::Inspect {
-                document, offset, ..
-            } => !document.is_nil() && *offset <= MAX_OFFSET,
             Self::StartThread {
                 document,
                 text,
@@ -432,11 +631,21 @@ impl Tool {
 
 /// A checked operation. A write always carries both a revision from a read
 /// and a retry ID, a read neither. Status is the only call without a grant.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Call {
     grant: Uuid,
+    branch: Option<Uuid>,
     tool: Tool,
     edit: Option<(Uuid, Uuid)>,
+    sent: Vec<Value>,
+}
+
+/// Two calls that ask for the same are the same, however each spelled its operations.
+impl PartialEq for Call {
+    fn eq(&self, other: &Self) -> bool {
+        (self.grant, self.branch, self.edit) == (other.grant, other.branch, other.edit)
+            && self.tool == other.tool
+    }
 }
 
 impl Call {
@@ -460,16 +669,32 @@ impl Call {
             return Err(Error::Invalid);
         }
         let grant = id(fields.remove("grant"))?;
+        // The original main branch has the nil UUID.
+        let branch = match fields.remove("branch") {
+            Some(Value::String(branch)) => Some(branch.parse().map_err(|_| Error::Invalid)?),
+            Some(_) => return Err(Error::Invalid),
+            None => None,
+        };
+        // A new branch says what it starts from. A switch has to say where to and nothing else,
+        // which a variant without fields would not refuse.
+        if (name == "create_branch" && branch.is_some())
+            || (name == "switch_branch" && (branch.is_none() || fields.len() > 1))
+        {
+            return Err(Error::Invalid);
+        }
         let revision = if name == "request_export" {
             None // Part of the file request, never a project edit.
         } else {
             fields.remove("revision")
         };
         let request = fields.remove("request_id");
-        let tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
-        if !tool.valid() {
-            return Err(Error::Invalid);
+        let sent = fields.get("operations").and_then(Value::as_array);
+        let sent = sent.cloned().unwrap_or_default();
+        let mut tool: Tool = serde_json::from_value(arguments).map_err(|_| Error::Invalid)?;
+        if let Tool::CreateBranch { name, .. } = &mut tool {
+            *name = idea(name)?;
         }
+        tool.check()?;
         let edit = if tool.writes()
             || matches!(
                 tool,
@@ -481,7 +706,32 @@ impl Call {
         } else {
             None
         };
-        Ok(Self { grant, tool, edit })
+        Ok(Self {
+            grant,
+            branch,
+            tool,
+            edit,
+            sent,
+        })
+    }
+
+    /// The operations of a batch or a chunk in the words of the client, for its receipt.
+    #[must_use]
+    pub fn sent(&self) -> &[Value] {
+        &self.sent
+    }
+
+    /// The branch this call names, or the one the window fixed for it.
+    #[must_use]
+    pub const fn branch(&self) -> Option<Uuid> {
+        self.branch
+    }
+
+    /// Fixes the branch before the call starts, so a later switch cannot move it.
+    #[must_use]
+    pub const fn on(mut self, branch: Uuid) -> Self {
+        self.branch = Some(branch);
+        self
     }
 
     #[must_use]
@@ -513,9 +763,7 @@ fn id(value: Option<Value>) -> Result<Uuid, Error> {
 }
 
 fn comment(s: &str) -> bool {
-    s.chars().count() <= MAX_TEXT
-        && !s.trim().is_empty()
-        && s.chars().all(|c| matches!(c, '\n' | '\t') || !hidden(c))
+    s.chars().count() <= MAX_TEXT && !s.trim().is_empty() && design_commands::shows(s)
 }
 
 /// The optional, self-reported name is for display only. In particular a
@@ -528,24 +776,59 @@ pub fn client_name(name: &str) -> Option<String> {
 }
 
 impl Error {
+    /// What a client is told, in the reply to a call and in the status of a job.
+    #[must_use]
+    pub fn reply(&self) -> Value {
+        let mut reply = json!({"error":self.to_string(),"code":self.code(),"next":self.next()});
+        if let Some(limit) = self.limit() {
+            reply["limit"] = json!({"what":limit.what,"most":limit.most});
+            if let Some(needs) = limit.needs {
+                reply["limit"]["needs"] = json!(needs);
+            }
+            if let Some(step) = limit.step {
+                reply["limit"]["step"] = json!(step);
+            }
+        }
+        if let Self::Operation { index, .. } = self {
+            reply["operation_index"] = json!(index);
+        }
+        reply
+    }
+
+    /// [`Self::Invalid`] in a sentence that names the field and what it takes.
+    #[must_use]
+    pub fn input(reason: &'static str) -> Self {
+        Self::Input(reason.to_owned())
+    }
+
     #[must_use]
     pub fn next(&self) -> &'static str {
         match self {
             Self::Invalid => texts::untranslated("Check the tool schema and required fields."),
+            Self::Input(_) => texts::untranslated("Correct the named input and try again."),
+            Self::Unchanged(_) => {
+                texts::untranslated("Leave this edit out, the design already has what it asks for.")
+            }
             Self::Denied | Self::ReadOnly => {
                 texts::untranslated("Check status and the approved branch and role.")
             }
-            Self::Stale => {
+            Self::Stale | Self::Outdated(_) => {
                 texts::untranslated("Read the latest snapshot and replace expired selections.")
             }
             Self::Reused => {
                 texts::untranslated("Look up the original request before choosing a new ID.")
             }
-            Self::Busy => texts::untranslated("Wait for pending work to finish and try again."),
+            Self::Busy | Self::ExportWaiting => {
+                texts::untranslated("Wait for pending work to finish and try again.")
+            }
             Self::Failed | Self::Design(_) => {
                 texts::untranslated("Inspect the design and its issues before retrying.")
             }
             Self::TooLarge => texts::untranslated("Request fewer items or a smaller batch."),
+            Self::Limit(_) => {
+                texts::untranslated("Stay below the named limit, or split the work into parts.")
+            }
+            Self::TooMuch(_) => texts::untranslated("Make what the message names smaller."),
             Self::Cancelled => texts::untranslated("Read the design before starting a new job."),
             Self::Operation { source, .. } => source.next(),
         }
@@ -554,19 +837,31 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Invalid => "invalid",
+            Self::Invalid | Self::Input(_) => "invalid",
+            Self::Unchanged(_) => "unchanged",
             Self::Denied => "denied",
             Self::ReadOnly => "read_only",
-            Self::Stale => "stale",
+            Self::Stale | Self::Outdated(_) => "stale",
             Self::Reused => "reused",
-            Self::Busy => "busy",
+            Self::Busy | Self::ExportWaiting => "busy",
             Self::Failed => "failed",
             Self::Design(_) => "design",
-            Self::TooLarge => "too_large",
+            Self::TooLarge | Self::TooMuch(_) | Self::Limit(_) => "too_large",
             Self::Cancelled => "cancelled",
             Self::Operation { source, .. } => source.code(),
         }
     }
+
+    /// The limit the request goes over, when it is known.
+    #[must_use]
+    pub fn limit(&self) -> Option<&Limit> {
+        match self {
+            Self::Limit(limit) => Some(limit),
+            Self::Operation { source, .. } => source.limit(),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub fn at(self, index: usize) -> Self {
         Self::Operation {

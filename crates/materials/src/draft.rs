@@ -80,8 +80,13 @@ impl MaterialDraft {
 
     /// Adds a new material with no density and the default look, chosen for the bodies.
     pub fn add_new(&mut self, stored: Option<&Library>) -> Uuid {
+        self.add_new_as(stored, Uuid::new_v4())
+    }
+
+    /// [`Self::add_new`] under the id `id`, which nothing has yet.
+    pub fn add_new_as(&mut self, stored: Option<&Library>, id: Uuid) -> Uuid {
         let name = self.named(stored).new_name();
-        self.add(Material::new(Uuid::new_v4(), name))
+        self.add(Material::new(id, name))
     }
 
     /// Adds a copy of `material` as it is in the dialog, chosen for the bodies. `None` for a
@@ -324,6 +329,19 @@ impl MaterialDraft {
         if let (Choice::Material(material), true) = (self.chosen, assigns) {
             plan_keep(project, view, id, material, cb);
         }
+        self.plan_added(view, id, cb)
+    }
+
+    /// Plans the materials added, the last of what [`Self::plan_library`] writes.
+    ///
+    /// # Errors
+    /// Returns the [`DraftError`] of the material the library refuses.
+    pub fn plan_added(
+        &self,
+        view: &ProjectView,
+        id: DataId,
+        cb: &mut ChangeBuilder,
+    ) -> Result<(), DraftError> {
         for material in &self.added {
             plan_add(view, id, material.clone(), cb)?;
         }
@@ -343,6 +361,26 @@ impl MaterialDraft {
         model: &BuiltModel,
         cb: &mut ChangeBuilder,
     ) -> Result<(), DraftError> {
+        self.plan_changed(view, id, cb)?;
+        if let Some(data) = view.open_data_by_id::<ModelingModule>(part) {
+            for change in self.assignments(data.persistent, model) {
+                data.apply_persistent(change, cb);
+            }
+        }
+        Ok(())
+    }
+
+    /// Plans the edits and the deletes with the assignments they clear in every Part, the first of
+    /// what [`Self::plan_part`] writes.
+    ///
+    /// # Errors
+    /// Returns the [`DraftError`] of the change the library refuses.
+    pub fn plan_changed(
+        &self,
+        view: &ProjectView,
+        id: DataId,
+        cb: &mut ChangeBuilder,
+    ) -> Result<(), DraftError> {
         let library = crate::library(view, id).cloned().unwrap_or_default();
         for (material, change) in self.effective_edits(&library) {
             plan_edit(view, id, material, change, cb)?;
@@ -350,11 +388,6 @@ impl MaterialDraft {
         for material in &self.deleted {
             plan_delete(view, id, *material, cb)?;
             plan_clear_material(view, *material, cb);
-        }
-        if let Some(data) = view.open_data_by_id::<ModelingModule>(part) {
-            for change in self.assignments(data.persistent, model) {
-                data.apply_persistent(change, cb);
-            }
         }
         Ok(())
     }

@@ -2,6 +2,8 @@
 //! numbers. A test names every field the two differ in on purpose.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "steps_by_command/copies.rs"]
+mod copies;
 #[path = "steps_by_command/faces.rs"]
 mod faces;
 #[allow(dead_code)]
@@ -24,7 +26,7 @@ use design_tools::inspection::{GeometryKey, Inspection, Item, Kind, Source};
 use design_tools::{part_edit, PlanError};
 use model_cache::ModelCache;
 use modeling_module::operation::extrude::RegionSelection;
-use modeling_module::operation::pattern::PatternSource;
+use modeling_module::operation::pattern::{Pattern, PatternSource};
 use modeling_module::operation::sketch::{Plane, SketchPlane};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, ModelingTransaction, PersistentData, Step};
@@ -77,8 +79,9 @@ fn both(
     };
     let mut commanded = before;
     commanded.apply(ModelingTransaction::Create(create.clone()));
-    let commanded = commanded.steps().last().expect("the command adds a step");
-    (step, commanded.clone())
+    let added = commanded.steps().last().expect("the command adds a step");
+    assert_eq!(complaint(&commanded, added), None);
+    (step, added.clone())
 }
 
 /// Like [`both`], for a command that takes the faces or edges the first input of the dialog's step
@@ -107,6 +110,17 @@ fn both_shapes(
     dialog: impl FnOnce(&mut WorkspaceHarness),
     command: impl FnOnce(&Step, &mut dyn FnMut(&TopoRef) -> Value) -> Value,
 ) -> (Step, Step, PersistentData) {
+    let (step, added, commanded) = both_planned(part, dialog, command);
+    assert_eq!(complaint(&commanded, &added), None);
+    (step, added, commanded)
+}
+
+/// Like [`both_shapes`], for a step whose result a batch may refuse.
+fn both_planned(
+    part: &mut WorkspaceHarness,
+    dialog: impl FnOnce(&mut WorkspaceHarness),
+    command: impl FnOnce(&Step, &mut dyn FnMut(&TopoRef) -> Value) -> Value,
+) -> (Step, Step, PersistentData) {
     let before = data(part);
     let opened = part.view().clone();
     let shapes = Shapes::of(part);
@@ -127,6 +141,20 @@ fn both_shapes(
     }
     let last = commanded.steps().last().expect("the command adds a step");
     (step, last.clone(), commanded)
+}
+
+/// What a batch would say against the new `step` of `part` once it is built.
+fn complaint(part: &PersistentData, step: &Step) -> Option<String> {
+    let model = part.build();
+    let count = match &step.operation {
+        ModelingOperation::Pattern(Pattern::Mirror { .. }) => 2,
+        ModelingOperation::Pattern(
+            Pattern::Linear { count, .. } | Pattern::Circular { count, .. },
+        ) => *count,
+        _ => return model.errors.first().map(ToString::to_string),
+    };
+    let checked = part_edit::check_result(&model, step.id, count);
+    checked.err().map(|error| error.to_string())
 }
 
 /// Picks the faces and edges of an open part like an assistant does.
@@ -182,8 +210,7 @@ impl Shapes {
         seed: Uuid,
         keys: &BTreeMap<Uuid, GeometryKey>,
     ) -> Result<Vec<ModelingTransaction>, PlanError> {
-        let document = self.document.uuid();
-        let planned = part_edit::plan_in(view, &self.cache, document, edit, seed, keys);
+        let planned = part_edit::plan_in(view, &self.cache, self.data, edit, seed, keys);
         planned.map(|(writes, _, _)| writes)
     }
 }
@@ -439,11 +466,16 @@ fn a_loft_is_the_same_in_every_mode() {
         part.msg("add:loft");
         part.click_world([19.5, 0.0, 0.0]);
         part.click_world([18.5, 0.0, 20.0]);
-        let (step, commanded) = both(&mut part, &[mode], |part| {
-            let [below, above] = [2, 4].map(|at| part.steps()[at].id);
-            json!({"action": "loft", "sections": [below, above], "mode": wire})
-        });
+        let [below, above] = [2, 4].map(|at| data(&part).steps()[at].id);
+        let dialog = |part: &mut WorkspaceHarness| part.msg(mode);
+        let (step, commanded, after) = both_planned(
+            &mut part,
+            dialog,
+            |_, _| json!({"action": "loft", "sections": [below, above], "mode": wire}),
+        );
         assert_eq!(step, commanded, "{mode}");
+        // The loft holds the whole block, so a cut leaves nothing.
+        assert_eq!(complaint(&after, &commanded).is_some(), wire == "subtract");
     }
 }
 
@@ -512,12 +544,18 @@ fn a_pattern_of_a_body_is_the_same_but_for_a_command_making_new_bodies() {
 fn a_combine_is_the_same() {
     for (mode, wire) in [("cmode:join", "add"), ("cmode:intersect", "intersect")] {
         let mut part = two_plates();
-        let dialog = ["add:combine", "part:0", "part:1", mode, "keeptools"];
-        let (step, commanded) = both(&mut part, &dialog, |part| {
-            json!({"action": "combine", "target_step": part.steps()[1].id,
-                "tool_steps": [part.steps()[3].id], "mode": wire, "keep_tools": true})
+        let [target, tool] = [1, 3].map(|at| data(&part).steps()[at].id);
+        let dialog = |part: &mut WorkspaceHarness| {
+            let dialog = ["add:combine", "part:0", "part:1", mode, "keeptools"];
+            dialog.iter().for_each(|message| part.msg(message));
+        };
+        let (step, commanded, after) = both_planned(&mut part, dialog, |_, _| {
+            json!({"action": "combine", "target_step": target, "tool_steps": [tool],
+                "mode": wire, "keep_tools": true})
         });
         assert_eq!(step, commanded, "{mode}");
+        // The plates lie apart, so they share nothing.
+        assert_eq!(complaint(&after, &commanded).is_some(), wire == "intersect");
     }
 }
 

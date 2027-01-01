@@ -7,6 +7,7 @@ use super::{
     id, receipts::refuse_marked, revert, tamper, Create, Error, Feature, Fixture, ModelingChange,
     ModelingModule, Point2D, Rename, Role, Sketch, SketchEntity, SketchPoint, Tx, UserId, Window,
 };
+use crate::bare::bare;
 use modeling_module::{
     operation::{
         extrude::{ExtrudeChange, ExtrudeExtent, RegionSelection},
@@ -194,7 +195,8 @@ fn region_handles_require_the_original_grant_snapshot_and_sketch() {
     let point = json!({"op":"sketch_edit","document":doc,"edit":{
         "action":"point","sketch":id(1),"xy_mm":[22,2]}});
     assert_eq!(
-        w.batch(doc, &json!([point, op]), false, Uuid::new_v4()),
+        w.batch(doc, &json!([point, op]), false, Uuid::new_v4())
+            .map_err(bare),
         Err(Error::Stale.at(1))
     );
     let mut independent = point;

@@ -107,6 +107,26 @@ struct Context {
     inline_host_state: Option<[u8; 32]>,
 }
 
+impl Context {
+    /// Whether both look at the same placement of the same source, wherever it stands. The numbers
+    /// a placement gives its source can still differ.
+    fn same_source(&self, other: &Self) -> bool {
+        let placed = |context: &Self| {
+            let hops = context.path.iter();
+            hops.map(|hop| (hop.id, hop.copy, hop.source))
+                .collect::<Vec<_>>()
+        };
+        (self.document, self.source, self.stage, self.source_state)
+            == (
+                other.document,
+                other.source,
+                other.stage,
+                other.source_state,
+            )
+            && placed(self) == placed(other)
+    }
+}
+
 /// Kept only in the desktop. No kernel pointers or mesh ordinals cross calls.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GeometryKey {
@@ -295,12 +315,20 @@ impl<'a> Inspection<'a> {
         Ok(self)
     }
 
-    fn part(&self) -> Option<&PersistentData> {
+    /// The Part the model is of, `None` for an assembly.
+    #[must_use]
+    pub fn part(&self) -> Option<&PersistentData> {
         Some(
             self.view
                 .open_data_by_id::<ModelingModule>(self.context.source)?
                 .persistent,
         )
+    }
+
+    /// The texts a message of the model can repeat.
+    #[must_use]
+    pub fn names(&self) -> crate::part_edit::Names {
+        crate::part_edit::Names::of(self.view, self.context.source)
     }
 
     /// The active steps that build on `step`, in timeline order, each with its name and whether it

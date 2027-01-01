@@ -1,5 +1,5 @@
 //! What History asks before it starts, renames, switches to or deletes a branch
-//! (`docs/specs/branches.md` sections 2 to 4).
+//! (`docs/specs/branches.md` sections 2 to 4). A comment's card asks the same before it switches.
 
 use crate::history_mode::words;
 use crate::{App, Message};
@@ -21,6 +21,8 @@ pub struct BranchDialog {
     asks: Asks,
     /// The project and data of the tab it was opened in.
     tab: (std::path::PathBuf, project::DataId),
+    /// Whether that tab was in History.
+    in_history: bool,
     /// What the name field holds.
     name: String,
     /// The name was refused.
@@ -60,13 +62,20 @@ impl App {
     pub(crate) fn update_branch_dialog(&mut self, message: DialogMessage) -> iced::Task<Message> {
         // A review hides the branch buttons and closes before the project leaves its branch.
         let shown = self.shown_history();
-        let Some(history) = shown.filter(|history| history.review().is_none()) else {
+        if shown.is_some_and(|history| history.review().is_some()) {
             return iced::Task::none();
-        };
+        }
+        let branches = shown.map(crate::history_mode::HistoryMode::branches);
         let (asks, name) = match message {
-            DialogMessage::New => (Asks::New, free_name(history.branches())),
+            DialogMessage::New | DialogMessage::Rename(_) | DialogMessage::Delete(_)
+                if branches.is_none() =>
+            {
+                return iced::Task::none()
+            }
+            DialogMessage::New => (Asks::New, free_name(branches.unwrap_or_default())),
             DialogMessage::Rename(branch) => {
-                (Asks::Rename(branch), name_of(history.branches(), branch))
+                let name = name_of(branches.unwrap_or_default(), branch);
+                (Asks::Rename(branch), name)
             }
             DialogMessage::Switch(branch) => (Asks::Switch(branch), String::new()),
             DialogMessage::Delete(branch) => (Asks::Delete(branch), String::new()),
@@ -92,6 +101,7 @@ impl App {
         self.branch_dialog = Some(BranchDialog {
             asks,
             tab,
+            in_history: self.shown_history().is_some(),
             name,
             refused: false,
         });
@@ -157,12 +167,13 @@ impl App {
         self.tab().map(|tab| (tab.path.clone(), tab.data))
     }
 
-    /// Closes the branch dialog once another tab is on screen or its own left History.
+    /// Closes the branch dialog once another tab is on screen or its own entered or left History.
     pub(crate) fn drop_stale_branch_dialog(&mut self) {
         let Some(dialog) = &self.branch_dialog else {
             return;
         };
-        if self.shown_history().is_none() || self.dialog_tab().as_ref() != Some(&dialog.tab) {
+        let in_history = self.shown_history().is_some();
+        if in_history != dialog.in_history || self.dialog_tab().as_ref() != Some(&dialog.tab) {
             self.branch_dialog = None;
         }
     }
@@ -279,12 +290,17 @@ impl App {
     /// beside it.
     pub(crate) fn branch_confirm(&self) -> Option<iced::Element<'_, Message>> {
         let dialog = self.branch_dialog.as_ref()?;
-        let branches = self.shown_history()?.branches();
+        let list = self.project.branch_list_in(&self.project_view);
+        let name_of = |id| {
+            let name = list.as_ref().and_then(|list| list.name(id));
+            name.unwrap_or_else(|| texts::untranslated("Main"))
+                .to_owned()
+        };
         let (question, explained, action) = match dialog.asks {
             Asks::Switch(branch) => {
                 let project = library::project_name(self.project_path()?);
-                let to = name_of(branches, branch);
-                let open = name_of(branches, self.shown_history()?.open_branch());
+                let to = name_of(branch);
+                let open = name_of(self.project.current_branch());
                 let drafts = self.drafts_stay_on(&open);
                 let explained = format!("{}{drafts}", words::history_switch_effect(&to));
                 (
@@ -294,7 +310,7 @@ impl App {
                 )
             }
             Asks::Delete(branch) => (
-                words::history_delete_question(name_of(branches, branch)),
+                words::history_delete_question(name_of(branch)),
                 words::history_delete_effect().to_owned(),
                 common_delete(),
             ),

@@ -11,6 +11,9 @@ use modeling_module::expression::Expression;
 use modeling_module::operation::sketch::{OwnedShape, Point2D, SketchChange, SketchConstraint};
 use modeling_module::persistent_data::{StepError, StepNote, StepWarning};
 use modeling_module::topo::name::{CurveFragmentKey, TopoName};
+use project::AttachmentId;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError};
 use uuid::Uuid;
 
 /// A request from the view to the application.
@@ -118,6 +121,37 @@ pub struct Outbox {
     pub closed_sketch: Option<Uuid>,
     /// What the shown sketches enclose, mirrored for the application.
     pub outlines: Outlines,
+    /// The image files that don't decode, which only drawing them finds out.
+    pub unread_images: UnreadImages,
+}
+
+/// Why image files don't decode, shared by the copies of a view's state as the renderer has only
+/// one of them.
+#[derive(Debug, Clone, Default)]
+pub struct UnreadImages(Arc<Mutex<BTreeMap<AttachmentId, Arc<str>>>>);
+
+// What the panels tell of an image never changes what the view draws.
+impl PartialEq for UnreadImages {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl UnreadImages {
+    /// Why `image` doesn't decode, `None` while nothing is wrong with it.
+    #[must_use]
+    pub fn reason(&self, image: AttachmentId) -> Option<Arc<str>> {
+        let unread = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        unread.get(&image).cloned()
+    }
+
+    /// Replaces what is known by `unread`, `true` when that is something else.
+    pub fn set(&self, unread: BTreeMap<AttachmentId, Arc<str>>) -> bool {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let changed = *known != unread;
+        *known = unread;
+        changed
+    }
 }
 
 /// The outlines of the shown sketches, the edited one alone while one is.

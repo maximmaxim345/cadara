@@ -77,7 +77,8 @@ impl ProjectView {
     }
 
     /// Data that read one of `pending`, directly or through others.
-    fn readers(&self, mut pending: Vec<DataId>) -> BTreeSet<DataId> {
+    #[must_use]
+    pub fn readers(&self, mut pending: Vec<DataId>) -> BTreeSet<DataId> {
         let mut readers: HashMap<DataId, Vec<DataId>> = HashMap::new();
         for user in self.data.keys() {
             for read in self.references(*user) {

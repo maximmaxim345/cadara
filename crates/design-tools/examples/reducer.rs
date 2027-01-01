@@ -54,7 +54,8 @@ impl Part {
         for (end, offset_mm, radius) in [("inlet", 0.0, inlet), ("outlet", LENGTH_MM, outlet)] {
             let sketch = self.apply(Edit::Sketch(SketchEdit::Create {
                 name: format!("{name} {end}"),
-                plane: Plane::Xy,
+                plane: Some(Plane::Xy),
+                datum: None,
                 offset_mm,
             }))?;
             self.apply(Edit::Sketch(SketchEdit::RoundProfile {

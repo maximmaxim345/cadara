@@ -76,7 +76,13 @@ impl Kind for PartKind {
         let walking = if overridden.is_some() || others.is_some() {
             None
         } else {
-            Some(walk.join())
+            let lent = cache.lent_walks(data);
+            let walking = walk.join().borrowing(lent);
+            Some(if cx.build == Build::Between {
+                walking.bare()
+            } else {
+                walking
+            })
         };
         let drafted = cx
             .build
@@ -108,7 +114,9 @@ impl Kind for PartKind {
             }
         };
         inputs.walked();
-        cx.prepare(&model);
+        if cx.build != Build::Between {
+            cx.prepare(&model);
+        }
         drop(walking);
         Ok(Shown::new(Arc::new(model)))
     }

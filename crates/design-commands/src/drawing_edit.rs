@@ -229,7 +229,7 @@ pub enum DimensionText {
 
 impl DimensionText {
     fn valid(&self) -> bool {
-        let line = |text: &str| text.chars().count() <= 100 && !text.chars().any(super::hidden);
+        let line = |text: &str| text.chars().count() <= 100 && super::shows_in_line(text);
         match self {
             Self::Instead { instead } => !instead.trim().is_empty() && line(instead),
             Self::Around { before, after } => {
@@ -621,7 +621,8 @@ fn note_text(text: &str) -> bool {
     !text.trim().is_empty()
         && text.len() <= 8192
         && text.split('\n').count() <= 8
-        && !text.chars().any(|c| super::hidden(c) && c != '\n')
+        && super::shows(text)
+        && !text.contains('\t')
 }
 
 fn sheet_name(name: &str) -> bool {
@@ -809,7 +810,7 @@ impl Edit {
                         || length_unit.is_some())
             }
             Self::SetTitle { text, .. } => {
-                text.chars().count() <= 100 && !text.chars().any(super::hidden)
+                text.chars().count() <= 100 && super::shows_in_line(text)
             }
             Self::AddNote { text, at_mm, .. } => note_text(text) && at_mm.is_none_or(paper_point),
             Self::EditNote {

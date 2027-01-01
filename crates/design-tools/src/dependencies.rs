@@ -9,14 +9,22 @@ use crate::{
     assembly_edit::{self, Failures},
     inspection::build,
     layout::lines::{frame_of, Subject},
-    PlanError,
+    BranchLibrary, PlanError,
 };
-use assembly_module::{build::BuiltAssembly, AssemblyModule};
-use design_commands::text;
+use assembly_module::{
+    build::{BuiltAssembly, SourceError},
+    AssemblyModule,
+};
+use design_commands::Limit;
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
 use model_io::dimension::{Looking, Trust};
-use modeling_module::{expression::ExpressionError, persistent_data::BuiltModel, ModelingModule};
+use modeling_module::{
+    expression::ExpressionError,
+    persistent_data::{BuiltModel, ModelingTransaction, SetBodyMaterial},
+    ModelingModule,
+};
+use module::DataSection;
 use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,18 +106,22 @@ pub fn assembly_issues<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
 ) -> impl Iterator<Item = Value> + 'a {
-    assembly_errors(result, failures).map(|issue| issue.summary)
+    assembly_errors(result, failures, |_| false).map(|issue| issue.summary)
 }
 
 fn assembly_errors<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
+    new: impl Fn(Uuid) -> bool + 'a,
 ) -> impl Iterator<Item = Issue> + 'a {
     // Failures compares the two snaps and each nested position separately.
-    let placements = result
-        .instance_errors
-        .iter()
-        .map(|(id, reason)| Issue::item("placement", *id, json!(reason)));
+    let placements = result.instance_errors.iter().map(move |(id, reason)| {
+        if *reason == SourceError::Empty && new(*id) {
+            // A new part starts without a body, which breaks nothing.
+            return Issue::visible(json!({"severity":"note","kind":"empty_part","id":id}));
+        }
+        Issue::item("placement", *id, json!(reason))
+    });
     let joints = result
         .joint_errors
         .iter()
@@ -278,18 +290,23 @@ fn issues(
         issues.push(Issue {
             summary: json!({"severity":"error","step":error.step}),
             evidence: json!(error),
-            message: edited.then(|| text(&error.to_string())),
+            message: edited.then(|| error.to_string()),
         });
     }
-    profiles::collect(view, other, data, baseline, &built, &mut issues)?;
+    profiles::collect(cache, view, other, data, baseline, &built, &mut issues)?;
     if edited {
         notes(view, other, data, &built, &mut issues)?;
+        let mut names = None;
+        for message in issues.iter_mut().filter_map(|issue| issue.message.as_mut()) {
+            let names = names.get_or_insert_with(|| crate::part_edit::Names::of(view, data));
+            *message = names.says(message);
+        }
     } else {
         for issue in &mut issues {
             issue.message = None;
         }
     }
-    for copy in crate::part_edit::missing_copies(view, other, data, &built) {
+    for copy in crate::part_edit::missing_copies(cache, view, other, data, &built) {
         let evidence = json!([copy.source, copy.step, copy.index]);
         issues.push(match copy.instance {
             Some(id) => Issue::item("pattern_copy", id, evidence),
@@ -300,7 +317,7 @@ fn issues(
             },
         });
     }
-    for cut in crate::part_edit::missing_cutters(view, other, data, &built) {
+    for cut in crate::part_edit::missing_cutters(cache, view, other, data, &built) {
         let evidence = json!([cut.source, cut.step, cut.tool]);
         issues.push(match cut.instance {
             Some(id) => Issue::item("combine_cutter", id, evidence),
@@ -314,7 +331,12 @@ fn issues(
     if let Some(owner) = view.open_data_by_id::<AssemblyModule>(data) {
         let assembly = assembly_edit::build(cache, view, data)?;
         failures = Failures::collect(cache, view, owner.persistent, &assembly)?;
-        issues.extend(assembly_errors(&assembly, &failures));
+        failures = failures.without_new_parts(view, other);
+        let new = |id| {
+            let item = owner.persistent.instance(id);
+            item.is_some_and(|item| assembly_edit::is_new_part(view, other, item.source))
+        };
+        issues.extend(assembly_errors(&assembly, &failures, new));
         for failure in &assembly.failures {
             issues.push(Issue::item("source", failure.instance, json!(failure)));
         }
@@ -366,7 +388,7 @@ fn notes(
             return Err(PlanError::TooLarge);
         }
         let summary = json!({"severity":"note","step":note.step});
-        issues.push(Issue::visible(summary).saying(Some(text(&note.message))));
+        issues.push(Issue::visible(summary).saying(Some(note.message.clone())));
     }
     Ok(())
 }
@@ -466,7 +488,13 @@ enum Regression<'a> {
 }
 
 impl Regression<'_> {
-    fn rejection(self, data: DataId) -> DependencyError {
+    /// The refusal of an edit, naming the document with the problem, which need not be the edited
+    /// one, and its step.
+    fn rejection(self, (owner, data): (DocumentId, DataId)) -> DependencyError {
+        let step = match &self {
+            Self::Issue(issue) => issue.summary["step"].as_str().map(str::to_owned),
+            Self::Assembly | Self::Override => None,
+        };
         if let Self::Issue(Issue {
             summary,
             message: Some(message),
@@ -516,7 +544,13 @@ impl Regression<'_> {
                 "A dependent model failed to rebuild. Inspect its inputs.",
             ),
         };
-        PlanError::Design(message.to_owned()).into()
+        let place = untranslated("Document:");
+        let mut message = format!("{message} {place} {}.", owner.uuid());
+        if let Some(step) = step {
+            let place = untranslated("Step:");
+            message = format!("{message} {place} {step}.");
+        }
+        PlanError::Design(message).into()
     }
 
     fn summary(self, owner: DocumentId) -> Value {
@@ -538,9 +572,14 @@ impl Regression<'_> {
     }
 }
 
+fn too_many_diagnostics() -> PlanError {
+    let what = untranslated("Problems in the documents this edit changes");
+    Limit::over(what, MAX_DIAGNOSTICS as u64).into()
+}
+
 fn append(rows: &mut Vec<Value>, row: Value) -> Result<(), PlanError> {
     if rows.len() >= MAX_DIAGNOSTICS {
-        return Err(PlanError::TooLarge);
+        return Err(too_many_diagnostics());
     }
     rows.push(row);
     Ok(())
@@ -558,7 +597,7 @@ impl Check<'_> {
         issue: Regression<'_>,
     ) -> Result<(), DependencyError> {
         match self {
-            Self::Strict => Err(issue.rejection(data)),
+            Self::Strict => Err(issue.rejection((owner, data))),
             Self::Trial { introduced } => {
                 // Distinct causes can map to the same public diagnosis. Keep
                 // comparing each cause, but spend the response budget only once.
@@ -581,7 +620,25 @@ pub fn dependents(
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
-    compare(cache, before, after, Check::Strict)
+    compare(cache, before, after, None, Check::Strict)
+}
+
+/// Check `reverted`, which takes a change back from `current`, like [`dependents`], but against
+/// `start`, the project right before that change. What failed there already may fail again.
+///
+/// This looks only at the data that builds differently than in `current`. All else builds as it
+/// does now, also what is newer than `start` and has nothing there to compare with.
+///
+/// # Errors
+/// Rejects a missing owner, an unavailable build, a new failure, or too many diagnostics.
+pub fn reverted(
+    cache: &ModelCache,
+    start: &Arc<ProjectView>,
+    current: &ProjectView,
+    reverted: &Arc<ProjectView>,
+) -> Result<(), DependencyError> {
+    let touched = reverted.outdated_since(current);
+    compare(cache, start, reverted, Some(&touched), Check::Strict).map(|_| ())
 }
 
 /// Compare a trial view without changing either project. Unlike [`dependents`],
@@ -599,6 +656,7 @@ pub fn report(
         cache,
         before,
         after,
+        None,
         Check::Trial {
             introduced: &mut introduced,
         },
@@ -608,6 +666,27 @@ pub fn report(
         diagnostics,
         introduced,
     })
+}
+
+/// Whether the bodies of the part `data` have other materials, and nothing else of it changed.
+fn only_materials_differ(before: &ProjectView, after: &ProjectView, data: DataId) -> bool {
+    let part = |view: &ProjectView| {
+        let part = view.open_data_by_id::<ModelingModule>(data)?;
+        Some(part.persistent.clone())
+    };
+    let (Some(mut was), Some(now)) = (part(before), part(after)) else {
+        return false;
+    };
+    if was.body_materials() == now.body_materials() {
+        return false;
+    }
+    for (id, material) in now.body_materials().to_vec() {
+        was.apply(ModelingTransaction::SetBodyMaterial(SetBodyMaterial {
+            id,
+            material,
+        }));
+    }
+    was == now
 }
 
 fn view_count(view: &ProjectView, data: DataId) -> usize {
@@ -622,10 +701,12 @@ fn view_count(view: &ProjectView, data: DataId) -> usize {
         })
 }
 
+/// Compares the data that differs between the two views, or only what is `among` the given data.
 fn compare(
     cache: &ModelCache,
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
+    among: Option<&BTreeSet<DataId>>,
     mut check: Check<'_>,
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
     let mut affected = BTreeSet::new();
@@ -635,9 +716,22 @@ fn compare(
     let mut layout = LayoutWarnings::new(cache, after);
     // A failure in an edited Part explains those of its readers, so it is the one to report.
     let mut outdated: Vec<_> = after.outdated_since(before).into_iter().collect();
+    outdated.retain(|data| among.is_none_or(|among| among.contains(data)));
     outdated.sort_by_key(|&data| !edits_part(after, before, data));
     for data in outdated {
-        let owner = after.owner_of(data).ok_or(DependencyError::MissingOwner)?;
+        if let Some(library) = BranchLibrary::at(after, data) {
+            // A material changes no shape, so who has it builds as before.
+            let users = library.users(before, after).into_iter();
+            affected.extend(users.filter_map(|user| after.owner_of(user)));
+            continue;
+        }
+        let Some(owner) = after.owner_of(data) else {
+            // A deleted material also comes off a part whose document is gone, which shows nowhere.
+            if before.owner_of(data).is_none() && only_materials_differ(before, after, data) {
+                continue;
+            }
+            return Err(DependencyError::MissingOwner);
+        };
         affected.insert(owner);
         // An intermediate operation can leave a profile open. Check the
         // completed edit, including standalone changes and resize trials.
@@ -652,7 +746,9 @@ fn compare(
         }
         let views = view_count(after, data);
         if views > design_commands::drawing_edit::MAX_VIEWS && views > view_count(before, data) {
-            return Err(PlanError::TooLarge.into());
+            let what = untranslated("Views in one drawing");
+            let most = design_commands::drawing_edit::MAX_VIEWS as u64;
+            return Err(PlanError::from(Limit::new(what, most, views as u64)).into());
         }
         let (mut baseline, previous) = issues(
             cache,

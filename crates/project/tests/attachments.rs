@@ -237,3 +237,43 @@ fn a_stale_memo_is_computed_again() {
     assert!(file.memoized::<usize>().is_none());
     assert_eq!(*file.memo(|_| 4_usize), 4);
 }
+
+/// A fork for an assistant goes on from a replay made with every file and still shows only those
+/// it was given, on every branch and in the views its caches compare.
+#[test]
+fn a_fork_with_files_going_on_from_the_kept_replay_hides_the_others() {
+    let reg = registry();
+    let (mut project, shown) = with_attachment(b"shown", &reg);
+    let mut cb = ChangeBuilder::from(&project);
+    let hidden = cb.add_attachment(b"hidden".to_vec());
+    project.apply_changes(cb, &reg).unwrap();
+    let held = project.hold_attachment(b"held".to_vec());
+    let branch = BranchId::new();
+    project.create_branch(branch, "Other", &reg).unwrap();
+    for branch in [branch, BranchId::main()] {
+        project.switch_branch(branch);
+        let all = Arc::new(project.create_view(&reg).unwrap());
+        assert!([shown, hidden, held]
+            .iter()
+            .all(|id| all.attachment(*id).is_some()));
+        for user in [project.user(), UserId::new()] {
+            let mut fork = project.fork_with_files(user, &[shown, held].into());
+            for branch in [branch, BranchId::main()] {
+                fork.switch_branch(branch);
+                let view = fork.create_view(&reg).unwrap();
+                let seen: Vec<_> = view.attachments().map(|(id, _)| id).collect();
+                assert_eq!(seen, [shown]);
+                assert!(view.attachment(hidden).is_none() && view.attachment(held).is_none());
+                assert!(fork.attachment(hidden).is_none() && fork.attachment(held).is_none());
+
+                // What was computed with the file does not hold for the fork.
+                let (tracked, recorder) = TrackedProjectView::new(all.clone());
+                assert!(tracked.attachment(hidden).is_some());
+                assert!(!recorder.freeze().is_cache_valid(&all, &view));
+            }
+            assert_eq!(fork.whole_replays(), 0, "the fork went on");
+            assert_eq!(fork.missing_attachments(), [hidden].into());
+        }
+    }
+    assert!(project.attachment(hidden).is_some() && project.is_unlogged(held));
+}

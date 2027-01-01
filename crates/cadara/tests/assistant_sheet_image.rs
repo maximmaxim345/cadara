@@ -1,6 +1,8 @@
 //! The assistant draws just the requested sheet from the committed project.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "../../model-cache/tests/common/mod.rs"]
+mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
 
@@ -219,7 +221,7 @@ fn the_same_projection_is_charged_every_time_it_is_placed() {
     assert_eq!(exact, 0);
     assert!(matches!(
         place(&mut exact),
-        Err(design_tools::PlanError::TooLarge)
+        Err(e) if e.is_too_large()
     ));
     work.looks = 0;
     assert!(matches!(
@@ -231,7 +233,7 @@ fn the_same_projection_is_charged_every_time_it_is_placed() {
             &mut work,
             &mut left
         ),
-        Err(design_tools::PlanError::TooLarge)
+        Err(e) if e.is_too_large()
     ));
 }
 
@@ -275,6 +277,99 @@ fn the_pdf_counts_title_text_across_pages_before_fitting_it_to_the_cells() {
         )),
         Err(Error::TooLarge)
     );
+}
+
+/// A circle this wide takes some 15,000 straight pieces to stay within a hair of the curve.
+#[test]
+fn a_sheet_with_too_many_lines_names_the_view_that_no_longer_fits() {
+    use drawing_module::{Direction, Shows, View};
+    use modeling_module::operation::{
+        extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
+        sketch::{Plane, Point2D, Sketch, SketchEntity, SketchPlane, SketchPoint},
+        ModelingOperation,
+    };
+
+    let mut f = common::Fixture::new();
+    let (_, part) = f.document::<modeling_module::ModelingModule>();
+    let [center, circle] = [101, 102].map(Uuid::from_u128);
+    let middle = SketchPoint {
+        pos: Point2D::new(0., 0.),
+        fixed: false,
+    };
+    let round = Sketch {
+        plane: SketchPlane::World(Plane::XY),
+        points: vec![(center, middle)],
+        entities: vec![(
+            circle,
+            SketchEntity::Circle {
+                center,
+                radius: 100_000.,
+            },
+        )],
+        ..Sketch::default()
+    };
+    f.step(part, 1, ModelingOperation::Sketch(round));
+    let disc = Extrude {
+        sketch_id: Uuid::from_u128(1),
+        extent: ExtrudeExtent::Blind { depth: 1000. },
+        picked_mode: Some(ExtrudeMode::Add),
+        owns_faces: false,
+        regions: RegionSelection::All,
+        faces: Vec::new(),
+        faces_oriented: true,
+        ends_on_plane: true,
+        taper: 0.,
+    };
+    f.step(part, 2, ModelingOperation::Extrude(disc));
+    let (doc, data) = f.document::<DrawingModule>();
+    let view = f.view();
+    let mut changes = ChangeBuilder::from(&*view);
+    let mut views = Vec::new();
+    let sheets = [
+        (25, Direction::Top),
+        (100, Direction::Top),
+        (100, Direction::Front),
+    ];
+    let [normal, full, costly] = sheets.map(|(count, direction)| {
+        let sheet = Sheet::new("Sheet", Paper::A4, Scale::new(1, 10_000).unwrap());
+        let id = sheet.id;
+        changes.push(Change::new_transaction::<DrawingModule>(
+            data,
+            Tx::AddSheet(sheet),
+        ));
+        for _ in 0..count {
+            let view = View::new(Shows::Model {
+                source: part,
+                direction,
+                at: [100., 100.].map(|at: f64| at.try_into().unwrap()),
+                explosion: None,
+                left_out: std::collections::BTreeSet::new(),
+            });
+            views.push(view.id.to_string());
+            let tx = Tx::AddView { sheet: id, view };
+            changes.push(Change::new_transaction::<DrawingModule>(data, tx));
+        }
+        id
+    });
+    let mut project = f.project().fork_replica(f.project().user());
+    project.apply_changes(changes, f.registry()).unwrap();
+    let live = Arc::new(project.create_view(f.registry()).unwrap());
+    let cache = ModelCache::new(modules::kinds());
+    render(&live, &cache, doc.uuid(), normal, 640, 480).unwrap();
+    let refuse = |sheet| {
+        let refused = render(&live, &cache, doc.uuid(), sheet, 640, 480).unwrap_err();
+        assert_eq!(refused.code(), "too_large");
+        let why = refused.to_string();
+        assert!(views.iter().any(|id| why.contains(id)), "{why}");
+        why
+    };
+    let why = refuse(full);
+    assert!(why.contains("too many lines"), "{why}");
+    assert!(why.contains("1048576"), "{why}");
+    // From the front each view has a few lines, but finding them takes as much work.
+    let why = refuse(costly);
+    assert!(why.contains("too detailed"), "{why}");
+    assert!(!why.contains("1048576"), "{why}");
 }
 
 #[test]

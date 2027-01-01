@@ -61,9 +61,14 @@ use pipelines::{
     create_ghost_pipeline, draw_lines, FlatShape, OverlayDepth,
 };
 use planes::PlanePickBuffers;
+pub use reference_images::decodable;
 #[cfg(debug_driver)]
 pub use reference_images::decoding as image_decoding;
+#[cfg(all(debug_driver, not(target_arch = "wasm32")))]
+pub use reference_images::hold_decoding;
 use reference_images::ImageRenderer;
+#[cfg(not(target_arch = "wasm32"))]
+pub use reference_images::{KeptImage, KeptImages};
 use sketch_buffers::{sketch_buffers, SketchBuffers};
 use sketch_overlay::OverlayBuffers;
 use snap_markers::{calibration_marks, loose_end_rings, snap_markers};
@@ -626,6 +631,7 @@ impl OverlayLayer {
             &content.images,
             content.state.inbox.picked_image.as_ref(),
             &content.state.inbox.retained_images,
+            &content.state.outbox.unread_images,
         );
         self.plane_pick = PlanePickBuffers::build(device, &content.state, &content.mesh);
 

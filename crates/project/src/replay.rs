@@ -331,6 +331,22 @@ impl Replays {
     }
 }
 
+impl Replays {
+    /// Copies of the replays of the whole log made for `viewer`, for a fork of the project that
+    /// shows it to `user`. One whose state `user` wrote is left out, as it lacks that.
+    ///
+    /// A copy shares each data with the replay here until one of them changes it, and nothing it
+    /// replays later reaches this one.
+    pub fn for_fork(&self, viewer: UserId, user: UserId) -> Self {
+        let tips = self.tips.iter();
+        let tips = tips.filter_map(|replay| replay.shown_to(viewer, user));
+        Self {
+            tips: tips.collect(),
+            browsed: None,
+        }
+    }
+}
+
 impl FromIterator<Replay> for Replays {
     fn from_iter<I: IntoIterator<Item = Replay>>(replays: I) -> Self {
         let mut kept = Self::default();
@@ -452,6 +468,7 @@ impl Replay {
         let sources = Sources::default();
         let rules = LateRules::new(log, reg);
         let ctx = Apply::new(reg, viewer, &rules, &sources);
+        line.declare(&sessions);
         let (start, mut state, mut trail) = line.base(&keys, &marks);
         for (index, entry) in ordered.iter().enumerate().skip(start) {
             if let (Some(mark), LogPayload::Changes(changes) | LogPayload::UserState(changes)) =
@@ -530,6 +547,12 @@ impl Replay {
             }),
             ..Apply::new(reg, viewer, &rules, &sources)
         };
+        let sessions: HashMap<SessionId, UserId> = history
+            .sessions
+            .keys()
+            .filter_map(|s| Some((*s, rules.user_of(*s)?)))
+            .collect();
+        line.declare(&sessions);
         let (start, mut state, mut trail) = line.base(&plan.keys, &plan.marks);
         for (index, key) in history.keys.iter().enumerate().skip(start) {
             if let Some(mark) = plan.marks[index] {
@@ -554,11 +577,6 @@ impl Replay {
             pass(&mut heads, rules.entry(key));
             ahead |= names_ahead(rules.entry(key));
         }
-        let sessions: HashMap<SessionId, UserId> = history
-            .sessions
-            .keys()
-            .filter_map(|s| Some((*s, rules.user_of(*s)?)))
-            .collect();
         let session_branch = history
             .sessions
             .keys()
@@ -618,6 +636,22 @@ impl Replay {
             branch,
             ..self.clone()
         }
+    }
+
+    /// This replay made for `viewer` as one for `user`, `None` when `user` wrote entries. The
+    /// viewer only matters for their own user state ([`State::own_user`]).
+    fn shown_to(&self, viewer: UserId, user: UserId) -> Option<Self> {
+        if user == viewer {
+            return Some(self.clone());
+        }
+        let wrote = self.sessions.values().any(|writer| *writer == user);
+        // What the `local` user wrote every viewer sees.
+        if wrote && user != UserId::local() {
+            return None;
+        }
+        let mut replay = self.clone();
+        replay.state.own_user.clear();
+        Some(replay)
     }
 
     /// This replay for a log that holds the same entries in another order.
@@ -848,6 +882,7 @@ impl Replay {
         let ctx = Apply::new(reg, viewer, &rules, &sources);
         // Appended entries sort after the others, so they lie where they sort.
         let entry_at = |order: &[usize], index: usize| &log[*order.get(index).unwrap_or(&index)];
+        line.declare(&self.sessions);
         let mut start = self.len;
         if std::mem::take(&mut self.changed) {
             (start, self.state, self.trail) = line.base(&self.plan.keys, &self.plan.marks);

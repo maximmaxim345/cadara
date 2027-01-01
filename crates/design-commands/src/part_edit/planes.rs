@@ -41,6 +41,26 @@ impl PlanePick {
     }
 }
 
+/// Two points of an image file and how far apart they are.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Calibration {
+    /// Right and down from the top left corner of the file, in its pixels.
+    pub first_px: [f64; 2],
+    pub second_px: [f64; 2],
+    #[cfg_attr(feature = "schema", schemars(range(min = 0.001, max = 1_000_000)))]
+    pub distance_mm: f64,
+}
+
+impl Calibration {
+    pub(super) fn valid(&self) -> bool {
+        let inside = |at: f64| at.is_finite() && (0. ..=1e6).contains(&at);
+        self.first_px.into_iter().chain(self.second_px).all(inside)
+            && super::super::sketch_edit::length(self.distance_mm)
+    }
+}
+
 crate::named::commands! { "kind",
 /// A line with a direction.
 #[derive(Eq)]
@@ -137,4 +157,17 @@ impl FaceMovement {
             Self::Turn { axis, angle_deg } => size(*angle_deg) && axis.check(visit),
         }
     }
+}
+
+crate::named::commands! { "kind",
+/// The point the rotation of a Move turns about.
+pub enum MovePivot {
+    /// The origin of the Part.
+    Origin {},
+    /// A point in Part coordinates.
+    Point {
+        #[cfg_attr(feature = "schema", schemars(transform = crate::schema::coordinates))]
+        at_mm: [f64; 3],
+    },
+}
 }

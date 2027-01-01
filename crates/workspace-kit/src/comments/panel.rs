@@ -135,6 +135,11 @@ impl Comments {
             PinState::NotBuilt => Some((words::kit_pin_row_not_built(), DIMMED_INK)),
             PinState::Found { .. } | PinState::Document => None,
         };
+        let answered = self
+            .elsewhere
+            .get(&thread.id)
+            .and_then(|answers| answers.last())
+            .map(|(_, name)| words::kit_comment_elsewhere(name));
         let grey = thread.is_resolved() || matches!(state, PinState::NotShown | PinState::NotBuilt);
         let fill = if grey {
             DIMMED_INK
@@ -155,7 +160,8 @@ impl Comments {
             TEXT_ROW,
             f32::INFINITY
         )]
-        .push(note.map(|(note, ink)| text(note).size(TEXT_CAPTION).color(ink)));
+        .push(note.map(|(note, ink)| text(note).size(TEXT_CAPTION).color(ink)))
+        .push(answered.map(|line| icara::ellipsized(line, TEXT_CAPTION, f32::INFINITY)));
         let content = row![mark, words]
             .spacing(8)
             .align_y(iced::Alignment::Center)

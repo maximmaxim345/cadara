@@ -4,6 +4,7 @@ use super::{
     persistent, problem, target, Assembly, AssemblySession, BuiltAssembly, DraftItem, Edit, Error,
     ItemId, ItemTool, ProjectView, Target, Tx, Uuid,
 };
+use crate::input;
 use assembly_module::{
     number::Number,
     pattern::{InstancePattern, InstancePatternKind, PatternAxis},
@@ -244,10 +245,12 @@ impl Patterns<'_> {
             let id = target(item)?;
             let placed = self.assembly.instances().iter().filter(|i| i.id == id);
             if placed.count() + usize::from(self.assembly.pattern(id).is_some()) != 1 {
-                return Err(Error::Stale);
+                return Err(super::no_placement(self.assembly, id));
             }
             if found.contains(&id) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "items names one placement or pattern twice.",
+                )));
             }
             found.push(id);
         }

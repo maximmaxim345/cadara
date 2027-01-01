@@ -38,6 +38,9 @@ fn native_callers_cannot_submit_nonfinite_transforms() {
             name: "Shift".into(),
             body_step: body.clone(),
             translation_mm: [1., x, 0.],
+            more_body_steps: vec![],
+            rotation_deg: [0.; 3],
+            pivot: None,
         };
         let scale = Edit::Scale {
             name: "Resize".into(),

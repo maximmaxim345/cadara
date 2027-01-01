@@ -89,7 +89,10 @@ impl Adjustment<'_> {
         let before = inspect::parameter(old, &values);
         let original = inspect::build(cache, view, data)?;
         let mut changes = ChangeBuilder::from(view.as_ref());
-        for tx in parameter_edits(view, self.document, self.parameter, self.value, unit)?.1 {
+        let (_, edits) = cache.trying(data, || {
+            parameter_edits(view, self.document, self.parameter, self.value, unit)
+        })?;
+        for tx in edits {
             changes.push(Change::new_transaction::<ModelingModule>(data, tx));
         }
         project
@@ -171,11 +174,13 @@ fn rebuilt(
         let reason = untranslated(
             "Part rebuild failed. Nothing was saved. Check this step or try a different value.",
         );
-        let says = first.to_string();
-        let says = view.open_data_by_id::<ModelingModule>(data).map_or_else(
-            || super::text(&says),
-            |part| super::part_edit::named(part.persistent, first.step, &says),
-        );
+        let part = view.open_data_by_id::<ModelingModule>(data);
+        let part = part.map(|part| part.persistent);
+        let says = super::part_edit::Names::of(view, data).says(&first.to_string());
+        let says = match part {
+            Some(part) => super::part_edit::named(part, first.step, &says),
+            None => says,
+        };
         return Err(Error::Design(format!("{reason} {} {says}", first.step)));
     }
     Ok(model)

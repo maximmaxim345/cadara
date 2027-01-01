@@ -1,8 +1,10 @@
 //! Sweep the requested sketch curves in order, without extending the path.
 use super::{
-    create_feature, id, mode, pattern_changes::active, problem, profile, profiles, whole, wire,
-    BuiltModel, Edit, Error, ModelingOperation, PersistentData, Sketch, Step, Target, Tx,
+    create_feature, id, input, mode, pattern_changes::active, problem, profile, profiles, whole,
+    wire, BuiltModel, Edit, Error, ModelingOperation, PersistentData, Sketch, Step, Target, Tx,
 };
+use crate::health::{busy_crossings, busy_sketch, busy_sketches};
+use design_commands::Limit;
 use modeling_module::{
     expression::{Parameter, Values},
     free_curve::SAME_POINT,
@@ -56,7 +58,7 @@ fn command_path(sketch: &Sketch, path: &[Uuid]) -> Result<Option<Vec<Uuid>>, Err
                         .iter()
                         .any(|previous| p.distance(*previous) <= SAME_POINT)
                     {
-                        return Err(Error::Invalid);
+                        return Err(input(untranslated("Two points of a spline in the path lie on each other. Move them apart.")));
                     }
                     seen.push(p);
                 }
@@ -68,7 +70,9 @@ fn command_path(sketch: &Sketch, path: &[Uuid]) -> Result<Option<Vec<Uuid>>, Err
             }
         };
         if !usable {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "The path has a curve without length. Remove it or give it a size.",
+            )));
         }
     }
     let order = sketch.cornered_path(path).map_err(|_| {
@@ -91,7 +95,7 @@ struct Section {
 impl Section {
     fn of(id: Uuid, sketch: &Sketch) -> Result<Self, Error> {
         if too_busy_for_regions(sketch) {
-            return Err(Error::TooLarge);
+            return Err(busy_crossings(id));
         }
         let outline = build_profile(id, sketch);
         if outline.too_large {
@@ -167,7 +171,9 @@ pub(super) fn create(
     };
     let mode = mode(*choice);
     if mode == ExtrudeMode::Subtract && model.bodies.is_empty() {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "There is no body to cut yet. Use mode add or new_body.",
+        )));
     }
     // Check both sketches once in check_budget, which runs for the planner,
     // a receipt and each placement with that placement's own parameters.
@@ -234,7 +240,7 @@ fn check_round(part: &PersistentData, step: &Step, host: &[Parameter]) -> Result
         return Err(Error::Invalid);
     };
     if error.is_some() || !wire::valid_round(round.diameter, round.wall) {
-        return Err(Error::Invalid);
+        return Err(input(untranslated("The round profile does not work with its sizes. The diameter is above 0, and a wall is thinner than half of it.")));
     }
     Ok(())
 }
@@ -347,12 +353,12 @@ impl<'a> Inputs<'a> {
                 return Err(Error::Invalid);
             };
             let sketch = walked.get(&id).ok_or(Error::Stale)?;
-            let cost =
-                crate::health::sketch_cost(step, stored, Some(sketch)).ok_or(Error::TooLarge)?;
+            let cost = crate::health::sketch_cost(step, stored, Some(sketch))
+                .ok_or_else(|| busy_sketch(step))?;
             self.remaining = self
                 .remaining
                 .checked_sub(cost.max(1))
-                .ok_or(Error::TooLarge)?;
+                .ok_or_else(|| busy_sketches(profiles::MAX_PROFILE_WORK))?;
             return Section::of(id, sketch);
         }
         Section::of(id, self.sketch(id)?)
@@ -380,7 +386,7 @@ impl<'a> Inputs<'a> {
         {
             return Ok(());
         }
-        Err(Error::Invalid)
+        Err(input(untranslated("path has to name the curves of the path sketch from one end to the other, each touching the next.")))
     }
 
     fn check_shown(&mut self, id: Uuid, model: &BuiltModel) -> Result<(), Error> {
@@ -482,7 +488,11 @@ fn check_sides(
             && shape.regions > wire::MAX_SOLID_INPUTS
             && (new || original.is_none_or(|s| s.regions < shape.regions))
         {
-            return Err(Error::TooLarge);
+            let what = untranslated("Closed regions of the profile of one Sweep");
+            let regions = shape.regions as u64;
+            return Err(Limit::new(what, wire::MAX_SOLID_INPUTS as u64, regions)
+                .at(Some(id))
+                .into());
         }
         let fragments = original.map_or(0, |s| s.fragments);
         prior = prior.saturating_add(fragments.saturating_mul(previous));
@@ -499,11 +509,17 @@ fn check_sides(
             }
         }
     }
-    let mut remaining = MAX_SIDES.checked_sub(next).ok_or(Error::TooLarge)?;
+    let what =
+        untranslated("Side faces of all Sweeps of the Part, one for each profile and path curve");
+    let sides = |needs| Error::from(Limit::new(what, MAX_SIDES as u64, needs as u64));
+    if next > MAX_SIDES {
+        return Err(sides(next));
+    }
     for (id, count) in unchanged {
-        remaining = remaining
-            .checked_sub(after.section(id)?.fragments.saturating_mul(count))
-            .ok_or(Error::TooLarge)?;
+        next = next.saturating_add(after.section(id)?.fragments.saturating_mul(count));
+        if next > MAX_SIDES {
+            return Err(sides(next));
+        }
     }
     Ok(())
 }

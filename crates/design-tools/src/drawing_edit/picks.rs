@@ -14,6 +14,7 @@ use model_io::dimension::{self, Trust, Writing};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 struct Candidates {
@@ -187,7 +188,7 @@ impl Editor<'_> {
         let (projection, items, center, expected) = if let Some(extent) = edit.overall() {
             if self.drawing.explosion(view.id).is_some() {
                 return Err(Error::Design(
-                    texts::untranslated("Choose a view without an explosion.").to_owned(),
+                    untranslated("Choose a view without an explosion.").to_owned(),
                 ));
             }
             let projection = self.project(view)?;
@@ -212,10 +213,10 @@ impl Editor<'_> {
             .or_else(|| chosen.map(kind))
             .or_else(|| looking.suggested(&flats, decimals, at))
             .filter(|kind| kinds.contains(kind))
-            .ok_or(Error::Invalid)?;
+            .ok_or_else(|| input(untranslated("These picks do not take a dimension of this kind. drawing_items lists the kinds each pick takes, or leave out kind.")))?;
         let measures = looking
             .measures(kind, &items, &flats, at, old.map(|d| d.at))
-            .ok_or(Error::Invalid)?;
+            .ok_or_else(|| input(untranslated("These picks have no dimension of this kind where at_mm puts it. Choose another place or another kind.")))?;
         let writing = Writing {
             unit: self.drawing.length(),
             decimals,

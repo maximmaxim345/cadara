@@ -32,6 +32,8 @@ use uuid::Uuid;
 #[path = "../../scene/tests/common/mod.rs"]
 mod fixture;
 
+#[path = "common/claimed_png.rs"]
+mod claimed_png;
 mod common;
 
 use common::gpu::{Gpu, PLATE};
@@ -546,6 +548,42 @@ fn an_image_dropped_while_it_decodes_keeps_no_later_one_from_showing() {
     assert_eq!(middle_once_red(&mut gpu, &view), RED);
 }
 
+#[test]
+fn an_image_that_uploads_in_parts_has_each_row_in_its_place() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    // 29 MB as a texture, more than one frame uploads.
+    const BANDS: u32 = 12;
+    let shade = |y: u32| image::Rgb([20 * (1 + y * BANDS / 2400), 0, 0].map(|c| c as u8));
+    let mut file = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(3000, 2400, |_, y| shade(y))
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    let file: Arc<[u8]> = file.into_inner().into();
+    let mut view = view_of_images(std::slice::from_ref(&file));
+    view.overlays.images.images[0].file = Some(ImageFile(stored(&file)));
+    gpu.prepare_once(&view);
+    let outline = gpu.pixels(&view);
+    let start = Instant::now();
+    let picture = loop {
+        gpu.prepare_once(&view);
+        let picture = gpu.pixels(&view);
+        if picture != outline {
+            break picture;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "never shown");
+    };
+    let mut bands: Vec<u8> = (0..picture.height())
+        .map(|y| picture.get_pixel(160, y).0)
+        .filter(|[r, g, b, _]| g == b && *b == 0 && *r > 0 && r % 20 == 0)
+        .map(|[r, ..]| r / 20)
+        .collect();
+    bands.dedup();
+    let whole: Vec<u8> = (1..=BANDS as u8).collect();
+    assert_eq!(bands, whole, "the picture has the rows in another order");
+}
+
 /// `file` as a project shares it.
 fn stored(file: &[u8]) -> Arc<Attachment> {
     let reg = modules::registry();
@@ -558,16 +596,55 @@ fn stored(file: &[u8]) -> Arc<Attachment> {
 }
 
 #[test]
-fn a_damaged_reference_image_keeps_no_later_one_from_showing() {
+fn a_damaged_or_huge_reference_image_keeps_no_later_one_from_showing() {
     let Some(mut gpu) = Gpu::rasterizer() else {
         return;
     };
-    let damaged: Arc<[u8]> = b"no image".as_slice().into();
     let file = red_png([40, 24]);
-    let mut view = view_of_images(&[damaged.clone(), file.clone()]);
-    view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
-    view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
-    assert_eq!(middle_once_red(&mut gpu, &view), RED);
+    let huge = claimed_png::claiming(200_000_000, 1);
+    for damaged in [b"no image".to_vec(), huge] {
+        let damaged: Arc<[u8]> = damaged.into();
+        let mut view = view_of_images(&[damaged.clone(), file.clone()]);
+        view.overlays.images.images[0].file = Some(ImageFile(stored(&damaged)));
+        view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
+        assert_eq!(middle_once_red(&mut gpu, &view), RED);
+        refusal(&mut gpu, &view, AttachmentId::of(&damaged));
+        let unread = &view.overlays.state.outbox.unread_images;
+        assert_eq!(unread.reason(AttachmentId::of(&file)), None);
+    }
+}
+
+/// Why `view` doesn't show `image`.
+fn refusal(gpu: &mut Gpu, view: &RenderPrimitive, image: AttachmentId) -> Arc<str> {
+    let start = Instant::now();
+    loop {
+        gpu.prepare_once(view);
+        if let Some(why) = view.overlays.state.outbox.unread_images.reason(image) {
+            return why;
+        }
+        assert!(start.elapsed() < Duration::from_secs(20), "never refused");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_view_takes_images_of_up_to_200_million_pixels() {
+    let Some(mut gpu) = Gpu::rasterizer() else {
+        return;
+    };
+    // Red, green, blue and alpha of 16 bits each, the most memory a pixel takes.
+    let mut why = |width, height| {
+        let file: Arc<[u8]> = claimed_png::claiming_depth(width, height, [16, 6]).into();
+        let mut view = view_of_images(std::slice::from_ref(&file));
+        view.overlays.state.inbox.picked_image = Some(Arc::new(Attachment::new(file.to_vec())));
+        refusal(&mut gpu, &view, AttachmentId::of(&file))
+    };
+    let why_not = why(20_001, 10_000);
+    assert!(why_not.contains("too many pixels"), "{why_not}");
+    // The largest one gets as far as its missing pixels.
+    let why_not = why(20_000, 10_000);
+    assert!(!why_not.contains("too many pixels"), "{why_not}");
+    assert!(!why_not.contains("limit"), "{why_not}");
 }
 
 #[test]

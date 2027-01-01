@@ -372,9 +372,10 @@ impl WalkState<'_> {
     }
 
     /// The name of a suppressed step that `name` or one of its parents comes from.
-    fn suppressed_under(&self, name: &TopoName) -> Option<&String> {
-        name.names()
-            .find_map(|name| self.suppressed.get(&name.step))
+    fn suppressed_under(&self, name: &TopoName) -> Option<String> {
+        let mut steps = name.names().map(|name| name.step);
+        let step = steps.find(|step| self.suppressed.contains(step))?;
+        Some(self.called.step(step))
     }
 
     /// Whether `hole` drilled with `drill` at `centers` would reach a body.

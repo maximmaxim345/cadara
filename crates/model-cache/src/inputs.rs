@@ -1,6 +1,7 @@
 //! What a build reads from the rest of its project, built through the cache.
 
 use crate::reads::Read;
+use crate::shelf::Counts;
 use crate::PartStep;
 use crate::{Build, Built, ModelCache};
 use assembly_module::build::{BuiltAssembly, Failure, SourceError, Sources};
@@ -244,11 +245,22 @@ impl ProjectInputs for Inputs<'_> {
         self.chain.report(Some(step));
     }
 
+    fn ended(&self) -> bool {
+        self.cache.building.ended()
+    }
+
+    fn names_read(&self) {
+        let names = Read::Names(self.host);
+        self.note(names);
+        names.repeat(self.tracked, &self.cache.kinds);
+    }
+
     fn halted(&self, step: WalkedStep) -> Option<Halt> {
         let building = &self.cache.building;
         if building.ended() || (self.ends_early && building.stopped()) {
             return Some(Halt::Stopped);
         }
+        Counts::add(&self.cache.counts.steps);
         let step = PartStep {
             part: self.host,
             step,

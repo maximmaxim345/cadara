@@ -433,6 +433,15 @@ impl ChangeBuilder {
         self.changes.push(PendingChange::Change(change));
     }
 
+    /// The planned changes the log records as they are, in their order. Attachments and what
+    /// lives only as long as a session are not among them.
+    pub fn changes(&self) -> impl Iterator<Item = &Change> {
+        self.changes.iter().filter_map(|change| match change {
+            PendingChange::Change(change) => Some(change),
+            _ => None,
+        })
+    }
+
     /// Whether no change is planned.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
@@ -763,7 +772,7 @@ impl Project {
         } else {
             replay.state.into_view(reg)
         };
-        self.finish_view(reg, parts, self.user)
+        self.finish_view(reg, parts, self.user, branch)
     }
 
     /// The replay [`Project::create_view_at`] shows, which with `as_of` `u64::MAX` goes on from the
@@ -840,15 +849,16 @@ impl Project {
         let rules = std::rc::Rc::new(rules::Rules::new(&self.log, reg));
         let history = rules.reached(heads);
         let state = replay::state_at(&rules, reg, viewer, branch, &history)?;
-        self.finish_view(reg, state.into_view(reg), viewer)
+        self.finish_view(reg, state.into_view(reg), viewer, branch)
     }
 
-    /// The view of the replayed `parts` for `viewer` with this project's session and shared data.
+    /// The view of the replayed `parts` of `branch` for `viewer` with this project's session and shared data.
     fn finish_view(
         &self,
         reg: &ModuleRegistry,
         (mut data, documents, folders, reports, fixed): replay::ViewParts,
         viewer: UserId,
+        branch: BranchId,
     ) -> Result<ProjectView, ProjectViewError> {
         for (id, session_data) in &self.session_data {
             match data.get_mut(id) {
@@ -886,15 +896,21 @@ impl Project {
             }
         }
 
-        Ok(self.view_of(reg, (data, documents, folders, reports, fixed), viewer))
+        Ok(self.view_of(
+            reg,
+            (data, documents, folders, reports, fixed),
+            viewer,
+            branch,
+        ))
     }
 
-    /// The view of this project holding `parts` for `viewer`.
+    /// The view of this project holding `parts` of `branch` for `viewer`.
     fn view_of(
         &self,
         reg: &ModuleRegistry,
         (data, documents, folders, reports, fixed): replay::ViewParts,
         viewer: UserId,
+        branch: BranchId,
     ) -> ProjectView {
         ProjectView {
             user: viewer,
@@ -905,6 +921,7 @@ impl Project {
             references: reg.reference_fns(),
             uuid: self.uuid,
             copy_of: self.copy_of,
+            branch: Some(branch),
             reports,
             fixed,
         }
@@ -971,10 +988,28 @@ impl Project {
         }
     }
 
-    /// Like [`Self::fork_replica`], exposing only the requested logged files to builds.
+    /// Like [`Project::fork_replica`], for a fork that shows its views right away: they go on
+    /// from copies of the replays this project keeps and read only what comes after. For a `user`
+    /// who wrote to the log already, other than this project's own, they start over.
+    ///
+    /// Nothing the fork replays or takes reaches this project or its replays.
+    #[must_use]
+    pub fn fork_going_on(&self, user: UserId) -> Self {
+        let replays = self
+            .replays
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .for_fork(self.user, user);
+        Self {
+            replays: std::sync::Mutex::new(replays),
+            ..self.fork_replica(user)
+        }
+    }
+
+    /// Like [`Project::fork_going_on`], exposing only the requested logged files to builds.
     #[must_use]
     pub fn fork_with_files(&self, user: UserId, files: &BTreeSet<AttachmentId>) -> Self {
-        let mut replica = self.fork_replica(user);
+        let mut replica = self.fork_going_on(user);
         replica.attachments = Arc::new(
             files
                 .iter()
@@ -1004,6 +1039,7 @@ impl Project {
             private: private::Private {
                 access: Access::Edit,
                 key: None,
+                material_library: false,
                 ..self.private.clone()
             },
             ..self.fork_replica(self.user)
@@ -1371,12 +1407,13 @@ impl Project {
         if cb.changes.iter().any(too_deep) {
             return Err(WriteRefusal::NestedTooDeep.into());
         }
-        let written = cb.changes.iter().filter_map(|change| match change {
-            PendingChange::Change(change) => Some(change),
-            _ => None,
-        });
-        if let Some(refusal) = self.shared_refusal(written, reg) {
-            return Err(refusal.into());
+        self.index_log();
+        let shared = |change: &PendingChange| match change {
+            PendingChange::Change(change) => self.refuses_shared(change, reg),
+            _ => false,
+        };
+        if matches!(self.private.access, Access::OwnBranch(_)) && cb.changes.iter().any(shared) {
+            return Err(WriteRefusal::SharedByBranches.into());
         }
         let private = refusal.is_some() || (user_state && self.keeps_private());
         let session = (!private).then(|| self.ensure_session());

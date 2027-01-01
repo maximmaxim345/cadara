@@ -23,6 +23,14 @@ impl Comments {
             let number: usize = arg.parse().ok()?;
             Some(threads(cx).find(|(n, _)| *n == number)?.1.id)
         };
+        // The branch of the newest answer to the open thread that this one lacks.
+        let answered = || {
+            let Some(Card::Thread(open)) = self.card else {
+                return None;
+            };
+            let (answer, _) = self.elsewhere.get(&open)?.last()?;
+            Some(answer.branch)
+        };
         // A comment of the open thread by its place in it, from 1.
         let written = || -> Option<Uuid> {
             let Some(Card::Thread(open)) = self.card else {
@@ -45,6 +53,7 @@ impl Comments {
             "commentaccept" => CommentMessage::LooksRight,
             "commentrepick" => CommentMessage::PickAgain,
             "commentlook" => CommentMessage::LookAt,
+            "commentbranch" => CommentMessage::OpenBranch(answered()?),
             "commentmenu" => CommentMessage::Menu(written()?),
             "commentedit" => CommentMessage::Edit(written()?),
             "commentdelete" => CommentMessage::AskDelete(written()?),

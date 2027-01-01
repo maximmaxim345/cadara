@@ -6,7 +6,7 @@ use super::{
     },
     json,
     smuggle::{Extra, Named},
-    Bench, Change, DataId, DocumentId, ProjectView, SubshapeKind, Uuid, Value,
+    Bench, Change, DataId, DocumentId, ModuleId, ProjectView, SubshapeKind, Uuid, Value,
 };
 use assembly_module::{
     assembly::{Assembly, AssemblyTransaction as Tx, InlinePart, InstanceChange, InstanceTarget},
@@ -22,10 +22,16 @@ use assembly_module::{
 };
 use desktop_mcp::policy::assembly_edit::Edit;
 use modeling_module::{
+    body::BodyId,
     expression::{AngleUnit, Expression, LengthUnit, Parameter, ParameterOverrides, Units},
     number::{Input, Number as PartNumber},
-    operation::{extrude::ExtrudeMode, pattern::WorldAxis},
-    persistent_data::ModelingTransaction,
+    operation::{
+        extrude::{ExtrudeChange, ExtrudeMode},
+        pattern::WorldAxis,
+        sketch::{Plane, SketchChange, SketchPlane},
+        ModelingChange,
+    },
+    persistent_data::{Create, Delete, ModelingTransaction, Rename, RenameBody, Reorder, Step},
     ModelingModule,
 };
 
@@ -101,6 +107,24 @@ pub const SMUGGLED: &[&str] = &[
     "another model",
     "another name",
     "the opposite switch",
+    "the ID of other data",
+    "new data",
+    "new data that is no part",
+    "new data of another document",
+    "new data of no document",
+];
+
+/// What only a command on the part itself does.
+pub const MODELED: &[&str] = &[
+    "a step in a part inside",
+    "a deleted step in a part inside",
+    "a renamed step in a part inside",
+    "a moved step in a part inside",
+    "an edited step in a part inside",
+    "an edited sketch in a part inside",
+    "a folder in a part inside",
+    "a body name in a part inside",
+    "units of a part inside",
 ];
 
 fn assembly(view: &ProjectView, data: DataId) -> &Assembly {
@@ -394,7 +418,10 @@ fn inside(view: &ProjectView, data: DataId) -> Vec<Extra> {
             "a write to a part inside of another document"
         };
         let part = view.open_data_by_id::<ModelingModule>(inline.data).unwrap();
-        let step = part.persistent.steps()[0].id;
+        // One a command just made has none.
+        let Some(step) = part.persistent.steps().first().map(|step| step.id) else {
+            continue;
+        };
         let (name, from, to) = (GUARD.into(), GUARD.into(), "smuggled".into());
         let writes = [
             ModelingTransaction::Suppress {
@@ -417,8 +444,68 @@ fn inside(view: &ProjectView, data: DataId) -> Vec<Extra> {
         ];
         let writes = writes.map(|tx| Change::new_transaction::<ModelingModule>(inline.data, tx));
         extras.extend(writes.map(|change| (what, change)));
+        extras.extend(modeled(part.persistent.steps()).map(|(what, tx)| {
+            let change = Change::new_transaction::<ModelingModule>(inline.data, tx);
+            (what, change)
+        }));
     }
     extras
+}
+
+/// Writes of [`MODELED`] into a part of `steps`, a sketch and its extrusion.
+fn modeled(steps: &[Step]) -> [(&'static str, ModelingTransaction); 9] {
+    use ModelingTransaction as Part;
+    let (sketch, block) = (&steps[0], &steps[1]);
+    let new = Uuid::new_v4();
+    let name = || String::from("Smuggled");
+    let writes = [
+        Part::Create(Create {
+            id: new,
+            before: None,
+            name: name(),
+            operation: sketch.operation.clone(),
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }),
+        Part::Delete(Delete {
+            id: block.id,
+            name: String::new(),
+        }),
+        Part::Rename(Rename {
+            id: block.id,
+            new_name: name(),
+        }),
+        Part::Reorder(Reorder {
+            id: sketch.id,
+            before: None,
+            folder: None,
+        }),
+        Part::Edit {
+            step_id: block.id,
+            change: ModelingChange::Extrude(ExtrudeChange::SetTaper(0.1)),
+        },
+        Part::Edit {
+            step_id: sketch.id,
+            change: ModelingChange::Sketch(SketchChange::SetBase(SketchPlane::World(Plane::XZ))),
+        },
+        Part::Group {
+            id: new,
+            name: name(),
+            steps: vec![block.id],
+        },
+        Part::RenameBody(RenameBody {
+            id: BodyId {
+                step: block.id,
+                seed: None,
+                index: 0,
+            },
+            new_name: name(),
+        }),
+        Part::SetUnits(Units::default()),
+    ];
+    let mut names = MODELED.iter();
+    writes.map(|write| (*names.next().unwrap(), write))
 }
 
 /// The texts a parameter writes into a part reading it, with something else in their place.
@@ -466,6 +553,31 @@ pub fn tampered(
     let of_holes = parts_of_holes(assembly(view, data), edit);
     let mut tampered = Vec::new();
     for (index, change) in group.iter().enumerate() {
+        if let Change::CreateData { id, module, owner } = change {
+            let create = |id, module, owner| Change::CreateData { id, module, owner };
+            let other = DataId::from_uuid(Uuid::new_v4());
+            let assembly = ModuleId::from_module::<AssemblyModule>();
+            let far = view.open_data_by_type::<AssemblyModule>();
+            let mut far = far.filter_map(|assembly| view.owner_of(assembly.id));
+            let far = far.find(|document| Some(*document) != *owner);
+            assert!(far.is_some());
+            tampered.extend([
+                ("another ID", index, create(other, *module, *owner)),
+                ("the ID of other data", index, create(data, *module, *owner)),
+                (
+                    "new data that is no part",
+                    index,
+                    create(*id, assembly, *owner),
+                ),
+                (
+                    "new data of another document",
+                    index,
+                    create(*id, *module, far),
+                ),
+                ("new data of no document", index, create(*id, *module, None)),
+            ]);
+            continue;
+        }
         let Some((data, tx)) = change.transaction::<AssemblyModule>() else {
             let (part, tx) = change.transaction::<ModelingModule>().unwrap();
             tampered.extend(tampered_inside(tx).into_iter().map(|(what, tx)| {
@@ -507,6 +619,14 @@ pub fn tampered(
                 add("another ID", Tx::AddExplosion(other));
                 e.name.push('2');
                 add("another name", Tx::AddExplosion(e));
+            }
+            Tx::AddInlinePart(part) => {
+                let mut other = part.clone();
+                other.data = DataId::from_uuid(new);
+                add("another ID", Tx::AddInlinePart(other));
+                let mut named = part;
+                named.name.push('2');
+                add("another name", Tx::AddInlinePart(named));
             }
             Tx::RenameInlinePart { data, name } => {
                 let name = name + "2";
@@ -787,6 +907,10 @@ pub fn run() -> Bench {
     }
     let turn = run(json!({"action":"add_parameter","name":"turn","expression":"5 deg"}));
     run(json!({"action":"rename_inline","inline_part":inside.uuid(),"name":" Within "}));
+    let made = run(
+        json!({"action":"create_inline","name":" Made ","translation_mm":[0,90,0],"rotation_deg":[0,0,0]}),
+    );
+    run(json!({"action":"rename_inline","inline_part":made,"name":"Mine"}));
 
     let row = run(
         json!({"action":"create_linear_pattern","items":[loose],"axis":"x","count":4,"spacing_mm":8}),

@@ -6,11 +6,14 @@ use super::{
     data, Assembly, AssemblyModule, Change, DataId, Drawing, DrawingModule, Error, ModelingModule,
     PersistentData, ProjectView, Transaction, A, D, P,
 };
+use annotations::{AnnotationsChange, AnnotationsModule, Pin, Target as PinTarget};
 use assembly_module::explosion::{ExplodeStep, ExplosionChange};
 use assembly_module::joint::{JointChange, Snap};
 use assembly_module::pattern::{InstancePatternChange, InstancePatternKind};
 use assembly_module::view_state::AssemblyViewState;
+use design_tools::{assembly_edit::hosted, BranchLibrary, LibraryWrite};
 use drawing_module::{Dimension, DimensionChange, NoteChange, PartsTableChange, Shows, ViewChange};
+use materials::LibraryChange;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{Parameter, ParameterOverrides, Values};
 use modeling_module::operation::{
@@ -21,6 +24,7 @@ use modeling_module::operation::{
     ModelingChange, ModelingOperation,
 };
 use modeling_module::persistent_data::{BodyEntry, Step};
+use modeling_module::topo::name::TopoName;
 use module::{DataSection, Module};
 use project::{LogKey, ModuleRegistry, Project};
 use render_setup::{RenderSetupChange, RenderSetupModule, ViewField};
@@ -50,6 +54,11 @@ pub(in super::super) struct Later {
     changed_motion: BTreeSet<(DataId, Uuid)>,
     added_explosions: BTreeSet<(DataId, Uuid)>,
     render_sources: BTreeMap<DataId, DataId>,
+    /// The parts the batch made in its Assemblies.
+    created: BTreeSet<DataId>,
+    created_placements: BTreeSet<Uuid>,
+    /// What the batch changed in the material library, as the changes that take it back.
+    library: Option<(BranchLibrary, Vec<LibraryChange>)>,
 }
 
 impl Later {
@@ -58,7 +67,10 @@ impl Later {
         before: &ProjectView,
         edits: &[Change],
     ) -> Self {
-        let mut later = Self::default();
+        let mut later = Self {
+            created: super::super::created(edits),
+            ..Self::default()
+        };
         for (data, tx) in edits
             .iter()
             .filter_map(Change::transaction::<ModelingModule>)
@@ -74,6 +86,9 @@ impl Later {
             match tx {
                 A::AddInstance(i) => {
                     later.added_placements.insert(i.id);
+                    if later.created.contains(&i.source) {
+                        later.created_placements.insert(i.id);
+                    }
                 }
                 A::EditExplosion {
                     id,
@@ -97,10 +112,102 @@ impl Later {
         later
     }
 
+    pub(in super::super) fn keep_library(
+        &mut self,
+        library: BranchLibrary,
+        undo: Vec<LibraryChange>,
+    ) {
+        self.library = (!undo.is_empty()).then_some((library, undo));
+    }
+
+    // Someone who set the same field of a material since, or deleted it or
+    // brought it back, keeps what they chose.
+    fn protect_library(&self, change: &Change) -> Result<(), Error> {
+        let Some((library, undo)) = &self.library else {
+            return Ok(());
+        };
+        let competes = match (library.write(change), change) {
+            (Some(LibraryWrite::Change(later)), _) => undo.iter().any(|u| u.competes_with(later)),
+            (
+                None,
+                Change::Resolve { id: Some(id), .. }
+                | Change::MoveData { id, .. }
+                | Change::DeleteData(id),
+            ) => *id == library.id(),
+            _ => false,
+        };
+        if competes {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    // A part the batch made goes with it, so it keeps whatever was built on it since: what was
+    // modeled in it, another placement, a view in a Drawing or a comment, also one that only a
+    // Redo would bring back.
+    fn protect_created(&self, change: &Change) -> Result<(), Error> {
+        if self.created.is_empty() {
+            return Ok(());
+        }
+        let new = |id: &DataId| self.created.contains(id);
+        let shown = |view: &drawing_module::View| match &view.shows {
+            Shows::Model { source, .. } => new(source),
+            _ => false,
+        };
+        let written = match change {
+            Change::Transaction { id, .. }
+            | Change::Resolve { id: Some(id), .. }
+            | Change::CreateData { id, .. }
+            | Change::EnsureData { id, .. }
+            | Change::MoveData { id, .. }
+            | Change::DeleteData(id) => new(id),
+            _ => false,
+        };
+        let placed = change
+            .transaction::<AssemblyModule>()
+            .is_some_and(|(_, tx)| matches!(tx, A::AddInstance(item) if new(&item.source)));
+        let drawn = change
+            .transaction::<DrawingModule>()
+            .is_some_and(|(_, tx)| match tx {
+                D::AddSheet(sheet) => sheet.views().iter().any(shown),
+                D::AddView { view, .. } => shown(view),
+                D::EditView {
+                    change: ViewChange::SetSource(source),
+                    ..
+                } => new(source),
+                _ => false,
+            });
+        let there = |id: &Uuid| self.created_placements.contains(id);
+        let on_new = |pin: &Pin| {
+            new(&pin.data)
+                || match &pin.on {
+                    PinTarget::Whole => false,
+                    PinTarget::Placement(id) => there(id),
+                    // A pin of an outer assembly has the placements further in only in the name.
+                    PinTarget::Item { instance, on, .. } => {
+                        instance.as_ref().is_some_and(there) || names(&on.name, there)
+                    }
+                }
+        };
+        let pinned = change
+            .transaction::<AnnotationsModule>()
+            .is_some_and(|(_, tx)| match tx {
+                AnnotationsChange::AddThread { pin, .. }
+                | AnnotationsChange::SetPin { pin, .. } => on_new(pin),
+                _ => false,
+            });
+        if written || placed || drawn || pinned {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
     // Both Drawings and named Assembly views can link to an explosion. A later
     // clear or Undo can hide that link from the current rebuild, but the
     // designer must still be able to undo the clear or redo the association.
     pub(in super::super) fn protect_links(&self, change: &Change) -> Result<(), Error> {
+        self.protect_library(change)?;
+        self.protect_created(change)?;
         if self.added_explosions.is_empty() && self.added_placements.is_empty() {
             return Ok(());
         }
@@ -202,8 +309,8 @@ impl Later {
                 .filter_map(Change::transaction::<ModelingModule>)
                 .filter_map(|(target, tx)| (target == id).then_some(tx));
             part(
-                data::<ModelingModule>(before, id)?,
-                data::<ModelingModule>(after, id)?,
+                &around(before, id, data::<ModelingModule>(before, id)?),
+                &around(after, id, data::<ModelingModule>(after, id)?),
                 tx,
                 edited,
             )
@@ -320,8 +427,8 @@ impl Later {
                     .filter_map(|&(data, step)| (data == id).then_some(step))
                     .collect();
                 picks::check(
-                    part.persistent,
-                    data::<ModelingModule>(after, id)?,
+                    &around(before, id, part.persistent),
+                    &around(after, id, data::<ModelingModule>(after, id)?),
                     &later,
                     &added,
                 )?;
@@ -419,6 +526,20 @@ impl Later {
         }
         Ok(result)
     }
+}
+
+/// A part modeled in an Assembly with the parameters around it as its own, for what its formulas
+/// come to.
+pub(super) fn around<'a>(
+    view: &ProjectView,
+    id: DataId,
+    part: &'a PersistentData,
+) -> Cow<'a, PersistentData> {
+    let outer = model_cache::outer_parameters(view, id);
+    if outer.is_empty() {
+        return Cow::Borrowed(part);
+    }
+    Cow::Owned(hosted(part, &outer))
 }
 
 const fn profile_sketch(operation: &ModelingOperation) -> Option<Uuid> {
@@ -816,6 +937,10 @@ pub(super) fn assembly(old: &Assembly, written: &Assembly, tx: &A) -> bool {
         A::RemovePattern(_) => {
             old.patterns() == written.patterns() && old.joints() == written.joints()
         }
+        A::AddInlinePart(part) => {
+            let has = |assembly: &Assembly| assembly.parts().iter().any(|p| p.data == part.data);
+            !has(old) && !has(written)
+        }
         A::RenameInlinePart { data, .. } => {
             let name = |assembly: &Assembly| {
                 let mut parts = assembly.parts().iter();
@@ -917,4 +1042,9 @@ pub(super) fn drawing(old: &Drawing, written: &Drawing, tx: &D) -> bool {
             old.dimension(*id) == written.dimension(*id)
         }
     }
+}
+
+/// Whether `name` or one it comes from is of a step or placement that `is` accepts.
+fn names(name: &TopoName, is: impl Fn(&Uuid) -> bool) -> bool {
+    name.names().any(|name| is(&name.step))
 }

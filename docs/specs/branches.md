@@ -168,6 +168,11 @@ keeps the source frozen while the review is open (section 5).
   deleted, `Main` or another: its `Delete` is greyed with "Switch to
   another branch first." Where the window has no room for every branch the
   list scrolls, and the entries below it stay.
+- A name too long for its row or button is cut at its end, and resting on the
+  row shows all of it. A name that begins with the name of who made the branch
+  and a colon, as the ideas of an assistant do (`mcp.md`), loses that part
+  first: `Assistant D6D4-0EB8: round base` reads `…round base`. The buttons
+  show a short idea in full, and scroll sideways where that needs more room.
 - `Rename` opens a dialog like that of `Create branch from here` with the name
   selected for typing and follows its rule for names (section 4): not
   empty, and none another branch has, ignoring case. It is no step of
@@ -273,7 +278,8 @@ keeps the source frozen while the review is open (section 5).
   Workshop to Tall?", "All tabs in this project switch to the latest version of
   Tall. Your drafts stay on Main.", `Cancel` and `Switch branch`. The
   sentence about drafts shows only while the open branch has one. Enter
-  confirms it and the question before a deletion, Esc cancels.
+  confirms it and the question before a deletion, Esc cancels. `Open branch`
+  on a comment asks the same (`comments.md` section 5.8).
 - Switching moves every tab of this project to the branch's newest state,
   even when an earlier point was selected. Tabs of other projects stay as
   they are. The tab leaves History and can edit.

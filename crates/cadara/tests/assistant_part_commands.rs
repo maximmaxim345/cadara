@@ -2,6 +2,8 @@
 //! feature, never a connection's selection handle, belongs in the project.
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "common/bare.rs"]
+mod bare;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
@@ -11,6 +13,7 @@ mod regions;
 #[path = "assistant_part_commands/words.rs"]
 mod words;
 
+use bare::bare;
 use common::Fixture;
 use design::{
     batch,
@@ -90,9 +93,8 @@ fn features_keep_the_exact_pick_through_resize_and_reopen() {
         }))
         .unwrap();
         let seed = Uuid::new_v4();
-        let plan = || {
-            part_edit::plan_selected(&f.view(), &cache(), doc.uuid(), &edit, seed, &keys).unwrap()
-        };
+        let plan =
+            || part_edit::plan_selected(&f.view(), &cache(), data, &edit, seed, &keys).unwrap();
         let (writes, id, result) = plan();
         assert_eq!(id, seed);
         assert_eq!(result, json!({"object":seed}));
@@ -187,12 +189,14 @@ fn each_distinct_edge_in_one_chamfer_is_cut_once() {
         second: None,
         flip: false,
     };
-    let plan = |keys: &_| {
-        part_edit::plan_selected(&view, &cache(), doc.uuid(), &edit, Uuid::new_v4(), keys)
-    };
+    let plan =
+        |keys: &_| part_edit::plan_selected(&view, &cache(), data, &edit, Uuid::new_v4(), keys);
     let (writes, _, _) = plan(&keys).unwrap();
     keys.insert(edges[1].id, keys[&edges[0].id].clone());
-    assert_eq!(plan(&keys).unwrap_err(), PlanError::Invalid);
+    assert_eq!(
+        plan(&keys).unwrap_err().to_string(),
+        "The same face or edge is picked twice. Name each once."
+    );
     for tx in writes {
         f.part_change(data, tx);
     }
@@ -216,7 +220,7 @@ fn evidence_must_match_the_kind_document_and_current_part() {
         more_sets: Vec::new(),
     };
     let plan = |f: &Fixture, keys: &_| {
-        part_edit::plan_selected(&f.view(), &cache(), doc.uuid(), &edit, Uuid::new_v4(), keys)
+        part_edit::plan_selected(&f.view(), &cache(), data, &edit, Uuid::new_v4(), keys)
     };
     assert_eq!(plan(&f, &BTreeMap::new()).unwrap_err(), PlanError::Stale);
     for wrong in [face, other_edge] {
@@ -240,6 +244,7 @@ fn batch_checks_the_pick_at_its_turn_and_rebuilds_the_result() {
     let keys = BTreeMap::from([(edge.id, key)]);
     let fillet = |radius_mm| Operation::PartEdit {
         document: doc.uuid(),
+        inline_part: None,
         output: None,
         edit: Edit::Fillet {
             name: "Round".into(),
@@ -263,7 +268,7 @@ fn batch_checks_the_pick_at_its_turn_and_rebuilds_the_result() {
     assert_eq!(groups.len(), 1);
     assert_eq!(report["diagnostics"], json!([]));
     assert_eq!(
-        plan(&[fillet(0.1), fillet(0.1)]).unwrap_err(),
+        bare(plan(&[fillet(0.1), fillet(0.1)]).unwrap_err()),
         Error::Stale.at(1)
     );
     assert!(matches!(

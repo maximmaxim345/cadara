@@ -1,6 +1,6 @@
 //! Placing a source for the first time, and placing it anew once its model is known.
 
-use crate::assembly::{AssemblyTransaction, Instance, InstanceTarget};
+use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceTarget};
 use crate::number::Expressions;
 use crate::session::{DraftItem, SessionChange};
 use crate::tool::{ItemTool, Writes};
@@ -20,23 +20,33 @@ pub fn inserted_at(mut changes: Vec<AssemblyTransaction>, to: Placement) -> Writ
     changes.into_iter().collect()
 }
 
+/// The instance `id` of `source` as it comes into `assembly`, grounded as the first one.
+pub(crate) fn placed(
+    assembly: &Assembly,
+    id: Uuid,
+    source: DataId,
+    placement: Placement,
+) -> Instance {
+    Instance {
+        id,
+        source,
+        target: InstanceTarget::Whole,
+        name: String::new(),
+        number: assembly.next_number(source),
+        placement,
+        grounded: assembly.instances().is_empty(),
+        expressions: Expressions::default(),
+        overrides: ParameterOverrides::default(),
+        origin: None,
+        flexible: None,
+    }
+}
+
 impl ItemTool<'_> {
     /// The instance `id` of `source` that the Insert dialog opens on, grounded as the first one.
     #[must_use]
     pub fn new_instance(&self, id: Uuid, source: DataId, placement: Placement) -> Instance {
-        Instance {
-            id,
-            source,
-            target: InstanceTarget::Whole,
-            name: String::new(),
-            number: self.assembly.next_number(source),
-            placement,
-            grounded: self.assembly.instances().is_empty(),
-            expressions: Expressions::default(),
-            overrides: ParameterOverrides::default(),
-            origin: None,
-            flexible: None,
-        }
+        placed(self.assembly, id, source, placement)
     }
 
     /// Puts the part of the open dialog at `to`, also in its undo steps that have it at `from`.

@@ -28,7 +28,7 @@ use std::f64::consts::{PI, TAU};
 use uuid::Uuid;
 
 mod common;
-use common::{add, saved_part_at};
+use common::{add, assert_names_in_messages_follow, saved_part_at};
 
 const BASE_SKETCH: u128 = 100;
 const BASE_EXTRUDE: u128 = 200;
@@ -576,6 +576,7 @@ fn a_pattern_of_a_failed_feature_names_it() {
         pattern_errors(&pd),
         ["Step 550 failed, so Step 700 can't build."]
     );
+    assert_names_in_messages_follow(&pd);
 }
 
 #[test]
@@ -595,6 +596,7 @@ fn a_pattern_with_one_failed_feature_copies_the_others_and_warns() {
             "Step 550 failed, so Step 700 copies only the other steps."
         )]
     );
+    assert_names_in_messages_follow(&pd);
     let expected = 3.0f64.mul_add(0.2, -(3.0 * hole_volume()));
     assert!((built.shape.volume() - expected).abs() < 1e-6);
 }

@@ -1,5 +1,6 @@
 //! Typed design operations on a disposable replica. No workspace, window or storage access.
 
+pub mod authors;
 pub mod batch;
 pub use design_tools::assembly_edit;
 pub use design_tools::drawing_edit;
@@ -9,6 +10,7 @@ pub use design_tools::part_edit;
 pub use design_tools::sketch_edit;
 
 mod comments;
+pub use comments::{answer, check_thread};
 pub mod edit;
 pub mod export;
 pub mod extrusion;
@@ -24,9 +26,11 @@ use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{expression::LengthUnit, ModelingModule};
 use project::{
-    DocumentId, DocumentView, EntryKind, ModuleId, ModuleRegistry, Project, ProjectView,
+    DataId, DocumentId, DocumentView, EntryKind, LogKey, ModuleId, ModuleRegistry, Project,
+    ProjectView,
 };
 use serde_json::{json, Value};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
@@ -53,6 +57,20 @@ fn document(view: &ProjectView, id: Uuid) -> Result<DocumentView<'_>, Error> {
         })
 }
 
+/// The data a call on the document `id` reads or edits, of the part `inline_part` in it when one
+/// is named.
+fn edited(view: &ProjectView, id: Uuid, inline_part: Option<Uuid>) -> Result<DataId, Error> {
+    document(view, id)?;
+    design_tools::edited(view, id, inline_part).ok_or_else(|| {
+        if inline_part.is_none() {
+            return Error::Stale;
+        }
+        Error::input(untranslated(
+            "This document models no part with this inline_part ID. Read inspect assembly for its inline parts.",
+        ))
+    })
+}
+
 fn kind(doc: &DocumentView<'_>) -> &'static str {
     let module = doc.kind();
     if module == Some(ModuleId::from_module::<ModelingModule>()) {
@@ -70,7 +88,7 @@ pub fn history(
     project: &Project,
     reg: &ModuleRegistry,
     offset: usize,
-    batches: &std::collections::BTreeSet<project::LogKey>,
+    batches: &BTreeSet<LogKey>,
 ) -> Answer {
     let history = project.history(reg).map_err(|_| Error::Failed)?;
     let entries = history.entries().iter().rev().filter_map(|entry| {
@@ -93,32 +111,79 @@ pub fn history(
     Ok(page(offset, entries))
 }
 
-fn branches(project: &Project, reg: &ModuleRegistry, offset: usize) -> Answer {
+/// The branches a reply may list.
+pub struct Listed {
+    pub branches: Vec<project::BranchId>,
+    pub current: project::BranchId,
+    /// What the owner shared, for a connection that starts branches from it.
+    pub shared: Option<project::BranchId>,
+}
+
+pub fn branches(project: &Project, reg: &ModuleRegistry, offset: usize, listed: &Listed) -> Answer {
     let branches = project.branches(reg).map_err(|_| Error::Failed)?;
-    let current = branches.iter().filter(|b| b.id == project.current_branch());
+    let own = branches.iter().filter(|b| listed.branches.contains(&b.id));
     Ok(page(
         offset,
-        current.map(|b| {
-            json!({
-                "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main()
-            })
+        own.map(|b| {
+            let mut row = json!({
+                "branch": b.id, "name": text(&b.name), "main": b.id == project::BranchId::main(),
+                "current": b.id == listed.current,
+            });
+            // Null when the branch it started from was deleted.
+            if let Some(shared) = listed.shared {
+                let own = b.parent.filter(|from| listed.branches.contains(from));
+                row["from"] = if b.parent == Some(shared) {
+                    json!("shared")
+                } else {
+                    json!(own)
+                };
+            }
+            row
         }),
     ))
 }
 
-fn inspect_sketch(
-    view: &Arc<ProjectView>,
-    cache: &ModelCache,
-    id: Uuid,
-    sketch: Uuid,
-    offset: usize,
+/// The changes only one side applies, by the words History has for them.
+pub fn compare(
+    project: &Project,
+    reg: &ModuleRegistry,
+    here: &BTreeSet<LogKey>,
+    there: &BTreeSet<LogKey>,
 ) -> Answer {
-    let data = document(view, id)?.primary();
+    let history = project.history(reg).map_err(|_| Error::Failed)?;
+    let only = |one: &BTreeSet<LogKey>, other: &BTreeSet<LogKey>| {
+        let only = |key| one.contains(key) && !other.contains(key);
+        let entries = history.entries().iter().rev();
+        let entries = entries.filter(|e| only(&e.key) && !e.documents.is_empty());
+        let rows = entries
+            .clone()
+            .take(PAGE_SIZE)
+            .map(|e| {
+                let documents = e.documents.iter().take(PAGE_SIZE).collect::<Vec<_>>();
+                json!({"label":text(&e.label),"documents":documents})
+            })
+            .collect::<Vec<_>>();
+        json!({"count":entries.count(),"changes":rows})
+    };
+    Ok(json!({"only_here":only(here, there),"only_there":only(there, here)}))
+}
+
+fn inspect_sketch(view: &Arc<ProjectView>, cache: &ModelCache, tool: &Tool) -> Answer {
+    let Tool::Sketch {
+        document,
+        inline_part,
+        sketch,
+        offset,
+    } = tool
+    else {
+        return Err(Error::Invalid);
+    };
+    let data = edited(view, *document, *inline_part)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(Error::Invalid)?;
+        .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;
     let model = inspect::build(cache, view, data)?;
-    sketch_edit::inspect(part.persistent, &model, sketch, offset).map_err(Error::from)
+    sketch_edit::inspect(part.persistent, &model, *sketch, *offset).map_err(Error::from)
 }
 
 pub fn execute(
@@ -134,7 +199,7 @@ pub fn execute(
         Tool::PreviewParameter { .. } | Tool::PreviewExtrude { .. }
     );
     let project = if preview {
-        trial = project.fork_replica(project.user());
+        trial = project.fork_going_on(project.user());
         &mut trial
     } else {
         project
@@ -144,6 +209,7 @@ pub fn execute(
         Tool::Batch {
             preview,
             operations,
+            ..
         } => batch::apply(project, &modules::registry(), cache, operations, *preview),
         Tool::CheckDesign {
             document,
@@ -177,25 +243,27 @@ fn dispatch(
         Tool::Batch { .. } | Tool::CheckDesign { .. } | Tool::SampleMotion { .. } => {
             Err(Error::Invalid)
         }
-        Tool::Sketch {
-            document: id,
-            sketch,
-            offset,
-        } => inspect_sketch(&view, cache, *id, *sketch, *offset),
+        Tool::Sketch { .. } => inspect_sketch(&view, cache, tool),
         Tool::Inspect {
             document,
             section: wire::Section::Drawing,
             offset,
+            ..
         } => drawing_edit::read(&view, cache, *document, *offset).map_err(Error::from),
         Tool::Inspect {
             document,
             section: wire::Section::Assembly,
             offset,
+            ..
         } => assembly_edit::inspect(project, &reg, cache, *document, *offset).map_err(Error::from),
         Tool::RequestExport { .. }
         | Tool::ExportFile { .. }
         | Tool::DrawingItems { .. }
         | Tool::Geometry { .. }
+        | Tool::Branches { .. }
+        | Tool::CreateBranch { .. }
+        | Tool::SwitchBranch
+        | Tool::CompareBranches { .. }
         | Tool::Snapshot { .. }
         | Tool::StageChunk { .. }
         | Tool::FinalizeBatch { .. }
@@ -203,10 +271,7 @@ fn dispatch(
         | Tool::JobStatus { .. }
         | Tool::JobResult { .. } => Err(Error::Invalid),
         Tool::Documents { offset } => Ok(documents(&view, *offset)),
-        Tool::Branches { offset } => branches(project, &reg, *offset),
-        Tool::History { offset } => {
-            history(project, &reg, *offset, &std::collections::BTreeSet::new())
-        }
+        Tool::History { offset } => history(project, &reg, *offset, &BTreeSet::new()),
         Tool::RenderSketch(request) => sketch_image::render(&view, cache, request),
         Tool::RenderSheet(request) => sheet_image::render(&view, cache, request),
         Tool::Render(_) | Tool::Inspect { .. } => inspect::read(cache, &view, tool),

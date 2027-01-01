@@ -1,7 +1,7 @@
 //! Steps and sketched unit cubes shared by the tests.
 #![allow(dead_code)]
 
-use modeling_module::inputs::ProjectInputs;
+use modeling_module::inputs::{NoProject, ProjectInputs};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, AxisRef};
 use modeling_module::operation::revolve::{Revolve, RevolveExtent};
@@ -10,7 +10,7 @@ use modeling_module::operation::sketch::{
 };
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{
-    BuiltModel, Create, ModelingTransaction, PersistentData, Step,
+    BuiltModel, Create, ModelingTransaction, PersistentData, Rename, RenameBody, Step, WalkCache,
 };
 use modeling_module::session_data::{Draft, DraftOrigin, SessionData};
 use modeling_module::topo::name::{untwined_parents, CapSide, NameTag, TopoName};
@@ -71,6 +71,50 @@ pub fn saved_part_at(log: &[u8], name: &str, as_of: u64) -> PersistentData {
         .next()
         .expect("the document holds a part");
     data.persistent.clone()
+}
+
+/// The renames of every step, body and parameter of `pd`, which `built` was built from.
+pub fn renames(pd: &PersistentData, built: &BuiltModel) -> Vec<ModelingTransaction> {
+    let steps = pd.steps().iter().map(|step| {
+        let new_name = format!("{} renamed", step.name);
+        ModelingTransaction::Rename(Rename {
+            id: step.id,
+            new_name,
+        })
+    });
+    let bodies = built.bodies.iter().map(|body| {
+        ModelingTransaction::RenameBody(RenameBody {
+            id: body.id.clone(),
+            new_name: format!("Body {} renamed", body.number),
+        })
+    });
+    let parameters = pd.parameters().iter().map(|parameter| {
+        let from = parameter.name.clone();
+        let to = format!("{from}_renamed");
+        ModelingTransaction::RenameParameter { from, to }
+    });
+    steps.chain(bodies).chain(parameters).collect()
+}
+
+/// Asserts that a walk that goes on from the one before each rename of something in `pd` says the
+/// same as a walk from nothing, and that at least one message holds a new name.
+pub fn assert_names_in_messages_follow(pd: &PersistentData) {
+    let mut pd = pd.clone();
+    let cache = WalkCache::default();
+    let renames = renames(&pd, &pd.build_cached(&NoProject, &cache.walk()));
+    for rename in renames {
+        pd.apply(rename.clone());
+        let walked = pd.build_cached(&NoProject, &cache.walk());
+        let fresh = pd.build();
+        assert_eq!(walked.errors, fresh.errors, "{rename:?}");
+        assert_eq!(walked.warnings, fresh.warnings, "{rename:?}");
+        assert_eq!(walked.notes, fresh.notes, "{rename:?}");
+    }
+    let built = pd.build();
+    let errors = built.errors.iter().map(ToString::to_string);
+    let warnings = built.warnings.iter().map(|w| w.message.clone());
+    let says: Vec<String> = errors.chain(warnings).collect();
+    assert!(says.iter().any(|said| said.contains("renamed")), "{says:?}");
 }
 
 pub fn add(pd: &mut PersistentData, id: u128, operation: ModelingOperation) {

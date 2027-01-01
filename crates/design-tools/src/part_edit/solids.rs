@@ -1,15 +1,16 @@
 //! New features whose inputs are steps of the current Part.
 use super::{
-    create_feature, id, mode, problem, profile, step, wire, BuiltModel, Edit, Error,
+    create_feature, id, input, mode, problem, profile, step, wire, BuiltModel, Edit, Error,
     ModelingOperation, PersistentData, Target, Tx,
 };
+use design_commands::sketch_edit;
 use modeling_module::{
     body::{Body, BodyId},
     operation::{
         combine::{Combine, CombineMode},
         extrude::ExtrudeMode,
         loft::Loft,
-        move_body::{default_pivot, MoveBody},
+        move_body::MoveBody,
         scale::{Scale, ScaleCenter},
     },
     placement::Placement,
@@ -59,6 +60,31 @@ pub(super) fn body(
     target: &Target,
 ) -> Result<BodyId, Error> {
     Ok(current_body(part, model, target)?.id.clone())
+}
+
+/// The bodies `target` stands for in a Combine: the one body of its step, or all copies a pattern of
+/// bodies made.
+fn tool_bodies<'a>(
+    part: &PersistentData,
+    model: &'a BuiltModel,
+    target: &Target,
+) -> Result<Vec<&'a Body>, Error> {
+    let creator = step(part, id(target)?)?;
+    if creator.suppressed || !matches!(creator.operation, ModelingOperation::Pattern(_)) {
+        return Ok(vec![current_body(part, model, target)?]);
+    }
+    let copies = || model.bodies.iter().filter(|b| b.id.step == creator.id);
+    if copies().next().is_none() {
+        return Err(problem(untranslated(
+            "This pattern has no bodies of its own. It copied a feature into the body it is on, or its copies were used up by a later step.",
+        )));
+    }
+    if copies().any(|body| model.piece_mark(&body.id).is_some()) {
+        return Err(problem(untranslated(
+            "A later step cut copies of this pattern into pieces. Combine them before that step.",
+        )));
+    }
+    Ok(copies().collect())
 }
 
 // The model subtracts all tools at once. A successful cut by one tool can
@@ -119,6 +145,72 @@ fn section(part: &PersistentData, model: &BuiltModel, target: &Target) -> Result
     Ok(*id)
 }
 
+/// One Move for each body, all by the same numbers. They turn about one point, so the bodies keep
+/// their places to each other.
+fn moves(
+    part: &PersistentData,
+    model: &BuiltModel,
+    edit: &Edit,
+    seed: Uuid,
+) -> Result<Vec<Tx>, Error> {
+    let Edit::Move {
+        name,
+        body_step,
+        more_body_steps,
+        translation_mm,
+        rotation_deg,
+        pivot,
+    } = edit
+    else {
+        return Err(Error::Invalid);
+    };
+    let bodies = std::iter::once(body_step)
+        .chain(more_body_steps)
+        .map(|target| current_body(part, model, target))
+        .collect::<Result<Vec<_>, _>>()?;
+    let pivot = match pivot {
+        Some(wire::MovePivot::Origin {}) => Some([0.; 3]),
+        Some(wire::MovePivot::Point { at_mm }) => Some(*at_mm),
+        // A later rotation edit turns about this middle too, before the translation.
+        None => move_body::common_middle(bodies.iter().copied()),
+    };
+    let pivot = pivot
+        .filter(|p| p.iter().all(|n| n.is_finite()))
+        .ok_or(Error::Failed)?;
+    let mut writes = Vec::with_capacity(bodies.len());
+    for ((id, name), body) in moved_steps(name, more_body_steps.len(), seed).zip(bodies) {
+        let mut movement = MoveBody {
+            placement: Placement {
+                translation: *translation_mm,
+                rotation_deg: *rotation_deg,
+            },
+            ..MoveBody::default()
+        };
+        move_body::take_body(&mut movement, body);
+        move_body::turn_about(&mut movement, pivot);
+        let operation = ModelingOperation::Move(movement);
+        writes.extend(create_feature(part, id, &name, operation)?);
+    }
+    Ok(writes)
+}
+
+/// The ID and name of each step a move of one body and `more` others adds, the command's own first.
+pub fn moved_steps(name: &str, more: usize, seed: Uuid) -> impl Iterator<Item = (Uuid, String)> {
+    let name = name.to_owned();
+    (1..=more + 1).map(move |number| {
+        if number == 1 {
+            return (seed, name.clone());
+        }
+        let id = Uuid::new_v5(&seed, &(number as u64).to_be_bytes());
+        let number = format!(" {number}");
+        let mut end = name.len().min(sketch_edit::MAX_TEXT_BYTES - number.len());
+        while !name.is_char_boundary(end) {
+            end -= 1;
+        }
+        (id, [&name[..end], &number].concat())
+    })
+}
+
 pub(super) fn create(
     part: &PersistentData,
     model: &BuiltModel,
@@ -141,7 +233,9 @@ pub(super) fn create(
         } => {
             let mode = mode(*choice);
             if mode == ExtrudeMode::Subtract && model.bodies.is_empty() {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "There is no body to cut yet. Use mode add or new_body.",
+                )));
             }
             let sections = sections.iter().map(|t| section(part, model, t));
             let sections = sections.collect::<Result<Vec<_>, _>>()?;
@@ -160,33 +254,24 @@ pub(super) fn create(
             let target = current_body(part, model, target_step)?;
             let tools = tool_steps
                 .iter()
-                .map(|t| current_body(part, model, t))
-                .collect::<Result<Vec<_>, _>>()?;
+                .map(|t| tool_bodies(part, model, t))
+                .collect::<Result<Vec<_>, _>>()?
+                .concat();
+            // Before the build, which takes long with that many.
+            if tools.len() > wire::MAX_COMBINED {
+                return Err(problem(untranslated(
+                    "The tool steps stand for more than 512 bodies, the most one Combine takes. Give fewer steps, or patterns with fewer copies.",
+                )));
+            }
+            if tools.iter().any(|tool| tool.id == target.id) {
+                return Err(problem(untranslated(
+                    "The target body is one of the tool bodies. Give a step of another body as target_step.",
+                )));
+            }
             let combine = combine(model, target, &tools, *mode, *keep_tools)?;
             (name, ModelingOperation::Combine(combine))
         }
-        Edit::Move {
-            name,
-            body_step,
-            translation_mm,
-        } => {
-            let selected = current_body(part, model, body_step)?;
-            // A later rotation edit turns about the body's center before translation.
-            if !default_pivot(&selected.shape)
-                .is_some_and(|center| center.iter().all(|n| n.is_finite()))
-            {
-                return Err(Error::Failed);
-            }
-            let mut movement = MoveBody {
-                placement: Placement {
-                    translation: *translation_mm,
-                    ..Placement::default()
-                },
-                ..MoveBody::default()
-            };
-            move_body::take_body(&mut movement, selected);
-            (name, ModelingOperation::Move(movement))
-        }
+        Edit::Move { .. } => return moves(part, model, edit, seed),
         Edit::Scale {
             name,
             body_steps,

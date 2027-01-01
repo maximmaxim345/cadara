@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../ahead.rs"]
+mod ahead;
 #[path = "../background.rs"]
 mod background;
 #[path = "../cache.rs"]
@@ -29,8 +31,12 @@ mod parameters;
 mod parts_list;
 #[path = "../remote.rs"]
 mod remote;
+#[path = "../renamed.rs"]
+mod renamed;
 #[path = "../resolved_materials.rs"]
 mod resolved_materials;
+#[path = "../shelf.rs"]
+mod shelf;
 #[path = "../thread_safety.rs"]
 mod thread_safety;
 #[path = "../unbuilt_changes.rs"]

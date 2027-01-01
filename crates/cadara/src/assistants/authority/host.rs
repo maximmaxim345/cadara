@@ -4,7 +4,7 @@
 use super::authority::{Authority, Completion, Dispatch, Open, Target};
 use super::design;
 use crate::App;
-use desktop_mcp::policy::{client_name, Call, Error, Role};
+use desktop_mcp::policy::{client_name, Call, Error, Role, Tool};
 use desktop_mcp::transport::Listener;
 use model_cache::ModelCache;
 use project::{Access, Project};
@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
+use std::time::Instant;
 use uuid::Uuid;
 use workspace_kit::ui::library::project_name;
 
@@ -181,21 +182,24 @@ impl App {
     }
 
     pub(crate) fn prune_assistants(&self, auth: &mut Authority, listener: &mut Listener) {
-        auth.retain(|id, grant| {
-            let open = grant.is_none_or(|grant| {
-                let now = std::time::Instant::now();
+        let before: Vec<Uuid> = auth.connections().map(|c| c.id).collect();
+        auth.retain(|_, grant| {
+            grant.is_none_or(|grant| {
+                let now = Instant::now();
                 grant.expire_job(now);
                 grant.expire_export(now);
                 self.open_for_assistant(&grant.target.path)
                     .is_some_and(|(host, cache, view)| {
                         grant.still_open(host, cache, view, &self.reg)
                     })
-            });
-            if !open {
-                listener.stop(id);
-            }
-            open
+            })
         });
+        // A connection ends with its last branch.
+        for channel in before {
+            if !auth.connections().any(|c| c.id == channel) {
+                listener.stop(channel);
+            }
+        }
     }
 
     pub(super) fn check_assistant(&self, auth: &mut Authority, channel: Uuid) -> Result<(), Error> {
@@ -227,7 +231,14 @@ impl App {
                 continue;
             }
             match worker.try_recv() {
-                Err(TryRecvError::Empty) => auth.workers.push((channel, worker)),
+                Err(TryRecvError::Empty) => {
+                    if let Some((job, reply)) = auth.overdue(channel, &worker, Instant::now()) {
+                        respond(auth, listener, channel, Ok(reply));
+                        auth.background.push((channel, job, worker));
+                    } else {
+                        auth.workers.push((channel, worker));
+                    }
+                }
                 Err(TryRecvError::Disconnected) => {
                     respond(auth, listener, channel, Err(Error::Failed));
                 }
@@ -238,9 +249,10 @@ impl App {
             }
         }
         for request in requests {
+            auth.note_call();
             let channel = request.channel.id;
             if listener.is_live(channel) {
-                match self.start_assistant_call(auth, channel, request.value) {
+                match self.start_assistant_call(auth, listener, channel, request.value) {
                     Ok(None) => {}
                     Ok(Some(value)) => respond(auth, listener, channel, Ok(value)),
                     Err(error) => respond(auth, listener, channel, Err(error)),
@@ -261,7 +273,7 @@ impl App {
                     continue;
                 }
                 Err(TryRecvError::Disconnected) => Err(Error::Failed),
-                Ok(done) => self.finish_assistant(auth, listener, channel, done),
+                Ok(done) => self.finish_assistant(auth, listener, channel, done.of_job(job)),
             };
             auth.complete(channel, job, result);
         }
@@ -270,8 +282,9 @@ impl App {
     /// Return a reply immediately for status, a retry, or a refusal. A new
     /// operation completes on a later tick, after another live grant check.
     fn start_assistant_call(
-        &self,
+        &mut self,
         auth: &mut Authority,
+        listener: &Listener,
         channel: Uuid,
         request: Value,
     ) -> Result<Option<Value>, Error> {
@@ -291,26 +304,44 @@ impl App {
             return auth.status(channel).map(Some);
         }
         let call = Call::parse(&request.name, request.arguments)?;
-        let grant = auth.get(channel).ok_or(Error::Denied)?;
-        let (host, cache) = self
-            .local_assistant_project(&grant.target.path)
-            .ok_or(Error::Denied)?;
-        match auth.begin(channel, host, cache, &self.reg, call)? {
+        let path = auth.get(channel).ok_or(Error::Denied)?.target.path.clone();
+        if let Tool::CreateBranch { .. } = call.tool() {
+            let created = self.with_assistant_project(&path, |project, cache, reg| {
+                let open = Open {
+                    project,
+                    cache,
+                    reg,
+                };
+                auth.create_branch(channel, open, &call, || {
+                    locally_owned(&path) && listener.is_live(channel)
+                })
+            });
+            return created.map(Some);
+        }
+        let (host, cache) = self.local_assistant_project(&path).ok_or(Error::Denied)?;
+        let revision = call.edit().map(|(revision, _)| revision);
+        let on = call.branch();
+        let dispatch = auth
+            .begin(channel, host, cache, &self.reg, call)
+            .map_err(|e| auth.explain(channel, on, revision, e, host, &self.reg))?;
+        match dispatch {
             Dispatch::Retry(reply) => Ok(Some(reply)),
             Dispatch::Run(work) => {
                 // Give this replica its own cache with the window's crash
                 // exclusions and build notes, never the host's drafts.
-                let job = work.job();
+                let (job, branch) = (work.job(), work.branch());
                 let worker = work.spawn(
-                    self.builds.model_cache(),
+                    self.builds.assistant_cache(),
                     self.new_document_length,
                     design::execute,
                 )?;
                 if let Some(job) = job {
                     auth.background.push((channel, job, worker));
-                    Ok(Some(
-                        json!({"grant":auth.get(channel).ok_or(Error::Denied)?.id,"result":{"job":job,"state":"running"}}),
-                    ))
+                    let approval = auth.approval(channel).ok_or(Error::Denied)?;
+                    let mut reply =
+                        json!({"grant":approval.id(),"result":{"job":job,"state":"running"}});
+                    approval.name(branch, &mut reply);
+                    Ok(Some(reply))
                 } else {
                     auth.workers.push((channel, worker));
                     Ok(None)
@@ -328,9 +359,11 @@ impl App {
     ) -> Result<Value, Error> {
         let path = auth.get(channel).ok_or(Error::Denied)?.target.path.clone();
         self.with_assistant_project(&path, |host, cache, reg| {
+            let (on, revision) = (done.branch(), done.revision());
             auth.finish(channel, host, cache, reg, done, || {
                 locally_owned(&path) && listener.is_live(channel)
             })
+            .map_err(|e| auth.explain(channel, on, revision, e, host, reg))
         })
     }
 }
@@ -347,14 +380,7 @@ fn respond(
 ) {
     let reply = match result {
         Ok(value) => json!({"result":value}),
-        Err(error) => {
-            let mut reply =
-                json!({"error":error.to_string(),"code":error.code(),"next":error.next()});
-            if let Error::Operation { index, .. } = error {
-                reply["operation_index"] = json!(index);
-            }
-            reply
-        }
+        Err(error) => error.reply(),
     };
     auth.respond(listener, channel, reply);
 }

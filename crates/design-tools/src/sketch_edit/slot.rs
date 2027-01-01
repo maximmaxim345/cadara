@@ -1,10 +1,12 @@
 //! A slot with editable center spacing and width, two walls and equal semicircular caps.
 use super::{
-    length, problem, profile::Center, solve_sketch, wire, Change, Constraint, ConstraintState,
-    Edit, Error, Expression, Input, PersistentData, Point2D, Profile, Sketch, SketchPoint,
+    input, length, problem, profile::Center, solve_sketch, wire, Change, Constraint,
+    ConstraintState, Edit, Error, Expression, Input, Parameter, Point2D, Profile, Sketch,
+    SketchPoint,
 };
 use modeling_module::operation::{sketch::DistanceAxis, sketch_slot::Slot, Operation};
 use serde_json::{json, Value};
+use texts::untranslated;
 use uuid::Uuid;
 
 const fn point(id: Uuid, pos: Point2D) -> Change {
@@ -32,7 +34,7 @@ pub(super) fn check_slot(changes: &[Change]) -> Result<(), Error> {
 impl Profile {
     pub(super) fn slot(
         &self,
-        part: &PersistentData,
+        scope: &[Parameter],
         edit: &Edit,
         expressions: &mut Vec<(Input, Option<Expression>)>,
     ) -> Result<(Vec<Change>, Value), Error> {
@@ -47,9 +49,9 @@ impl Profile {
         else {
             return Err(Error::Invalid);
         };
-        let center = Center::new(part, x_mm, y_mm)?;
-        let (spacing, spacing_formula) = length(part, spacing_mm)?;
-        let (width, width_formula) = length(part, width_mm)?;
+        let center = Center::new(scope, x_mm, y_mm)?;
+        let (spacing, spacing_formula) = length(scope, spacing_mm)?;
+        let (width, width_formula) = length(scope, width_mm)?;
         let radius = width / 2.;
         let Point2D { x, y } = center.pos;
         // Bound both walls and the two outer tips, including when reconstructing
@@ -59,7 +61,7 @@ impl Profile {
             || !wire::coordinate(start + spacing + radius)
             || !wire::coordinate(offset.abs() + radius)
         {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("The profile would reach beyond 1000000 mm from the origin of the sketch, or is smaller than 0.001 mm.")));
         }
         let opposite = if *vertical {
             Point2D::new(x, y + spacing)

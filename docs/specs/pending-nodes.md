@@ -363,7 +363,8 @@ What the user sees:
   also steps that build well. Each document takes one press.
 - A process killed during a build and a logout leave the step out as well.
   Closing the window does so only for a step that ran for 2 s, from when the
-  notice offers Stop. A shorter one was no reason to close the app.
+  notice offers Stop. A shorter one was no reason to close the app, nor was
+  one only an assistant builds, which no notice shows.
 - A stopped build (Stop, Cancel) is not noted any more, though its thread
   runs on. A crash of it ends the app and the step is tried again at the
   next start.

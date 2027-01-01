@@ -3,9 +3,12 @@
 //! nothing declares is refused, also when it is new to this file.
 use design_tools::{
     commands::Operation,
-    effects::{self, Action, Allowed, DataEffects, State, Target, Write},
+    effects::{self, Action, Allowed, Field, Item, State, Target, Value, Write},
+    BranchLibrary, LibraryWrite,
 };
-use project::{Change, DocumentId, ProjectView};
+use materials::LibraryChange;
+use modeling_module::ModelingModule;
+use project::{Change, DocumentId, ModuleId, ProjectView};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -73,10 +76,12 @@ impl Ids {
 }
 
 /// Hands `group` on when it writes only what `op` declares, in the data of its
-/// document the declaration lists. Order and content beyond the declared
+/// document the declaration lists and in `library`. A deleted material also
+/// comes off bodies of other documents. Order and content beyond the declared
 /// values are for the checks that plan again.
 pub fn declared<'a>(
     view: &ProjectView,
+    library: BranchLibrary,
     op: &Operation,
     seed: Uuid,
     group: &'a [Change],
@@ -84,23 +89,57 @@ pub fn declared<'a>(
     let effects = effects::of(view, op, seed)?;
     let document = DocumentId::from_uuid(effects.document);
     let mut open = BTreeMap::new();
-    for data in &effects.data {
-        if view.owner_of(data.data) != Some(document)
+    for data in effects.data.iter().chain(&effects.cleared) {
+        let clears = effects.cleared.iter().any(|cleared| cleared == data);
+        if (clears && !only_clears(&effects.library, &data.allowed))
+            || (!clears && view.owner_of(data.data) != Some(document))
             || view.module_of(data.data) != Some(data.module)
         {
             return None;
         }
-        let checked = Checked {
-            effects: data,
-            ids: Ids::new(State::open(view, data.data)?, seed, group.len()),
-            used: vec![0; data.allowed.len()],
-        };
+        let ids = Ids::new(State::open(view, data.data)?, seed, group.len());
+        let checked = Checked::new(data.module, &data.allowed, ids);
         if open.insert(data.data, checked).is_some() {
             return None;
         }
     }
+    let ids = Ids::new(State::Library(library.read(view)?), seed, group.len());
+    let module = project::fixed::MATERIALS_MODULE;
+    let mut shelf = Checked::new(module, &effects.library, ids);
+    let mut exists = library.exists(view);
+    let held = library.read(view)?;
+    let mut kept = effects.kept.and_then(|id| held.get(id));
+    // It is only made to put a material in, and once more where it is there already.
+    let adds = |change: Option<&Change>| {
+        let write = change.and_then(|change| library.write(change));
+        matches!(write, Some(LibraryWrite::Change(LibraryChange::Add(_))))
+    };
+    let creates = |change: &Change| matches!(change, Change::CreateData { .. });
+    let mut shelved = false;
     let covered = !group.is_empty()
-        && group.iter().all(|change| {
+        && effects.created.is_some() == group.first().is_some_and(creates)
+        && group.iter().enumerate().all(|(index, change)| {
+            match library.write(change) {
+                Some(LibraryWrite::Create) => {
+                    exists = true;
+                    return !std::mem::replace(&mut shelved, true) && adds(group.get(index + 1));
+                }
+                // The very material that is there, listed, changes nothing.
+                Some(LibraryWrite::Change(LibraryChange::Add(again)))
+                    if !again.deleted && kept == Some(again) =>
+                {
+                    return kept.take().is_some();
+                }
+                Some(LibraryWrite::Change(_)) => return exists && shelf.takes(change),
+                None => {}
+            }
+            if let Change::CreateData { id, module, owner } = change {
+                return index == 0
+                    && effects.created == Some(*id)
+                    && *module == ModuleId::from_module::<ModelingModule>()
+                    && *owner == Some(document)
+                    && view.module_of(*id).is_none();
+            }
             let Change::Transaction { id, .. } = change else {
                 return false;
             };
@@ -109,16 +148,37 @@ pub fn declared<'a>(
     covered.then_some(Declared(group))
 }
 
+/// Whether nothing but a deleted material comes off the bodies.
+fn only_clears(library: &[Allowed], allowed: &[Allowed]) -> bool {
+    let clears = |write: &Allowed| {
+        write.action == Action::Edit(Field::Material)
+            && write.item == Item::Body
+            && write.value == Some(Value::Material(None))
+    };
+    let deletes = |write: &Allowed| write.action == Action::Remove;
+    library.iter().any(deletes) && allowed.iter().all(clears)
+}
+
 /// One data the command may write, with what the group wrote in it so far.
 struct Checked<'a> {
-    effects: &'a DataEffects,
+    module: ModuleId,
+    allowed: &'a [Allowed],
     ids: Ids,
     used: Vec<usize>,
 }
 
-impl Checked<'_> {
+impl<'a> Checked<'a> {
+    fn new(module: ModuleId, allowed: &'a [Allowed], ids: Ids) -> Self {
+        Self {
+            module,
+            allowed,
+            ids,
+            used: vec![0; allowed.len()],
+        }
+    }
+
     fn takes(&mut self, change: &Change) -> bool {
-        if change.module() != Some(self.effects.module) {
+        if change.module() != Some(self.module) {
             return false;
         }
         let ids = &mut self.ids;
@@ -129,7 +189,7 @@ impl Checked<'_> {
             Action::Create => ids.fresh(&write),
             Action::Edit(_) | Action::Remove | Action::Reorder => ids.there(&write),
         };
-        let allowed = self.effects.allowed.iter();
+        let allowed = self.allowed.iter();
         let covering = allowed.zip(&mut self.used).find(|(allowed, used)| {
             allowed.most.is_none_or(|most| **used < most) && ids.covers(allowed, &write)
         });

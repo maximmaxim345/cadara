@@ -1117,6 +1117,9 @@ id.
   in the dialog, which lists it again. Someone who may not write the
   library adds none
   (`a_guest_with_a_branch_of_their_own_keeps_all_of_it_when_main_undoes_the_merge`).
+  A batch of an assistant is one entry without a scope, which its session
+  never undoes and whose Revert leaves added materials in place, so the next
+  batch counts a material it added as kept (`Project::keeps_with`).
   Whatever the order of writes, merges, Undo and Redo on two devices, what
   was added on a branch shows there
   (`what_was_added_on_a_branch_stays_there_in_random_histories`).

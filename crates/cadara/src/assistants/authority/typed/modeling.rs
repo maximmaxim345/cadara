@@ -2,17 +2,19 @@
 //! model. A step ID alone does not identify a piece or a sketch correction.
 #[path = "steps.rs"]
 mod steps;
-use super::super::PlacedSource;
+use super::super::{GeometryKey, PlacedSource};
 use super::{
-    AssemblyModule, Change, Error, GeometryKey, ModelCache, ModelingModule, Operation, Part,
-    PartEdit, ProjectView, Uuid,
+    AssemblyModule, Change, Error, ModelCache, ModelingModule, Operation, Part, PartEdit,
+    ProjectView, Uuid,
 };
 use design_tools::{
     assembly_edit::{check_inline_budget, inline_part},
     part_edit::{needs_check, needs_placement_check},
 };
 use desktop_mcp::policy::{
-    part_edit::{Mode, SweepProfile, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS},
+    part_edit::{
+        moves, Mode, SweepProfile, MAX_COMBINED, MAX_PATTERN_COUNT, MAX_PICKS, MAX_SOLID_INPUTS,
+    },
     sketch_edit::{Target, MAX_TEXT_BYTES},
     valid_distance_mm,
 };
@@ -24,7 +26,7 @@ use modeling_module::{
         pattern::{Axis, AxisRef, Pattern, PatternSource},
         revolve::RevolveExtent,
         scale::ScaleCenter,
-        sketch::{SketchChange as S, SketchEntity, SketchPlane},
+        sketch::{SketchChange as S, SketchEntity},
         sweep::{Sweep, SweepOrientation},
         ModelingChange, ModelingOperation as Feature,
     },
@@ -47,11 +49,11 @@ pub(in super::super) fn needs_budget(part: &PersistentData) -> bool {
 // if the unmodified Part remains within bounds.
 pub(super) fn check_budget(
     view: &ProjectView,
-    primary: DataId,
+    data: DataId,
     group: &[Change],
 ) -> Result<(), Error> {
     let before = view
-        .open_data_by_id::<ModelingModule>(primary)
+        .open_data_by_id::<ModelingModule>(data)
         .ok_or(Error::Denied)?
         .persistent;
     let introduces = |tx: &Part| match tx {
@@ -77,7 +79,7 @@ pub(super) fn check_budget(
             .ok_or(Error::Denied)?;
         after.apply(tx.clone());
     }
-    design_tools::part_edit::check_placed_budget(view, primary, before, &after)?;
+    design_tools::part_edit::check_placed_budget(view, data, before, &after)?;
     Ok(())
 }
 
@@ -161,11 +163,17 @@ pub(in super::super) fn check_restored_budget(
             let original = before
                 .open_data_by_id::<ModelingModule>(data)
                 .ok_or(Error::Stale)?;
-            if original.persistent != part.persistent {
+            let host = model_cache::outer_parameters(restored, data);
+            if original.persistent != part.persistent
+                || model_cache::outer_parameters(before, data) != host
+            {
+                // The parameters around the part may have changed since.
+                let live = current.open_data_by_id::<ModelingModule>(data);
+                let live = live.ok_or(Error::Stale)?.persistent;
                 design_tools::part_edit::check_budget_with_host(
-                    original.persistent,
+                    live,
                     part.persistent,
-                    &model_cache::outer_parameters(restored, data),
+                    &host,
                     restored,
                 )?;
             }
@@ -202,7 +210,8 @@ const fn world(axis: &Axis) -> bool {
     matches!(axis.reference, AxisRef::World(_)) && !axis.flip && !axis.oriented
 }
 
-fn pattern(id: Uuid, pattern: &Pattern) -> bool {
+fn pattern(c: &Create, pattern: &Pattern) -> bool {
+    let id = c.id;
     let source = match pattern.source() {
         PatternSource::Bodies {
             bodies,
@@ -215,7 +224,7 @@ fn pattern(id: Uuid, pattern: &Pattern) -> bool {
         return false;
     }
     match pattern {
-        Pattern::Mirror { plane, .. } => matches!(plane, SketchPlane::World(_)),
+        Pattern::Mirror { plane, .. } => steps::plane(c, Some(plane)),
         Pattern::Linear {
             direction,
             count,
@@ -232,7 +241,9 @@ fn pattern(id: Uuid, pattern: &Pattern) -> bool {
         Pattern::Circular {
             axis, count, angle, ..
         } => {
-            world(axis)
+            // A new picked axis starts without Flip.
+            *axis == Axis::picked(axis.reference.clone())
+                && steps::axis(c, Some(axis))
                 && (2..=MAX_PATTERN_COUNT).contains(count)
                 && (0.001_f64.to_radians()..=std::f64::consts::TAU).contains(angle)
         }
@@ -375,7 +386,7 @@ pub(super) fn solid(c: &Create) -> bool {
     }
     match &c.operation {
         Feature::Extrude(_) | Feature::Revolve(_) => profile(c),
-        Feature::Pattern(p) => pattern(c.id, p),
+        Feature::Pattern(p) => pattern(c, p),
         Feature::Sweep(s) => sweep(c, s),
         Feature::Loft(l) => {
             (2..=MAX_SOLID_INPUTS).contains(&l.sections.len())
@@ -390,9 +401,19 @@ pub(super) fn solid(c: &Create) -> bool {
                 && l.follows_turns
         }
         Feature::Combine(b) => {
-            b.target.is_some()
-                && (1..=MAX_SOLID_INPUTS).contains(&b.tools.len())
-                && distinct(c.id, b.target.iter().chain(&b.tools).map(|id| id.step))
+            // A tool step names one body, or all copies of a pattern.
+            let steps: BTreeSet<_> = b.tools.iter().map(|id| id.step).collect();
+            let mut tools = b.tools.iter().enumerate();
+            b.target
+                .as_ref()
+                .is_some_and(|target| !b.tools.contains(target))
+                && (1..=MAX_SOLID_INPUTS).contains(&steps.len())
+                && b.tools.len() <= MAX_COMBINED
+                && tools.all(|(index, tool)| !b.tools[..index].contains(tool))
+                && distinct(c.id, steps.into_iter())
+                && b.target
+                    .as_ref()
+                    .is_some_and(|t| t.step != c.id && !t.step.is_nil())
                 && b.gap.to_bits() == 0
         }
         Feature::Move(m) => {
@@ -403,12 +424,7 @@ pub(super) fn solid(c: &Create) -> bool {
                 // The exact pivot is derived from the selected body's bounds
                 // by the plan below. History has no model for that step.
                 && m.pivot.iter().all(|n| n.is_finite())
-                && m.placement.rotation_deg.iter().all(|n| n.to_bits() == 0)
-                && m.placement
-                    .translation
-                    .iter()
-                    .all(|n| n.abs() <= 1_000_000.)
-                && m.placement.translation.iter().any(|n| n.abs() >= 0.001)
+                && moves(&m.placement.translation, &m.placement.rotation_deg)
         }
         Feature::Scale(s) => {
             (1..=MAX_SOLID_INPUTS).contains(&s.bodies.len())
@@ -427,7 +443,7 @@ pub(super) fn solid(c: &Create) -> bool {
 pub(super) fn matches(
     view: &ProjectView,
     cache: &ModelCache,
-    primary: DataId,
+    data: DataId,
     op: &Operation,
     seed: Uuid,
     group: &[Change],
@@ -439,11 +455,11 @@ pub(super) fn matches(
         // All into a subset or substitute a different valid pick or probe.
         // Even editing a single number of a pattern writes back its entire
         // definition, including the source, axis and optional second row.
-        Operation::PartEdit { document, edit, .. } => {
-            design_tools::part_edit::plan_in(&view, cache, *document, edit, seed, keys)
+        Operation::PartEdit { edit, .. } => {
+            design_tools::part_edit::plan_in(&view, cache, data, edit, seed, keys)
         }
-        Operation::SketchEdit { document, edit, .. } => {
-            design_tools::sketch_edit::plan_in(&view, cache, *document, edit, seed, keys)
+        Operation::SketchEdit { edit, .. } => {
+            design_tools::sketch_edit::plan_in(&view, cache, data, edit, seed, keys)
         }
         _ => return false,
     };
@@ -452,6 +468,6 @@ pub(super) fn matches(
             && group
                 .iter()
                 .map(Change::transaction::<ModelingModule>)
-                .eq(writes.iter().map(|tx| Some((primary, tx))))
+                .eq(writes.iter().map(|tx| Some((data, tx))))
     })
 }

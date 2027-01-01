@@ -24,6 +24,9 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 use uuid::Uuid;
 
+mod common;
+use common::assert_names_in_messages_follow;
+
 const BASE_SKETCH: u128 = 100;
 const BASE_EXTRUDE: u128 = 200;
 const SKETCH: u128 = 300;
@@ -480,6 +483,7 @@ fn a_step_built_from_a_sketch_with_errors_says_so() {
         warnings(700),
         ["Sketch 2 has errors, so Coil 1 may be wrong."]
     );
+    assert_names_in_messages_follow(&pd);
 }
 
 #[test]

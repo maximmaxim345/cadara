@@ -18,9 +18,9 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 52),
+        ("part_edit", schema::part(), 57),
         ("drawing_edit", schema::drawing(), 23),
-        ("assembly_edit", schema::assembly(), 58),
+        ("assembly_edit", schema::assembly(), 59),
     ] {
         assert_eq!(schema["properties"]["op"]["const"], op);
         assert_eq!(schema["additionalProperties"], false);
@@ -67,6 +67,55 @@ fn check_operation(operation: &Value, valid: bool) {
             assert!(call.is_ok(), "{tool} {operation}: {call:?}");
         } else {
             assert_eq!(call, Err(Error::Invalid), "{tool} {operation}");
+        }
+    }
+}
+
+/// The commands of a Part take one modeled in an Assembly, all others only a document.
+#[test]
+fn only_commands_on_a_part_name_one_modeled_in_an_assembly() {
+    let id = Uuid::new_v4();
+    let edits = [
+        (
+            schema::sketch(),
+            json!({"action":"point","sketch":id,"xy_mm":[1,2]}),
+            true,
+        ),
+        (
+            schema::part(),
+            json!({"action":"rename","step":id,"name":"Rib"}),
+            true,
+        ),
+        (
+            schema::assembly(),
+            json!({"action":"rename_instance","instance":id,"name":"Rib"}),
+            false,
+        ),
+        (
+            schema::drawing(),
+            json!({"action":"delete_note","sheet":id,"note":id}),
+            false,
+        ),
+    ];
+    for (schema, edit, takes) in edits {
+        let part = &schema["properties"]["inline_part"];
+        assert_eq!(part.is_object(), takes);
+        let op = schema["properties"]["op"]["const"].clone();
+        let mut command = json!({"op":op,"document":id,"edit":edit});
+        check_operation(&command, true);
+        command["inline_part"] = json!(Uuid::new_v4());
+        check_operation(&command, takes);
+        command["inline_part"] = json!({"ref":"leg"});
+        check_operation(&command, takes);
+        for wrong in [
+            json!(null),
+            json!(Uuid::nil()),
+            json!("Leg"),
+            json!([id]),
+            json!({"ref":"no name"}),
+        ] {
+            command["inline_part"] = wrong;
+            check_operation(&command, false);
         }
     }
 }
@@ -136,6 +185,11 @@ struct Sample<'a> {
 impl<'a> Sample<'a> {
     // Each example supplies exactly the mandatory fields in the action guide.
     fn new(schema: &'a Value, edit: Value) -> Self {
+        Self::instead(schema, edit, &[])
+    }
+
+    // `chosen` are fields another field can replace, so the schema can't require them.
+    fn instead(schema: &'a Value, edit: Value, chosen: &[&str]) -> Self {
         let variant = schema["properties"]["edit"]["oneOf"]
             .as_array()
             .unwrap()
@@ -144,7 +198,7 @@ impl<'a> Sample<'a> {
             .unwrap_or_else(|| panic!("missing schema for {edit}"));
         let required = variant["required"].as_array().unwrap();
         let example = edit.as_object().unwrap();
-        assert_eq!(required.len(), example.len(), "{edit}");
+        assert_eq!(required.len() + chosen.len(), example.len(), "{edit}");
         let op = schema["properties"]["op"]["const"].as_str().unwrap();
         let sample = Self {
             fields: &variant["properties"],
@@ -155,7 +209,11 @@ impl<'a> Sample<'a> {
         unnamed.as_object_mut().unwrap().remove("as");
         check_operation(&unnamed, true);
         for (field, value) in example {
-            assert!(required.contains(&json!(field)), "{field} in {edit}");
+            assert_ne!(
+                required.contains(&json!(field)),
+                chosen.contains(&field.as_str()),
+                "{field} in {edit}"
+            );
             assert!(sample.fields.get(field).is_some(), "{field} in {edit}");
             let mut missing = sample.operation.clone();
             missing["edit"].as_object_mut().unwrap().remove(field);
@@ -522,19 +580,30 @@ fn loft_and_combine_require_distinct_inputs_and_different_modes() {
 #[test]
 fn moving_and_scaling_bodies_require_a_change() {
     let part = schema::part();
-    let shift = Sample::new(
+    let shift = Sample::instead(
         &part,
         json!({"action":"move","name":"Shift",
             "body_step":{"ref":"plate"},"translation_mm":[3,0,0]}),
+        &["translation_mm"],
     );
     shift.vector("translation_mm", 3);
-    assert_eq!(
-        shift.fields["translation_mm"]["contains"],
-        json!({"anyOf":[{"minimum":0.001},{"maximum":-0.001}]})
-    );
     shift.check_field("translation_mm", json!([0, 0, -0.001]), true);
     shift.check_field("translation_mm", json!([0, 0, 0]), false);
     shift.check_field("translation_mm", json!([0.0009, 0.0009, 0.0009]), false);
+    shift.check_field("rotation_deg", json!([0, 0, 360]), true);
+    shift.check_field("rotation_deg", json!([0, 0, 361]), false);
+    shift.check_field("more_body_steps", json!([{"ref":"lid"}]), true);
+    shift.check_field("more_body_steps", json!([{"ref":"plate"}]), false);
+    shift.check_field("pivot", json!({"kind":"origin"}), true);
+    shift.check_field("pivot", json!({"kind":"point","at_mm":[1,2,3]}), true);
+    shift.check_field("pivot", json!({"kind":"point"}), false);
+    shift.check_field("pivot", json!({"kind":"origin","at_mm":[1,2,3]}), false);
+    let turn = json!({"action":"move","name":"Turn","body_step":{"ref":"plate"},
+        "translation_mm":[0,0,0],"rotation_deg":[0,0,45]});
+    check_operation(
+        &json!({"op":"part_edit","document":Uuid::new_v4(),"edit":turn}),
+        true,
+    );
     let scale = Sample::new(
         &part,
         json!({"action":"scale","name":"Shrink",
@@ -555,14 +624,16 @@ fn patterns_and_mirrors_use_one_step_and_a_world_axis_or_plane() {
         json!({"action":"linear_pattern","name":"Array","source":"body",
             "step":{"ref":"boss"},"axis":"x","count":2,"spacing_mm":30}),
     );
-    let circular = Sample::new(
+    let circular = Sample::instead(
         &part,
         json!({"action":"circular_pattern","name":"Ring","source":"feature",
             "step":{"ref":"bore"},"axis":"z","count":4,"angle_deg":360}),
+        &["axis"],
     );
-    let mirror = Sample::new(
+    let mirror = Sample::instead(
         &part,
         json!({"action":"mirror","name":"Pair","source":"body","step":{"ref":"boss"},"plane":"yz"}),
+        &["plane"],
     );
     for edit in [&linear, &circular, &mirror] {
         edit.choices("source", 2);
@@ -1056,6 +1127,56 @@ fn texts_have_printable_letters_and_named_fonts() {
 }
 
 #[test]
+fn a_reference_image_takes_any_of_its_fields() {
+    let (document, step) = (Uuid::new_v4(), Uuid::new_v4());
+    let check = |more: Value, valid: bool| {
+        let mut edit = json!({"action":"edit_reference_image","step":step});
+        let more = more.as_object().unwrap().clone();
+        edit.as_object_mut().unwrap().extend(more);
+        let operation = json!({"op":"part_edit","document":document,"edit":edit});
+        check_operation(&operation, valid);
+    };
+    let points = |second: Value, distance: f64| json!({"first_px":[0,12.5],"second_px":second,"distance_mm":distance});
+    let calibrate = points(json!([4000, 3000]), 120.);
+    for more in [
+        json!({"x_mm":-3}),
+        json!({"y_mm":0}),
+        json!({"rotation_deg":-360}),
+        json!({"width_mm":0.001}),
+        json!({"opacity_percent":0}),
+        json!({"flipped":false}),
+        json!({"plane":{"kind":"origin","plane":"yz"}}),
+        json!({"plane":{"kind":"datum","step":{"ref":"back"}}}),
+        json!({"calibrate":calibrate}),
+        json!({"calibrate":calibrate,"rotation_deg":4,"flipped":true,"replace_expression":true}),
+    ] {
+        check(more, true);
+    }
+    for more in [
+        json!({}),
+        json!({"replace_expression":true}),
+        json!({"x_mm":null}),
+        json!({"x_mm":2e6}),
+        json!({"rotation_deg":361}),
+        json!({"width_mm":0}),
+        json!({"opacity_percent":100.5}),
+        json!({"flipped":1}),
+        json!({"plane":"xy"}),
+        json!({"calibrate":calibrate,"x_mm":1}),
+        json!({"calibrate":calibrate,"y_mm":1}),
+        json!({"calibrate":calibrate,"width_mm":1}),
+        json!({"calibrate":points(json!([-1, 0]), 120.)}),
+        json!({"calibrate":points(json!([1]), 120.)}),
+        json!({"calibrate":points(json!([1, 0]), 0.)}),
+        json!({"image":"photo.png"}),
+        json!({"pixels":[10,10]}),
+        json!({"path":"/photo.png"}),
+    ] {
+        check(more, false);
+    }
+}
+
+#[test]
 fn a_datum_takes_the_inputs_and_the_number_of_its_kind() {
     let (document, snapshot, step) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
     let pick = |kind: &str| {
@@ -1453,7 +1574,7 @@ fn a_sheet_metal_step_takes_its_edges_and_sizes() {
 }
 
 #[test]
-fn an_extrude_ends_at_a_depth_or_somewhere_and_a_revolve_turns_around_one_axis() {
+fn an_extrude_ends_somewhere_and_a_turn_or_mirror_has_one_axis_or_plane() {
     let (snapshot, document) = (Uuid::new_v4(), Uuid::new_v4());
     let face = selection("face", snapshot, document);
     let region = selection("region", snapshot, document);
@@ -1462,6 +1583,9 @@ fn an_extrude_ends_at_a_depth_or_somewhere_and_a_revolve_turns_around_one_axis()
     let extrude = json!({"action":"extrude","name":"Post","mode":"add","sketch":sketch});
     let revolve =
         json!({"action":"revolve","name":"Collar","mode":"add","sketch":sketch,"angle_deg":90});
+    let ring = json!({"action":"circular_pattern","name":"Ring","source":"body","step":sketch,
+        "count":4,"angle_deg":360});
+    let pair = json!({"action":"mirror","name":"Pair","source":"body","step":sketch});
     let line = json!({"kind":"line","sketch":sketch,"line":{"ref":"l"}});
     let to_face = json!({"kind":"face","face":face});
     for (edit, fields, valid) in [
@@ -1507,6 +1631,20 @@ fn an_extrude_ends_at_a_depth_or_somewhere_and_a_revolve_turns_around_one_axis()
         ),
         (&revolve, json!({"axis":"x","around":line}), false),
         (&revolve, json!({}), false),
+        (&ring, json!({"around":line}), true),
+        (&ring, json!({"axis":"z","around":line}), false),
+        (&pair, json!({"across":{"kind":"face","face":face}}), true),
+        (
+            &pair,
+            json!({"across":{"kind":"datum","step":{"ref":"middle"}}}),
+            true,
+        ),
+        (
+            &pair,
+            json!({"plane":"xy","across":{"kind":"face","face":face}}),
+            false,
+        ),
+        (&pair, json!({}), false),
     ] {
         let mut edit = edit.clone();
         for (field, value) in fields.as_object().unwrap() {

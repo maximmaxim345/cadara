@@ -32,7 +32,13 @@ pub(super) fn position_failure(
 ) -> Option<Error> {
     let failure = after.position_failure(view, new?)?;
     let known = old.and_then(|old| before.position_failure(view, old));
-    (known.as_ref() != Some(&failure)).then_some(Error::Design(failure))
+    // The dialog names what fails. Those names come from inside the placement and may read like
+    // the app, so a command points to the rows that list the joints by ID.
+    (known.as_ref() != Some(&failure)).then(|| {
+        problem(untranslated(
+            "The joints and motion links inside this placement cannot hold this position. Inspect its rows with position_of, then try another value or reset one.",
+        ))
+    })
 }
 
 impl Dialog<'_> {

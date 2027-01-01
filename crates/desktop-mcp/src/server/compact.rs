@@ -49,7 +49,7 @@ impl Summary {
             Self::Sketch => untranslated("Compact omits frame, axis IDs and label positions."),
             Self::Selections => untranslated("In compact pages merge result.selection_base with each item.selection before using the pick."),
             Self::Motion => untranslated("Compact keeps requested and reached values, pair checks and joint issues without poses."),
-            Self::Batch => untranslated("Compact keeps IDs, aliases, diagnostics and motion checks without detailed joint states and poses."),
+            Self::Batch => untranslated("Compact keeps IDs, aliases, diagnostics and motion checks without detailed joint states, poses and the values a preview repeats."),
         };
         Arc::make_mut(&mut tool.input_schema)["properties"]["detail"] = json!({
             "type":"string","enum":["full",summary.mode()],"default":"full","description":description
@@ -75,6 +75,10 @@ impl Summary {
         let Some(result) = envelope.get_mut("result").and_then(Value::as_object_mut) else {
             return;
         };
+        // A slow call answers with the job it became, whose result comes later.
+        if result.contains_key("job") {
+            return;
+        }
         match self {
             Self::Revision => {
                 envelope.remove("result");
@@ -95,6 +99,11 @@ impl Summary {
             Self::Batch => {
                 for op in rows(result, "operations") {
                     motion(op);
+                    if let Some(request) = op.get_mut("request").and_then(Value::as_object_mut) {
+                        if let Some(edit) = request.get_mut("edit").and_then(Value::as_object_mut) {
+                            edit.retain(|key, _| key == "action");
+                        }
+                    }
                     if op.contains_key("object") {
                         op.remove("sketch");
                     }

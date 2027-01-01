@@ -16,7 +16,9 @@ pub(crate) use views::cut;
 pub use read::read;
 
 use super::wire::drawing_edit::{self as input, Edit, Target};
+use crate::input;
 use crate::PlanError as Error;
+use design_commands::Limit;
 use drawing_module::tool::{
     self,
     place::{fine, note_place},
@@ -31,6 +33,7 @@ use module::DataSection;
 use project::{DataId, DocumentId, ProjectView};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 pub struct Plan {
@@ -55,7 +58,7 @@ fn open_drawing(view: &ProjectView, document: Uuid) -> Result<(DataId, &Drawing)
         .primary();
     let drawing = view
         .open_data_by_id::<DrawingModule>(data)
-        .ok_or(Error::Invalid)?
+        .ok_or_else(|| input(crate::commands::NO_DRAWING))?
         .persistent;
     Ok((data, drawing))
 }
@@ -70,13 +73,12 @@ fn point(sheet: &Sheet, at: [f64; 2]) -> Result<[Finite; 2], Error> {
         .zip(sheet.size())
         .any(|(v, side)| !(0.0..=side).contains(&v))
     {
-        return Err(Error::Invalid);
+        return Err(input(untranslated("at_mm lies outside of the sheet. It counts from its lower left corner, and inspect items lists paper_mm of each sheet.")));
     }
     Ok(at.map(fine))
 }
 
-/// How a command answers what the drawing refuses. The words are for the dialogs, and an assistant
-/// gets the reason as it always did.
+/// How a command answers what the drawing refuses, in the words of the dialogs.
 fn refused(why: Refusal) -> Error {
     match why {
         Refusal::Gone => Error::Stale,
@@ -98,7 +100,7 @@ fn refused(why: Refusal) -> Error {
         | Refusal::Scale
         | Refusal::LongTitle
         | Refusal::NoText
-        | Refusal::LongOwnText => Error::Invalid,
+        | Refusal::LongOwnText => Error::Input(why.text().to_owned()),
         // What no schema tells.
         Refusal::HasPartsTable
         | Refusal::NoParts
@@ -165,7 +167,9 @@ fn sheet_changes(drawing: &Drawing, sheet: &Sheet, edit: &Edit) -> Result<Writes
     }
     if let Some(landscape) = landscape {
         if matches!(new.paper, Paper::Custom { .. }) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated(
+                "landscape turns a standard size. For a custom size give its width and height.",
+            )));
         }
         new.landscape = *landscape;
     }
@@ -225,7 +229,9 @@ impl<'a> Editor<'a> {
             Edit::MoveSheet { position, .. } => {
                 let place = position.checked_sub(1).ok_or(Error::Invalid)?;
                 if place >= self.drawing.sheets().len() {
-                    return Err(Error::Invalid);
+                    return Err(input(untranslated(
+                        "position lies past the last sheet. The first sheet is 1.",
+                    )));
                 }
                 Ok((key, tool.move_sheet(key, place).map_err(refused)?))
             }
@@ -298,8 +304,10 @@ fn apply_changes(
     target: Uuid,
     changes: Writes,
 ) -> Result<(Drawing, Vec<Tx>, Vec<Uuid>), Error> {
-    if changes.iter().count() > design_commands::MAX_OPERATIONS {
-        return Err(Error::TooLarge);
+    let count = changes.iter().count();
+    if count > design_commands::MAX_OPERATIONS {
+        let what = untranslated("Changes to a drawing by one operation");
+        return Err(Limit::new(what, design_commands::MAX_OPERATIONS as u64, count as u64).into());
     }
     let mut after = drawing.clone();
     let mut writes = Vec::new();
@@ -328,7 +336,9 @@ fn apply_changes(
         after = next;
     }
     if writes.is_empty() {
-        return Err(Error::Invalid);
+        return Err(Error::Unchanged(untranslated(
+            "Nothing changed, the drawing already is as asked.",
+        )));
     }
     Ok((after, writes, changed_ids))
 }
@@ -479,8 +489,10 @@ fn receipt(
         }
         Edit::DeleteView { .. } => {
             let gone = removed(before.sheet(updated.id).ok_or(Error::Failed)?, after);
-            if gone.len() > design_commands::MAX_OPERATIONS {
-                return Err(Error::TooLarge);
+            let most = design_commands::MAX_OPERATIONS;
+            if gone.len() > most {
+                let what = untranslated("Items on a deleted view");
+                return Err(Limit::new(what, most as u64, gone.len() as u64).into());
             }
             result["removed_ids"] = json!(gone);
             return Ok(Some(gone));

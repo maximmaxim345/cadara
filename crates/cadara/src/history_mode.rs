@@ -246,6 +246,9 @@ pub struct HistoryMode {
     unmerged: bool,
     /// The open review of a merge, whose states show in place of the selected point.
     review: Option<Box<MergeReview>>,
+    /// Whether the assistants' batch looked at last leaves something to revert.
+    #[cfg(not(target_arch = "wasm32"))]
+    revertible: std::cell::Cell<Option<(LogKey, bool)>>,
     /// The side panels show, on Compact and Phone as the open drawer.
     pub panels: bool,
     scale: timeline::Scale,
@@ -269,8 +272,24 @@ impl HistoryMode {
         (entry.user.is_some_and(crate::assistants::is_batch)
             && entry.branch == Some(self.open)
             && self.row().branch == self.open
-            && matches!(entry.kind, EntryKind::Edit { undone: false, .. }))
+            && matches!(entry.kind, EntryKind::Edit { undone: false, .. })
+            && self.takes_back(entry.key))
         .then_some(entry.key)
+    }
+
+    /// Whether Revert of the batch at `key` changes anything, looked up once in the shown copy.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn takes_back(&self, key: LogKey) -> bool {
+        if self.taken != self.selected {
+            return false;
+        }
+        if let Some((_, back)) = self.revertible.get().filter(|(known, _)| *known == key) {
+            return back;
+        }
+        let reg = modules::registry();
+        let back = crate::assistants::takes_back(&self.project, &reg, self.open, key);
+        self.revertible.set(Some((key, back)));
+        back
     }
 
     /// No list of the changes is there yet.
@@ -1482,6 +1501,8 @@ impl App {
             back: None,
             unmerged: false,
             review: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            revertible: std::cell::Cell::default(),
             panels: false,
             scale,
         }));

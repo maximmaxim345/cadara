@@ -13,12 +13,14 @@
 
 mod about;
 mod data;
+mod elsewhere;
 mod look_up;
 mod placed;
 mod writing;
 
 pub use about::{lost_with, open_counts, threads_about, Listed};
 pub use data::{Annotations, AnnotationsChange, Comment, NoState, Pin, Siblings, Target, Thread};
+pub use elsewhere::{answers_elsewhere, OtherAnswer};
 pub use look_up::{NoCounterpart, PartPins, PinState};
 pub use placed::{accepted_on_part, on_pattern_copy, pin_on_part, placements, AssemblyPins};
 pub use writing::{

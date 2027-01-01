@@ -1,5 +1,6 @@
 //! Resolve bounded sketch inputs before checking spline, pattern and Sweep geometry.
 use super::{Error, ModelingOperation, PersistentData, Sketch, Step};
+use crate::health::{busy_sketch, busy_sketches};
 use modeling_module::{
     expression::Parameter,
     number::Input,
@@ -26,8 +27,10 @@ pub fn resolved(
     let ModelingOperation::Sketch(stored) = &step.operation else {
         return Err(Error::Invalid);
     };
-    let cost = crate::health::sketch_cost(step, stored, None).ok_or(Error::TooLarge)?;
-    *remaining = remaining.checked_sub(cost.max(1)).ok_or(Error::TooLarge)?;
+    let cost = crate::health::sketch_cost(step, stored, None).ok_or_else(|| busy_sketch(step))?;
+    *remaining = remaining
+        .checked_sub(cost.max(1))
+        .ok_or_else(|| busy_sketches(MAX_PROFILE_WORK))?;
     if stored.has_projections()
         || stored
             .entities
@@ -47,10 +50,10 @@ pub fn resolved(
     // The walk places derived geometry before solving typed dimensions.
     let mut placed = sketch.with_projections(sketch);
     let placed_cost =
-        crate::health::sketch_cost(step, stored, Some(&placed)).ok_or(Error::TooLarge)?;
+        crate::health::sketch_cost(step, stored, Some(&placed)).ok_or_else(|| busy_sketch(step))?;
     *remaining = remaining
         .checked_sub(placed_cost.saturating_sub(cost))
-        .ok_or(Error::TooLarge)?;
+        .ok_or_else(|| busy_sketches(MAX_PROFILE_WORK))?;
     if step.solves_in_walk() && !placed.constraints.is_empty() {
         let solved = solve_typed(&placed);
         if solved.status != SolveStatus::Converged {

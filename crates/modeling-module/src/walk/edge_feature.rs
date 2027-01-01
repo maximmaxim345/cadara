@@ -736,7 +736,8 @@ impl WalkState<'_> {
             self.fail(step, error);
             return;
         }
-        let suppressed = lost.iter().find_map(|r| self.suppressed.get(&r.name.step));
+        let mut on_steps = lost.iter().map(|r| r.name.step);
+        let suppressed = on_steps.find(|step| self.suppressed.contains(step));
         let total = picked.len();
         let message = suppressed.map_or_else(
             || {
@@ -746,10 +747,11 @@ impl WalkState<'_> {
                     lost.len()
                 )
             },
-            |name| {
+            |step| {
+                let name = self.called.step(step);
                 let on = lost
                     .iter()
-                    .filter(|r| self.suppressed.contains_key(&r.name.step))
+                    .filter(|r| self.suppressed.contains(&r.name.step))
                     .count();
                 if on < lost.len() {
                     return format!(

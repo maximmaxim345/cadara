@@ -1,6 +1,7 @@
 //! An ID can occur in two sketches, sheets or exploded views in one document.
 //! Keep the originating object alongside each alias for scoped operations.
 use super::{batch, Error, Operation, Uuid};
+use design_tools::commands::Place;
 use desktop_mcp::policy::{
     assembly_edit::{Edit as A, NumberField},
     datum::DatumInput,
@@ -10,12 +11,14 @@ use desktop_mcp::policy::{
 };
 use modeling_module::operation::sketch_pattern::copy_id;
 use std::collections::BTreeMap;
+use texts::untranslated;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Step,
     Folder,
     Parameter,
+    Material,
     Geometry(Uuid),
     Constraint(Uuid),
     Instance,
@@ -72,9 +75,14 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Reorder { step, .. }
         | P::JoinFolder { step, .. }
         | P::EditDatum { step, .. }
+        | P::EditReferenceImage { step, .. }
         | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),
+        P::AddMaterial { .. } => (seed, Kind::Material),
+        P::UseMaterial { material } => (*material, Kind::Material),
+        P::EditMaterial { material, .. } => (material.id()?, Kind::Material),
+        P::DeleteMaterial { material } => (material.id()?, Kind::Removed),
         P::AddParameter { .. } => (seed, Kind::Parameter),
         P::Ungroup { folder } => (folder.id()?, Kind::Removed),
         P::RenameFolder { folder, .. } | P::MoveFolder { folder, .. } => {
@@ -102,6 +110,7 @@ const fn taken(edit: &P) -> Kind {
         P::EditParameter { .. } | P::RenameParameter { .. } | P::RemoveParameter { .. } => {
             Kind::Parameter
         }
+        P::EditMaterial { .. } | P::DeleteMaterial { .. } => Kind::Material,
         P::Extrude { .. }
         | P::Revolve { .. }
         | P::LinearPattern { .. }
@@ -134,6 +143,9 @@ const fn taken(edit: &P) -> Kind {
         | P::RenameBody { .. }
         | P::SetMaterial { .. }
         | P::RemoveMaterial { .. }
+        | P::AddMaterial { .. }
+        | P::UseMaterial { .. }
+        | P::EditReferenceImage { .. }
         | P::Hole { .. }
         | P::DeleteFace { .. }
         | P::OffsetFace { .. }
@@ -174,7 +186,8 @@ const fn numbered(field: NumberField) -> &'static [Kind] {
 fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         A::Insert { .. } | A::PlaceInline { .. } => (seed, Kind::Instance),
-        A::RenameInline { inline_part, .. } => (*inline_part, Kind::InlinePart),
+        A::CreateInline { .. } => (seed, Kind::InlinePart),
+        A::RenameInline { inline_part, .. } => (inline_part.id()?, Kind::InlinePart),
         A::CreateJoint { .. } => (seed, Kind::Joint),
         A::CreateLink { .. } => (seed, Kind::Link),
         A::CreateExplosion { .. } | A::DuplicateExplosion { .. } | A::SuggestExplosion { .. } => {
@@ -386,7 +399,7 @@ pub(super) fn output_id(op: &Operation, seed: Uuid) -> Option<Uuid> {
 
 #[derive(Default)]
 pub(super) struct Aliases {
-    names: BTreeMap<String, (Uuid, Uuid)>,
+    names: BTreeMap<String, (Place, Uuid)>,
     kinds: BTreeMap<String, Kind>,
 }
 
@@ -421,7 +434,17 @@ impl Aliases {
         // every operand of a geometric relation, belongs to that sketch.
         let mut edit = edit.clone();
         let (sketch, child): (_, fn(Uuid) -> Kind) = match &mut edit {
-            S::Create { .. } => return true,
+            S::Create { datum, .. } => {
+                return datum
+                    .as_ref()
+                    .is_none_or(|d| self.id(d, Kind::Step).is_some())
+            }
+            S::Plane { sketch, datum, .. } => {
+                return [Some(&*sketch), datum.as_ref()]
+                    .into_iter()
+                    .flatten()
+                    .all(|step| self.id(step, Kind::Step).is_some())
+            }
             S::Dimension { sketch, .. }
             | S::Expression { sketch, .. }
             | S::SetCoordinate { sketch, .. }
@@ -444,7 +467,6 @@ impl Aliases {
             | S::Construction { sketch, .. }
             | S::Trim { sketch, .. }
             | S::Extend { sketch, .. }
-            | S::Plane { sketch, .. }
             | S::Offset { sketch, .. }
             | S::Delete { sketch, .. }
             | S::Resize { sketch, .. }
@@ -518,12 +540,10 @@ impl Aliases {
             | A::ResetPosition { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
-            // The planner looks up a part modeled in the Assembly, which no
-            // command creates.
-            A::AddParameter { .. }
-            | A::SuggestExplosion { .. }
-            | A::PlaceInline { .. }
-            | A::RenameInline { .. } => true,
+            A::AddParameter { .. } | A::SuggestExplosion { .. } | A::CreateInline { .. } => true,
+            A::PlaceInline { inline_part, .. } | A::RenameInline { inline_part, .. } => {
+                self.id(inline_part, Kind::InlinePart).is_some()
+            }
             A::EditParameter { parameter, .. }
             | A::RenameParameter { parameter, .. }
             | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),
@@ -643,6 +663,18 @@ impl Aliases {
                 edit: P::EditDatum { step, inputs, .. },
                 ..
             } => self.id(step, Kind::Step).is_some() && self.datum_inputs(inputs),
+            Operation::PartEdit {
+                edit:
+                    P::SetMaterial {
+                        body_steps,
+                        material,
+                    },
+                ..
+            } => {
+                let mut bodies = body_steps.iter();
+                self.id(material, Kind::Material).is_some()
+                    && bodies.all(|body| self.id(body, Kind::Step).is_some())
+            }
             // These name a step and a folder.
             Operation::PartEdit {
                 edit: P::JoinFolder { step, folder },
@@ -684,17 +716,19 @@ impl Aliases {
         actual: Uuid,
     ) -> Result<(), Error> {
         let mut requested = raw.clone();
-        let (document, name) = batch::resolve(&self.names, &mut requested)?;
+        let (_, name) = batch::resolve(&self.names, &mut requested)?;
         let (id, kind) = output(&requested, seed).ok_or(Error::Denied)?;
         if requested != *op || id != actual {
             return Err(Error::Denied);
         }
-        if !self.names.is_empty() && !self.inputs(raw) {
-            return Err(Error::Invalid);
+        let part = raw.inline_part();
+        let modeled = part.is_none_or(|part| self.id(part, Kind::InlinePart).is_some());
+        if !(self.names.is_empty() || modeled && self.inputs(raw)) {
+            return Err(Error::input(untranslated("A name of an earlier output stands where another kind of thing belongs. A step takes a step, a material a material, and a point or curve one drawn in the same sketch.")));
         }
         if let Some(name) = name {
             self.kinds.insert(name.clone(), kind);
-            self.names.insert(name, (document, id));
+            self.names.insert(name, (batch::scope(op), id));
         }
         Ok(())
     }

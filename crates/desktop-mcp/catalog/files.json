@@ -4,7 +4,7 @@
     "Read documents and check the branch, model issues and dimension trust. Call request_export with grant, revision, document and format. Use step, stl, 3mf or obj for a complete Part or Assembly, or pdf for all sheets of a Drawing. Never send paths.",
     "Each export needs approval for one new file up to 64 MiB. Meshes use Medium quality in millimeters. STL is binary. Only 3MF keeps mesh colors.",
     "Mesh limits count repeated placements. Allow up to 1,024 bodies, 64 KiB of product, material and generated object names and 1,000,000 vertices, triangles and normals combined. Each placed body must stay closed and retain its tessellated volume within 0.1% at file precision.",
-    "Tell the designer the connection label and ask them to choose a new destination in Assistants. Call export_file with grant and the returned handle within five minutes. If pending, wait for the person, then reuse the handle.",
+    "Tell the designer the connection label and ask them to choose a new destination in Share. Call export_file with grant and the returned handle within five minutes. If pending, wait for the person, then reuse the handle.",
     "Report exported only on success. A changed design, rejected request or expired handle needs a fresh read and approval. If the reply was lost, ask the designer to check the destination before requesting another file."
   ],
   "actions": [

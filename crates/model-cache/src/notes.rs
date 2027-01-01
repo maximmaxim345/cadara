@@ -17,6 +17,10 @@ pub trait Notes: Send + Sync + std::fmt::Debug {
     fn building(&self, steps: &[(PartStep, web_time::Instant)]);
     /// Hears that a step of a part builds again, so the next start no longer leaves it out.
     fn build_again(&self, part: DataId, step: Uuid);
+    /// Those of one more cache, whose steps come on top of the ones this one hears.
+    fn beside(&self) -> Option<Arc<dyn Notes>> {
+        None
+    }
 }
 
 impl ModelCache {
@@ -43,6 +47,23 @@ impl ModelCache {
         self.halts().clone()
     }
 
+    /// The steps of [`Self::halt_snapshot`] that other caches of this project leave out too: those
+    /// that crashed or that the app closed on. What the person at this window stopped stays here.
+    /// It would tell what the design held then, also on a branch another caller may not read.
+    #[must_use]
+    pub fn shared_halts(&self) -> HashMap<PartStep, Halt> {
+        let mut halts = self.halts().clone();
+        halts.retain(|_, halt| *halt != Halt::Stopped);
+        halts
+    }
+
+    /// Whether a step of the part `data` was stopped here.
+    pub(crate) fn stopped_in(&self, data: DataId) -> bool {
+        let stopped =
+            |(step, halt): (&PartStep, &Halt)| step.part == data && *halt == Halt::Stopped;
+        self.halts().iter().any(stopped)
+    }
+
     /// Before the first build of a fresh cache, add the steps another cache
     /// skips. Keep the new cache's own crash notes as well.
     #[cfg(not(target_arch = "wasm32"))]
@@ -58,6 +79,13 @@ impl ModelCache {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn stop_builds(&self) {
         self.building.end();
+    }
+
+    /// Whether [`Self::stop_builds`] was called, so other work for an answer can end as well.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn stopped_builds(&self) -> bool {
+        self.building.ended()
     }
 
     /// Notes that the build in `claim` starts `step`, or with `None` that it ended.
@@ -240,7 +268,7 @@ fn closed_steps(built: &Built) -> Vec<Uuid> {
 }
 
 /// The steps of its own `built` leaves out for a reason in `of`.
-fn halted_steps(built: &Built, of: fn(Halt) -> bool) -> Vec<Uuid> {
+pub fn halted_steps(built: &Built, of: fn(Halt) -> bool) -> Vec<Uuid> {
     failed_steps(
         built,
         |error| matches!(error, WalkError::Halted(halt) if of(*halt)),

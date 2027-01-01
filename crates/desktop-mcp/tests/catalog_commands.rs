@@ -24,8 +24,9 @@ const CATALOGS: [(&str, &str, &str); 4] = [
     ),
 ];
 
-/// Points from the Part to the whole sketch editor, which has rows of its own.
-const ANY_SKETCH_COMMAND: &str = "part.edit_sketch";
+/// Point to whole editors, which have rows of their own: from the Part to the one of sketches, and
+/// from the Assembly to both for a Part modeled in it.
+const WHOLE_EDITORS: [&str; 2] = ["part.edit_sketch", "assembly.edit_in_place"];
 
 /// Every command by its full name, a relation in place of the command that
 /// takes it.
@@ -66,7 +67,7 @@ fn rows() -> Vec<(String, Vec<String>)> {
             let id = row["id"].as_str().unwrap();
             let Some(names) = row.get("commands") else {
                 assert!(
-                    row["tool"] != "batch" || id == ANY_SKETCH_COMMAND,
+                    row["tool"] != "batch" || WHOLE_EDITORS.contains(&id),
                     "{id} does not say which commands it stands for"
                 );
                 continue;

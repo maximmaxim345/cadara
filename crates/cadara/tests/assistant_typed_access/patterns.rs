@@ -3,8 +3,8 @@
 mod receipts;
 
 use super::{
-    common::Fixture, imported, revert, AssemblyModule, Error, ModelingModule, ModelingTransaction,
-    Rename, UserId, Window,
+    common::Fixture, imported, over_limit, revert, AssemblyModule, Error, ModelingModule,
+    ModelingTransaction, Rename, UserId, Window,
 };
 use assembly_module::assembly::{AssemblyTransaction, InlinePart, InstanceChange};
 use modeling_module::{
@@ -70,17 +70,18 @@ fn inline_override_counts_resolve_parameters_from_the_host_assembly() {
         .unwrap()
         .persistent;
     let changed = part.overridden(&[(qty.id, Expression::new("copies", Units::default()))].into());
-    assert_eq!(
-        design_tools::part_edit::check_placed_budget(&view, data, part, &changed),
-        Err(design_tools::PlanError::TooLarge)
+    assert!(
+        design_tools::part_edit::check_placed_budget(&view, data, part, &changed)
+            .unwrap_err()
+            .is_too_large()
     );
     let mut w = Window::new(f.project().fork_replica(UserId::new()));
     let len = w.project.log_len();
     let mut ops = json!([{"op":"assembly_edit","document":doc,"edit":{"action":"set_override","instance":Uuid::from_u128(10),"parameter":qty.id,"expression":"copies"}}]);
-    assert_eq!(
-        w.batch(doc.uuid(), &ops, false, Uuid::new_v4()),
-        Err(Error::TooLarge.at(0))
-    );
+    assert!(over_limit(
+        &w.batch(doc.uuid(), &ops, false, Uuid::new_v4()),
+        Some(0)
+    ));
     assert_eq!(w.project.log_len(), len);
     // The host value is also legal input when its formula fits the limit.
     ops[0]["edit"]["expression"] = json!("copies / 10");
@@ -130,7 +131,7 @@ fn undo_checks_the_restored_count_with_later_source_or_placement_values() {
         scale("4"),
     );
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&w.undo_batch(key), None));
     assert_eq!(w.project.log_len(), len);
     w.manual(
         &w.view().open_data_by_id::<AssemblyModule>(places).unwrap(),
@@ -139,12 +140,12 @@ fn undo_checks_the_restored_count_with_later_source_or_placement_values() {
     // Undo could restore the previous 40-copy combination even while
     // the current one fits. Discard its Redo before accepting the inverse.
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&w.undo_batch(key), None));
     assert_eq!(w.project.log_len(), len);
     w.project.undo();
     w.project.undo();
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&w.undo_batch(key), None));
     assert_eq!(w.project.log_len(), len);
     w.manual(
         &w.view().open_data_by_id::<AssemblyModule>(places).unwrap(),
@@ -167,11 +168,11 @@ fn undo_checks_the_restored_count_with_later_source_or_placement_values() {
         }),
     );
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&w.undo_batch(key), None));
     assert_eq!(w.project.log_len(), len);
     w.project.undo();
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&w.undo_batch(key), None));
     assert_eq!(w.project.log_len(), len);
 }
 
@@ -218,7 +219,7 @@ fn undo_checks_the_overrides_that_two_redos_bring_back_together() {
         w.project.undo_in(places);
         let len = w.project.log_len();
         if both {
-            assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+            assert!(over_limit(&w.undo_batch(key), None));
             assert_eq!(w.project.log_len(), len);
         } else {
             w.undo_batch(key).unwrap();
@@ -252,7 +253,7 @@ fn a_different_historical_count_is_not_the_original_desktop_pattern() {
     );
     w.project.undo();
     let len = w.project.log_len();
-    assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&w.undo_batch(key), None));
     assert_eq!(w.project.log_len(), len);
 }
 
@@ -282,14 +283,14 @@ fn pattern_counts_include_placement_overrides_in_edits_and_validation_trials() {
     let len = w.project.log_len();
     // At 110% the source has 11 instances, but its placement would have 33.
     let change = json!([{"op":"part_edit","document":doc,"edit":{"action":"edit_parameter","parameter":size.id,"expression":"11 mm"}}]);
-    assert_eq!(
-        w.batch(doc.uuid(), &change, false, Uuid::new_v4()),
-        Err(Error::TooLarge.at(0))
-    );
-    assert_eq!(
-        super::actual::edit::parameter_edits(&w.view(), doc.uuid(), size.id, 11., "mm"),
-        Err(Error::TooLarge)
-    );
+    assert!(over_limit(
+        &w.batch(doc.uuid(), &change, false, Uuid::new_v4()),
+        Some(0)
+    ));
+    assert!(over_limit(
+        &super::actual::edit::parameter_edits(&w.view(), doc.uuid(), size.id, 11., "mm"),
+        None
+    ));
     let report = design_tools::validation::check(
         &w.project,
         &modules::registry(),
@@ -304,10 +305,10 @@ fn pattern_counts_include_placement_overrides_in_edits_and_validation_trials() {
     assert!(report["trials"][1].get("geometry").is_none());
     assert_eq!(w.project.log_len(), len);
     let mut override_edit = json!([{"op":"assembly_edit","document":assembly,"edit":{"action":"set_override","instance":instance,"parameter":factor.id,"expression":"4"}}]);
-    assert_eq!(
-        w.batch(assembly.uuid(), &override_edit, false, Uuid::new_v4()),
-        Err(Error::TooLarge.at(0))
-    );
+    assert!(over_limit(
+        &w.batch(assembly.uuid(), &override_edit, false, Uuid::new_v4()),
+        Some(0)
+    ));
     override_edit[0]["edit"]["expression"] = json!("2");
     w.batch(assembly.uuid(), &override_edit, true, Uuid::new_v4())
         .unwrap();
@@ -340,10 +341,10 @@ fn pattern_counts_include_placement_overrides_in_edits_and_validation_trials() {
     );
     let mut reset = Window::new(f.project().fork_replica(UserId::new()));
     let clear = json!([{"op":"assembly_edit","document":assembly,"edit":{"action":"reset_override","instance":instance,"parameter":size.id}}]);
-    assert_eq!(
-        reset.batch(assembly.uuid(), &clear, true, Uuid::new_v4()),
-        Err(Error::TooLarge.at(0))
-    );
+    assert!(over_limit(
+        &reset.batch(assembly.uuid(), &clear, true, Uuid::new_v4()),
+        Some(0)
+    ));
 }
 
 #[test]
@@ -523,7 +524,7 @@ fn an_exact_desktop_placement_can_return_even_when_its_override_was_edited() {
     );
     added.project.undo();
     let len = added.project.log_len();
-    assert_eq!(added.undo_batch(key), Err(Error::TooLarge));
+    assert!(over_limit(&added.undo_batch(key), None));
     assert_eq!(added.project.log_len(), len);
 
     // The original 33 copies already existed in the desktop project.
@@ -630,7 +631,7 @@ fn a_row_of_an_imported_body_keeps_to_the_limit() {
         assert_eq!(reply.is_ok(), w.project.log_len() > len);
         reply.map(|_| ())
     };
-    assert_eq!(grow("40"), Err(Error::TooLarge.at(0)));
+    assert!(over_limit(&grow("40"), Some(0)));
     assert_eq!(grow("4"), Ok(()));
 }
 
@@ -639,7 +640,7 @@ fn a_row_of_an_import_without_its_file_says_what_is_missing() {
     let (f, doc, _) = plate(false);
     let mut w = Window::new(f.project().fork_replica(UserId::new()));
     let len = w.project.log_len();
-    let missing = "Step 1: The imported file is missing from this project.";
+    let missing = "\"Step 1\": The imported file is missing from this project.";
     assert_eq!(
         w.batch(doc.uuid(), &plates(doc), false, Uuid::new_v4()),
         Err(Error::Design(missing.into()).at(0))

@@ -186,9 +186,16 @@ fn materials_of_bodies_change_and_revert() {
     let read = part.inspect("materials");
     assert_eq!(
         read["items"][0],
-        json!({"material":pla,"name":"PLA","density_kg_m3":1240.0})
+        json!({"material":pla,"name":"PLA","color":"#E6E2D8","metalness":0.0,"roughness":0.45,
+            "density_kg_m3":1240.0,"in_project":true,"used_in_documents":1})
     );
-    assert_eq!(read["items"].as_array().unwrap().len(), 2);
+    assert_eq!(read["items"][1]["used_in_documents"], 0);
+    // The built in ones nobody used yet follow.
+    let items = read["items"].as_array().unwrap();
+    assert_eq!(items.len(), materials::BUILT_IN.len());
+    assert!(items[2..].iter().all(|row| row["in_project"] == false));
+    let glass = items.iter().find(|row| row["name"] == "Glass").unwrap();
+    assert_eq!(glass["draws_opaque"], true);
 }
 
 #[test]
@@ -237,9 +244,9 @@ fn only_materials_the_project_has_are_given() {
     };
     let steel = built_in("Steel");
     // Without a library, then with one that lacks the material.
-    refused(&mut part, steel, "does not have that material");
+    refused(&mut part, steel, "does not have this material");
     let pla = hold(&mut part, "PLA");
-    refused(&mut part, steel, "does not have that material");
+    refused(&mut part, steel, "does not have this material");
     let view = part.window.view();
     let held = library(&view, library_id(&part.window.project)).unwrap();
     assert!(held.get(steel).is_none(), "nothing went into the library");
@@ -249,7 +256,8 @@ fn only_materials_the_project_has_are_given() {
     });
     refused(&mut part, pla, "was deleted");
     let read = part.inspect("materials");
-    assert_eq!(read["items"], json!([]));
+    let items = read["items"].as_array().unwrap();
+    assert!(items.iter().all(|row| row["in_project"] == false));
     for wrong in [
         json!({"action":"set_material","body_steps":[],"material":pla}),
         json!({"action":"set_material","body_steps":[cube, cube],"material":pla}),

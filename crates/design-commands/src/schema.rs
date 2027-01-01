@@ -4,6 +4,7 @@
 //! that can't be inferred from Rust types are added at the fields or variants.
 use schemars::{generate::SchemaSettings, JsonSchema, Schema, SchemaGenerator};
 use serde_json::{json, Value};
+use texts::untranslated;
 
 use crate::{assembly_edit, drawing_edit, part_edit, sketch_edit};
 
@@ -42,6 +43,16 @@ fn operation<T: JsonSchema>(op: &str, reserved: &[String]) -> Value {
     json!({"type":"object","additionalProperties":false,"required":["op","document","edit"],
         "properties":{"op":{"const":op},"document":{"type":"string","format":"uuid"},
         "as":{"type":"string","pattern":"^[a-zA-Z0-9_]{1,64}$"},"edit":edit}})
+}
+
+/// A Part is a document or modeled in an Assembly.
+fn of_a_part(mut operation: Value) -> Value {
+    let mut part = inline::<sketch_edit::Target>();
+    part["description"] = json!(untranslated(
+        "A part modeled in this Assembly, from inspect assembly, or the name an earlier operation of this batch gave it."
+    ));
+    operation["properties"]["inline_part"] = part;
+    operation
 }
 
 /// Leave the named actions out of the schema of an edit.
@@ -139,12 +150,18 @@ macro_rules! reserved {
 
 #[must_use]
 pub fn sketch() -> Value {
-    operation::<sketch_edit::Edit>("sketch_edit", &reserved!(sketch_edit))
+    of_a_part(operation::<sketch_edit::Edit>(
+        "sketch_edit",
+        &reserved!(sketch_edit),
+    ))
 }
 
 #[must_use]
 pub fn part() -> Value {
-    operation::<part_edit::Edit>("part_edit", &reserved!(part_edit))
+    of_a_part(operation::<part_edit::Edit>(
+        "part_edit",
+        &reserved!(part_edit),
+    ))
 }
 
 #[must_use]
@@ -155,6 +172,11 @@ pub fn drawing() -> Value {
 #[must_use]
 pub fn assembly() -> Value {
     operation::<assembly_edit::Edit>("assembly_edit", &reserved!(assembly_edit))
+}
+
+#[must_use]
+pub fn geometry_filter() -> Value {
+    inline::<crate::GeometryFilter>()
 }
 
 #[must_use]
@@ -217,6 +239,12 @@ pub(super) fn coordinates(schema: &mut Schema) {
     schema.insert(
         "items".into(),
         json!({"type":"number","minimum":-1_000_000,"maximum":1_000_000}),
+    );
+}
+pub(super) fn turns(schema: &mut Schema) {
+    schema.insert(
+        "items".into(),
+        json!({"type":"number","minimum":-360,"maximum":360}),
     );
 }
 pub(super) fn centers(schema: &mut Schema) {
@@ -339,6 +367,25 @@ pub(super) fn flat_pattern(schema: &mut Schema) {
         "anyOf".into(),
         json!([{"required":["k_factor"]},{"required":["base"]}]),
     );
+}
+pub(super) fn material_change(schema: &mut Schema) {
+    let fields = ["name", "color", "metalness", "roughness", "density_kg_m3"];
+    any_of(schema, &fields);
+}
+pub(super) fn image_change(schema: &mut Schema) {
+    let numbers = ["x_mm", "y_mm", "width_mm"];
+    let fields = [
+        "rotation_deg",
+        "opacity_percent",
+        "flipped",
+        "plane",
+        "calibrate",
+    ];
+    any_of(schema, &[&numbers[..], &fields].concat());
+    // The two points of a calibration say these.
+    let one = numbers.map(|field| json!({"required":[field]}));
+    let other = json!({"required":["calibrate"],"anyOf":one});
+    schema.insert("not".into(), other);
 }
 pub(super) fn linked_side(schema: &mut Schema) {
     schema.insert(

@@ -11,6 +11,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
+use texts::untranslated;
 
 const LIFETIME: Duration = Duration::from_secs(300);
 
@@ -46,11 +47,21 @@ impl Export {
 }
 
 impl Authority {
+    fn export_grant(&mut self, channel: Uuid, handle: Uuid) -> Option<&mut Grant> {
+        let approval = self.connection_mut(channel)?.grant.as_mut()?;
+        let has = |g: &&mut Grant| g.export.as_ref().is_some_and(|e| e.handle == handle);
+        approval.branches.iter_mut().find(has)
+    }
+
+    /// The one export this connection asks for, on whichever branch.
+    pub fn export(&self, channel: Uuid) -> Option<(&Grant, &Export)> {
+        let mut branches = self.approval(channel)?.branches.iter();
+        branches.find_map(|g| Some((g, g.export.as_ref()?)))
+    }
+
     pub fn dismiss_export(&mut self, channel: Uuid, handle: Uuid) {
-        if let Some(grant) = self.connection_mut(channel).and_then(|c| c.grant.as_mut()) {
-            if grant.export.as_ref().is_some_and(|e| e.handle == handle) {
-                grant.export = None;
-            }
+        if let Some(grant) = self.export_grant(channel, handle) {
+            grant.export = None;
         }
     }
 
@@ -61,10 +72,7 @@ impl Authority {
         handle: Uuid,
         path: &Path,
     ) -> Result<(), Error> {
-        let grant = self
-            .connection_mut(channel)
-            .and_then(|c| c.grant.as_mut())
-            .ok_or(Error::Denied)?;
+        let grant = self.export_grant(channel, handle).ok_or(Error::Stale)?;
         let export = grant
             .export
             .as_mut()
@@ -136,7 +144,11 @@ impl Grant {
                         .map_err(|_| Error::Failed)?;
                     let doc = view
                         .open_document(DocumentId::from_uuid(document))
-                        .ok_or(Error::Invalid)?;
+                        .ok_or_else(|| {
+                            Error::input(untranslated(
+                                "This branch has no document of this ID. List them with documents.",
+                            ))
+                        })?;
                     let kind = doc.kind().ok_or(Error::Invalid)?;
                     let valid = match format {
                         ExportFormat::Step
@@ -152,7 +164,7 @@ impl Grant {
                         }
                     };
                     if !valid {
-                        return Err(Error::Invalid);
+                        return Err(Error::input(untranslated("The document does not export to this format. A Drawing gives pdf, and a Part or an Assembly step, stl, 3mf or obj.")));
                     }
                     self.export = Some(Export {
                         handle: Uuid::new_v4(),

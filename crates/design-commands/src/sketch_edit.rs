@@ -51,8 +51,8 @@ pub const MAX_TEXT_BYTES: usize = super::MAX_TEXT;
 pub(super) fn text(s: &str) -> bool {
     !s.trim().is_empty()
         && s.len() <= MAX_TEXT_BYTES
-        && !s.chars().any(char::is_control)
         && super::text(s) == s
+        && super::shows_in_line(s)
 }
 #[must_use]
 pub const fn coordinate(x: f64) -> bool {
@@ -310,7 +310,14 @@ pub enum Edit {
     Create {
         #[cfg_attr(feature = "schema", schemars(length(min = 1, max = 1024)))]
         name: String,
-        plane: Plane,
+        /// Give this or datum.
+        #[serde(default, deserialize_with = "crate::given_name")]
+        #[cfg_attr(feature = "schema", schemars(with = "Plane", default))]
+        plane: Option<Plane>,
+        /// A datum plane step to draw on.
+        #[serde(default, deserialize_with = "crate::given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        datum: Option<Target>,
         #[serde(default)]
         #[cfg_attr(feature = "schema", schemars(range(min = -1_000_000, max = 1_000_000)))]
         offset_mm: f64,
@@ -449,7 +456,14 @@ pub enum Edit {
     },
     Plane {
         sketch: Target,
-        plane: Plane,
+        /// Give this or datum.
+        #[serde(default, deserialize_with = "crate::given_name")]
+        #[cfg_attr(feature = "schema", schemars(with = "Plane", default))]
+        plane: Option<Plane>,
+        /// A datum plane step before the sketch.
+        #[serde(default, deserialize_with = "crate::given")]
+        #[cfg_attr(feature = "schema", schemars(with = "Target", default))]
+        datum: Option<Target>,
     },
     Offset {
         sketch: Target,
@@ -804,7 +818,7 @@ fn several(items: &mut [Target], visit: &mut impl FnMut(&mut Target) -> bool) ->
 fn letters(content: &str) -> bool {
     !content.trim().is_empty()
         && content.chars().count() <= MAX_LETTERS
-        && !content.chars().any(super::hidden)
+        && super::shows_in_line(content)
 }
 
 fn signed(x: f64) -> bool {
@@ -910,13 +924,13 @@ impl Edit {
     #[allow(clippy::too_many_lines, reason = "one arm per edit")]
     fn visit_targets(&mut self, visit: &mut impl FnMut(&mut Target) -> bool) -> bool {
         match self {
-            Self::Create { .. } => true,
+            Self::Create { datum, .. } => datum.as_mut().is_none_or(visit),
+            Self::Plane { sketch, datum, .. } => visit(sketch) && datum.as_mut().is_none_or(visit),
             Self::Point { sketch, .. }
             | Self::Rectangle { sketch, .. }
             | Self::RoundProfile { sketch, .. }
             | Self::RegularPolygon { sketch, .. }
             | Self::Slot { sketch, .. }
-            | Self::Plane { sketch, .. }
             | Self::Offset { sketch, .. }
             | Self::Project { sketch, .. } => visit(sketch),
             Self::Dimension {
@@ -1037,8 +1051,16 @@ impl Edit {
     fn valid_values(&self) -> bool {
         match self {
             Self::Create {
-                name, offset_mm, ..
-            } => text(name) && coordinate(*offset_mm),
+                name,
+                plane,
+                datum,
+                offset_mm,
+            } => {
+                text(name)
+                    && coordinate(*offset_mm)
+                    && crate::one_of(plane.is_some(), datum.is_some())
+            }
+            Self::Plane { plane, datum, .. } => crate::one_of(plane.is_some(), datum.is_some()),
             Self::Dimension { value, unit, .. } => {
                 length(*value) && (*unit == Unit::Mm || *value <= 180.)
             }
@@ -1149,7 +1171,6 @@ impl Edit {
             | Self::Keep { .. }
             | Self::RemoveConstraint { .. }
             | Self::Constrain { .. }
-            | Self::Plane { .. }
             | Self::Extend { .. } => true,
         }
     }

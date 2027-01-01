@@ -5,6 +5,7 @@ use crate::{
     dependencies::{geometry, report, DependencyError},
     health, inspection, part_edit, PlanError,
 };
+use design_commands::Limit;
 use model_cache::ModelCache;
 use modeling_module::{
     expression::{is_literal, names_unit, LengthUnit, Values},
@@ -15,6 +16,7 @@ use modeling_module::{
 use project::{Change, ChangeBuilder, DataId, DocumentId, ModuleRegistry, Project, ProjectView};
 use serde_json::{json, Value};
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 
 const MAX_USERS: usize = 32;
@@ -62,9 +64,18 @@ impl Trial<'_> {
         let mut result = json!({"value_mm":value,"percent":percent});
         let status = match self.rebuild(value, &mut result) {
             Ok(status) => status,
-            Err(PlanError::Invalid | PlanError::Design(_)) => "invalid_input",
+            Err(
+                PlanError::Invalid
+                | PlanError::Input(_)
+                | PlanError::Unchanged(_)
+                | PlanError::Design(_),
+            ) => "invalid_input",
             Err(PlanError::Failed) => "unavailable",
             Err(PlanError::TooLarge) => "too_large",
+            Err(PlanError::Limit(limit)) => {
+                result["reason"] = json!(limit.to_string());
+                "too_large"
+            }
             Err(error) => return Err(error),
         };
         result["status"] = json!(status);
@@ -84,7 +95,7 @@ impl Trial<'_> {
         for write in writes {
             changes.push(Change::new_transaction::<ModelingModule>(self.data, write));
         }
-        let mut scratch = self.project.fork_replica(self.project.user());
+        let mut scratch = self.project.fork_going_on(self.project.user());
         scratch
             .apply_changes_in(changes, self.data, self.registry)
             .map_err(|_| PlanError::Failed)?;
@@ -96,7 +107,9 @@ impl Trial<'_> {
         let next = after
             .open_data_by_id::<ModelingModule>(self.data)
             .ok_or(PlanError::Failed)?;
-        part_edit::check_placed_budget(self.view, self.data, self.part, next.persistent)?;
+        self.cache.trying(self.data, || {
+            part_edit::check_placed_budget(self.view, self.data, self.part, next.persistent)
+        })?;
         let built =
             inspection::build(self.cache, &after, self.data).map_err(|_| PlanError::Failed)?;
         let shape = geometry(&built);
@@ -114,7 +127,7 @@ impl Trial<'_> {
         result["geometry"] = shape;
         result["warnings"] = json!(warnings);
         let comparison = report(self.cache, self.view, &after).map_err(|error| match error {
-            DependencyError::Plan(PlanError::TooLarge) => PlanError::TooLarge,
+            DependencyError::Plan(error) if error.is_too_large() => error,
             _ => PlanError::Failed,
         })?;
         result["affected_documents"] = json!(comparison.affected);
@@ -161,13 +174,15 @@ pub fn check(
         .primary();
     let part = view
         .open_data_by_id::<ModelingModule>(data)
-        .ok_or(PlanError::Invalid)?
+        .ok_or_else(|| crate::input(crate::commands::NO_PART))?
         .persistent;
     let input = parameter
         .map(|id| length(part, id).map(|value| (id, value)))
         .transpose()?;
     if input.is_some() && view.users(data).len() > MAX_USERS {
-        return Err(PlanError::TooLarge);
+        let what = untranslated("Data that use the checked document");
+        let users = view.users(data).len() as u64;
+        return Err(Limit::new(what, MAX_USERS as u64, users).into());
     }
     let model = inspection::build(cache, &view, data)?;
     let before = geometry(&model);

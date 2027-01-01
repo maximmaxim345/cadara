@@ -11,7 +11,9 @@ use assembly_module::assembly::{Assembly, AssemblyTransaction as Tx, InlinePart,
 use assembly_module::number::Number as Place;
 use assembly_module::pattern::InstancePatternKind;
 use model_cache::ModelCache;
-use modeling_module::expression::{parameter_value, Expression, Parameter, Units};
+use modeling_module::expression::{
+    parameter_value, Expression, Parameter, ParameterOverrides, Units,
+};
 use modeling_module::number::{Input, Number as PartNumber};
 use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::sketch::{DistanceAxis, SketchChange, SketchConstraint};
@@ -23,7 +25,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn assembly(w: &Window, data: DataId) -> Assembly {
+pub(super) fn assembly(w: &Window, data: DataId) -> Assembly {
     w.view()
         .open_data_by_id::<AssemblyModule>(data)
         .unwrap()
@@ -133,7 +135,11 @@ fn pinned() -> Pinned {
 
 impl Pinned {
     fn reverted(&mut self, edit: Value) -> Assembly {
-        reverted(&mut self.w, self.document, self.data, &[edit])
+        self.reverted_all(&[edit])
+    }
+
+    fn reverted_all(&mut self, edits: &[Value]) -> Assembly {
+        reverted(&mut self.w, self.document, self.data, edits)
     }
 
     fn refused(&mut self, edit: Value) {
@@ -152,6 +158,40 @@ impl Pinned {
         let id = made.patterns()[0].id;
         (id, made.copies_of(id).unwrap())
     }
+}
+
+#[test]
+fn an_edit_that_asks_for_what_is_there_does_not_stop_the_others() {
+    let mut p = pinned();
+    let named = |instance: Uuid, name: &str| json!({"action":"rename_instance","instance":instance,"name":name});
+    let same = named(LOOSE, "Spare");
+    let made = p.reverted_all(&[same.clone(), same.clone()]);
+    assert_eq!(made.instance(LOOSE).unwrap().name, "Spare");
+
+    // The first one changes nothing and says so.
+    deliver(&mut p.w, p.document, std::slice::from_ref(&same));
+    let document = p.document;
+    let op = |edit: &Value| json!({"op":"assembly_edit","document":document,"edit":edit});
+    let other = op(&named(PIN, "Other"));
+    let ops = json!([op(&same), other]);
+    let answer = p.w.batch(document.uuid(), &ops, true, Uuid::new_v4());
+    let rows = answer.unwrap()["result"]["operations"].clone();
+    assert_eq!(rows[0]["unchanged"], json!(true), "{rows}");
+    assert!(rows[0]["message"].is_string());
+    assert!(rows[1]["unchanged"].is_null());
+
+    // On its own there is nothing to save, and a name needs something to stand for.
+    let mut stands = op(&same);
+    stands["as"] = json!("spare");
+    let before = p.w.project.log_len();
+    for (ops, index) in [(json!([op(&same)]), 0), (json!([other, stands]), 1)] {
+        let refused = p.w.batch(document.uuid(), &ops, false, Uuid::new_v4());
+        assert!(
+            matches!(&refused, Err(Error::Operation { index: at, .. }) if *at == index),
+            "{refused:?}"
+        );
+    }
+    assert_eq!(p.w.project.log_len(), before);
 }
 
 #[test]
@@ -289,22 +329,22 @@ fn revert_keeps_a_pattern_the_designer_goes_on_with() {
 
 /// A project of a Part placed twice in an Assembly, which has a part of its own reading its
 /// parameter `gap`, also through an override of one placement.
-struct Parameters {
-    document: DocumentId,
-    data: DataId,
-    inside: DataId,
-    gap: Uuid,
-    w: Window,
+pub(super) struct Parameters {
+    pub document: DocumentId,
+    pub data: DataId,
+    pub inside: DataId,
+    pub gap: Uuid,
+    pub w: Window,
 }
 
-const PLATE: Uuid = Uuid::from_u128(10);
-const LEG: Uuid = Uuid::from_u128(11);
+pub(super) const PLATE: Uuid = Uuid::from_u128(10);
+pub(super) const LEG: Uuid = Uuid::from_u128(11);
 /// The extrude of the part inside.
-const CUBE: Uuid = Uuid::from_u128(2);
+pub(super) const CUBE: Uuid = Uuid::from_u128(2);
 /// The sketch it extrudes.
-const SKETCH: Uuid = Uuid::from_u128(1);
+pub(super) const SKETCH: Uuid = Uuid::from_u128(1);
 
-fn parameters() -> Parameters {
+pub(super) fn parameters() -> Parameters {
     let mut f = Fixture::new();
     let (_, part) = f.part(0.);
     let (document, data) = f.document::<AssemblyModule>();
@@ -358,10 +398,23 @@ fn parameters() -> Parameters {
 }
 
 impl Parameters {
-    fn part(&self) -> PersistentData {
+    pub fn part(&self) -> PersistentData {
         let view = self.w.view();
         let part = view.open_data_by_id::<ModelingModule>(self.inside);
         part.unwrap().persistent.clone()
+    }
+
+    /// Changes the Assembly like its panels do.
+    pub fn around(&mut self, change: Tx) {
+        let view = self.w.view();
+        let stored = view.open_data_by_id::<AssemblyModule>(self.data).unwrap();
+        self.w.manual(&stored, change);
+    }
+
+    /// Sets what [`LEG`] gives the parameters of its part.
+    pub fn set_overrides(&mut self, values: ParameterOverrides) {
+        let change = InstanceChange::SetOverrides(values);
+        self.around(Tx::EditInstance { id: LEG, change });
     }
 
     /// Runs `edits` and takes them back, also in the part of the Assembly. Returns what they made.
@@ -381,7 +434,7 @@ impl Parameters {
 }
 
 /// The texts of `part`: its parameters, then its numbers.
-fn texts(part: &PersistentData) -> Vec<&str> {
+pub(super) fn texts(part: &PersistentData) -> Vec<&str> {
     let parameters = part.parameters().iter().map(|p| &p.expression);
     let numbers = part.steps().iter().flat_map(|step| &step.expressions);
     let texts = parameters.chain(numbers.map(|(_, expression)| expression));
@@ -936,7 +989,7 @@ fn revert_leaves_what_the_designer_did_since() {
 }
 
 /// Runs each of `edits` as a preview whose plan [`super::forged::assembly`] forges first.
-fn forged(w: &mut Window, document: DocumentId, edits: &[Value]) {
+pub(super) fn forged(w: &mut Window, document: DocumentId, edits: &[Value]) {
     for edit in edits {
         let ops = json!([{"op":"assembly_edit","document":document,"edit":edit}]);
         super::forged::ask(document.uuid());
@@ -1036,7 +1089,7 @@ fn a_refused_parameter_says_why() {
         ),
         (
             json!({"action":"edit_parameter","parameter":p.gap,"expression":"4 deg"}),
-            "kind of value",
+            "would measure something else",
         ),
     ] {
         let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit}]);
@@ -1092,6 +1145,37 @@ fn with_a_deleted_dimension() -> (Parameters, ModelingTransaction) {
 }
 
 const GONE: Uuid = Uuid::from_u128(900);
+
+/// [`parameters`] whose part inside reads `gap` only in the formula kept of a deleted dimension and
+/// has a parameter `space` of its own.
+pub(super) fn with_a_kept_formula() -> Parameters {
+    let (mut p, _) = with_a_deleted_dimension();
+    let part = p.part();
+    let own = Parameter {
+        expression: Expression::new("1 mm", Units::default()),
+        ..part.parameters().iter().next().unwrap().clone()
+    };
+    let depth = ModelingTransaction::SetExpression {
+        step_id: CUBE,
+        input: Input::Number(PartNumber::Depth),
+        expression: None,
+        settled: None,
+    };
+    let mine = ModelingTransaction::SetParameter(Parameter::new("space", "9 mm"));
+    let changes = [ModelingTransaction::SetParameter(own), depth, mine];
+    typed_by_hand(&mut p.w, p.inside, changes);
+    p.set_overrides(ParameterOverrides::new());
+    assert_eq!(texts(&p.part()), ["1 mm", "9 mm", "gap / 4"]);
+    p
+}
+
+#[test]
+fn a_rename_leaves_a_kept_formula_that_would_find_a_parameter_of_the_part() {
+    let mut p = with_a_kept_formula();
+    let rename = json!({"action":"rename_parameter","parameter":p.gap,"name":"space"});
+    let (_, part) = p.reverted(&[rename]);
+    assert_eq!(part, p.part(), "the part keeps its formula");
+}
 
 #[test]
 fn the_formula_of_a_deleted_dimension_follows_its_parameter() {
@@ -1154,7 +1238,7 @@ fn a_part_with_nothing_but_the_formula_of_a_deleted_dimension_follows_too() {
 }
 
 /// Applies `changes` to the part `data` as the designer does.
-fn typed_by_hand(
+pub(super) fn typed_by_hand(
     w: &mut Window,
     data: DataId,
     changes: impl IntoIterator<Item = ModelingTransaction>,
@@ -1426,8 +1510,179 @@ fn a_parameter_a_sketch_without_a_solution_reads_names_its_part() {
     let edit = json!({"action":"remove_parameter","parameter":p.gap});
     let ops = json!([{"op":"assembly_edit","document":p.document,"edit":edit}]);
     let refused = p.w.batch(p.document.uuid(), &ops, false, Uuid::new_v4());
-    let refused = format!("{:?}", refused.unwrap_err());
+    let refused = refused.unwrap_err().to_string();
     let said =
-        "A sketch in Leg reads this parameter and its sizes contradict each other. Ask the user";
+        "A sketch in \"Leg\" reads this parameter and its sizes contradict each other. Ask the user";
     assert!(refused.contains(said), "{refused}");
+}
+
+/// Reads the part inside like the client does, through the window.
+fn read(p: &mut Parameters, tool: &str, mut args: Value) -> Result<Value, Error> {
+    args["document"] = json!(p.document);
+    p.w.read(tool, args).map(|answer| answer["result"].clone())
+}
+
+#[test]
+fn a_part_modeled_inside_is_read_like_a_part() {
+    let mut p = parameters();
+    let part = p.inside.uuid();
+    let inspect = |p: &mut Parameters, section: &str| {
+        read(p, "inspect", json!({"inline_part":part,"section":section})).unwrap()["items"].clone()
+    };
+    let steps = inspect(&mut p, "steps");
+    assert_eq!(steps[0]["step"], json!(SKETCH));
+    // The size reads the Assembly's `gap / 2`.
+    let depth = &steps[1]["dimensions"][0];
+    assert_eq!(depth["value"], json!(2.0));
+    assert_eq!(depth["expression"], json!("gap / 2"));
+    assert_eq!(steps[1]["input_error"], json!(false));
+    let rows = inspect(&mut p, "parameters");
+    let rows = rows.as_array().unwrap();
+    let names: Vec<_> = rows
+        .iter()
+        .map(|r| (&r["name"], &r["of_assembly"], &r["value"]))
+        .collect();
+    let (yes, no) = (json!(true), Value::Null);
+    let numbers = [
+        json!("own"),
+        json!("gap"),
+        json!("twice"),
+        json!(1.0),
+        json!(4.0),
+        json!(8.0),
+    ];
+    assert_eq!(
+        names,
+        [
+            (&numbers[0], &no, &numbers[3]),
+            (&numbers[1], &yes, &numbers[4]),
+            (&numbers[2], &yes, &numbers[5]),
+        ]
+    );
+    assert_eq!(inspect(&mut p, "geometry")[0]["bodies"], json!(1));
+    assert_eq!(inspect(&mut p, "issues"), json!([]));
+    assert_eq!(inspect(&mut p, "materials")[0]["in_project"], json!(false));
+    assert!(inspect(&mut p, "image")["image_png"].is_null());
+
+    let sketch = read(
+        &mut p,
+        "sketch",
+        json!({"inline_part":part,"sketch":SKETCH}),
+    )
+    .unwrap();
+    assert!(!sketch["items"].as_array().unwrap().is_empty(), "{sketch}");
+    let image = json!({"inline_part":part,"sketch":SKETCH});
+    let image = read(&mut p, "render_sketch", image).unwrap();
+    assert_eq!(image["inline_part"], json!(part));
+    let image = json!({"inline_part":part,"width_px":64,"height_px":64});
+    assert!(read(&mut p, "render", image).unwrap()["image_png"].is_string());
+}
+
+#[test]
+fn a_read_of_a_part_inside_names_one_of_that_assembly() {
+    let mut f = Fixture::new();
+    let (document, data) = f.document::<AssemblyModule>();
+    let inside = f.inline_part(document);
+    let (other, other_data) = f.document::<AssemblyModule>();
+    let elsewhere = f.inline_part(other);
+    let (whole, plain) = f.part(0.);
+    // Its data belongs to the Assembly, which does not list it as a part.
+    let loose = f.inline_part(document);
+    for (assembly, part) in [(data, inside), (other_data, elsewhere)] {
+        let name = "Leg".into();
+        f.change(assembly, Tx::AddInlinePart(InlinePart { data: part, name }));
+    }
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let calls = [
+        ("inspect", json!({"section":"steps"})),
+        ("inspect", json!({"section":"geometry"})),
+        ("sketch", json!({"sketch":SKETCH})),
+        ("render_sketch", json!({"sketch":SKETCH})),
+        ("render", json!({"width_px":64,"height_px":64})),
+        ("geometry", json!({"query":"faces"})),
+    ];
+    for (tool, args) in calls {
+        let mut read = |document: DocumentId, part: Uuid| {
+            let mut args = args.clone();
+            args["document"] = json!(document);
+            args["inline_part"] = json!(part);
+            w.read(tool, args)
+        };
+        read(document, inside.uuid()).unwrap_or_else(|e| panic!("{tool}: {e:?}"));
+        for (document, part) in [
+            (document, elsewhere),
+            (document, plain),
+            (document, data),
+            (document, loose),
+            (whole, plain),
+            (whole, inside),
+        ] {
+            let Err(Error::Input(why)) = read(document, part.uuid()) else {
+                panic!("{tool} reads {part:?}")
+            };
+            assert!(
+                why.contains("models no part with this inline_part ID"),
+                "{why}"
+            );
+        }
+        assert_eq!(read(document, Uuid::nil()), Err(Error::Invalid));
+    }
+}
+
+#[test]
+fn picks_in_a_part_inside_measure_among_themselves() {
+    let mut p = parameters();
+    let part = p.inside.uuid();
+    let faces = |p: &mut Parameters, args: Value| {
+        let mut args = args;
+        args["query"] = json!("faces");
+        args["document"] = json!(p.document);
+        p.w.call("geometry", args).unwrap()
+    };
+    let inside = faces(&mut p, json!({"inline_part":part}));
+    let snapshot = &inside["snapshot"];
+    let pick = |answer: &Value, n: usize| answer["result"]["items"][n]["selection"].clone();
+    let placed = faces(&mut p, json!({"path":[PLATE],"snapshot":snapshot}));
+    let measure = |p: &mut Parameters, part: Option<Uuid>, first: &Value, second: &Value| {
+        let mut args = json!({"query":"measure","snapshot":snapshot,"first":first,"second":second});
+        if let Some(part) = part {
+            args["inline_part"] = json!(part);
+        }
+        read(p, "geometry", args)
+    };
+    let (one, two, plate) = (pick(&inside, 0), pick(&inside, 1), pick(&placed, 0));
+    let answer = measure(&mut p, Some(part), &one, &two).unwrap();
+    assert!(!answer["quantities"].as_array().unwrap().is_empty());
+    // Its coordinates are not those of the Assembly.
+    for (part, first, second) in [
+        (None, &one, &two),
+        (Some(part), &one, &plate),
+        (Some(part), &plate, &one),
+        (None, &plate, &one),
+    ] {
+        let Err(Error::Design(why)) = measure(&mut p, part, first, second) else {
+            panic!("{first} and {second} measured")
+        };
+        assert!(why.contains("another part"), "{why}");
+    }
+    // A filter and a later page read the part too, and its faces keep their selections.
+    let part_faces = |p: &mut Parameters, more: Value| {
+        let mut args = json!({"inline_part":part,"snapshot":snapshot});
+        args.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        faces(p, args)["result"]["items"].clone()
+    };
+    let all = &inside["result"]["items"];
+    let extrude = json!({"filter":{"body_step":all[0]["body_step"],"type":"plane"}});
+    assert_eq!(&part_faces(&mut p, extrude), all);
+    let round = json!({"filter":{"type":"cylinder"}});
+    assert_eq!(part_faces(&mut p, round), json!([]));
+    assert_eq!(part_faces(&mut p, json!({"offset":1}))[0], all[1]);
+    let through = json!({"inline_part":part,"query":"faces","path":[LEG]});
+    let refused = read(&mut p, "geometry", through);
+    assert!(
+        matches!(&refused, Err(Error::Input(why)) if why.contains("leave path out")),
+        "{refused:?}"
+    );
 }

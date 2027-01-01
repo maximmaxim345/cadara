@@ -105,6 +105,19 @@ impl Assistant {
         assert!(made["result"].is_object(), "{made}");
     }
 
+    /// Comments on the document `name`, which changes it.
+    fn comment(&mut self, shell: &mut ShellHarness, name: &str) {
+        let read = self.call(shell, "documents", &json!({"grant": self.grant}));
+        let items = read["result"]["items"].as_array().unwrap();
+        let of = items.iter().find(|item| item["name"] == name);
+        let asks = json!({
+            "grant": self.grant, "revision": read["revision"], "request_id": Uuid::new_v4(),
+            "document": of.unwrap_or_else(|| panic!("{name} in {read}"))["document"],
+            "text": "Is it stiff enough?",
+        });
+        self.call(shell, "start_thread", &asks);
+    }
+
     fn leave(self, shell: &mut ShellHarness) {
         let label = self.label.clone();
         drop(self);
@@ -711,6 +724,176 @@ fn who_changed_something_and_left_is_told_and_leads_to_history() {
     assert!(history.contains(&branch), "{history}");
     assert!(shell.shows_text("Cable clip") || says(&shell, &branch));
     assert_eq!(share(&mut shell).0, "Share");
+}
+
+/// Starts a branch for `idea`, which the assistant works on from then on.
+fn start_idea(shell: &mut ShellHarness, assistant: &mut Assistant, idea: &str) -> String {
+    let made = json!({"grant": assistant.grant, "name": idea});
+    let made = assistant.call(shell, "create_branch", &made);
+    assert_eq!(made["result"]["current"], true, "{made}");
+    format!("Assistant {}: {idea}", assistant.label)
+}
+
+#[test]
+fn who_tried_several_ideas_leads_to_all_of_them() {
+    for (width, height) in [(1440.0, 900.0), (390.0, 844.0)] {
+        let (socket, mut shell) = open(width, height);
+        let mut studio = asking(&mut shell, &socket, "Studio");
+        shell.click_text("Let it in");
+        studio.work(&mut shell);
+        let unused = start_idea(&mut shell, &mut studio, "unused");
+        let round = start_idea(&mut shell, &mut studio, "round");
+        studio.work(&mut shell);
+        let legs = start_idea(&mut shell, &mut studio, "three legs");
+        studio.work(&mut shell);
+        let first = format!("Assistant {}", studio.label);
+
+        // One line, however many branches.
+        press_share(&mut shell);
+        assert!(shell.shows_text("works on 4 branches of its own in Cabinet"));
+        let stops = shell.ui_pressable().into_iter();
+        assert_eq!(stops.filter(|(name, _)| name == "Stop").count(), 1);
+        shell.ui_key("Escape");
+
+        studio.leave(&mut shell);
+        for text in [
+            "“Studio” is done",
+            "Its changes to Cabinet wait on 3 branches until you merge them.",
+            &first,
+            &round,
+            &legs,
+        ] {
+            assert!(shell.shows_text(text), "{text} at {width}");
+        }
+        assert!(!shell.shows_text(&unused), "at {width}");
+        shell.click_text("See changes");
+        shell.settle_page();
+        let shown = format!("Read only · {legs} · Present");
+        assert!(shell.shows_text(&shown), "{:?}", shell.texts());
+        let history = shell.history_dump().join("\n");
+        for branch in [&first, &round, &legs] {
+            assert!(history.contains(branch.as_str()), "{branch} in {history}");
+        }
+        assert!(!dumped(&shell, "done"));
+    }
+}
+
+#[test]
+fn a_file_asked_for_on_any_branch_waits_for_the_person() {
+    let (socket, mut shell) = open(1440.0, 900.0);
+    let mut studio = asking(&mut shell, &socket, "Studio");
+    shell.click_text("Let it in");
+    studio.work(&mut shell);
+    let read = studio.call(&mut shell, "documents", &json!({"grant": studio.grant}));
+    let asks = json!({
+        "grant": studio.grant, "revision": read["revision"],
+        "document": read["result"]["items"][0]["document"], "format": "stl",
+    });
+    studio.call(&mut shell, "request_export", &asks);
+    start_idea(&mut shell, &mut studio, "round");
+    assert_eq!(share(&mut shell).0, "Share, Studio asks");
+    press_share(&mut shell);
+    press(&mut shell, "Show");
+    assert!(shell.shows_text("Choose file and allow once"));
+}
+
+/// Names the document on screen.
+fn name(shell: &mut ShellHarness, name: &str) {
+    shell.msg("docrename");
+    shell.msg(&format!("docname:{name}"));
+    shell.msg("doccommit");
+}
+
+/// A document only the assistant has can not open beside the branch of the person.
+#[test]
+fn see_changes_opens_a_document_the_assistant_changed() {
+    for (changed, shown) in [
+        (vec!["Leg", "Top"], "Top"),
+        (vec!["Top", "Leg"], "Leg"),
+        // The one on screen comes first, also when it was not the last.
+        (vec!["Shelf", "Leg"], "Shelf"),
+        (vec![], "Shelf"),
+    ] {
+        let (socket, mut shell) = open(1440.0, 900.0);
+        name(&mut shell, "Leg");
+        for other in ["Top", "Shelf"] {
+            shell.msg("newdoc");
+            name(&mut shell, other);
+        }
+        assert_eq!(shell.shown_document().as_deref(), Some("Shelf"));
+        let mut studio = asking(&mut shell, &socket, "Studio");
+        shell.click_text("Let it in");
+        assert!(studio.is_in(&mut shell));
+        for name in &changed {
+            studio.comment(&mut shell, name);
+        }
+        studio.work(&mut shell);
+        let branch = format!("Assistant {}", studio.label);
+        studio.leave(&mut shell);
+        shell.click_text("See changes");
+        shell.settle_page();
+        assert_eq!(
+            shell.shown_document().as_deref(),
+            Some(shown),
+            "{changed:?}"
+        );
+        let at = format!("Read only · {branch} · Present");
+        assert!(shell.shows_text(&at), "{changed:?}: {:?}", shell.texts());
+    }
+}
+
+/// What the person does while the assistant writes comes into the log before its older entry.
+#[test]
+fn see_changes_finds_the_document_while_the_person_works() {
+    let (socket, mut shell) = open(1440.0, 900.0);
+    name(&mut shell, "Leg");
+    for other in ["Top", "Shelf"] {
+        shell.msg("newdoc");
+        name(&mut shell, other);
+    }
+    let mut studio = asking(&mut shell, &socket, "Studio");
+    shell.click_text("Let it in");
+    assert!(studio.is_in(&mut shell));
+    let read = json!({"grant": studio.grant});
+    let read = studio.call(&mut shell, "documents", &read);
+    let mut items = read["result"]["items"].as_array().unwrap().iter();
+    let leg = items.find(|item| item["name"] == "Leg").unwrap();
+    let call = json!({"name":"start_thread","client":studio.name,"arguments":{
+        "grant": studio.grant, "revision": read["revision"], "request_id": Uuid::new_v4(),
+        "document": leg["document"], "text": "Is it stiff enough?"}});
+    let call = format!("{call}\n");
+    studio.stream.write_all(call.as_bytes()).unwrap();
+    // The window takes the call, and the person edits before its answer arrives.
+    std::thread::sleep(Duration::from_millis(300));
+    shell.poll_assistants();
+    for n in 0..8 {
+        name(&mut shell, &format!("Shelf {n}"));
+    }
+    let reply: Value = serde_json::from_str(&line(&mut shell, &mut studio.stream)).unwrap();
+    assert!(reply["result"].is_object(), "{reply}");
+    studio.leave(&mut shell);
+    shell.click_text("See changes");
+    shell.settle_page();
+    assert_eq!(shell.shown_document().as_deref(), Some("Leg"));
+}
+
+/// What an approval covers stands on the card, before it is given.
+#[test]
+fn the_card_says_all_that_each_access_covers() {
+    let (socket, mut shell) = open(1440.0, 900.0);
+    let _studio = asking(&mut shell, &socket, "Studio");
+    let (ideas, counts, materials) = ("up to 8 branches", "how many comments", "materials");
+    for (access, told) in [
+        ("Own branch", [true, true, true]),
+        ("Look", [false, false, false]),
+        ("Edit", [false, false, true]),
+    ] {
+        shell.click_text(access);
+        let says = [ideas, counts, materials].map(|part| says(&shell, part));
+        assert_eq!(says, told, "{access}");
+    }
+    shell.click_text("Continue");
+    assert!(shell.shows_text("Allow direct edits") && says(&shell, materials));
 }
 
 /// The changes of a large project take longer to read than a frame.

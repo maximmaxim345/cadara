@@ -232,6 +232,28 @@ fn a_step_that_changes_nothing_is_reported_with_the_reason() {
     }
 }
 
+#[test]
+fn every_step_of_a_move_that_moves_nothing_is_reported() {
+    let bench = Bench::new();
+    let view = bench.f.view();
+    let part = view.open_data_by_id::<ModelingModule>(bench.data).unwrap();
+    let block = part.persistent.steps()[1].id;
+    let mut ops = rectangle("Other", [100., 0.], [10., 10.]).to_vec();
+    ops.push(extrude("Second", "Other", "new_body", 5.));
+    ops.push(step(
+        "Turn",
+        json!({"action":"move","body_step":block,"more_body_steps":[{"ref":"Second"}],
+            "rotation_deg":[0,0,360]}),
+    ));
+    let report = bench.report(&ops);
+    let rows = report["no_effect"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{report}");
+    let turn = &report["aliases"]["Turn"]["id"];
+    assert!(rows.iter().any(|row| row["step"] == *turn), "{report}");
+    assert_ne!(rows[0]["step"], rows[1]["step"]);
+    assert!(rows.iter().all(|row| row["operation"] == 3), "{report}");
+}
+
 /// The rows are about the Part as the batch leaves it.
 #[test]
 fn only_a_step_without_an_effect_at_the_end_has_such_a_row() {
@@ -346,7 +368,10 @@ fn a_refusal_names_the_step_no_operation_of_the_batch_made() {
         "field":"depth","unit":"mm","value":3}});
     let (at, words) = bench.refusal(&[flat]);
     assert_eq!(at, None);
-    assert!(words.starts_with("Round: The fillet is larger"), "{words}");
+    assert!(
+        words.starts_with("\"Round\": The fillet is larger"),
+        "{words}"
+    );
 }
 
 /// Patterns and picked regions have a check of their own right after they are made.

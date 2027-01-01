@@ -7,9 +7,10 @@ mod receipts;
 pub(super) mod regions;
 
 use super::{
-    common::Fixture, revert, Error, ModelingModule, ModelingTransaction as Tx, Rename, Role,
-    UserId, Window,
+    common::Fixture, over_limit, revert, Error, ModelingModule, ModelingTransaction as Tx, Rename,
+    Role, UserId, Window,
 };
+use crate::bare::bare;
 use modeling_module::{
     expression::Parameter,
     number::Input,
@@ -223,7 +224,8 @@ fn equal_ids_in_another_sketch_cannot_substitute_a_point_or_a_path() {
     let sweep = json!({"op":"part_edit","document":doc,"edit":{"action":"sweep","name":"Rod","mode":"new_body","path_sketch":id(2),"path":[{"ref":"curve"}],"profile":{"kind":"round","diameter_mm":2}}});
     for ops in [json!([point, spline]), json!([line, sweep])] {
         assert_eq!(
-            w.batch(doc.uuid(), &ops, false, Uuid::new_v4()),
+            w.batch(doc.uuid(), &ops, false, Uuid::new_v4())
+                .map_err(bare),
             Err(Error::Invalid.at(1))
         );
     }
@@ -354,7 +356,8 @@ fn a_nested_tube_must_keep_its_bore_on_edit_and_on_revert_with_a_later_override(
     // A diameter of 2 mm fits a 0.4 mm wall in the source. In the placed
     // tube the outer diameter would be just 0.6 mm.
     assert_eq!(
-        w.batch(doc.uuid(), &resize("2 mm"), false, Uuid::new_v4()),
+        w.batch(doc.uuid(), &resize("2 mm"), false, Uuid::new_v4())
+            .map_err(bare),
         Err(Error::Invalid.at(0))
     );
     assert_eq!(w.project.log_len(), len);
@@ -363,7 +366,7 @@ fn a_nested_tube_must_keep_its_bore_on_edit_and_on_revert_with_a_later_override(
     let key = w.project.log().last().unwrap().key();
     let refuse = |w: &mut Window| {
         let len = w.project.log_len();
-        assert_eq!(w.undo_batch(key), Err(Error::Invalid));
+        assert_eq!(w.undo_batch(key).map_err(bare), Err(Error::Invalid));
         assert_eq!(w.project.log_len(), len);
     };
     let set = |w: &mut Window, value| {
@@ -591,10 +594,10 @@ fn adding_a_profile_cannot_expand_an_existing_whole_sketch_sweep_past_its_limit(
         "action":"regular_polygon","sketch":id(2),"x_mm":64,"y_mm":0,
         "sides":6,"fit":"inscribed","radius_mm":1}}]);
     for preview in [true, false] {
-        assert_eq!(
-            w.batch(doc.uuid(), &ops, preview, Uuid::new_v4()),
-            Err(Error::TooLarge.at(0))
-        );
+        assert!(over_limit(
+            &w.batch(doc.uuid(), &ops, preview, Uuid::new_v4()),
+            Some(0)
+        ));
         assert_eq!(w.project.log_len(), len);
     }
 }

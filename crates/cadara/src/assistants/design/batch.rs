@@ -1,7 +1,7 @@
 //! Typed plans. A trial can have many intermediate views, but the project
 //! receives one Changes entry with exactly the ordered writes checked here.
 use super::{
-    document, edit, extrusion, inspect, problem, Answer, AssemblyModule, DrawingModule, Error,
+    edit, edited, extrusion, inspect, problem, Answer, AssemblyModule, DrawingModule, Error,
     ModelingModule,
 };
 use design_tools::commands::Exposure;
@@ -47,10 +47,10 @@ pub fn expected(
                 else {
                     return Err(Error::Invalid);
                 };
-                let data = document(view, *root)?.primary();
+                let data = edited(view, *root, None)?;
                 let part = view
                     .open_data_by_id::<ModelingModule>(data)
-                    .ok_or(Error::Invalid)?;
+                    .ok_or_else(|| Error::input(design_tools::commands::NO_PART))?;
                 let mut steps = part.persistent.steps().iter().filter(|s| s.id == *id);
                 let step = steps.next().ok_or(Error::Stale)?;
                 if steps.next().is_some() {
@@ -66,7 +66,9 @@ pub fn expected(
                 let depth = distance_mm.copysign(old);
                 let previous = depths.entry((data, *id)).or_insert(old);
                 if depth.to_bits() == previous.to_bits() {
-                    return Err(Error::Invalid);
+                    return Err(Error::input(untranslated(
+                        "The Extrude already has this distance.",
+                    )));
                 }
                 *previous = depth;
                 Ok((
@@ -93,7 +95,7 @@ pub fn apply(
 ) -> Answer {
     let before = Arc::new(project.create_view(reg).map_err(|_| Error::Failed)?);
     let writes = expected(&before, operations)?;
-    let mut trial = project.fork_replica(project.user());
+    let mut trial = project.fork_going_on(project.user());
     let mut cb = ChangeBuilder::from(before.as_ref());
     let mut aliases = BTreeMap::new();
     let mut results = Vec::new();
@@ -186,4 +188,4 @@ fn dependents_by(
 
 mod planner;
 mod unproven;
-pub use planner::{plan_checked, resolve, seed};
+pub use planner::{plan_checked, resolve, scope, seed};

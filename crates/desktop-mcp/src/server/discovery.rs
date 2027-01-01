@@ -44,14 +44,14 @@ static GROUPS: LazyLock<Vec<Group>> = LazyLock::new(|| {
     .into()
 });
 
-/// A row that names editor commands is one a client reaches with a batch. The
-/// names tie the row to the commands in the tests. Clients read them from the
-/// operation schemas.
+/// A row that names editor commands is one a client reaches with a batch. They are the actions of
+/// the guide, or of the one named before the dot.
 fn serve(row: &mut Value) {
     let Some(row) = row.as_object_mut() else {
         return;
     };
-    if row.remove("commands").is_some() {
+    if let Some(commands) = row.remove("commands") {
+        row.insert("actions".into(), commands);
         row.insert("tool".into(), json!("batch"));
         row.insert("requires".into(), json!("write"));
     }
@@ -70,6 +70,16 @@ fn action_schema(guide: &str, action: &str) -> Option<Value> {
     let variants = schema["properties"]["edit"]["oneOf"].as_array_mut()?;
     variants.retain(|v| v["properties"]["action"]["const"] == action);
     (variants.len() == 1).then_some(schema)
+}
+
+/// The names of the actions of `guide`, none for one without an editor.
+fn actions(guide: &str) -> Vec<Value> {
+    let schema = super::tools::operation_schema(guide).unwrap_or_default();
+    let variants = schema["properties"]["edit"]["oneOf"].as_array();
+    let names = variants.into_iter().flatten();
+    names
+        .map(|v| v["properties"]["action"]["const"].clone())
+        .collect()
 }
 
 fn shared(mut schema: Value) -> Value {
@@ -91,21 +101,27 @@ fn guide(name: &str, steps: &[String]) -> Value {
         }
         let shared = guide["operation_schema"]["properties"]["edit"]["oneOf"].as_array();
         let lengths = shared.into_iter().flatten().map(|v| v.to_string().len());
-        let longest = lengths.enumerate().max_by_key(|(_, length)| *length);
         let variants = schema["properties"]["edit"]["oneOf"].as_array_mut();
-        let Some(variant) = longest.and_then(|(at, _)| variants?.get_mut(at)) else {
+        // Many inputs can make a shortened action longer than a whole one.
+        let longest = variants
+            .into_iter()
+            .flatten()
+            .zip(lengths)
+            .filter_map(|(variant, length)| {
+                let short = shorten(name, variant);
+                (short.to_string().len() < length).then_some((variant, short, length))
+            })
+            .max_by_key(|(.., length)| *length);
+        let Some((variant, short, _)) = longest else {
             return guide;
         };
-        let before = variant.clone();
-        shorten(name, variant);
-        if *variant == before {
-            return guide;
-        }
+        *variant = short;
     }
 }
 
-/// Has an action of the guide `guide` only name its inputs.
-fn shorten(guide: &str, variant: &mut Value) {
+/// An action of the guide `guide` that only names its inputs.
+fn shorten(guide: &str, variant: &Value) -> Value {
+    let mut variant = variant.clone();
     let action = variant["properties"]["action"]["const"].clone();
     let action = action.as_str().unwrap_or_default();
     let ask = untranslated("Ask capabilities for the inputs with guide");
@@ -117,6 +133,7 @@ fn shorten(guide: &str, variant: &mut Value) {
             *input = json!({});
         }
     }
+    variant
 }
 
 fn relation_variants(schema: &mut Value) -> Option<&mut Vec<Value>> {
@@ -202,6 +219,8 @@ fn lookup(query: Query, catalog: &[Tool]) -> Option<Value> {
 
 pub fn describe(arguments: Value, catalog: &[Tool]) -> CallToolResult {
     let relation = arguments.get("relation").is_some();
+    let guide = arguments["guide"].as_str().and_then(find);
+    let guide = guide.map(|guide| guide.name.as_str());
     let Some(query) = query::parse(arguments) else {
         let next = if relation {
             untranslated("Send only guide sketch, action constrain and a relation name such as tangent. Use the relation object in the edit.")
@@ -221,6 +240,12 @@ pub fn describe(arguments: Value, catalog: &[Tool]) -> CallToolResult {
             untranslated("Unknown sketch relation."),
             untranslated("Use a relation name listed in the capabilities tool schema."),
         )
+    } else if let Some(guide) = guide {
+        return CallToolResult::structured_error(json!({
+            "version":VERSION,"code":"unsupported","guide":guide,"actions":actions(guide),
+            "error":untranslated("This guide has no such action."),
+            "next":untranslated("Use one of the listed actions, or call capabilities with this guide alone. The IDs of tasks in a group are no actions, their rows name them.")
+        }));
     } else {
         (
             untranslated("Unknown group, guide or tool."),

@@ -3,6 +3,7 @@ use super::{
     common::Fixture, revert, Call, Dispatch, Error, ModelingModule, ModelingTransaction, Rename,
     Role, UserId, Window,
 };
+use crate::bare::bare;
 use modeling_module::operation::{
     sketch::{Point2D, Sketch, SketchPoint},
     ModelingOperation,
@@ -51,7 +52,8 @@ fn round_sketch_and_solid_edits_reject_redirected_writes_then_revert_after_reope
     assert_eq!(w.project.log_len(), len);
     let request = Uuid::new_v4();
     let saved = w.batch(doc, &ops, false, request).unwrap();
-    assert_ne!(
+    // What a write adds has the IDs of its preview, so it takes the models built for that.
+    assert_eq!(
         saved["result"]["aliases"]["cone"],
         preview["result"]["aliases"]["cone"]
     );
@@ -243,7 +245,8 @@ fn a_point_alias_cannot_select_an_identically_named_point_in_another_sketch() {
         let mut ops = json!([release, {"op":"sketch_edit","document":doc,"edit":edit}]);
         ops[1]["edit"]["sketch"] = json!(point);
         assert_eq!(
-            w.batch(doc.uuid(), &ops, false, Uuid::new_v4()),
+            w.batch(doc.uuid(), &ops, false, Uuid::new_v4())
+                .map_err(bare),
             Err(Error::Invalid.at(1))
         );
         ops[1]["edit"]["sketch"] = json!(first);
@@ -251,7 +254,8 @@ fn a_point_alias_cannot_select_an_identically_named_point_in_another_sketch() {
     }
     let rename = json!({"op":"part_edit","document":doc,"edit":{"action":"rename","step":{"ref":"released"},"name":"Other"}});
     assert_eq!(
-        w.batch(doc.uuid(), &json!([release, rename]), false, Uuid::new_v4()),
+        w.batch(doc.uuid(), &json!([release, rename]), false, Uuid::new_v4())
+            .map_err(bare),
         Err(Error::Invalid.at(1))
     );
     assert_eq!(w.project.log_len(), len);

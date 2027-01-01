@@ -1,9 +1,9 @@
 //! Creating and deleting the inline parts of an assembly.
 
-use crate::assembly::{Assembly, AssemblyTransaction, InlinePart, Instance, InstanceTarget};
+use crate::assembly::{Assembly, AssemblyTransaction, InlinePart};
 use crate::build::BuiltAssembly;
+use crate::tool::insert::placed;
 use crate::AssemblyModule;
-use modeling_module::expression::ParameterOverrides;
 use modeling_module::parameters::Parameters;
 use modeling_module::placement::Placement;
 use modeling_module::ModelingModule;
@@ -49,7 +49,7 @@ pub fn new_inline_part(
         .and_then(|d| view.open_document(d))
         .ok_or(NewPartError::Gone)?;
     let folder = document.path().map(project::Path::parent);
-    let placed = host.persistent.instances().iter().filter_map(|i| {
+    let shown = host.persistent.instances().iter().filter_map(|i| {
         if !i.name.is_empty() {
             return Some(i.name.clone());
         }
@@ -65,29 +65,30 @@ pub fn new_inline_part(
         .parts()
         .iter()
         .map(|p| p.name.clone())
-        .chain(placed)
+        .chain(shown)
         .chain(beside);
     let name = module::tool::numbered_name("Part", names);
     let part = document.create_data::<ModelingModule>(cb).id;
-    for tx in [
-        AssemblyTransaction::AddInlinePart(InlinePart { data: part, name }),
-        AssemblyTransaction::AddInstance(Instance {
-            id: Uuid::new_v4(),
-            source: part,
-            target: InstanceTarget::Whole,
-            name: String::new(),
-            number: 1,
-            placement,
-            grounded: host.persistent.instances().is_empty(),
-            expressions: crate::number::Expressions::default(),
-            overrides: ParameterOverrides::new(),
-            origin: None,
-            flexible: None,
-        }),
-    ] {
+    for tx in new_part_writes(host.persistent, part, Uuid::new_v4(), name, placement) {
         host.apply_persistent(tx, cb);
     }
     Ok(part)
+}
+
+/// What New part writes into `assembly` once the data of `part` is made: `part` listed as `name`
+/// and its instance `id` at `placement`.
+#[must_use]
+pub fn new_part_writes(
+    assembly: &Assembly,
+    part: DataId,
+    id: Uuid,
+    name: String,
+    placement: Placement,
+) -> [AssemblyTransaction; 2] {
+    [
+        AssemblyTransaction::AddInlinePart(InlinePart { data: part, name }),
+        AssemblyTransaction::AddInstance(placed(assembly, id, part, placement)),
+    ]
 }
 
 /// Plans deleting the inline part `part` of `assembly` with its instances

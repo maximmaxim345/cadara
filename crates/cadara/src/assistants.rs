@@ -1,7 +1,7 @@
 //! Local desktop assistants. The window owns the listener and every project grant.
 
 mod authority;
-pub use authority::revert::is_batch;
+pub use authority::revert::{is_batch, takes_back};
 mod chooser;
 mod design;
 #[cfg(debug_driver)]
@@ -13,7 +13,7 @@ mod setup;
 pub use request::{News, Question};
 
 use crate::{session_boxes, settings::SettingsMessage, App, Message};
-use authority::{Authority, Connection, Target};
+use authority::{branches::Approval, Authority, Connection, Target};
 use desktop_mcp::{
     policy::{ExportFormat, Role},
     transport::Listener,
@@ -21,6 +21,7 @@ use desktop_mcp::{
 use icara::theme::{DIMMED_INK, TEXT_ROW, TEXT_SMALL};
 use iced::widget::{column, row, text};
 use iced::Element;
+use std::time::Duration;
 use uuid::Uuid;
 
 texts::area!(pub(crate) words, "assistants");
@@ -110,8 +111,11 @@ impl Assistants {
         self.auth.stop(id);
     }
 
-    pub const fn polling(&self) -> bool {
-        self.enabled() || self.revert.is_some()
+    /// How often to look for calls, `None` while there is nothing to look for. Calls come one
+    /// after another, so the next one is taken sooner. An answer wakes the app by itself.
+    pub fn polling(&self) -> Option<Duration> {
+        (self.enabled() || self.revert.is_some())
+            .then(|| Duration::from_millis(if self.auth.called_lately() { 20 } else { 100 }))
     }
 }
 
@@ -289,30 +293,8 @@ impl App {
             hint(request::reported(connection.client.as_ref())),
         ]
         .spacing(8);
-        if let Some(grant) = self.assistants.auth.get(id) {
-            let role = match grant.role {
-                Role::View => words::assistants_view(),
-                Role::Own => words::assistants_own(),
-                Role::Main => words::assistants_direct(),
-            };
-            body = body.push(
-                text(words::assistants_access(
-                    role,
-                    self.assistant_project_name(&grant.target),
-                    &grant.target.branch_name,
-                ))
-                .size(TEXT_ROW),
-            );
-            if let Some(card) = export_card(grant, id, self.assistants.chooser.is_open()) {
-                body = body.push(card);
-            }
-            if grant.role == Role::Own {
-                body = body.push(hint(if grant.target.has_documents {
-                    words::assistants_review()
-                } else {
-                    words::assistants_first_document()
-                }));
-            }
+        if let Some(approval) = self.assistants.auth.approval(id) {
+            body = self.granted(id, approval, body);
         } else if connection.asks() {
             body = body.push(button(words::assistants_answer(), Action::Answer(id)));
         } else {
@@ -321,6 +303,51 @@ impl App {
         column![body, iced::widget::rule::horizontal(1)]
             .spacing(10)
             .into()
+    }
+
+    /// What the person approved, and the branches it made with the one it works on.
+    fn granted(
+        &self,
+        id: Uuid,
+        approval: &Approval,
+        mut body: iced::widget::Column<'static, Message>,
+    ) -> iced::widget::Column<'static, Message> {
+        let grant = &approval.branches[0];
+        let role = match grant.role {
+            Role::View => words::assistants_view(),
+            Role::Own => words::assistants_own(),
+            Role::Main => words::assistants_direct(),
+        };
+        let project = self.assistant_project_name(&grant.target);
+        let several = approval.several();
+        if several {
+            body = body.push(text(words::assistants_shared(role, project)).size(TEXT_ROW));
+        } else {
+            let line = words::assistants_access(role, project, &grant.target.branch_name);
+            body = body.push(text(line).size(TEXT_ROW));
+        }
+        for grant in &approval.branches {
+            let name = &grant.target.branch_name;
+            let current = approval.current().is_some_and(|c| std::ptr::eq(c, grant));
+            if several && current {
+                body = body.push(text(words::assistants_works_on(name)).size(TEXT_SMALL));
+            } else if several {
+                body = body.push(hint(name));
+            }
+            if let Some(card) = export_card(grant, id, self.assistants.chooser.is_open()) {
+                body = body.push(card);
+            }
+        }
+        if grant.role == Role::Own {
+            body = body.push(hint(if grant.target.has_documents && several {
+                words::assistants_review_several()
+            } else if grant.target.has_documents {
+                words::assistants_review()
+            } else {
+                words::assistants_first_document()
+            }));
+        }
+        body
     }
 }
 
@@ -412,7 +439,7 @@ impl App {
             "stop" => Action::Stop(channel()?),
             "export" => {
                 let id = channel()?;
-                let handle = self.assistants.auth.get(id)?.export.as_ref()?.handle;
+                let handle = self.assistants.auth.export(id)?.1.handle;
                 Action::ExportTo(id, handle, args.next()?.into())
             }
             _ => return None,

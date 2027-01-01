@@ -1,6 +1,7 @@
 //! The kinds of document the app opens, and what the shell lends the
 //! workspace of the tab on screen.
 
+use crate::branch_dialog::DialogMessage;
 use crate::project_io::ErrorOn;
 use crate::step_import::Place;
 use crate::tabs::Tab;
@@ -225,6 +226,10 @@ impl App {
                 if let Some(path) = self.project_path().map(Path::to_path_buf) {
                     self.open_comments(&path, data);
                 }
+            }
+            Request::OpenBranch(branch) => {
+                // The question of the branch menu. It has no field to focus.
+                drop(self.update_branch_dialog(DialogMessage::Switch(branch)));
             }
             Request::FileError(error) => {
                 let on = self

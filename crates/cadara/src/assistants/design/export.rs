@@ -2,7 +2,7 @@
 use super::{document, drawing_pdf, problem, Error, ModelCache, ModelingModule, Project};
 use design_tools::inspection::complete;
 use design_tools::layout::lines::Subject;
-use desktop_mcp::policy::{text, ExportFormat};
+use desktop_mcp::policy::{text, ExportFormat, Limit};
 use drawing_module::DrawingModule;
 use occara::step;
 use std::collections::BTreeSet;
@@ -21,10 +21,11 @@ const MAX_MESH_ITEMS: usize = 1_000_000;
 /// Apply the same delivery limit to every encoded file before staging.
 ///
 /// # Errors
-/// Returns [`Error::TooLarge`] for files over 64 MiB.
-pub const fn check_file_size(bytes: usize) -> Result<(), Error> {
+/// Returns [`Error::Limit`] for files over 64 MiB.
+pub fn check_file_size(bytes: usize) -> Result<(), Error> {
     if bytes > MAX_FILE_BYTES {
-        return Err(Error::TooLarge);
+        let what = untranslated("Bytes in an exported file");
+        return Err(Limit::new(what, MAX_FILE_BYTES as u64, bytes as u64).into());
     }
     Ok(())
 }
@@ -50,8 +51,10 @@ pub fn build(
     let model = |format| {
         let built = complete(cache, &view, data)?;
         if format != Format::Step {
-            if built.body_count() > MAX_MESH_BODIES {
-                return Err(Error::TooLarge);
+            let bodies = built.body_count();
+            if bodies > MAX_MESH_BODIES {
+                let what = untranslated("Bodies in an exported mesh");
+                return Err(Limit::new(what, MAX_MESH_BODIES as u64, bodies as u64).into());
             }
             return export::mesh_product(&view, &doc, &built, MAX_NAME_BYTES)
                 .and_then(|product| {

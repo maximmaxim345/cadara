@@ -15,7 +15,7 @@ use modeling_module::persistent_data::{
     BodyMaterial, BuiltModel, ModelingTransaction, PersistentData, SetBodyMaterial,
 };
 use modeling_module::ModelingModule;
-use project::{fixed, Access, Change, ChangeBuilder, DataId, Project, ProjectView};
+use project::{fixed, Change, ChangeBuilder, DataId, Project, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
@@ -175,7 +175,7 @@ fn needs_keeping(project: &Project, id: DataId, material: Uuid) -> bool {
         matches!(change.transaction::<MaterialsModule>(),
             Some((_, LibraryChange::Add(added))) if added.id == material)
     };
-    project.access() == Access::Edit && !project.keeps(id, adds)
+    project.writes_material_library() && !project.keeps(id, adds)
 }
 
 /// Plans [`plan_keep_as_is`] for each material a body of the Parts among `data` names, before
@@ -239,11 +239,7 @@ pub fn plan_add(
         return Err(AddError::Held(material.id));
     }
     material.name = check_name(library, &material.name, None)?.to_string();
-    check_density(material.density)?;
-    let look = material.look;
-    MaterialChange::SetBaseColor(look.base_color).check()?;
-    MaterialChange::SetBaseMetalness(look.base_metalness).check()?;
-    MaterialChange::SetSpecularRoughness(look.specular_roughness).check()?;
+    material.check()?;
     material.deleted = false;
     push_add(id, material, cb);
     Ok(())
@@ -344,6 +340,26 @@ fn check_density(density: Option<f64>) -> Result<(), InvalidValue> {
     match density {
         Some(d) if !(d.is_finite() && d > 0.0 && d <= MAX_DENSITY) => Err(InvalidValue::Density),
         _ => Ok(()),
+    }
+}
+
+impl LibraryChange {
+    /// Checks that the values of the change can be stored, a name only for being empty.
+    ///
+    /// # Errors
+    /// Returns the [`InvalidValue`] that refuses the change.
+    pub fn check(&self) -> Result<(), InvalidValue> {
+        match self {
+            Self::Add(material) => material.check(),
+            Self::Edit { change, .. } => change.check(),
+            Self::Delete(_) => Ok(()),
+        }
+    }
+}
+
+impl Material {
+    fn check(&self) -> Result<(), InvalidValue> {
+        self.fields().iter().try_for_each(MaterialChange::check)
     }
 }
 

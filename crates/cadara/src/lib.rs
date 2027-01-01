@@ -708,6 +708,11 @@ impl App {
             #[cfg(debug_driver)]
             Message::DebugTick => return self.run_debug_commands(),
             Message::ReadCard => self.read_card_of_frame(),
+            // The answer of an assistant's call wakes the app like a model does.
+            #[cfg(not(target_arch = "wasm32"))]
+            Message::ModelLanded if self.assistants.polling().is_some() => {
+                return self.update_assistants(assistants::Action::Tick);
+            }
             Message::Poll | Message::ViewportChanged | Message::ModelLanded => {}
             Message::StopBuild => self.stop_build(),
             Message::StopStepRead(id) => self.stop_step_read(id),
@@ -992,11 +997,9 @@ impl App {
         subscriptions.push(builds::subscription());
         subscriptions.extend(self.session_ticks());
         #[cfg(not(target_arch = "wasm32"))]
-        if self.assistants.polling() {
-            subscriptions.push(
-                time::every(time::Duration::from_millis(100))
-                    .map(|_| Message::Assistant(assistants::Action::Tick)),
-            );
+        if let Some(period) = self.assistants.polling() {
+            subscriptions
+                .push(time::every(period).map(|_| Message::Assistant(assistants::Action::Tick)));
         }
         subscriptions
             .push(modeling_workspace::viewport::appearance::frames().map(|()| Message::Poll));

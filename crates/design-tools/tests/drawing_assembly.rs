@@ -130,7 +130,7 @@ fn adding_a_sheet_is_one_reversible_edit_with_a_fitted_model_view() {
     let add = json!({"action":"add_sheet","source_document":source,"direction":"top"});
     assert!(matches!(
         book.plan(add.clone(), Uuid::new_v4()),
-        Err(Error::Invalid)
+        Err(Error::Invalid | Error::Input(_))
     ));
     let (first, front) = book.start(part.uuid());
     book.apply(
@@ -200,7 +200,7 @@ fn adding_a_sheet_is_one_reversible_edit_with_a_fitted_model_view() {
         let edit = json!({"action":"move_sheet","sheet":first,"position":position});
         assert!(matches!(
             book.plan(edit, Uuid::new_v4()),
-            Err(Error::Invalid)
+            Err(Error::Invalid | Error::Input(_))
         ));
     }
     let named = book.apply(json!({"action":"rename_sheet","sheet":first,"name":" Overview "}));
@@ -211,7 +211,10 @@ fn adding_a_sheet_is_one_reversible_edit_with_a_fitted_model_view() {
     for name in ["", " ", "Detail"] {
         let edit = json!({"action":"rename_sheet","sheet":first,"name":name});
         assert!(
-            matches!(book.plan(edit, Uuid::new_v4()), Err(Error::Invalid)),
+            matches!(
+                book.plan(edit, Uuid::new_v4()),
+                Err(Error::Invalid | Error::Input(_))
+            ),
             "{name:?}"
         );
     }
@@ -363,7 +366,7 @@ fn an_explosion_can_only_be_selected_on_its_own_assembly_base() {
     book.apply(set.clone());
     assert!(matches!(
         book.plan(set, Uuid::new_v4()),
-        Err(Error::Invalid)
+        Err(Error::Unchanged(_))
     ));
     let clear = assign(sheet, base, other, json!("assembled"));
     assert!(matches!(
@@ -584,7 +587,7 @@ fn a_new_sheet_refuses_a_view_that_still_clips_at_the_smallest_automatic_scale()
     let add = json!({"action":"add_sheet","source_document":wide,"direction":"front"});
     assert!(matches!(
         book.plan(add, Uuid::new_v4()),
-        Err(Error::TooLarge)
+        Err(e) if e.is_too_large()
     ));
     assert_eq!(book.drawing().sheets().len(), 1);
 }
@@ -653,7 +656,7 @@ fn the_final_view_count_rejects_growth_but_allows_repairs_to_a_large_drawing() {
     let large = book.view();
     assert!(matches!(
         dependents(&book.cache, &full, &large),
-        Err(DependencyError::Plan(Error::TooLarge))
+        Err(DependencyError::Plan(e)) if e.is_too_large()
     ));
     book.apply(json!({"action":"set_title","sheet":sheet,"field":"number","text":"A1"}));
     let annotated = book.view();
@@ -679,7 +682,10 @@ fn duplicate_names_ids_and_full_drawings_never_create_half_a_sheet() {
     let (sheet, base) = book.start(part.uuid());
     let mut add = json!({"action":"add_sheet","source_document":part,"direction":"front"});
     for id in [Uuid::nil(), sheet, base] {
-        assert!(matches!(book.plan(add.clone(), id), Err(Error::Invalid)));
+        assert!(matches!(
+            book.plan(add.clone(), id),
+            Err(Error::Invalid | Error::Input(_))
+        ));
     }
     let data = book.data;
     let original = book.drawing();
@@ -691,20 +697,26 @@ fn duplicate_names_ids_and_full_drawings_never_create_half_a_sheet() {
     };
     let seed = Uuid::new_v4();
     book.write([add_view(base_view_id(seed))]);
-    assert!(matches!(book.plan(add.clone(), seed), Err(Error::Invalid)));
+    assert!(matches!(
+        book.plan(add.clone(), seed),
+        Err(Error::Invalid | Error::Input(_))
+    ));
     book.project.undo();
     book.write((1..MAX_VIEWS).map(|_| add_view(Uuid::new_v4())));
-    assert!(matches!(book.plan(add.clone(), seed), Err(Error::TooLarge)));
+    assert!(matches!(book.plan(add.clone(), seed), Err(e) if e.is_too_large()));
     book.project.undo();
     book.write((1..MAX_SHEETS).map(|i| {
         let page = Sheet::new(format!("Other {i}"), Paper::A4, Scale::FULL);
         Change::new_transaction::<DrawingModule>(data, Tx::AddSheet(page))
     }));
-    assert!(matches!(book.plan(add.clone(), seed), Err(Error::TooLarge)));
+    assert!(matches!(book.plan(add.clone(), seed), Err(e) if e.is_too_large()));
     book.project.undo();
     assert_eq!(book.drawing(), original);
     add["name"] = json!(" Sheet 1 ");
-    assert!(matches!(book.plan(add.clone(), seed), Err(Error::Invalid)));
+    assert!(matches!(
+        book.plan(add.clone(), seed),
+        Err(Error::Invalid | Error::Input(_))
+    ));
     add["name"] = json!("Sheet 3");
     book.apply(add.clone());
     add.as_object_mut().unwrap().remove("name");
@@ -798,11 +810,11 @@ fn parts_left_out_go_from_a_view_and_its_sides_and_come_back() {
     // A side view takes them from its view, and nothing changes nothing.
     assert!(matches!(
         refused(edit(side, json!([first]))),
-        Error::Invalid
+        Error::Input(_)
     ));
     assert!(matches!(
         refused(edit(base, json!([second]))),
-        Error::Invalid
+        Error::Unchanged(_)
     ));
     assert_eq!(book.drawing(), original);
 
@@ -877,13 +889,17 @@ fn a_section_cuts_what_its_view_shows_and_leaves_parts_whole() {
     assert_eq!(row(&book)["flip"], true);
     // Only a section has a line, and it can't get one of its own.
     let on_base = json!({"action":"edit_view","sheet":sheet,"view":base,"flip":true});
-    assert!(matches!(refused(&book, on_base), Error::Invalid));
+    assert!(matches!(refused(&book, on_base), Error::Input(_)));
     let mut of_cut = add(level, json!([]));
     of_cut["parent"] = json!(cut);
-    assert!(matches!(refused(&book, of_cut), Error::Design(_)));
+    let of_cut = refused(&book, of_cut);
+    assert!(
+        matches!(of_cut, Error::Input(_) | Error::Design(_)),
+        "{of_cut:?}"
+    );
     let direction = refused(&book, edit(json!({"direction":"top"})));
     assert!(
-        matches!(direction, Error::Invalid | Error::Design(_)),
+        matches!(direction, Error::Input(_) | Error::Design(_)),
         "{direction:?}"
     );
 }

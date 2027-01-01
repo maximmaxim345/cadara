@@ -10,12 +10,14 @@ use assembly_module::{
 };
 use desktop_mcp::policy::Operation;
 use drawing_module::{DrawingTransaction as D, ViewChange};
+use modeling_module::expression::Parameter;
 use modeling_module::operation::{
     pattern::{Pattern, PatternChange},
+    reference_image::{MovedImage, ReferenceImageChange},
     sketch::{Plane, SketchChange, SketchEntity, SketchPlane},
     ModelingChange, ModelingOperation,
 };
-use modeling_module::persistent_data::Delete;
+use modeling_module::persistent_data::{Delete, Rename};
 use project::Change;
 use std::{collections::BTreeSet, sync::Mutex};
 use uuid::Uuid;
@@ -174,6 +176,37 @@ fn deletes_too(op: &Operation, group: &[Change]) -> Change {
     Change::new_transaction::<ModelingModule>(data, Part::Delete(Delete { id, name }))
 }
 
+/// Changes what the group does to a reference image beyond what its operation says.
+fn image(marker: &str, group: &mut Vec<Change>) {
+    let (data, Part::Edit { step_id, .. }) = group[0].transaction::<ModelingModule>().unwrap()
+    else {
+        panic!()
+    };
+    let edit = |step_id, change| {
+        let change = ModelingChange::ReferenceImage(change);
+        Change::new_transaction::<ModelingModule>(data, Part::Edit { step_id, change })
+    };
+    let moved = MovedImage {
+        center: [Some(4.), Some(9.)],
+        rotation_deg: None,
+    };
+    let placed = ReferenceImageChange::SetPlacement {
+        center: [4., 20.],
+        rotation_deg: 0.,
+    };
+    let step = *step_id;
+    match marker {
+        "image_opacity" => group.push(edit(step, ReferenceImageChange::SetOpacity(1.))),
+        "image_other" => group.push(edit(
+            Uuid::from_u128(51),
+            ReferenceImageChange::SetWidth(3.),
+        )),
+        "image_y" => group[0] = edit(step, ReferenceImageChange::MoveNumbers(moved)),
+        "image_place" => group[0] = edit(step, placed),
+        _ => panic!("{marker}"),
+    }
+}
+
 pub(super) fn output(op: &Operation) -> Option<&str> {
     match op {
         Operation::SketchEdit { output, .. }
@@ -189,6 +222,7 @@ pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
     let mut changed = group.to_vec();
     match marker {
         "deletes_too" => changed.push(deletes_too(op, group)),
+        m if m.starts_with("image_") => image(m, &mut changed),
         "pivot" => changed[0] = wrong_pivot(&group[0]),
         "number" => changed[0] = pattern_field(&group[0]),
         "override" => changed[0] = override_value(&group[0]),
@@ -288,8 +322,72 @@ pub(super) fn ask(document: Uuid) {
 }
 
 pub(super) fn asked(op: &Operation) -> bool {
-    matches!(op, Operation::AssemblyEdit { document, .. }
-        if ASKED.lock().unwrap().remove(document))
+    ASKED.lock().unwrap().remove(&op.place().0)
+}
+
+/// Every plan that must not pass for `op`, whose own plan is `group`.
+pub(super) fn plans(
+    view: &project::ProjectView,
+    op: &Operation,
+    group: &[Change],
+) -> Vec<(String, Vec<Change>)> {
+    let mut forged = beside(view, group);
+    if matches!(op, Operation::AssemblyEdit { .. }) {
+        forged.extend(assembly(view, group));
+    }
+    forged
+}
+
+/// Plans that write an Assembly and model in one of its parts, or model in two parts.
+fn beside(view: &project::ProjectView, group: &[Change]) -> Vec<(String, Vec<Change>)> {
+    let own = group.iter().find_map(|change| match change {
+        Change::Transaction { id, .. } => Some(id),
+        _ => None,
+    });
+    let own = own.expect("a command writes into data");
+    let mut extra = Vec::new();
+    for part in view.open_data_by_type::<ModelingModule>() {
+        let step = &part.persistent.steps()[0];
+        let new_name = format!("{}x", step.name);
+        let rename = Part::Rename(Rename {
+            id: step.id,
+            new_name,
+        });
+        let parameter = Part::SetParameter(Parameter::new("smuggled", "1 mm"));
+        extra.extend([rename, parameter].map(|tx| {
+            (
+                part.id,
+                Change::new_transaction::<ModelingModule>(part.id, tx),
+            )
+        }));
+    }
+    for assembly in view.open_data_by_type::<AssemblyModule>() {
+        let item = &assembly.persistent.instances()[0];
+        let change = InstanceChange::SetGrounded(!item.grounded);
+        let ground = A::EditInstance {
+            id: item.id,
+            change,
+        };
+        let parameter = A::SetParameter(Parameter::new("smuggled", "1 mm"));
+        extra.extend([ground, parameter].map(|tx| {
+            (
+                assembly.id,
+                Change::new_transaction::<AssemblyModule>(assembly.id, tx),
+            )
+        }));
+    }
+    let extra = extra.into_iter().filter(|(data, _)| data != own);
+    let plans = extra.flat_map(|(_, write)| {
+        let what = format!("{write:?}");
+        let last = group.iter().cloned().chain([write.clone()]).collect();
+        let first = [write.clone()].into_iter().chain(group.iter().cloned());
+        [
+            (format!("{what} last"), last),
+            (format!("{what} first"), first.collect()),
+            (format!("only {what}"), vec![write]),
+        ]
+    });
+    plans.collect()
 }
 
 /// `tx` with something else in what it states, once for each part of that.
@@ -355,6 +453,10 @@ fn restated(tx: &A) -> Vec<A> {
             item.placement.translation[0] += 1.;
             vec![A::AddInstance(item)]
         }
+        A::AddInlinePart(mut part) => {
+            part.name.push('x');
+            vec![A::AddInlinePart(part)]
+        }
         A::SetParameter(mut parameter) => {
             parameter.expression.text += " + 1";
             vec![A::SetParameter(parameter)]
@@ -364,10 +466,7 @@ fn restated(tx: &A) -> Vec<A> {
 }
 
 /// Plans of the right items that leave out, change or add a write a declaration has to let pass.
-pub(super) fn assembly(
-    view: &project::ProjectView,
-    group: &[Change],
-) -> Vec<(String, Vec<Change>)> {
+fn assembly(view: &project::ProjectView, group: &[Change]) -> Vec<(String, Vec<Change>)> {
     let own = group.iter().find_map(Change::transaction::<AssemblyModule>);
     let (data, _) = own.expect("the command writes its assembly");
     let own = own.filter(|_| group.len() == 1);

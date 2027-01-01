@@ -1,6 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy::{Call, Error, Tool};
+use desktop_mcp::policy::{
+    render::{Images, View},
+    Call, Error, Tool,
+};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -24,6 +27,42 @@ fn renders_are_bounded_reads_of_one_document() {
         let call = parse(fields).unwrap();
         assert!(!call.tool().writes());
         assert_eq!(call.edit(), None);
+    }
+}
+
+#[test]
+fn reference_images_have_a_view_and_ways_to_lie_over_the_bodies() {
+    let render = |fields: Value| {
+        let call = parse(fields).unwrap();
+        let Tool::Render(request) = call.tool() else {
+            unreachable!()
+        };
+        request.clone()
+    };
+    assert_eq!(render(json!({})).images, Images::Shown);
+    for (images, parsed) in [
+        ("shown", Images::Shown),
+        ("over", Images::Over),
+        ("outlines", Images::Outlines),
+        ("none", Images::None),
+    ] {
+        assert_eq!(render(json!({"images":images})).images, parsed);
+    }
+    let image = Uuid::new_v4();
+    assert_eq!(
+        render(json!({"view":{"image":image}})).view,
+        View::Image { image }
+    );
+    for fields in [
+        json!({"view":{"image":Uuid::nil()}}),
+        json!({"view":{"image":image,"up":[0,0,1]}}),
+        json!({"view":{"image":"photo.png"}}),
+        json!({"images":"all"}),
+        json!({"images":null}),
+        // Only the app says what the person hides.
+        json!({"hidden_images":[image]}),
+    ] {
+        assert_eq!(parse(fields.clone()), Err(Error::Invalid), "{fields}");
     }
 }
 
@@ -187,7 +226,7 @@ fn reject_invalid_image(name: &str, target: &str) {
         json!({"height_px":1536}),
         json!({"sheet":Uuid::new_v4(),"sketch":Uuid::new_v4()}),
         json!({"role":"main"}),
-        json!({"branch":Uuid::new_v4()}),
+        json!({"branch":"main"}),
         json!({"view":"front"}),
         json!({"tile":{"full_width_px":800,"full_height_px":600,"x_px":0,"y_px":0}}),
         json!({"filename":"sheet.png"}),
@@ -220,8 +259,11 @@ fn sheet_and_sketch_schemas_advertise_only_the_bounded_read() {
         assert_eq!(schema["additionalProperties"], false);
         assert_eq!(schema["required"], json!(["grant", "document", target]));
         let fields = &schema["properties"];
-        assert_eq!(fields.as_object().unwrap().len(), 5);
-        for id in ["grant", "document", target] {
+        // A sketch can also be one of a part modeled in an Assembly.
+        let part = (name == "render_sketch").then_some("inline_part");
+        let count = 5 + usize::from(part.is_some());
+        assert_eq!(fields.as_object().unwrap().len(), count);
+        for id in ["grant", "document", target].into_iter().chain(part) {
             assert_eq!(fields[id]["type"], "string");
             assert_eq!(fields[id]["format"], "uuid");
             assert_eq!(fields[id]["not"]["const"], json!(Uuid::nil()));

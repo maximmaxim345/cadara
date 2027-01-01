@@ -130,7 +130,9 @@ impl Project {
         recorded.unwrap_or_else(|| self.unrecorded_root())
     }
 
-    /// Whether one of `written` writes data every branch shows alike, such as the branch list.
+    /// Whether one of `written` writes data that belongs to the project as a whole: what every
+    /// branch shows alike, such as the branch list, or the material library, of which each branch
+    /// holds its own content.
     ///
     /// Replay tells it by the id, whatever module a change claims, so this does too. The fixed ids
     /// of such data count before it is there, or something else could take its place.
@@ -143,7 +145,8 @@ impl Project {
     }
 
     /// Why this project takes none of `changes` on its own branch: they write what every branch
-    /// shares, which the host refuses from someone who can only edit theirs.
+    /// shares, which the host refuses from someone who can only edit theirs. What a review of a
+    /// merge writes has no exception for the material library ([`Project::refuses_shared`]).
     pub(crate) fn shared_refusal<'a>(
         &mut self,
         changes: impl IntoIterator<Item = &'a Change>,

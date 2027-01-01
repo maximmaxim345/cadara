@@ -21,7 +21,7 @@ use std::f64::consts::PI;
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, assert_names_in_messages_follow, rect_sketch};
 
 const DATUM: u128 = 1;
 const PLATE_SKETCH: u128 = 2;
@@ -169,6 +169,7 @@ fn a_suppressed_datum_fails_the_extrude_naming_it() {
     });
     let errors: Vec<String> = errors_of(&pd, POST).into_iter().map(|(_, e)| e).collect();
     assert_eq!(errors, vec!["Step 1 is suppressed.".to_string()]);
+    assert_names_in_messages_follow(&pd);
 }
 
 #[test]

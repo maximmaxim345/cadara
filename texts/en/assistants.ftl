@@ -47,6 +47,13 @@ assistants-looks-in = looks at { $project }
 # State below the name of an assistant in the menu Share. It works on a branch, a copy of the project beside the one of the user.
 # $project: the project it may use, for example Cabinet.
 assistants-works-in = works on its own branch in { $project }
+# State below the name of an assistant in the menu Share. It works on several branches, each a copy of the project beside the one of the user.
+# $count (number): how many, at least two, for example 3.
+# $project: the project it may use, for example Cabinet.
+assistants-works-on-several = { $count ->
+    [one] works on { $count } branch of its own in { $project }
+   *[other] works on { $count } branches of its own in { $project }
+}
 # State below the name of an assistant in the menu Share. It changes the project directly.
 # $project: the project it may use, for example Cabinet.
 assistants-edits-in = edits { $project } directly
@@ -88,12 +95,12 @@ assistants-edit = Edit
 # Sentence below the three buttons while Look is chosen.
 assistants-look-explained = It sees the design and the comments, and changes nothing.
 # Sentence below the three buttons while Own branch is chosen. History is a tool of the app.
-assistants-own-explained = It works on a copy beside yours. You look at it in History and merge what you like.
+assistants-own-explained = It works on copies beside yours, on up to 8 branches. You look at them in History and merge what you like.
 # Sentence below the three buttons while Edit is chosen. The next step is a question the user has to confirm.
 # $branch: the name of the main branch, for example Main or Production.
 assistants-edit-explained = It changes “{ $branch }” directly, without your review. The next step asks you once more.
 # Notice at the end of the card.
-assistants-privacy = Every chat in that assistant app gets the same access to the whole project. The app may send your design and comments to the company that runs it.
+assistants-privacy = Every chat in that assistant app gets the same access to the whole project. The app may send your design, its images and comments to the company that runs it.
 # Button that refuses the assistant and disconnects it. One short word.
 assistants-decline = Decline
 # Button that gives the chosen access. Three short words.
@@ -113,6 +120,14 @@ assistants-next-request = Next request
 # $project: the name of the project, for example Cabinet.
 # $branch: the name of its branch, for example Assistant 6376-DC25.
 assistants-done-own = Its changes to { $project } wait on the branch “{ $branch }” until you merge them.
+# Sentence on the card, after the assistant worked on several branches of its own. Their names follow, one on
+# each line.
+# $project: the name of the project, for example Cabinet.
+# $count (number): how many branches it changed, at least two, for example 3.
+assistants-done-several = { $count ->
+    [one] Its changes to { $project } wait on { $count } branch until you merge them.
+   *[other] Its changes to { $project } wait on { $count } branches until you merge them.
+}
 # Sentence on the card, after the assistant changed the project directly.
 # $project: the name of the project, for example Cabinet.
 # $branch: the name of the main branch, for example Main or Production.
@@ -176,6 +191,13 @@ assistants-empty = Open a local project first. Guest projects cannot be shared.
 assistants-project = { $project } · { $branch }
 # Label for the access level of a connection that can make changes directly on the main branch.
 assistants-direct = Direct edits
+# Hint below the sentence about Own branch on the card of a request. The assistant works on branches
+# of its own and cannot read the branch it started from. It is told a number of comments and nothing else.
+# $branch: name of the open branch, which the own branch starts from, for example Main.
+assistants-start-count = On its own branches, it also learns how many comments people add to “{ $branch }” later, not what they say.
+# Hint on the card of a request while Own branch or Edit is chosen, and under the question before direct
+# changes. Materials belong to no single document, so this goes further than editing documents.
+assistants-materials = An assistant that can edit may also add, change and delete materials. All documents of the branch share them.
 # Question before allowing direct changes on Main.
 # $label: connection label, for example A107-80C1.
 # $branch: current name of the original main branch, for example Main or Production.
@@ -192,6 +214,15 @@ assistants-stop = Stop
 # $project: project name, for example Cabinet.
 # $branch: branch name, for example Main.
 assistants-access = { $role } · { $project } · { $branch }
+# State on an approved connection that made several branches. A line for each branch follows.
+# $role: the access level, for example Own branch.
+# $project: project name, for example Personal / Cabinet.
+assistants-shared = { $role } · { $project }
+# Label of the branch the assistant works on now, among the names of its other branches.
+# $branch: branch name, for example Assistant A107-80C1: round base.
+assistants-works-on = { $branch } · working here
+# Hint below the branches one assistant made to try different ideas.
+assistants-review-several = Open a document’s History to look at each branch. Merge the one you want and delete the others.
 # Hint on an assistant's private branch.
 assistants-review = Open a document’s History to inspect this branch and merge it when ready.
 # Hint when starting an assistant branch from an empty project. Only a document has History.

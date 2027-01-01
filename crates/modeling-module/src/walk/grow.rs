@@ -229,7 +229,7 @@ impl WalkState<'_> {
     ) -> CombineError {
         let id = Box::new(tool.id.clone());
         if ungrown.ended_by == Some(EndedBy::Clock) {
-            self.ended_by_clock = true;
+            self.ended_early = true;
             return CombineError::GapClock { tool: id };
         }
         let sources = self.sources;

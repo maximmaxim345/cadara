@@ -297,7 +297,10 @@ fn invalid_operands_and_repeated_aliases_are_rejected_before_solving() {
             json!({"action":"constrain","relation":relation}),
         );
         assert!(
-            matches!(result, Err(PlanError::Invalid | PlanError::Stale)),
+            matches!(
+                result,
+                Err(PlanError::Invalid | PlanError::Input(_) | PlanError::Stale)
+            ),
             "{relation}: {result:?}"
         );
     }

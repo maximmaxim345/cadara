@@ -39,6 +39,9 @@ pub struct ProjectView {
     /// view of the project itself.
     #[serde(skip)]
     pub(crate) copy_of: Option<uuid::Uuid>,
+    /// The branch it shows, `None` for a view another process sent.
+    #[serde(skip)]
+    pub(crate) branch: Option<crate::BranchId>,
     /// What the replay could not apply as the entries wrote it.
     #[serde(skip)]
     pub(crate) reports: Vec<crate::ViewReport>,
@@ -80,6 +83,12 @@ impl ProjectView {
     /// The id of the project it is a view of, for a view of a read only copy the project copied.
     pub(crate) fn origin(&self) -> uuid::Uuid {
         self.copy_of.unwrap_or(self.uuid)
+    }
+
+    /// The branch the view shows, `None` for one another process sent.
+    #[must_use]
+    pub const fn branch(&self) -> Option<crate::BranchId> {
+        self.branch
     }
 
     /// What the replay could not apply as the entries of the log wrote it, in replay order.

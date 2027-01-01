@@ -3463,6 +3463,17 @@ impl ShellHarness {
         }
     }
 
+    /// The cache a call of an assistant builds on when `assistant`, else that of an opened project.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[must_use]
+    pub fn new_cache(&self, assistant: bool) -> Arc<model_cache::ModelCache> {
+        if assistant {
+            self.app.builds.assistant_cache()
+        } else {
+            self.app.builds.model_cache()
+        }
+    }
+
     /// Closes the window as its close button does, writing what autosave holds first, `false`
     /// when it stays open.
     pub fn close_window(&mut self) -> bool {

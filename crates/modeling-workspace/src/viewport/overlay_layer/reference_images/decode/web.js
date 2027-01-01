@@ -9,7 +9,7 @@ self.onmessage = async ({ data: [module, file, maxSize] }) => {
   }
   try {
     const reply = serve_image(file, maxSize);
-    self.postMessage(reply, reply.slice(2).map((level) => level.buffer));
+    self.postMessage(reply, reply.slice(3).map((strip) => strip.buffer));
   } catch (error) {
     self.postMessage(String(error));
   }

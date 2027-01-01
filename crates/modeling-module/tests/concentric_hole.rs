@@ -21,7 +21,7 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, assert_names_in_messages_follow, rect_sketch};
 
 const PLATE: u128 = 1;
 const BOSS_SKETCH: u128 = 3;
@@ -661,6 +661,7 @@ fn a_hole_whose_edge_is_on_a_suppressed_step_names_it() {
         warning.pick_again,
         Some(WalkError::Hole(HoleError::MissingRound))
     );
+    assert_names_in_messages_follow(&pd);
     pd.apply(suppress(false));
     assert_clean(&pd.build());
 }

@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+import zlib
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -22,7 +23,7 @@ from jsonschema import Draft202012Validator
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from assembly_client import assembly_tools_workflow
+from assembly_client import assembly_tools_workflow, inline_part_workflow, new_part_workflow
 from pattern_client import pattern_workflow
 
 
@@ -181,19 +182,27 @@ async def edit_batch(call, doc):
         while (await call("job_status", job=job))["result"]["state"] == "running":
             await asyncio.sleep(.05)
     result = await call("job_result", job=job)
-    assert result["request_id"] == request and "revision" not in result
+    assert result["request_id"] == request and result["revision"] != rev
     assert result["result"]["operations"][1]["distance_mm"] == 11
     fresh = await call("snapshot", document=doc, lookup=request)
     assert fresh["result"]["committed"] and fresh["snapshot"] != page["snapshot"]
     restored = await call("batch", revision=fresh["revision"],
                           operations=[dict(first, step=pick["step"], distance_mm=9)])
-    assert restored["committed_revision"] != result["committed_revision"]
+    assert restored["revision"] != result["revision"]
+    # The answer to a write is enough for the next one.
+    again = await call("batch", revision=restored["revision"],
+                       operations=[dict(first, step=pick["step"], distance_mm=9.5)])
+    late = await call("batch", expect_error=True, revision=restored["revision"],
+                      operations=[dict(first, step=pick["step"], distance_mm=9)])
+    assert late["code"] == "stale" and "Your own last write" in late["error"], late
+    await call("batch", revision=again["revision"],
+               operations=[dict(first, step=pick["step"], distance_mm=9)])
     print("edit_batch passed. Trial, cancellation, staged commit and direct edit.")
 
 
 async def assembly_drawing(call):
     docs = (await call("documents"))["result"]["items"]
-    plate, = [d["document"] for d in docs if d["kind"] == "Part"]
+    plate, = [d["document"] for d in docs if d["kind"] == "Part" and d["name"] != "Traced"]
     workshop, = [d["document"] for d in docs if d["name"] == "Workshop"]
     populated, empty = {}, {}
     for doc in docs:
@@ -743,12 +752,12 @@ async def part_tree_workflow(call, doc):
     body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
     assert body["flat_pattern"] == {"k_factor": 0.4, "base": "largest"}
 
-    # Only the window puts materials into a project, so there is none to give yet.
+    # Nobody put a material into the project yet, so there is none to give.
     materials = await call("inspect", document=doc, section="materials")
-    assert not materials["result"]["items"]
+    assert not any(row["in_project"] for row in materials["result"]["items"])
     refused = await call("batch", revision=materials["revision"], expect_error=True, operations=[
         part("set_material", body_steps=[solid], material=str(uuid.uuid4()))])
-    assert refused["code"] == "design" and "does not have that material" in refused["error"]
+    assert refused["code"] == "design" and "does not have this material" in refused["error"]
     result = await apply_edits(
         call, materials, part("rename_body", body_step=solid, name="Plate"),
         part("mirror", "copy", name="Copy", source="body", step=solid, plane="yz"),
@@ -759,6 +768,49 @@ async def part_tree_workflow(call, doc):
     assert bodies[copy]["material"] is None
     await apply_edits(call, await steps(), part("remove", step=copy))
     print("part_tree_workflow passed. Sorted steps into a folder, changed the units, saved a flat pattern and named a body.")
+
+
+async def material_workflow(call, doc):
+    """Make the Bracket of brushed brass, change the material and take it out of the project."""
+    def part(action, alias=None, **fields):
+        return op("part", doc, action, alias, **fields)
+
+    async def read():
+        page = await call("inspect", document=doc, section="materials")
+        return page, {row["name"]: row for row in page["result"]["items"]}
+
+    page, rows = await read()
+    brass = rows["Brass"]
+    assert not brass["in_project"] and brass["metalness"] == 1 and rows["Glass"]["draws_opaque"]
+    steps = await call("inspect", document=doc, section="steps")
+    solid = steps["result"]["items"][1]["step"]
+    result = await apply_edits(
+        call, page,
+        part("add_material", "brushed", name="Brushed brass", color=brass["color"], metalness=1,
+             roughness=0.4, density_kg_m3=brass["density_kg_m3"]),
+        part("set_material", body_steps=[solid], material={"ref": "brushed"}))
+    brushed = result["aliases"]["brushed"]["id"]
+    page, rows = await read()
+    assert rows["Brushed brass"].items() >= {
+        "material": brushed, "in_project": True, "used_in_documents": 1, "roughness": 0.4}.items()
+
+    result = await apply_edits(call, page, part("edit_material", material=brushed, roughness=0.25))
+    assert result["operations"][0]["documents"] == [doc]
+    body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
+    assert body["material"] == {"id": brushed, "name": "Brushed brass", "inherited": False}
+    # The Rust tests compare its colors.
+    await call("render", document=doc)
+    page, _ = await read()
+    result = await apply_edits(
+        call, page, part("delete_material", material=brushed),
+        part("use_material", "steel", material=rows["Steel"]["material"]))
+    assert result["operations"][0]["documents"] == [doc]
+    body, = (await call("geometry", document=doc, query="bodies"))["result"]["items"]
+    assert body["material"] is None
+    page, rows = await read()
+    assert "Brushed brass" not in rows and rows["Steel"]["in_project"]
+    await apply_edits(call, page, part("delete_material", material=result["aliases"]["steel"]["id"]))
+    print("material_workflow passed. Gave a body a new material, changed it and took it out again.")
 
 
 async def datum_workflow(call, doc):
@@ -1302,7 +1354,10 @@ async def apply_edits(call, read, *operations):
             key = "object" if edit["op"] in ("sketch_edit", "part_edit") else "id"
             if edit["op"] == "sketch_edit" and edit["edit"]["action"] == "create":
                 key = "sketch"
-            assert result["aliases"][edit["as"]] == {"document": edit["document"], "id": changed[key]}
+            # All documents of a branch share a material.
+            shared = edit["edit"]["action"] in ("add_material", "use_material")
+            place = {} if shared else {"document": edit["document"]}
+            assert result["aliases"][edit["as"]] == {**place, "id": changed[key]}
     return result
 
 
@@ -1907,6 +1962,56 @@ async def enclosure_workflow(call):
     return assembly, drawing
 
 
+async def branch_workflow(call, plate, box):
+    first = (await call("status"))["branch"]
+    steps = await call("inspect", document=plate, section="steps")
+    step, = [s for s in steps["result"]["items"] if s["editable_distance_mm"] == 9]
+    edit = dict(document=plate, step=step["step"])
+    thin = await call("create_branch", name="thin plate")
+    assert thin["branch_name"].endswith(": thin plate")
+    thick = await call("create_branch", name="thick plate", **{"from": first})
+    thin, thick = thin["branch"], thick["branch"]
+    assert (await call("status"))["branch"] == thick
+
+    async def distance(branch):
+        read = await call("inspect", document=plate, section="steps", branch=branch)
+        assert read["branch"] == branch
+        found, = [s for s in read["result"]["items"] if s["step"] == step["step"]]
+        return read["revision"], found["editable_distance_mm"]
+
+    # The thin idea starts from the shared design, the thick one from the first branch.
+    here, there = await distance(thin), await distance(thick)
+    assert (here[1], there[1]) == (8, 9)
+    refused = await call("change_extrude", branch=thin, revision=there[0], distance_mm=3,
+                         expect_error=True, **edit)
+    assert refused["code"] == "stale"
+    assert "from your branch" in refused["error"], refused
+    thinner = await call("change_extrude", branch=thin, revision=here[0], distance_mm=5, **edit)
+    # The current branch wasn't touched, so its revision still holds.
+    await call("change_extrude", revision=there[0], distance_mm=14, **edit)
+    # The answer to a write is enough for the next one on its branch.
+    await call("change_extrude", branch=thin, revision=thinner["revision"], distance_mm=4, **edit)
+    assert [(await distance(b))[1] for b in (first, thin, thick)] == [9, 4, 14]
+    # The box was made on the first branch, after the design was shared.
+    await call("inspect", document=box, section="steps", branch=thin, expect_error=True)
+    await call("inspect", document=box, section="steps", branch=thick)
+    for branch in (thin, thick):
+        shown = await call("render", document=plate, branch=branch,
+                           view={"eye": [1, -2, 3], "up": [0, 0, 1]})
+        assert shown["branch"] == branch
+
+    differ = (await call("compare_branches", branch=thick, **{"with": thin}))["result"]
+    assert differ["only_there"]["count"] == 2 and differ["only_here"]["count"] > 1
+    assert differ["only_here"]["changes"][0]["documents"] == [plate]
+    rows = (await call("branches"))["result"]["items"]
+    assert {r["branch"]: r["from"] for r in rows} == {
+        first: "shared", thin: "shared", thick: first}
+    assert [r["branch"] for r in rows if r["current"]] == [thick]
+    back = await call("switch_branch", branch=first)
+    assert back["branch"] == first == (await call("status"))["branch"]
+    print("branch_workflow passed. Two ideas edited, rendered and compared next to the first.")
+
+
 async def exploded_workflow(call, assembly, drawing):
     """Keep the dimensioned enclosure sheet assembled and show lid removal on sheet two."""
     async def read_assembly():
@@ -2208,6 +2313,101 @@ def check_angle_schemas(editors, tools):
         assert sample.is_valid(motion) == valid
 
 
+# The drawn plate in the photo, 60 x 30 mm at 5 px per mm, with a round hole of 10 mm.
+PLATE_PX, HOLE_PX, PX_PER_MM = (50, 40, 350, 190), (260, 115), 5
+
+
+def photo(tmp):
+    """A made picture of a plate with a hole on a light table, as a PNG file."""
+    def pixel(x, y):
+        left, top, right, bottom = PLATE_PX
+        inside = left <= x < right and top <= y < bottom
+        if inside and math.dist((x + .5, y + .5), HOLE_PX) > 5 * PX_PER_MM:
+            return bytes((70, 110 + x // 8, 150))
+        return bytes((226, 214 - y // 16, 190))
+
+    width, height = 400, 240
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(width)) for y in range(height))
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    path = tmp / "plate on a table.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    return path
+
+
+async def photo_workflow(call):
+    """Size the designer's photo, build the plate it shows from pixels of a render and compare."""
+    docs = (await call("documents"))["result"]["items"]
+    doc, = [d["document"] for d in docs if d["name"] == "Traced"]
+
+    async def read():
+        page = await call("inspect", document=doc, section="steps")
+        rows = {row["name"]: row for row in page["result"]["items"]}
+        return page, rows["plate on a table"]
+
+    page, step = await read()
+    assert step["image"]["pixels"] == [400, 240] and not step["image"]["flipped"]
+    onto = dict(document=doc, view={"image": step["step"]}, width_px=1000, height_px=600)
+
+    async def look(**fields):
+        # A tool with a look at the PNG would read these points off it.
+        seen = await call("render", **onto, **fields)
+        row, = seen["result"]["images"]
+        assert row["step"] == step["step"] and row["pixels"] == [400, 240]
+        at, right, down = (row["image_px"][k] for k in ("at_top_left", "per_px_right", "per_px_down"))
+        assert abs(right[1]) < 1e-9 and abs(down[0]) < 1e-9
+
+        def shown(px):
+            return (px[0] - at[0]) / right[0], (px[1] - at[1]) / down[1]
+
+        def sketch(point):
+            at, right, down = (row["sketch_mm"][k] for k in ("at_top_left", "per_px_right", "per_px_down"))
+            return [at[i] + point[0] * right[i] + point[1] * down[i] for i in (0, 1)]
+
+        return lambda px: sketch(shown(px))
+
+    await look()
+    left, top, right, bottom = PLATE_PX
+    result = await apply_edits(call, page, op(
+        "part", doc, "edit_reference_image", step=step["step"], rotation_deg=12, opacity_percent=60,
+        calibrate={"first_px": [left, top], "second_px": [right, top], "distance_mm": 60}))
+    assert math.isclose(result["operations"][0]["width_mm"], 400 / PX_PER_MM)
+    # Turned about its middle and then sized about the corner. Put it straight and the hole at the origin.
+    page, step = await read()
+    at = (await look(images="over"))(HOLE_PX)
+    result = await apply_edits(call, page, op(
+        "part", doc, "edit_reference_image", step=step["step"], rotation_deg=0))
+    page, step = await read()
+    at = (await look())(HOLE_PX)
+    here = result["operations"][0]
+    await apply_edits(call, page, op("part", doc, "edit_reference_image", step=step["step"],
+                                     x_mm=here["x_mm"] - at[0], y_mm=here["y_mm"] - at[1]))
+    page, step = await read()
+    sketch = await look(images="outlines")
+    assert math.dist(sketch(HOLE_PX), (0, 0)) < 1e-6
+    low, high = sketch((left, bottom)), sketch((right, top))
+    assert math.dist(low, (-42, -15)) < 1e-6 and math.dist(high, (18, 15)) < 1e-6
+    made = await apply_edits(
+        call, page,
+        op("sketch", doc, "create", "plate", name="Plate", plane="xy"),
+        op("sketch", doc, "rectangle", sketch={"ref": "plate"}, anchor="corner", xy_mm=low,
+           width_mm=high[0] - low[0], height_mm=high[1] - low[1]),
+        op("sketch", doc, "point", "center", sketch={"ref": "plate"}, xy_mm=[0, 0]),
+        op("sketch", doc, "circle", sketch={"ref": "plate"}, center={"ref": "center"}, radius_mm=5))
+    plate = made["aliases"]["plate"]["id"]
+    regions = await call("geometry", document=doc, query="regions", sketch=plate)
+    around, = [r["selection"] for r in regions["result"]["items"] if r["holes"] == 1]
+    await apply_edits(call, regions, op("part", doc, "extrude", name="Body", sketch=plate, regions=[around],
+                                        mode="new_body", depth_mm=4))
+    await look(images="outlines")
+    solid = (await call("inspect", document=doc, section="geometry"))["result"]["items"][0]
+    assert math.isclose(solid["volume_mm3"], (60 * 30 - math.pi * 25) * 4, rel_tol=1e-6)
+    print("photo_workflow passed. Sized the designer's photo and built the plate it shows.")
+
+
 async def exercise(tmp, app, extra_workflow=None):
     async def command(lines):
         assert app.poll() is None
@@ -2235,6 +2435,9 @@ async def exercise(tmp, app, extra_workflow=None):
                   "msg view:iso\nmsg fit\nwait", "msg add:joint\nwait",
                   "click world 0 -25 8", "click world 100 -5 8", "msg accept\nwait",
                   "msg newpart\nwait", "msg add:gear\nwait", "msg accept\nwait", "msg backtohost\nwait",
+                  # A photo to model from, which only the designer brings in.
+                  "msg newdoc\nwait", "msg docrename\nmsg docname:Traced\nmsg doccommit",
+                  f"msg image:{photo(tmp)}\nwait", "msg plane:xy\nmsg value:opacity=80\nmsg accept\nwait",
                   "msg assistants", "msg assistants:on"]:
         await command(block)
 
@@ -2355,13 +2558,17 @@ async def exercise(tmp, app, extra_workflow=None):
         box = await run_case(desktop_workflow)
         await run_case(assembly_workflow, plate, assembly, box)
         await run_case(assembly_tools_workflow, plate, workshop)
+        await run_case(inline_part_workflow, workshop)
+        await run_case(new_part_workflow, workshop)
         await run_case(drawing_workflow, drawing, plate)
         await run_case(nested_workflow, assembly, empty)
         await run_case(exact_geometry, box)
         await run_case(render_views, box)
         await run_case(part_commands, box)
         await run_case(part_tree_workflow, box)
+        await run_case(material_workflow, box)
         await run_case(datum_workflow, box)
+        await run_case(photo_workflow)
         await run_case(step_commands, box)
         await run_case(sketch_workflow, box)
         await run_case(profile_workflow, box)
@@ -2379,12 +2586,12 @@ async def exercise(tmp, app, extra_workflow=None):
         private_page = dict(document=private_drawing, sheet=private_sheet)
         await call("render_sheet", **private_page)
         await run_case(exploded_workflow, case, private_drawing)
+        await run_case(branch_workflow, plate, box)
         await run_case(export_workflow, command, label, tmp, case, private_drawing)
         assert {a["test"] for a in actions} == exercised
-        # These require a legacy joint, a repaired dimension or a material of the window.
+        # These require a legacy joint or a repaired dimension.
         # Their successful paths use purpose-built Rust fixtures.
-        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension"),
-                   ("part_edit", "set_material")}
+        special = {("assembly_edit", "solve_together"), ("drawing_edit", "confirm_dimension")}
         advertised = {(op, variant["properties"]["action"]["const"])
                       for op, validator in editors.items()
                       for variant in validator.schema["properties"]["edit"]["oneOf"]}

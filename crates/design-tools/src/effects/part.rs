@@ -225,7 +225,15 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         Edit::Loft { name, .. } => create(StepKind::Loft, name),
         Edit::Sweep { name, .. } => create(StepKind::Sweep, name),
         Edit::Combine { name, .. } => create(StepKind::Combine, name),
-        Edit::Move { name, .. } => create(StepKind::Move, name),
+        Edit::Move {
+            name,
+            more_body_steps,
+            ..
+        } => Some(
+            crate::part_edit::moved_steps(name, more_body_steps.len(), seed)
+                .flat_map(|(id, name)| new_step(StepKind::Move, &name, id))
+                .collect(),
+        ),
         Edit::Scale { name, .. } => create(StepKind::Scale, name),
         Edit::ThroughHole { name, .. } | Edit::Hole { name, .. } => create(StepKind::Hole, name),
         Edit::Fillet { name, .. } => create(StepKind::Fillet, name),
@@ -251,6 +259,17 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
             }));
             // A formula left from an earlier kind goes when the command gives the value.
             allowed.extend(own.map(|number| {
+                let formula = edit(Field::NumberFormula(number));
+                formula.value(Value::Flag(false)).once()
+            }));
+            Some(allowed)
+        }
+        Edit::EditReferenceImage { step, .. } => {
+            let formulas = crate::part_edit::image_numbers(edit).into_iter();
+            let step = id(step)?;
+            let edit = |field| Allowed::edit(Item::Step, field, Target::Id(step));
+            let mut allowed = vec![edit(Field::Inputs(StepKind::ReferenceImage))];
+            allowed.extend(formulas.map(|number| {
                 let formula = edit(Field::NumberFormula(number));
                 formula.value(Value::Flag(false)).once()
             }));
@@ -361,7 +380,7 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
         }
         Edit::SetMaterial { body_steps, .. } | Edit::RemoveMaterial { body_steps } => {
             let material = match edit {
-                Edit::SetMaterial { material, .. } => Some(*material),
+                Edit::SetMaterial { material, .. } => Some(id(material)?),
                 _ => None,
             };
             let steps: Vec<_> = body_steps.iter().collect();
@@ -371,6 +390,11 @@ pub(super) fn effects(part: &PersistentData, edit: &Edit, seed: Uuid) -> Option<
                 .value(Value::Material(material))
                 .most(body_steps.len())])
         }
+        // These write no Part they name.
+        Edit::AddMaterial { .. }
+        | Edit::UseMaterial { .. }
+        | Edit::EditMaterial { .. }
+        | Edit::DeleteMaterial { .. } => None,
         Edit::SetFlatPattern {
             body_step,
             k_factor,

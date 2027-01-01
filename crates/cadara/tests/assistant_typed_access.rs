@@ -11,10 +11,14 @@ mod assembly;
 mod assistant_work;
 #[path = "../src/assistants/authority.rs"]
 pub mod authority;
+#[path = "common/bare.rs"]
+mod bare;
 #[path = "assistant_typed_access/bodies.rs"]
 mod bodies;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
+#[path = "assistant_typed_access/copies.rs"]
+mod copies;
 #[path = "assistant_typed_access/created.rs"]
 mod created;
 #[path = "assistant_typed_access/datums.rs"]
@@ -27,29 +31,41 @@ mod explosions;
 mod forged;
 #[path = "assistant_typed_access/geometry.rs"]
 mod geometry;
+#[path = "assistant_typed_access/images.rs"]
+mod images;
+#[path = "assistant_typed_access/inline_parts.rs"]
+mod inline_parts;
 #[path = "assistant_typed_access/later_picks.rs"]
 mod later_picks;
+#[path = "assistant_typed_access/new_parts.rs"]
+mod new_parts;
 #[path = "assistant_typed_access/part_tree.rs"]
 mod part_tree;
 #[path = "assistant_typed_access/patterns.rs"]
 mod patterns;
 #[path = "assistant_typed_access/profiles.rs"]
 mod profiles;
+#[path = "assistant_typed_access/materials.rs"]
+mod shared_materials;
 #[path = "assistant_typed_access/sketch_modify.rs"]
 mod sketch_modify;
 #[path = "assistant_typed_access/sketch_project.rs"]
 mod sketch_project;
 #[path = "assistant_typed_access/sketch_receipts.rs"]
 mod sketch_receipts;
+#[path = "assistant_typed_access/unchanged.rs"]
+mod unchanged;
 #[path = "assistant_typed_access/undeclared.rs"]
 mod undeclared;
+#[path = "assistant_typed_access/work_once.rs"]
+mod work_once;
 
 // Deliberately corrupt a trusted plan after its domain checks. The production
 // authority must still enforce the requested document, module and group count.
 pub mod design {
     pub use super::actual::*;
     pub mod batch {
-        pub use super::super::actual::batch::{apply, dependents, expected, resolve, seed};
+        pub use super::super::actual::batch::{apply, dependents, expected, resolve, scope, seed};
         use super::super::{actual, Error, ModelCache, Project, Value};
         use design_tools::commands::Exposure;
         use desktop_mcp::policy::Operation;
@@ -120,7 +136,7 @@ pub mod design {
                 |view, op, output, group| {
                     if super::super::forged::asked(op) {
                         // None of these passes, and then the plan itself does.
-                        for (what, forged) in super::super::forged::assembly(view, group) {
+                        for (what, forged) in super::super::forged::plans(view, op, group) {
                             let result = check(view, op, output, &forged);
                             assert_eq!(result, Err(Error::Denied), "{op:?} passes with {what}");
                         }
@@ -230,7 +246,7 @@ pub mod design {
 
 use assembly_module::AssemblyModule;
 use authority::{revert, Authority, Dispatch, Open, Target};
-use desktop_mcp::policy::{Call, Error, Role};
+use desktop_mcp::policy::{Call, Error, Role, Tool};
 use drawing_module::DrawingModule;
 use model_cache::ModelCache;
 use modeling_module::{
@@ -266,41 +282,61 @@ struct Window {
     channel: Uuid,
 }
 
+/// Whether `result` names the limit it goes over, at the operation `at` of a batch.
+fn over_limit<T>(result: &Result<T, Error>, at: Option<usize>) -> bool {
+    match result {
+        Err(Error::Operation { index, source }) => at == Some(*index) && source.limit().is_some(),
+        Err(error) => at.is_none() && error.limit().is_some(),
+        Ok(_) => false,
+    }
+}
+
 impl Window {
     fn new(project: Project) -> Self {
         Self::with_role(project, Role::Main)
     }
 
     fn with_role(project: Project, role: Role) -> Self {
+        let mut window = Self::without_grant(project);
+        window.admit(role);
+        window
+    }
+
+    fn without_grant(project: Project) -> Self {
+        Self {
+            project,
+            cache: Arc::new(ModelCache::new(modules::kinds())),
+            auth: Authority::default(),
+            channel: Uuid::new_v4(),
+        }
+    }
+
+    /// Admits a new connection as `role` to the branch shown.
+    fn admit(&mut self, role: Role) {
         let reg = modules::registry();
-        let mut project = project;
-        let cache = Arc::new(ModelCache::new(modules::kinds()));
-        let mut auth = Authority::default();
-        let channel = Uuid::new_v4();
-        auth.connect(channel, "Writer".into());
+        self.channel = Uuid::new_v4();
+        self.auth.connect(self.channel, "Writer".into());
         let target = Target::new(
             "/private/scratch".into(),
             "Part".into(),
-            &project,
-            &cache,
-            &project.create_view(&reg).unwrap(),
+            &self.project,
+            &self.cache,
+            &self.view(),
         )
         .unwrap();
         let open = Open {
-            project: &mut project,
-            cache: &cache,
+            project: &mut self.project,
+            cache: &self.cache,
             reg: &reg,
         };
         if role == Role::Main {
-            auth.confirm_main(channel, &target, open, || true).unwrap();
+            self.auth
+                .confirm_main(self.channel, &target, open, || true)
+                .unwrap();
         } else {
-            auth.approve(channel, &target, role, open, || true).unwrap();
-        }
-        Self {
-            project,
-            cache,
-            auth,
-            channel,
+            self.auth
+                .approve(self.channel, &target, role, open, || true)
+                .unwrap();
         }
     }
 
@@ -308,7 +344,27 @@ impl Window {
         self.project.create_view(&modules::registry()).unwrap()
     }
 
-    fn call(&mut self, tool: &str, mut args: Value) -> Result<Value, Error> {
+    fn call(&mut self, tool: &str, args: Value) -> Result<Value, Error> {
+        self.call_with(tool, args, |_, _| {
+            panic!("Typed writes and scoped picks must bypass general dispatch.")
+        })
+    }
+
+    /// A call the general dispatch answers.
+    fn read(&mut self, tool: &str, args: Value) -> Result<Value, Error> {
+        self.call_with(tool, args, |project, tool| {
+            let cache = ModelCache::new(modules::kinds());
+            let length = modeling_module::expression::LengthUnit::default();
+            design::execute(project, tool, &cache, length)
+        })
+    }
+
+    fn call_with(
+        &mut self,
+        tool: &str,
+        mut args: Value,
+        general: fn(&mut Project, &Tool) -> Result<Value, Error>,
+    ) -> Result<Value, Error> {
         args["grant"] = json!(self.auth.get(self.channel).unwrap().id);
         let call = Call::parse(tool, args)?;
         let reg = modules::registry();
@@ -320,8 +376,7 @@ impl Window {
             Dispatch::Retry(value) => return Ok(value),
         };
         let job = work.job();
-        let done =
-            work.run(|_, _| panic!("Typed writes and scoped picks must bypass general dispatch."));
+        let done = work.run(general);
         let result = self.auth.finish(
             self.channel,
             &mut self.project,
@@ -524,8 +579,9 @@ fn drawing_projection_must_have_been_issued_and_must_match_the_grant() {
         w.call(
             "drawing_items",
             json!({"document":doc,"snapshot":token,"offset":32})
-        ),
-        Err(Error::Stale)
+        )
+        .unwrap()["result"]["items"],
+        json!([])
     );
     // Knowing a perfectly valid projected ID and snapshot is insufficient.
     // It must have been issued through this grant, after the delivery check.

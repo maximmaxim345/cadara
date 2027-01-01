@@ -324,6 +324,13 @@ impl Thread {
 }
 
 impl Annotations {
+    /// Only `thread`.
+    pub(crate) fn holding(thread: Thread) -> Self {
+        Self {
+            threads: vec![thread],
+        }
+    }
+
     /// The threads that show with their numbers, in the order of the log. A thread that no longer
     /// shows keeps its number, so deleting one renumbers none.
     pub fn threads(&self) -> impl Iterator<Item = (usize, &Thread)> {

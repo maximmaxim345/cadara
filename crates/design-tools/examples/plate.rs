@@ -45,7 +45,8 @@ fn main() -> Result<(), PlanError> {
 
     let profile = SketchEdit::Create {
         name: "Profile".into(),
-        plane: Plane::Xy,
+        plane: Some(Plane::Xy),
+        datum: None,
         offset_mm: 0.0,
     };
     let (writes, sketch, _) = sketch_edit::plan(&part, &model, &profile, Uuid::new_v4())?;

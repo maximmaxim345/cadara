@@ -1,7 +1,9 @@
 //! A datum plane, axis or point made from picks and from steps and sketches named by ID.
 use super::{
-    create_feature, id, json, problem, step, Edit, Error, PersistentData, Tx, Value, ORDER,
+    accepted, create_feature, id, json, opened, problem, step, Edit, Error, PersistentData, Tx,
+    Value, ORDER,
 };
+use crate::input;
 use crate::inspection::same_name;
 use crate::sketch_edit::base as origin_plane;
 use design_commands::{
@@ -21,11 +23,9 @@ use modeling_module::{
         ModelingOperation,
     },
     persistent_data::{BuiltModel, Step},
-    session_data::SessionData,
-    tool::{datum, StepDialog, StepTool},
+    tool::{datum, StepTool},
     topo::name::{GeometryKey, SubshapeKind, TopoRef},
 };
-use module::{tool::Write, DataSection};
 use nalgebra::{Point3, Vector3};
 use texts::untranslated;
 use uuid::Uuid;
@@ -203,7 +203,7 @@ impl<'a> Inputs<'a> {
                     frame_hint,
                 }
             }
-            DatumInput::Axis { .. } | DatumInput::SketchItem { .. } => return Err(Error::Invalid),
+            DatumInput::Axis { .. } | DatumInput::SketchItem { .. } => return Err(unfit()),
         })
     }
 
@@ -234,7 +234,7 @@ impl<'a> Inputs<'a> {
                 AxisRef::Edge(Box::new(edge))
             }
             DatumInput::Pick { pick } => AxisRef::Face(Box::new(self.face(pick)?)),
-            DatumInput::Plane { .. } => return Err(Error::Invalid),
+            DatumInput::Plane { .. } => return Err(unfit()),
         };
         let picked = Axis::picked(reference.clone());
         if self.model.axis_line(&picked).is_none() {
@@ -258,7 +258,7 @@ impl<'a> Inputs<'a> {
                 point: id(item)?,
             },
             DatumInput::Datum { step } => PointRef::Datum(id(step)?),
-            DatumInput::Plane { .. } | DatumInput::Axis { .. } => return Err(Error::Invalid),
+            DatumInput::Plane { .. } | DatumInput::Axis { .. } => return Err(unfit()),
         };
         if self.model.point_at(&picked).is_none() {
             return Err(problem(untranslated(
@@ -316,7 +316,7 @@ impl<'a> Inputs<'a> {
             }
             (Kind::TangentPlane, [cylinder, base @ ..]) => {
                 let DatumInput::Pick { pick } = cylinder else {
-                    return Err(Error::Invalid);
+                    return Err(unfit());
                 };
                 let picked = self.face(pick)?;
                 if !datum::is_cylinder(self.model, &picked) {
@@ -380,10 +380,14 @@ impl<'a> Inputs<'a> {
                 let line = Some(self.line(None, line)?);
                 DatumKind::Point(DatumPoint::LineAndPlane { line })
             }
-            _ => return Err(Error::Invalid),
+            _ => return Err(unfit()),
         };
         Ok(made)
     }
+}
+
+fn unfit() -> Error {
+    input(untranslated("An input does not fit its place in this kind of datum. The guide lists what each kind takes, in order."))
 }
 
 /// The line a datum of a kind that is `kept` has in its first line field.
@@ -488,7 +492,9 @@ fn change(
         return Err(problem(untranslated("This step is no datum.")));
     };
     if s.suppressed {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "This step is suppressed. Turn it on with suppress before changing it.",
+        )));
     }
     let place = |id| part.steps().iter().position(|s| s.id == id);
     let own = place(s.id);
@@ -501,13 +507,7 @@ fn change(
             return Err(problem(ORDER));
         }
     }
-    let mut session = SessionData::default();
-    for write in StepTool::open(StepTool::edit_draft(s.clone())) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    let mut session = opened(s)?;
     let tool = StepTool::new(part, &session);
     let operation = datum_of(asked, held, Some(held), inputs)?;
     let mut dropped = vec![];
@@ -536,23 +536,12 @@ fn change(
     }
     let mut edits = tool.edits(&operation);
     if edits.is_empty() {
-        return Err(problem(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "The datum is made like this already.",
         )));
     }
     edits.extend(dropped);
-    let mut dialog = StepDialog::default();
-    for write in StepTool::edit(&mut dialog.batch, None, edits, false) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
-    let tool = StepTool::new(part, &session);
-    if tool.refusal(&dialog).is_some() {
-        return Err(Error::Invalid);
-    }
-    Ok((tool.accept().into_persistent(), operation))
+    Ok((accepted(part, &mut session, edits)?, operation))
 }
 
 /// Makes or changes the datum of `edit`.

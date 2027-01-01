@@ -5,6 +5,10 @@ use super::{
     smuggle::{Extra, Named},
     Bench, Change, DataId, DocumentId, Operation, ProjectView, SubshapeKind, Uuid, Value,
 };
+use assembly_module::{
+    assembly::{AssemblyTransaction as Assembly, InlinePart},
+    AssemblyModule,
+};
 use modeling_module::{
     body::BodyId,
     expression::{Expression, LengthUnit, Parameter, Units},
@@ -13,6 +17,7 @@ use modeling_module::{
     operation::{
         datum::DatumChange,
         extrude::{ExtrudeChange, ExtrudeMode},
+        reference_image::ReferenceImage,
         shell::Shell,
         sketch::{Plane, Point2D, Sketch, SketchChange, SketchPlane, SketchPoint},
         ModelingChange, ModelingOperation,
@@ -330,7 +335,9 @@ pub fn extras(
 pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     let mut tampered = Vec::new();
     for (index, change) in group.iter().enumerate() {
-        let (data, tx) = change.transaction::<ModelingModule>().unwrap();
+        let Some((data, tx)) = change.transaction::<ModelingModule>() else {
+            continue;
+        };
         let mut add = |what, tx| {
             let change = Change::new_transaction::<ModelingModule>(data, tx);
             tampered.push((what, index, change));
@@ -482,11 +489,12 @@ pub fn tampered(group: &[Change]) -> Vec<(&'static str, usize, Change)> {
     tampered
 }
 
-/// A cube beside the guards, which stand far away.
-pub fn fixture() -> (Bench, DocumentId, DataId) {
+/// A cube beside the guards, which stand far away, in a Part document or, if `inside`, in a part
+/// modeled in an Assembly.
+pub fn fixture(inside: bool) -> (Bench, DocumentId, DataId) {
     let mut f = Fixture::new();
     f.part(0.);
-    let (doc, data) = f.part(5.);
+    let (doc, data) = if inside { inline(&mut f) } else { f.part(5.) };
     f.bar(data, [500., 501.], 900, ExtrudeMode::NewBody);
     f.modeling(data, Tx::SetParameter(Parameter::new(GUARD, "7 mm")));
     f.modeling(
@@ -497,12 +505,39 @@ pub fn fixture() -> (Bench, DocumentId, DataId) {
             steps: vec![SKETCH, BAR],
         },
     );
-    (Bench::new(f.project()), doc, data)
+    let mut bench = Bench::new(f.project());
+    bench.inside = inside.then_some(data);
+    (bench, doc, data)
+}
+
+/// A part with the cube of a Part document, placed in an Assembly beside another one.
+fn inline(f: &mut Fixture) -> (DocumentId, DataId) {
+    let (doc, assembly) = f.document::<AssemblyModule>();
+    let [beside, data] = [0, 1].map(|_| f.inline_part(doc));
+    for (id, part) in [(10, beside), (11, data)] {
+        let name = "Inside".into();
+        f.change(
+            assembly,
+            Assembly::AddInlinePart(InlinePart { data: part, name }),
+        );
+        f.place(assembly, id, part, 0.);
+    }
+    let around = Parameter::new("around", "4 mm");
+    f.change(assembly, Assembly::SetParameter(around));
+    let corners = [[5., 0.], [6., 0.], [6., 1.], [5., 1.]];
+    for (id, [x, y]) in (100..).zip(corners) {
+        let id = Uuid::from_u128(id);
+        let pos = Point2D::new(x, y);
+        let change = ModelingChange::Sketch(SketchChange::MovePoint { id, pos });
+        let step_id = Uuid::from_u128(1);
+        f.modeling(data, Tx::Edit { step_id, change });
+    }
+    (doc, data)
 }
 
 /// Moves on to another fixture, keeping what was seen so far.
 pub fn next(from: &mut Bench) -> DocumentId {
-    let (mut bench, doc, _) = fixture();
+    let (mut bench, doc, _) = fixture(from.inside.is_some());
     bench.ran = std::mem::take(&mut from.ran);
     bench.refused = std::mem::take(&mut from.refused);
     *from = bench;
@@ -533,8 +568,8 @@ fn body(bench: &mut Bench, doc: DocumentId, at: [f64; 2]) -> Uuid {
     )
 }
 
-pub fn run() -> Bench {
-    let (mut bench, doc, _) = fixture();
+pub fn run(inside: bool) -> Bench {
+    let (mut bench, doc, _) = fixture(inside);
     let b = &mut bench;
     let edit = |b: &mut Bench, doc, edit: Value| b.run("part_edit", doc, edit);
 
@@ -632,6 +667,7 @@ pub fn run() -> Bench {
     forms(b);
     sheets(b);
     options(b);
+    copies(b);
 
     for (action, kind, picks, size) in [
         ("fillet", SubshapeKind::Edge, "edges", "radius_mm"),
@@ -665,11 +701,66 @@ pub fn run() -> Bench {
         json!({"action":"edit_datum","step":guide,"kind":"offset_plane","inputs":[{"kind":"plane","plane":"xz"}],"offset_mm":4}),
     );
 
+    photo(b);
+
     let doc = next(b);
     let block = body(b, doc, [20., 20.]);
+    super::material::first(b, doc);
+    super::material::commands(b, doc, block);
     timeline(b, doc, block);
     parameters(b, doc);
     bench
+}
+
+/// Places an image with a formula, which only the person brings in.
+fn photo(b: &mut Bench) {
+    let (mut bench, doc, data) = fixture(b.inside.is_some());
+    bench.ran = std::mem::take(&mut b.ran);
+    bench.refused = std::mem::take(&mut b.refused);
+    *b = bench;
+    let step = Uuid::from_u128(910);
+    b.write::<ModelingModule>(
+        data,
+        Tx::Create(Create {
+            id: step,
+            before: None,
+            name: "Photo".into(),
+            operation: ModelingOperation::ReferenceImage(ReferenceImage {
+                image: project::AttachmentId::of(b"photo"),
+                pixels: [400, 200],
+                plane: SketchPlane::World(Plane::XY),
+                center: [0.; 2],
+                rotation_deg: 0.,
+                width: 100.,
+                flipped: false,
+                opacity: 50.,
+            }),
+            part_number: None,
+            joins_touching: true,
+            folder: None,
+        }),
+    );
+    b.write::<ModelingModule>(
+        data,
+        Tx::SetExpression {
+            step_id: step,
+            input: Input::Number(Number::Width),
+            expression: Some(Expression::new("2 * 40 mm", Units::default())),
+            settled: None,
+        },
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"edit_reference_image","step":step,"x_mm":3,"rotation_deg":10,"flipped":true,
+            "opacity_percent":70,"plane":{"kind":"origin","plane":"xz"}}),
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"edit_reference_image","step":step,"replace_expression":true,
+            "calibrate":{"first_px":[10,20],"second_px":[310,20],"distance_mm":45}}),
+    );
 }
 
 /// The commands that change picked faces, each on a cube of its own.
@@ -910,13 +1001,55 @@ fn options(b: &mut Bench) {
     );
 }
 
+/// What Pattern, Mirror, Move, Combine and a new sketch take besides the world axes and planes.
+fn copies(b: &mut Bench) {
+    let doc = next(b);
+    let first = plate(b, doc, "new_body", [20., 20.], [10., 10., 10.]);
+    let second = plate(b, doc, "new_body", [40., 20.], [10., 10., 10.]);
+    let [edge] = b.near(doc, [(SubshapeKind::Edge, [25., 25., 5.])]);
+    let [face] = b.near(doc, [(SubshapeKind::Face, [25., 20., 5.])]);
+    let copy = |action: &str| json!({"action":action,"name":"Copies","source":"body","step":first});
+    let mut ring = copy("circular_pattern");
+    ring["count"] = json!(3);
+    ring["angle_deg"] = json!(180);
+    ring["around"] = json!({"kind":"edge","edge":edge});
+    let mut pair = copy("mirror");
+    pair["across"] = json!({"kind":"face","face":face});
+    for edit in [ring, pair] {
+        b.check("part_edit", doc, &edit);
+    }
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"move","name":"Turn","body_step":first,"more_body_steps":[second],
+            "rotation_deg":[0,0,30],"pivot":{"kind":"point","at_mm":[1,2,3]}}),
+    );
+
+    let doc = next(b);
+    let target = plate(b, doc, "new_body", [20., 20.], [10., 10., 10.]);
+    let tool = plate(b, doc, "new_body", [26., 20.], [4., 4., 10.]);
+    let row = b.run(
+        "part_edit",
+        doc,
+        json!({"action":"linear_pattern","name":"Row","source":"body","step":tool,"axis":"x","count":3,"spacing_mm":2}),
+    );
+    b.run(
+        "part_edit",
+        doc,
+        json!({"action":"combine","name":"Join","target_step":target,"tool_steps":[row],"mode":"add","keep_tools":false}),
+    );
+}
+
 fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
     let first = Uuid::from_u128(2);
     let pla = materials::built_in_named("PLA").unwrap().id;
     let library = materials::library_id(&b.project);
     let view = b.view();
     let mut cb = project::ChangeBuilder::from(&*view);
-    materials::plan_use(&view, library, pla, &mut cb).unwrap();
+    let steel = materials::built_in_named("Steel").unwrap().id;
+    for material in [pla, steel] {
+        materials::plan_use(&view, library, material, &mut cb).unwrap();
+    }
     b.project.apply_changes(cb, &modules::registry()).unwrap();
     let folder = b.run(
         "part_edit",
@@ -944,7 +1077,10 @@ fn timeline(b: &mut Bench, doc: DocumentId, block: Uuid) {
         json!({"action":"set_units","length":"in","angle":"rad"}),
         json!({"action":"remove","step":block}),
     ] {
-        b.run("part_edit", doc, edit);
+        // A part modeled in an Assembly shows the units of the Assembly.
+        if b.inside.is_none() || edit["action"] != "set_units" {
+            b.run("part_edit", doc, edit);
+        }
     }
 }
 

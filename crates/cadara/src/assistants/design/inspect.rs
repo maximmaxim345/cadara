@@ -10,8 +10,13 @@ use assembly_module::{
 };
 use design_tools::dependencies::assembly_issues;
 pub(super) use design_tools::dependencies::geometry;
-use desktop_mcp::policy::{render::Render, Section, Tool};
+use desktop_mcp::policy::{render::Render, Section, Tool, PAGE_SIZE};
 use drawing_module::Shows;
+use image::{
+    codecs::png::{CompressionType, FilterType, PngEncoder},
+    ImageEncoder,
+};
+use materials::{built_in, Material, BUILT_IN};
 use model_cache::ModelCache;
 use modeling_module::{
     expression::{Parameter, Values},
@@ -21,22 +26,31 @@ use modeling_module::{
 };
 use project::DataId;
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use texts::untranslated;
 use uuid::Uuid;
+use workspace_kit::ui::thumbnail;
 
 pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> Answer {
-    let (id, section, offset, render) = match tool {
-        Tool::Render(request) => (request.document, Section::Image, 0, Some(request.as_ref())),
+    let (id, inline_part, section, offset, render) = match tool {
+        Tool::Render(request) => (
+            request.document,
+            request.inline_part,
+            Section::Image,
+            0,
+            Some(request.as_ref()),
+        ),
         Tool::Inspect {
             document,
+            inline_part,
             section,
             offset,
-        } => (*document, *section, *offset, None),
+        } => (*document, *inline_part, *section, *offset, None),
         _ => return Err(Error::Invalid),
     };
     let doc = &super::document(view, id)?;
-    let data = doc.primary();
+    let data = super::edited(view, id, inline_part)?;
     let part = view
         .open_data_by_id::<ModelingModule>(data)
         .map(|p| p.persistent);
@@ -50,23 +64,23 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
         Section::Comments => return Ok(comments::read(doc, offset)),
         Section::Steps => {
             if let Some(part) = part {
+                let around = model_cache::outer_parameters(view, data);
                 return Ok(page(
                     offset,
-                    part.steps().iter().map(|step| feature(part, step)),
+                    part.steps().iter().map(|step| feature(part, &around, step)),
                 ));
             }
         }
         Section::Parameters => {
-            if let Some(table) = part
-                .map(PersistentData::parameters)
-                .or_else(|| assembly.map(Assembly::parameters))
-            {
-                let values = Values::new(table);
-                let mut rows = page(offset, table.iter().map(|p| parameter(p, &values)));
-                if let Some(part) = part {
-                    rows["shown_units"] = super::part_edit::units_report(part.units());
-                }
+            if let Some(part) = part {
+                let mut rows =
+                    part_parameters(part, &model_cache::outer_parameters(view, data), offset);
+                rows["shown_units"] = super::part_edit::units_report(part.units());
                 return Ok(rows);
+            }
+            if let Some(table) = assembly.map(Assembly::parameters) {
+                let values = Values::new(table);
+                return Ok(page(offset, table.iter().map(|p| parameter(p, &values))));
             }
         }
         Section::Materials if part.is_some() => return Ok(materials(view, offset)),
@@ -88,17 +102,64 @@ pub(super) fn read(cache: &ModelCache, view: &Arc<ProjectView>, tool: &Tool) -> 
     Err(problem(untranslated("Section unavailable. Use steps on Parts, items on Assemblies or Drawings, and geometry on Parts or Assemblies.")))
 }
 
-/// The materials a body can be given, which every Part of the project shares.
+/// The parameters of a part, then the ones of the assembly around it that its formulas read too.
+fn part_parameters(part: &PersistentData, around: &[Parameter], offset: usize) -> Value {
+    let own = part.parameters();
+    let scope = own.scoped(around);
+    let values = Values::new(&scope);
+    let outside = Values::new(around);
+    let around = around.iter().map(|p| {
+        let mut row = parameter(p, &outside);
+        row["of_assembly"] = json!(true);
+        if own.iter().any(|own| own.name == p.name) {
+            // A formula of the part that reads this name reads the part's own.
+            row["hidden_by_part"] = json!(true);
+        }
+        row
+    });
+    page(
+        offset,
+        own.iter().map(|p| parameter(p, &values)).chain(around),
+    )
+}
+
+/// The materials a body can be given, which every Part of the project shares, then the built in
+/// ones the project does not use.
 fn materials(view: &ProjectView, offset: usize) -> Value {
     let library = materials::library_in(view).and_then(|id| materials::library(view, id));
-    let rows = library.into_iter().flat_map(|library| {
-        library.listed().map(|material| {
-            let name = library.shown_name(material.id);
-            json!({"material":material.id,"name":name.as_deref().map(text),
-                "density_kg_m3":material.valid_density()})
-        })
+    let library = library.cloned().unwrap_or_default();
+    let mut used: BTreeMap<Uuid, BTreeSet<_>> = BTreeMap::new();
+    for part in view.open_data_by_type::<ModelingModule>() {
+        for material in part.persistent.body_materials().iter().filter_map(|m| m.1) {
+            used.entry(material)
+                .or_default()
+                .insert(view.owner_of(part.id));
+        }
+    }
+    let row = |material: &Material, name: &str| {
+        let mut row = super::part_edit::material_values(&material.look, material.valid_density());
+        row["material"] = json!(material.id);
+        row["name"] = json!(text(name));
+        if built_in(material.id).is_some_and(|built_in| built_in.draws_opaque_for_now) {
+            row["draws_opaque"] = true.into();
+        }
+        row
+    };
+    let held = library.listed().map(|material| {
+        let name = library.shown_name(material.id);
+        let mut row = row(material, name.as_deref().unwrap_or_default());
+        row["in_project"] = true.into();
+        row["used_in_documents"] = used.get(&material.id).map_or(0, BTreeSet::len).into();
+        row
     });
-    page(offset, rows)
+    let is_held = |id| library.listed().any(|material| material.id == id);
+    let others = BUILT_IN.iter().filter(|built_in| !is_held(built_in.id));
+    let others = others.map(|built_in| {
+        let mut row = row(&built_in.material(), built_in.name);
+        row["in_project"] = false.into();
+        row
+    });
+    page(offset, held.chain(others))
 }
 
 fn assembly_items(view: &ProjectView, assembly: &Assembly, offset: usize) -> Value {
@@ -177,14 +238,15 @@ fn model_section(
     let mut issues = model
         .errors
         .iter()
-        .map(|e| json!({"step":e.step,"severity":"error","message":text(&e.to_string())}))
+        .map(|e| json!({"step":e.step,"severity":"error","message":e.to_string()}))
         .chain(
             model
                 .warnings
                 .iter()
-                .map(|w| json!({"step":w.step,"severity":"warning","message":text(&w.message)})),
+                .map(|w| json!({"step":w.step,"severity":"warning","message":w.message})),
         )
         .collect::<Vec<_>>();
+    let own = issues.len();
     if let Some(assembly) = assembly {
         let result = cache
             .shown(view, data)
@@ -198,6 +260,15 @@ fn model_section(
         }
     }
     Ok(if section == Section::Issues {
+        // Quoting reads every name of the model, so only the shown rows get it.
+        let shown = offset.min(own)..own.min(offset.saturating_add(PAGE_SIZE));
+        if !shown.is_empty() {
+            let names = design_tools::part_edit::Names::of(view, data);
+            for issue in &mut issues[shown] {
+                let says = issue["message"].as_str().map(|message| names.says(message));
+                issue["message"] = json!(says);
+            }
+        }
         page(offset, issues.into_iter())
     } else {
         let mut summary = geometry(&model);
@@ -213,14 +284,24 @@ fn model_image(
     assembly: Option<&Assembly>,
     request: Option<&Render>,
 ) -> Answer {
-    let model = design_tools::inspection::complete(cache, view, data).map_err(|why| match why {
-        design_tools::PlanError::Failed => problem(untranslated(
-            "The model is incomplete. Inspect issues before requesting an image.",
-        )),
-        other => other.into(),
+    let complete = design_tools::inspection::complete(cache, view, data);
+    let model = complete.or_else(|why| {
+        if why != design_tools::PlanError::Failed {
+            return Err(why.into());
+        }
+        // A photo to model from lies in the Part before its first body.
+        let photos = build(cache, view, data)?;
+        let alone = photos.errors.is_empty() && !photos.images.is_empty();
+        let shown = alone && photos.occurrences.is_empty() && request.is_some();
+        shown.then_some(photos).ok_or_else(|| {
+            problem(untranslated(
+                "The model is incomplete. Inspect issues before requesting an image.",
+            ))
+        })
     })?;
     let Some(request) = request else {
-        return image_of(&model);
+        let solids = thumbnail::bases(materials::of_solids(&**view, data, &model));
+        return image_of(&model, &solids);
     };
     // Apply the saved view once at the root. Paths and visibility
     // inside each moved subassembly still come from the same model.
@@ -238,7 +319,8 @@ fn model_image(
     } else {
         &model.occurrences
     };
-    super::render::image(&model, placements, request)
+    let colors = thumbnail::bases(materials::of_bodies(&**view, data, &model));
+    super::render::image(&model, placements, &colors, request, (view, data), cache)
 }
 
 pub(super) fn build(
@@ -251,8 +333,7 @@ pub(super) fn build(
 
 /// Draw only the committed geometry in this replica. A window screenshot would also
 /// include unrelated tabs, drafts and private UI.
-fn image_of(model: &BuiltModel) -> Answer {
-    use workspace_kit::ui::thumbnail;
+fn image_of(model: &BuiltModel, solids: &[[f32; 3]]) -> Answer {
     const WIDTH: u32 = 384;
     const HEIGHT: u32 = 288;
     let empty = || {
@@ -270,10 +351,11 @@ fn image_of(model: &BuiltModel) -> Answer {
     if mesh.indices().is_empty() {
         return Err(empty());
     }
+    let bases = thumbnail::triangle_bases(&model.shape, &mesh, solids);
     let rgba = thumbnail::render(
         mesh.vertices(),
         mesh.indices(),
-        |_| thumbnail::BASE,
+        |triangle| bases.get(triangle).copied().unwrap_or(thumbnail::BASE),
         WIDTH,
         HEIGHT,
     );
@@ -283,9 +365,17 @@ fn image_of(model: &BuiltModel) -> Answer {
 }
 
 pub(super) fn png(rgba: &[u8], width: u32, height: u32) -> Result<String, Error> {
-    use image::ImageEncoder;
+    png_as(CompressionType::Fast, rgba, width, height)
+}
+
+pub(super) fn png_as(
+    compression: CompressionType,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<String, Error> {
     let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png)
+    PngEncoder::new_with_quality(&mut png, compression, FilterType::Adaptive)
         .write_image(rgba, width, height, image::ExtendedColorType::Rgba8)
         .map_err(|_| Error::Failed)?;
     Ok(data_encoding::BASE64.encode(&png))
@@ -314,11 +404,11 @@ pub(super) fn parameter(p: &Parameter, values: &Values<'_>) -> Value {
         "literal":modeling_module::expression::is_literal(&p.expression.text)})
 }
 
-fn feature(part: &PersistentData, step: &Step) -> Value {
+fn feature(part: &PersistentData, around: &[Parameter], step: &Step) -> Value {
     // Count every dimension, but build descriptions for only the first few.
     const MAX_FIELDS: usize = 12;
     let editable_distance_mm = super::extrusion::literal_depth(step).map(f64::abs);
-    let (step, error) = part.resolved(step, &[]);
+    let (step, error) = part.resolved(step, around);
     let op = &step.operation;
     let field = |input: Input, value: f64| {
         let unit = match input.unit(op) {
@@ -391,6 +481,11 @@ fn feature(part: &PersistentData, step: &Step) -> Value {
         }
         ModelingOperation::Revolve(r) => row["profile"] = profile_inputs(r.sketch_id, &r.regions),
         ModelingOperation::Sweep(sweep) => row["sweep"] = sweep_inputs(sweep),
+        ModelingOperation::ReferenceImage(image) => {
+            row["image"] = json!({"pixels":image.pixels,"flipped":image.flipped,
+                "plane":super::sketch_edit::plane_report(&image.plane),
+                "plane_offset_mm":image.plane.offset(),"height_mm":image.height()});
+        }
         _ => {}
     }
     row

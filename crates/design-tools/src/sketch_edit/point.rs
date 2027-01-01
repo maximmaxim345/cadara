@@ -1,6 +1,6 @@
 //! Move points without breaking constraints, and release a named geometry's own Fix.
 use super::{
-    id, problem, reserved, unique, wire, Change, Constraint, Editor, Error, Point2D, Target,
+    id, input, problem, reserved, unique, wire, Change, Constraint, Editor, Error, Point2D, Target,
 };
 use modeling_module::operation::{
     sketch_commit::followed_changes,
@@ -20,6 +20,14 @@ pub(super) fn check_target(pos: Point2D, target: Point2D) -> Result<(), Error> {
     }
 }
 
+fn follows() -> Error {
+    input(untranslated("The point follows a polygon, a pattern, a text, a projection or a Fix, so it has no position of its own. Move what it follows, or remove the Fix."))
+}
+
+fn held() -> Error {
+    problem(untranslated("The constraints of the sketch keep the point from getting there. Change a dimension, or remove the constraint that holds it."))
+}
+
 impl Editor<'_> {
     /// A polygon's own center drives its placement. Its other points
     /// must keep following the polygon rather than moving independently.
@@ -29,7 +37,7 @@ impl Editor<'_> {
                 || self.stored.pattern_copy(point).is_some()
                 || self.stored.fillet_owning(point).is_some()
             {
-                return Err(Error::Invalid);
+                return Err(follows());
             }
             return self.editable_point(point);
         }
@@ -38,7 +46,7 @@ impl Editor<'_> {
 
     fn movable_point(&self, point: Uuid) -> Result<Point2D, Error> {
         if self.stored.shape_owning(point).is_some() {
-            return Err(Error::Invalid);
+            return Err(follows());
         }
         self.editable_point(point)
     }
@@ -50,7 +58,7 @@ impl Editor<'_> {
             || self.stored.holds_still(point)
             || self.shown.holds_still(point)
         {
-            return Err(Error::Invalid);
+            return Err(follows());
         }
         Ok(unique(&self.shown.points, point)?.pos)
     }
@@ -63,11 +71,13 @@ impl Editor<'_> {
         let point = id(point)?;
         let target = Point2D::new(x, y);
         if self.movable_point(point)?.distance(target) <= 1e-9 {
-            return Err(Error::Invalid);
+            return Err(Error::Unchanged(untranslated(
+                "The point already lies there.",
+            )));
         }
-        let drag = solve_drag(self.shown, point, target, &[], &[]).ok_or(Error::Invalid)?;
+        let drag = solve_drag(self.shown, point, target, &[], &[]).ok_or_else(held)?;
         if !drag.stuck.is_empty() {
-            return Err(Error::Invalid);
+            return Err(held());
         }
         check_target(*unique(&drag.positions, point)?, target)?;
         let mut moved = self.shown.clone();
@@ -77,7 +87,7 @@ impl Editor<'_> {
             .iter()
             .any(|c| matches!(c, Change::MovePoint { id, .. } if *id == point))
         {
-            return Err(Error::Invalid);
+            return Err(held());
         }
         for change in &changes {
             match change {
@@ -98,7 +108,7 @@ impl Editor<'_> {
             || s.is_projected_point(geometry)
             || s.shape_owning(geometry).is_some()
         {
-            return Err(Error::Invalid);
+            return Err(follows());
         }
         if s.points.iter().any(|(i, _)| *i == geometry) {
             unique(&s.points, geometry)?;
@@ -115,7 +125,9 @@ impl Editor<'_> {
             .constraints
             .iter()
             .filter(|(_, c)| matches!(c, Constraint::Fix { geometry: held } if *held == geometry));
-        let (fix, constraint) = fixes.next().ok_or(Error::Invalid)?;
+        let (fix, constraint) = fixes
+            .next()
+            .ok_or(Error::Unchanged(untranslated("This geometry has no Fix.")))?;
         if fixes.next().is_some() || s.fillet_owning(*fix).is_some() {
             return Err(Error::Invalid);
         }

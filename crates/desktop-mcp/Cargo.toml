@@ -22,6 +22,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 texts.workspace = true
 uuid.workspace = true
+unicode-normalization.workspace = true
 tokio = { workspace = true, features = ["net", "io-util", "io-std", "sync", "rt", "macros", "time"] }
 
 [target.'cfg(unix)'.dependencies]

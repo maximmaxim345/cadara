@@ -55,6 +55,29 @@ impl Visible {
         self.0[at] = if cap { NONE } else { triangle as u32 };
     }
 
+    /// Whether the outline of a body or a sharp edge runs along the sample `at`. `depth` tells
+    /// the cap of a cut, which no triangle owns, from the background.
+    pub(super) fn edge(
+        &self,
+        at: usize,
+        width: usize,
+        mesh: &Triangles<'_>,
+        depth: &[f64],
+    ) -> bool {
+        let of = |at: usize| (self.0[at], depth[at] > f64::MIN);
+        let (id, body) = of(at);
+        let differs = |other: usize| {
+            let (other, other_body) = of(other);
+            body != other_body
+                || (other != id && (other == NONE || id == NONE || creased(mesh, id, other)))
+        };
+        let x = at % width;
+        (x != 0 && differs(at - 1))
+            || (x + 1 < width && differs(at + 1))
+            || (at >= width && differs(at - width))
+            || (at + width < self.0.len() && differs(at + width))
+    }
+
     pub(super) fn ink(&self, samples: &mut [[f32; 4]], width: usize, mesh: &Triangles<'_>) {
         let visible = &self.0;
         for (i, &id) in visible.iter().enumerate() {
@@ -71,12 +94,27 @@ impl Visible {
                 || (i >= width && step(i - width))
                 || (i + width < visible.len() && step(i + width))
             {
+                // Black on a nearly black body would not show.
+                let dark = samples[i][..3].iter().all(|channel| *channel < 60.0);
                 for channel in &mut samples[i][..3] {
-                    *channel *= 0.48;
+                    *channel = if dark {
+                        *channel + 75.0
+                    } else {
+                        *channel * 0.48
+                    };
                 }
             }
         }
     }
+}
+
+// Triangles of a round face meet at a few degrees, far below this.
+fn creased(mesh: &Triangles<'_>, left: u32, right: u32) -> bool {
+    let normal = |id: u32| {
+        let [p, q, r] = mesh.indices.as_chunks::<3>().0[id as usize].map(|i| mesh.projected[i]);
+        normalize(cross(sub(q, p), sub(r, p)))
+    };
+    dot(normal(left), normal(right)) < 0.9 || separated(mesh, left, right)
 }
 
 // A depth buffer difference alone would ink steep slopes. Check the

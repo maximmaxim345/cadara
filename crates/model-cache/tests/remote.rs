@@ -162,7 +162,7 @@ fn a_replica_builds_a_draft_of_somebody_else() {
 }
 
 #[test]
-fn a_body_rename_and_material_after_a_landed_build_send_nothing_to_the_replica() {
+fn a_rename_and_material_after_a_landed_build_send_nothing_to_the_replica() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
     let (wire, cache) = remote();
@@ -189,6 +189,7 @@ fn a_body_rename_and_material_after_a_landed_build_send_nothing_to_the_replica()
             material: Some(uuid::Uuid::from_u128(0x91a)),
         }),
     );
+    f.part_change(part, rename(2, "Base"));
     let renamed = cache.shown_ready(&f.view(), part).unwrap();
     assert!(Arc::ptr_eq(landed.model(), renamed.model()));
     assert!(!cache.building(part));
@@ -197,6 +198,37 @@ fn a_body_rename_and_material_after_a_landed_build_send_nothing_to_the_replica()
     f.cube(part, 6.0, 5);
     let _ = cache.shown_ready(&f.view(), part).unwrap();
     assert!(cache.building(part));
+}
+
+fn rename(step: u128, new_name: &str) -> ModelingTransaction {
+    ModelingTransaction::Rename(modeling_module::persistent_data::Rename {
+        id: Uuid::from_u128(step),
+        new_name: new_name.into(),
+    })
+}
+
+#[test]
+fn a_rename_after_a_landed_error_with_the_old_name_lands_the_new_one() {
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let (wire, cache) = remote();
+    let mut replica = Replica::new(modules::kinds());
+    let _ = cache.shown_ready(&f.view(), part).unwrap();
+    f.part_change(
+        part,
+        ModelingTransaction::Suppress {
+            step_id: Uuid::from_u128(1),
+            suppressed: true,
+        },
+    );
+    for name in ["Base", "Block"] {
+        f.part_change(part, rename(1, name));
+        let _ = cache.shown_ready(&f.view(), part).unwrap();
+        assert_eq!(serve(&f, &wire, &mut replica, &cache), 1);
+        let landed = cache.shown_ready(&f.view(), part).unwrap();
+        let error = landed.model().errors[0].to_string();
+        assert_eq!(error, format!("{name} is suppressed."));
+    }
 }
 
 /// The name of each face and edge of `model` with the fingerprints it holds, in shape order.

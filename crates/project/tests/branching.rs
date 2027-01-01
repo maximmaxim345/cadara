@@ -25,6 +25,17 @@ fn read_num(
 }
 
 #[test]
+fn a_view_names_the_branch_it_shows() {
+    let (mut project, reg) = fresh_project();
+    let main = project.current_branch();
+    let other = BranchId::new();
+    project.create_branch(other, "Other", &reg).unwrap();
+    assert_eq!(project.create_view(&reg).unwrap().branch(), Some(other));
+    let past = project.create_view_at(&reg, main, 0).unwrap();
+    assert_eq!(past.branch(), Some(main));
+}
+
+#[test]
 fn edits_on_unmerged_branch_invisible_from_main() {
     let (mut project, reg) = fresh_project();
 

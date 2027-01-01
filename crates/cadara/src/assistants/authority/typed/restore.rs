@@ -5,7 +5,7 @@ use super::{
     Assembly as A, AssemblyModule, Change, DataId, DrawingModule, Error, ModelingModule, Part as P,
     ProjectView,
 };
-use assembly_module::assembly::{Assembly, InstanceChange};
+use assembly_module::assembly::{Assembly, InlinePart, InstanceChange};
 use assembly_module::explosion::ExplosionChange;
 use assembly_module::flexible::Flexible;
 use assembly_module::joint::JointChange;
@@ -201,6 +201,7 @@ fn undo_assembly(old: &Assembly, edit: &A) -> Option<A> {
         A::AddMotionLink(l) => Some(A::RemoveMotionLink(l.id)),
         A::AddExplosion(e) => Some(A::RemoveExplosion(e.id)),
         A::AddPattern(p) => Some(A::RemovePattern(p.id)),
+        A::AddInlinePart(p) => Some(A::RemoveInlinePart(p.data)),
         A::EditPattern {
             id,
             change: InstancePatternChange::SetSkipped(key, true),
@@ -242,6 +243,7 @@ fn skip_assembly_field(a: &Assembly, b: &Assembly, tx: &A) -> bool {
         // to it in this batch. There is no prior field to recover.
         A::EditExplosion { id, .. } if a.explosion(*id).is_none() => true,
         A::EditPattern { id, .. } if a.pattern(*id).is_none() => true,
+        A::RenameInlinePart { data, .. } if a.parts().iter().all(|p| p.data != *data) => true,
         // A placement that was rigid loses its positions with that.
         A::EditInstance {
             id,
@@ -280,7 +282,10 @@ pub(super) fn append(
                 writes
                     .iter()
                     .filter(|w| matches!(w, P::Delete(_) | P::DeleteParameter { .. })),
-                |a, b, tx| later::part(a, b, tx, std::iter::empty()),
+                |a, b, tx| {
+                    let [a, b] = [a, b].map(|part| later::around(after, id, part));
+                    later::part(&a, &b, tx, std::iter::empty())
+                },
             )?;
             writes
         };
@@ -319,6 +324,7 @@ pub(super) fn append(
                             | A::RemoveMotionLink(_)
                             | A::RemoveExplosion(_)
                             | A::RemovePattern(_)
+                            | A::RemoveInlinePart(_)
                             | A::DeleteParameter { .. }
                     )
                 }),
@@ -352,10 +358,7 @@ pub(super) fn append(
                 .map(|t| Change::new_transaction::<DrawingModule>(id, t)),
         );
     }
-    if out.len() > super::MAX_WRITES {
-        return Err(Error::TooLarge);
-    }
-    Ok(())
+    super::check_writes(out.len())
 }
 
 // The module appends these objects. Restore only from the first difference,
@@ -494,6 +497,9 @@ fn assembly(old: &Assembly, new: &Assembly) -> Vec<A> {
     writes.extend(gone.map(|p| A::RemovePattern(p.id)));
     let back = old.patterns()[patterns..].iter();
     writes.extend(back.cloned().map(A::AddPattern));
+    let made = |part: &&InlinePart| old.parts().iter().all(|p| p.data != part.data);
+    let made = new.parts().iter().filter(made);
+    writes.extend(made.map(|part| A::RemoveInlinePart(part.data)));
     for part in old.parts() {
         let mut now = new.parts().iter().filter(|p| p.data == part.data);
         if now.any(|p| p.name != part.name) {
@@ -686,9 +692,7 @@ fn part(old: &PersistentData, new: &PersistentData) -> Result<Vec<P>, Error> {
             create(step, before, &mut writes);
         }
         before = Some(step.id);
-        if writes.len() > super::MAX_WRITES {
-            return Err(Error::TooLarge);
-        }
+        super::check_writes(writes.len())?;
     }
     if folders {
         writes.extend(old.folders().iter().map(|f| P::Group {

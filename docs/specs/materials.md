@@ -249,8 +249,9 @@ nothing is selected, once the part has a body.
   So an Undo anywhere never removes a definition a body might use (plan
   Concept, "Materials, mass and saved views"). When only a merge brought
   the chosen material, Accept adds it again with the values it has, so it
-  stays after the Undo of that merge too. Someone who can only edit their
-  own branch can't write the library, so for them Accept only sets the
+  stays after the Undo of that merge too. `set_material` of an assistant
+  does the same (`mcp.md`). Someone who can only edit their own branch
+  can't write the library, so for them Accept only sets the
   material of the body. Undoing a merge into another branch leaves it on
   theirs. After Undo of a merge into their own branch, or once their
   branch is merged into one where that merge was undone, the body names a
@@ -520,6 +521,13 @@ pub enum MaterialChange {
   with " (2)" or " (deleted)", and `built_in` and `built_in_named` the
   app's list. A material the library lacks is missing, never the built in
   one of that id.
+
+- The commands of an assistant (`mcp.md`) make the same changes through
+  `MaterialDraft`, the draft of the dialog. `plan_added` and `plan_changed`
+  plan its parts one at a time, as each command makes one change. An
+  assistant that may edit a branch may add, change and delete materials
+  there. Taking back its edit restores the values and assignments of a
+  changed or deleted material, and leaves an added one listed, as Undo does.
 
 ### The assignment in the Part
 

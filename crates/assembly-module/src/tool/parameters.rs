@@ -13,7 +13,9 @@ use crate::tool::Writes;
 use crate::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
 use modeling_module::parameters::Parameters;
-use modeling_module::persistent_data::{Fitted, Formulas, InnerFormulas};
+use modeling_module::persistent_data::{
+    Fitted, Formulas, InnerFormulas, ModelingTransaction, PersistentData, Step,
+};
 use modeling_module::session_data::SessionChange as PartSessionChange;
 use modeling_module::ModelingModule;
 use project::{DataId, DataView, ProjectView};
@@ -56,14 +58,39 @@ pub fn reading_parts(view: &ProjectView, assembly: &Assembly, name: &str) -> Vec
         .filter(|data| {
             view.open_data_by_id::<ModelingModule>(*data)
                 .is_some_and(|part| {
-                    let own = part.persistent.parameters();
                     let draft = part.session_data.draft.as_ref().map(|d| &d.item);
-                    own.iter().all(|p| p.name != name)
-                        && (own.readers(name).len() > 1
-                            || !part.persistent.parameter_uses(name, draft).is_empty())
+                    part_reads(part.persistent, name, draft)
                 })
         })
         .collect()
+}
+
+/// Whether the steps or parameters of `part`, made in an assembly, read the assembly's parameter
+/// `name`, with `draft` in place of its step.
+#[must_use]
+pub fn part_reads(part: &PersistentData, name: &str, draft: Option<&Step>) -> bool {
+    let own = part.parameters();
+    own.iter().all(|p| p.name != name)
+        && (own.readers(name).len() > 1 || !part.parameter_uses(name, draft).is_empty())
+}
+
+/// What an edit of the assembly's parameter `name` writes into `part`, made in it, to put `to`, a
+/// new name or the text of a value, in its place. `None` when that edit is refused for the part.
+///
+/// Besides the formulas in use, a sketch keeps the one of a deleted dimension, as undoing the
+/// deletion brings back a dimension reading it. In a part that has a parameter `to` of its own only
+/// such a kept formula may read `name`. It stays as it is, as it must not find another parameter.
+#[must_use]
+pub fn written_into(
+    part: &PersistentData,
+    name: &str,
+    to: &str,
+) -> Option<Vec<ModelingTransaction>> {
+    let hidden = part.parameters().iter().any(|p| p.name == to);
+    if hidden || !part.may_replace_parameter(name, to) {
+        return (!part_reads(part, name, None)).then(Vec::new);
+    }
+    Some(part.outer_replaced(name, to))
 }
 
 /// The parameters of `assembly` with all that reads them: its numbers, `draft` in place of its
@@ -421,8 +448,7 @@ impl<'a> ParameterTool<'a> {
     }
 
     /// Writes `to` in place of the parameter `from` into the overrides reading it and into the
-    /// inline parts that do, with their open drafts. Also into the formula a sketch keeps of a
-    /// deleted dimension, as undoing the deletion brings back a dimension reading it.
+    /// inline parts, as [`written_into`] says, with the open drafts of those that do.
     fn rewrite_uses(&self, writes: &mut HostWrites, from: &str, to: StandIn<'_>) {
         for instance in self.assembly.instances() {
             if !self.override_reads(instance, from) {
@@ -438,19 +464,15 @@ impl<'a> ParameterTool<'a> {
             let Some(part) = self.view.open_data_by_id::<ModelingModule>(data) else {
                 continue;
             };
-            let own = part.persistent.parameters();
-            let Some(to) = self.inside(from, to, own) else {
+            let Some(to) = self.inside(from, to, part.persistent.parameters()) else {
                 continue;
             };
-            let reads = reading.contains(&data);
-            // Only a kept formula is left to read it, which must not find another parameter.
-            if !reads && own.iter().any(|p| p.name == to) {
-                continue;
-            }
-            for change in part.persistent.outer_replaced(from, &to) {
+            // The caller has refused what this has no answer for.
+            let changes = written_into(part.persistent, from, &to).unwrap_or_default();
+            for change in changes {
                 writes.part(data, change);
             }
-            if reads && part.session_data.draft.is_some() {
+            if reading.contains(&data) && part.session_data.draft.is_some() {
                 let change = PartSessionChange::ReplaceParameter {
                     from: from.to_owned(),
                     to: to.into_owned(),

@@ -106,7 +106,7 @@ async def pattern_workflow(call):
         ("body", {"ref": "pin"}, "yz", "invalid"),  # Aliases expire with their batch.
         ("body", ids["bore"], "yz", "stale"),       # A cut created no body.
         ("body", ids["row"], "yz", "design"),       # This step made two bodies.
-        ("feature", ids["ring"], "xz", "invalid"),  # A pattern cannot be the source feature.
+        ("feature", ids["ring"], "xz", "design"),   # The four holes mirror onto themselves.
         ("feature", ids["bore"], "xz", "design"),   # The bore mirrors onto itself.
     ]:
         mirror = op("part", "mirror", name="Extra copy", source=source, step=target, plane=plane)

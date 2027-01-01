@@ -1,6 +1,9 @@
 //! Evidence kept inside the desktop. Reports name only the direct placement or joint.
-use super::{Arc, Assembly, BuiltAssembly, Error, JointError, ModelCache, ProjectView, Uuid};
-use assembly_module::{build::SourceError, motion_link::LinkError, pattern::PatternError};
+use super::{
+    Arc, Assembly, AssemblyModule, BuiltAssembly, DataId, Error, JointError, ModelCache,
+    ProjectView, Uuid,
+};
+use assembly_module::{build::SourceError, host_of, motion_link::LinkError, pattern::PatternError};
 use modeling_module::step_error::InputError;
 use std::collections::BTreeMap;
 
@@ -13,7 +16,8 @@ pub struct Failures {
 
 #[derive(PartialEq)]
 enum Omission {
-    Source(SourceError),
+    /// What a placement of this data lacks.
+    Source(Option<DataId>, SourceError),
     Pattern(PatternError),
     Input(InputError),
 }
@@ -22,6 +26,13 @@ enum Omission {
 struct Position {
     joint: Option<JointError>,
     link: Option<LinkError>,
+}
+
+/// Whether an Assembly in `view` models the part `data`, and none did in `other`. It starts
+/// without a body, which breaks nothing.
+#[must_use]
+pub fn is_new_part(view: &ProjectView, other: &ProjectView, data: DataId) -> bool {
+    host_of(view, data).is_some() && host_of(other, data).is_none()
 }
 
 impl Failures {
@@ -41,6 +52,16 @@ impl Failures {
         }
         failures.collect_nested(cache, view, built, &mut Vec::new())?;
         Ok(failures)
+    }
+
+    /// Leaves out the placements without a body in `view` of a part that is new since `other`.
+    #[must_use]
+    pub fn without_new_parts(mut self, view: &ProjectView, other: &ProjectView) -> Self {
+        self.omitted.retain(|(_, _, why)| {
+            !matches!(why, Omission::Source(Some(source), SourceError::Empty)
+                if is_new_part(view, other, *source))
+        });
+        self
     }
 
     pub fn placements(&self) -> impl Iterator<Item = Uuid> + '_ {
@@ -148,13 +169,19 @@ impl Failures {
         // once where it occurs, ignoring copies propagated up a flexible chain.
         super::each_subassembly(cache, view, built, |placement, inner| {
             path.push(placement);
+            let mut parts = built.model.occurrences.iter();
+            let data = parts
+                .find(|part| part.id == placement)
+                .map(|part| part.data);
+            let placed = data.and_then(|data| view.open_data_by_id::<AssemblyModule>(data));
+            let source = |id| Some(placed.as_ref()?.persistent.instance(id)?.source);
             // Empty sources can disappear without a propagated build failure.
             // Keep the full path private so swapping one failure for another
             // under the same placement still invalidates an edit.
             for &(id, error) in &inner.instance_errors {
                 if matches!(error, SourceError::Empty | SourceError::Fails) {
                     self.omitted
-                        .push((path.clone(), id, Omission::Source(error)));
+                        .push((path.clone(), id, Omission::Source(source(id), error)));
                 }
             }
             // The originals can still build when the pattern places no copies.

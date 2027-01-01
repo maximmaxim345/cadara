@@ -6,10 +6,10 @@ use super::{
     BuiltModel, ModelingOperation, PersistentData, Step,
 };
 use assembly_module::{assembly::Instance, AssemblyModule};
+use model_cache::{ModelCache, Trials};
 use modeling_module::{
     body::BodyId,
     operation::combine::CombineMode,
-    persistent_data::WalkCache,
     session_data::{BeforeDraft, Rollback, ShownDraft, ShownSession, Splice},
     ModelingModule,
 };
@@ -36,7 +36,7 @@ fn grown_cutter_hits(
     step: &Step,
     tool: &BodyId,
     inputs: &Inputs<'_>,
-    cache: &WalkCache,
+    trials: &Trials,
 ) -> bool {
     let mut single = step.clone();
     let ModelingOperation::Combine(cut) = &mut single.operation else {
@@ -56,11 +56,12 @@ fn grown_cutter_hits(
         hidden_parts: &BTreeSet::new(),
         handle_drag: false,
     };
-    let shown = part.build_shown_cached(session, inputs, &cache.walk());
+    let shown = part.build_shown_cached(session, inputs, &trials.walk());
     shown.preview.is_some_and(|p| !p.removed.is_empty())
 }
 
 fn missing(
+    cache: &ModelCache,
     view: &ProjectView,
     other: &ProjectView,
     data: DataId,
@@ -90,7 +91,7 @@ fn missing(
                 &model_cache::outer_parameters(other, data),
             )
         });
-    let cache = WalkCache::default();
+    let trials = cache.trials(data);
     let mut misses = Vec::new();
     for step in active(&part).skip(common).filter(|s| consumes(s)) {
         // The build already reports an outright failure of this step.
@@ -109,12 +110,12 @@ fn missing(
                     hidden_parts: &BTreeSet::new(),
                 },
                 &inputs,
-                Some(&cache.walk()),
+                Some(&trials.walk()),
             )
         });
         for id in &cut.tools {
             let hits = before.as_ref().map_or_else(
-                || grown_cutter_hits(&part, step, id, &inputs, &cache),
+                || grown_cutter_hits(&part, step, id, &inputs, &trials),
                 |boundary| {
                     let pick = |body| boundary.picked_body(body, &step.piece_marks);
                     cut.target
@@ -135,13 +136,14 @@ fn missing(
 }
 
 pub fn missing_cutters(
+    cache: &ModelCache,
     view: &ProjectView,
     other: &ProjectView,
     data: DataId,
     built: &BuiltModel,
 ) -> Vec<MissingCutter> {
     let Some(assembly) = view.open_data_by_id::<AssemblyModule>(data) else {
-        return missing(view, other, data, built, None, None)
+        return missing(cache, view, other, data, built, None, None)
             .into_iter()
             .map(|(step, tool)| MissingCutter {
                 instance: None,
@@ -176,9 +178,17 @@ pub fn missing_cutters(
             model_cache::override_id(view, source, &item.overrides),
             prior.and_then(|i| model_cache::override_id(other, source, &i.overrides)),
         );
-        let lost = checked
-            .entry(key)
-            .or_insert_with(|| missing(view, other, source, &placed.source, Some(item), prior));
+        let lost = checked.entry(key).or_insert_with(|| {
+            missing(
+                cache,
+                view,
+                other,
+                source,
+                &placed.source,
+                Some(item),
+                prior,
+            )
+        });
         issues.extend(lost.iter().map(|(step, tool)| MissingCutter {
             instance: Some(item.id),
             source,

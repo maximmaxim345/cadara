@@ -4,6 +4,7 @@ use super::{
     Item, Kind, ModelingModule, ModelingOperation, Operation, PlanError, Project, Selection,
     SelectionKind, Source, Uuid,
 };
+use crate::bare::bare;
 use modeling_module::operation::{
     extrude::RegionSelection,
     sketch::{Point2D, Sketch, SketchEntity, SketchPoint},
@@ -89,12 +90,13 @@ fn the_selected_ring_stays_hollow_after_reopen_and_omitting_regions_still_fills_
         let simple = part_edit::plan(part, &part.build(), &edit, seed);
         let (writes, _, _) = if selected {
             assert_eq!(simple.unwrap_err(), PlanError::Invalid);
-            part_edit::plan_selected(&view, &cache(), doc.uuid(), &edit, seed, &keys).unwrap()
+            part_edit::plan_selected(&view, &cache(), data, &edit, seed, &keys).unwrap()
         } else {
             simple.unwrap()
         };
         let op = Operation::PartEdit {
             document: doc.uuid(),
+            inline_part: None,
             output: None,
             edit,
         };
@@ -124,9 +126,9 @@ fn the_selected_ring_stays_hollow_after_reopen_and_omitting_regions_still_fills_
             RegionSelection::Regions(refs) => {
                 assert!(selected);
                 assert_eq!(refs.len(), 1);
-                part_edit::check_region_picks(part, SKETCH, refs).unwrap();
+                part_edit::check_region_picks((part, &[]), SKETCH, refs).unwrap();
                 refs[0].probe.x += 0.1;
-                assert!(part_edit::check_region_picks(part, SKETCH, refs).is_err());
+                assert!(part_edit::check_region_picks((part, &[]), SKETCH, refs).is_err());
             }
         }
         let model = part.build();
@@ -157,6 +159,7 @@ fn an_identical_outline_elsewhere_or_a_second_handle_cannot_redirect_a_pick() {
     let keys = BTreeMap::from([(pick.id, key.clone()), (second.id, key)]);
     let plan = |sketch, regions| Operation::PartEdit {
         document: doc.uuid(),
+        inline_part: None,
         output: None,
         edit: {
             let mut input = collar(false);
@@ -184,7 +187,10 @@ fn an_identical_outline_elsewhere_or_a_second_handle_cannot_redirect_a_pick() {
     }
     let one = || plan(SKETCH, json!([pick]));
     assert!(attempt(&[one()]).is_ok());
-    assert_eq!(attempt(&[one(), one()]).unwrap_err(), Error::Stale.at(1));
+    assert_eq!(
+        bare(attempt(&[one(), one()]).unwrap_err()),
+        Error::Stale.at(1)
+    );
     assert_eq!(
         f.view()
             .open_data_by_id::<ModelingModule>(data)
@@ -207,6 +213,7 @@ fn returning_to_the_previous_shape_does_not_refresh_a_pick() {
     let keys = BTreeMap::from([(pick.id, key)]);
     let op = |document: DocumentId, edit| Operation::PartEdit {
         document: document.uuid(),
+        inline_part: None,
         output: None,
         edit: serde_json::from_value(edit).unwrap(),
     };
@@ -230,7 +237,7 @@ fn returning_to_the_previous_shape_does_not_refresh_a_pick() {
     // Two Parts may have identical step IDs. Only edits of this Part expire its picks.
     assert!(attempt(&[rename(other, "Temporary"), add()]).is_ok());
     let back = [rename(doc, "Temporary"), rename(doc, "Step 10"), add()];
-    assert_eq!(attempt(&back).unwrap_err(), Error::Stale.at(2));
+    assert_eq!(bare(attempt(&back).unwrap_err()), Error::Stale.at(2));
 }
 
 #[test]
@@ -256,7 +263,7 @@ fn the_profile_budget_is_checked_even_for_a_sketch_with_only_two_regions() {
         let result = part_edit::plan_selected(
             &f.view(),
             &cache(),
-            doc.uuid(),
+            data,
             &serde_json::from_value(create).unwrap(),
             Uuid::new_v4(),
             &BTreeMap::from([(pick.id, key)]),
@@ -264,7 +271,7 @@ fn the_profile_budget_is_checked_even_for_a_sketch_with_only_two_regions() {
         if total == 256 {
             result.unwrap();
         } else {
-            assert_eq!(result.unwrap_err(), PlanError::TooLarge);
+            assert!(matches!(result.unwrap_err(), PlanError::Limit(l) if l.most == 256));
         }
     }
 }

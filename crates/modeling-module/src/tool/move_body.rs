@@ -69,6 +69,26 @@ pub fn take_body(moved: &mut MoveBody, body: &Body) {
     moved.body = Some(body.id.clone());
 }
 
+/// The middle of the box around all of `bodies`, where a turn of several together starts from.
+#[must_use]
+pub fn common_middle<'a>(bodies: impl IntoIterator<Item = &'a Body>) -> Option<[f64; 3]> {
+    let mut around: Option<([f64; 3], [f64; 3])> = None;
+    for body in bodies {
+        let (min, max) = body.shape.exact_box()?;
+        around = Some(around.map_or((min, max), |(low, high)| {
+            let low = [0, 1, 2].map(|i| f64::min(low[i], min[i]));
+            (low, [0, 1, 2].map(|i| f64::max(high[i], max[i])))
+        }));
+    }
+    let (low, high) = around?;
+    Some([0, 1, 2].map(|i| f64::midpoint(low[i], high[i])))
+}
+
+/// Turns the body about `pivot` from here on, which its shift stays the same for.
+pub const fn turn_about(moved: &mut MoveBody, pivot: [f64; 3]) {
+    moved.pivot = pivot;
+}
+
 /// Lays `from` of `model` on the target. Without a body yet, the one it lies on moves.
 pub fn take_from(moved: &mut MoveBody, from: AlignPick, model: &BuiltModel) {
     if moved.body.is_none() {

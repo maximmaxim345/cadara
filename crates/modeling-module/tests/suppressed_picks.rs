@@ -12,7 +12,7 @@ use occara::shape::Shape;
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, assert_names_in_messages_follow, rect_sketch};
 
 const BOX_SKETCH: u128 = 1;
 const BOX: u128 = 2;
@@ -191,6 +191,7 @@ fn a_suppressed_step_fails(mut pd: PersistentData) {
             .collect::<Vec<_>>(),
         vec![(feature, "Step 4 is suppressed.".to_owned())]
     );
+    assert_names_in_messages_follow(&pd);
     assert!(
         (suppressed.shape.volume() - box_volume()).abs() < 1e-6 * box_volume(),
         "the box is left as it is"
@@ -269,6 +270,7 @@ fn a_fillet_with_one_edge_on_a_suppressed_step_names_it_and_rounds_the_rest() {
             "1 of 3 picked edges is on Step 4, which is suppressed."
         )]
     );
+    assert_names_in_messages_follow(&pd);
     let lost = |pick: &TopoRef, suppressed| LostPick {
         step: Uuid::from_u128(FEATURE),
         pick: ListPick::Subshape(Box::new(pick.clone())),
@@ -296,6 +298,7 @@ fn a_fillet_with_one_edge_on_a_suppressed_step_names_it_and_rounds_the_rest() {
         messages,
         ["2 of 3 picked edges were lost, 1 of them on Step 4, which is suppressed."]
     );
+    assert_names_in_messages_follow(&pd);
     assert_eq!(
         both.lost_picks,
         [lost(&deleted, false), lost(&on_slab, true)]

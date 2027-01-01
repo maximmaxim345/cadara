@@ -7,6 +7,7 @@
 
 use crate::admission::{Grant, SessionKey};
 use crate::data::DataId;
+use crate::fixed::{fixed_id, MATERIALS_MODULE, MATERIAL_LIBRARY};
 use crate::module_data::{ErasedData, ModuleRegistry};
 use crate::oplog::{Change, LogPayload};
 use crate::receive::MAX_CLOCK;
@@ -26,8 +27,9 @@ pub enum Access {
     Edit,
     /// Nothing. User state is kept beside the log and only shows in the views of this project.
     View,
-    /// Only this branch and nothing every branch shares, such as the names of branches. On the
-    /// others user state is kept as for [`Access::View`].
+    /// Only this branch and nothing that belongs to the project as a whole, such as the names of
+    /// branches and the material library. On the others user state is kept as for
+    /// [`Access::View`].
     OwnBranch(BranchId),
 }
 
@@ -66,6 +68,9 @@ pub struct Private {
     pub stored: Option<(UserId, Vec<PrivateChange>)>,
     /// How many of `changes` a read only copy was made with.
     pub copied: usize,
+    /// Whether [`Access::OwnBranch`] takes the material library of its branch in, see
+    /// [`Project::allow_material_library`].
+    pub material_library: bool,
 }
 
 /// A user transaction on the branch it was made on, `None` for project wide data, which every
@@ -99,8 +104,57 @@ impl Project {
         if access != self.private.access {
             self.reset_session();
             self.private.access = access;
+            self.private.material_library = false;
             self.private.mark += 1;
         }
+    }
+
+    /// Lets this project, which may only write its own branch, also write the material library of
+    /// that branch. Nothing else [`Access::OwnBranch`] refuses gets allowed, and a project with
+    /// another access is left as it is.
+    ///
+    /// It is for the working copy of an assistant, which the app hands out to edit one branch.
+    /// It ends with the next change of the access. No file, no copy of this project and no
+    /// [`Grant`] holds it, so a host still refuses its guests the library.
+    pub const fn allow_material_library(&mut self) {
+        self.private.material_library = matches!(self.private.access, Access::OwnBranch(_));
+    }
+
+    /// Whether this project may write the material library, on a branch it may write at all.
+    #[must_use]
+    pub const fn writes_material_library(&self) -> bool {
+        match self.private.access {
+            Access::Edit => true,
+            Access::View => false,
+            Access::OwnBranch(_) => self.private.material_library,
+        }
+    }
+
+    /// Whether this project, which may only write its own branch, refuses `change` as one of
+    /// data the branches share.
+    pub(crate) fn refuses_shared(&self, change: &Change, reg: &ModuleRegistry) -> bool {
+        if !self.private.material_library {
+            return self.writes_shared([change], reg);
+        }
+        // The id and the module both have to be those of the library.
+        let library = fixed_id(self.indexed_root(), None, MATERIAL_LIBRARY);
+        let is_library = match change {
+            Change::EnsureData {
+                id,
+                module,
+                owner,
+                purpose,
+            } => {
+                *id == library
+                    && *module == MATERIALS_MODULE
+                    && owner.is_none()
+                    && purpose == MATERIAL_LIBRARY
+            }
+            Change::Transaction { id, args } => *id == library && args.module == MATERIALS_MODULE,
+            _ => false,
+        };
+        !is_library
+            && (change.module() == Some(MATERIALS_MODULE) || self.writes_shared([change], reg))
     }
 
     /// Takes what the host lets this guest write and the key its session ids are made from, so

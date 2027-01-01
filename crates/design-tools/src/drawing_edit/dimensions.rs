@@ -3,6 +3,7 @@
 use super::{input, point, refused, Edit, Editor, Error, Sheet, Writes};
 use crate::layout::lines::{frame_of, Subject};
 use assembly_module::{explosion::Extent, AssemblyModule};
+use design_commands::Limit;
 use drawing_module::tool::{place::fine, DimensionEdit, Refusal};
 use drawing_module::{Area, Dimension, DimensionText, ItemRef, Measures, Tolerance, View};
 use model_cache::{LinesError, ModelCache, ProjectionBudget, ViewParts};
@@ -11,6 +12,7 @@ use modeling_module::persistent_data::BuiltModel;
 use project::ProjectView;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use texts::untranslated;
 use uuid::Uuid;
 use view_lines::Item;
 
@@ -33,7 +35,7 @@ pub(super) fn tolerance(
     let (degrees, tolerance) = deviation(value)?;
     (tolerance.is_none() || degrees == measures.is_angle())
         .then_some(tolerance)
-        .ok_or(Error::Invalid)
+        .ok_or_else(|| input(untranslated("The tolerance has the wrong unit. An angle takes degrees, every other dimension mm or a fit.")))
 }
 
 /// The tolerance a command names, and whether its limits are degrees.
@@ -101,7 +103,10 @@ pub(super) fn projected(
     if lines.is_empty() {
         return Err(Error::Stale);
     }
-    let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or(Error::TooLarge)?;
+    let area = model_io::sheet::seen_bounded(&lines, remaining).ok_or_else(|| {
+        let what = untranslated("Line pieces in the views of one request");
+        Limit::over(what, super::layout::MAX_SEGMENTS as u64)
+    })?;
     Ok((lines, area))
 }
 
@@ -273,8 +278,15 @@ impl Editor<'_> {
         let read = looking.measure(model, &d.measures, writing);
         let rays = dimension::rays_of(&d.measures);
         if matches!(edit, Edit::ConfirmDimension { .. }) {
-            if !read.trust.is_doubted() {
-                return Err(Error::Invalid);
+            match read.trust {
+                Trust::Repaired => {}
+                Trust::Sure => {
+                    return Err(Error::Unchanged(untranslated(
+                        "This dimension needs no confirmation, its picks were found as they were.",
+                    )))
+                }
+                Trust::PartTurned => return Err(input(untranslated("The part was turned in the assembly, so this number may be of its other side now. Pick the edges again with repick_dimension."))),
+                Trust::Lost(_) => return Err(input(untranslated("What this dimension measures is not in the view any more, so there is nothing to confirm. Pick again with repick_dimension or remove the dimension."))),
             }
             let updated =
                 dimension::confirmed_measures(model, looking, &d.measures).ok_or(Error::Stale)?;
@@ -312,7 +324,7 @@ impl Editor<'_> {
             let items = d.measures.items().cloned().collect::<Vec<_>>();
             let flat = looking.items(model, &items).ok_or(Error::Stale)?;
             if !looking.kinds(&flat, writing.decimals).contains(&kind) {
-                return Err(Error::Invalid);
+                return Err(input(untranslated("These picks do not take a dimension of this kind. drawing_items lists the kinds each pick takes, or leave out kind.")));
             }
             let updated = dimension::measures(kind, &items, rays).ok_or(Error::Invalid)?;
             anchor = looking.measure(model, &updated, writing).anchor;

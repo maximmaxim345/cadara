@@ -7,13 +7,17 @@ mod geometry;
 use super::super::design::{extrusion, inspection::GeometryKey};
 use super::revert;
 use super::{Error, Grant, Tool};
-use desktop_mcp::policy::{Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE};
+use desktop_mcp::policy::{
+    render::{Images, Render},
+    Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE,
+};
 pub(super) use drawing::drawing_page;
 pub(super) use geometry::Geometry;
 use modeling_module::{operation::ModelingOperation, ModelingModule};
 use project::{AttachmentId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use texts::untranslated;
 use uuid::Uuid;
 
 // Applied edits alone miss an edit followed by Undo between checks.
@@ -83,6 +87,75 @@ pub(super) fn files(
         .collect()
 }
 
+/// The reference images `request` would draw whose eye the person closed, on `branch` or on the one
+/// the window shows. The copy an assistant works on has an identity of its own, so it knows neither.
+/// Each branch replays the log, so one is read only while it can say something new.
+fn hidden_images(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    request: &Render,
+) -> Result<BTreeSet<Uuid>, Error> {
+    let mut hidden = BTreeSet::new();
+    if request.images == Images::None {
+        return Ok(hidden);
+    }
+    let mut branches = vec![branch, host.current_branch()];
+    branches.dedup();
+    for branch in branches {
+        let view = host
+            .create_view_at(reg, branch, u64::MAX)
+            .map_err(|_| Error::Failed)?;
+        let part = design_tools::edited(&view, request.document, request.inline_part)
+            .and_then(|data| view.open_data_by_id::<ModelingModule>(data));
+        let steps = part.iter().flat_map(|part| part.persistent.steps());
+        let images = steps.filter(|s| matches!(s.operation, ModelingOperation::ReferenceImage(_)));
+        let (closed, open): (Vec<_>, Vec<_>) = images.map(|step| step.id).partition(|step| {
+            let shown = part
+                .as_ref()
+                .and_then(|part| part.persistent_user.step_visibility.get(step));
+            shown == Some(&false)
+        });
+        hidden.extend(closed);
+        if open.is_empty() {
+            break;
+        }
+    }
+    Ok(hidden)
+}
+
+/// Tells a render which reference images the person hides.
+pub(super) fn hide_images(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    tool: &mut Tool,
+) -> Result<(), Error> {
+    if let Tool::Render(request) = tool {
+        request.hidden_images = hidden_images(host, reg, branch, request)?;
+    }
+    Ok(())
+}
+
+/// Refuses the picture of `tool` when the person hid an image while it was made.
+pub(super) fn still_shown(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    tool: &Tool,
+) -> Result<(), Error> {
+    let Tool::Render(request) = tool else {
+        return Ok(());
+    };
+    let hidden = hidden_images(host, reg, branch, request)?;
+    if hidden.is_subset(&request.hidden_images) {
+        return Ok(());
+    }
+    Err(Error::Outdated(
+        untranslated("The person hid a reference image meanwhile. Render again.").into(),
+    ))
+}
+
 pub(super) fn available(host: &Project, ids: &BTreeSet<AttachmentId>) -> BTreeSet<AttachmentId> {
     ids.iter()
         .copied()
@@ -95,6 +168,16 @@ pub(super) enum Evidence {
     Geometry(Box<GeometryKey>),
     Drawing { sheet: Uuid, view: Uuid },
     Step { document: Uuid, step: Uuid },
+}
+
+fn mixed() -> Error {
+    Error::input(untranslated(
+        "change_extrude goes in a batch of its own, without other operations.",
+    ))
+}
+
+fn name_taken() -> Error {
+    Error::input(design_tools::commands::NAME_TAKEN)
 }
 
 fn step_pick(snapshot: Uuid, document: Uuid, step: Uuid) -> Selection {
@@ -134,13 +217,19 @@ impl Aliases {
     }
 }
 
+/// The most picks of one snapshot.
+const MAX_PICKS: usize = 4096;
+
 #[derive(Default)]
 pub(super) struct Scope {
     snapshot: Option<Uuid>,
-    continuations: BTreeSet<(Uuid, Option<Uuid>, usize)>,
     picks: HashMap<Uuid, (Selection, Evidence)>,
-    geometry: geometry::Pages,
+    // The bytes the evidence of geometry picks takes.
+    retained: usize,
     drawings: drawing::Pages,
+    /// Whether an answer found no room for its picks. The caller was told that the next page
+    /// without a snapshot ends all of them.
+    full: bool,
 }
 
 impl Scope {
@@ -161,7 +250,7 @@ impl Scope {
         let mut changed = BTreeSet::new();
         for (index, op) in operations.iter_mut().enumerate() {
             if matches!(op, Operation::ChangeExtrude { .. }) != legacy {
-                return Err(Error::Invalid.at(index));
+                return Err(mixed().at(index));
             }
             let Operation::ChangeExtrude {
                 document,
@@ -192,6 +281,7 @@ impl Scope {
                         document,
                         edit,
                         output,
+                        ..
                     } => {
                         self.bind_geometry(*document, edit.selections(), &mut keys)
                             .map_err(|e| e.at(index))?;
@@ -210,6 +300,7 @@ impl Scope {
                         document,
                         edit,
                         output,
+                        ..
                     } => {
                         self.bind_geometry(*document, edit.selections(), &mut keys)
                             .map_err(|e| e.at(index))?;
@@ -218,7 +309,7 @@ impl Scope {
                     Operation::ChangeExtrude { .. } => unreachable!(),
                 };
                 if output.as_ref().is_some_and(|s| !names.insert(s.clone())) {
-                    return Err(Error::Invalid.at(index));
+                    return Err(name_taken().at(index));
                 }
                 continue;
             };
@@ -242,13 +333,13 @@ impl Scope {
                 }
                 StepTarget::Named { alias } => aliases
                     .resolve(alias, *document, SelectionKind::Step)
-                    .ok_or_else(|| Error::Invalid.at(index))?,
+                    .ok_or_else(|| Error::input(design_tools::commands::NAME_UNKNOWN).at(index))?,
             };
             *step = StepTarget::Id(id);
             changed.insert((*document, id));
             if let Some(name) = output {
                 if aliases.0.contains_key(name) {
-                    return Err(Error::Invalid.at(index));
+                    return Err(name_taken().at(index));
                 }
                 aliases.0.insert(
                     name.clone(),
@@ -283,62 +374,69 @@ impl Scope {
         Ok(())
     }
 
-    pub fn snapshot(
-        &mut self,
-        requested: Option<Uuid>,
-        document: Uuid,
-        lookup: Option<Uuid>,
-        offset: usize,
-    ) -> Result<Uuid, Error> {
-        if offset > 0 && !self.continuations.contains(&(document, lookup, offset)) {
-            return Err(Error::Stale);
+    /// The snapshot a page belongs to. Every page of the current one may be
+    /// read in any order, since the first page of any query is open as well.
+    pub fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
+        if requested.is_none() && self.full {
+            *self = Self::default();
         }
-        self.token(requested)
-    }
-
-    fn token(&mut self, requested: Option<Uuid>) -> Result<Uuid, Error> {
         if requested.is_some() && self.snapshot != requested {
-            return Err(Error::Stale);
+            return Err(Error::Outdated(untranslated("This snapshot is not the current one. It ends when the design changes, also with your own write. Call again without snapshot and offset and use the new selections.").to_owned()));
         }
         Ok(*self.snapshot.get_or_insert_with(Uuid::new_v4))
     }
 
+    /// The page a paged read goes on with, or a new one.
+    pub fn page(&mut self, tool: &Tool) -> Result<(Option<Uuid>, Option<Geometry>), Error> {
+        Ok(match tool {
+            Tool::Snapshot { snapshot, .. } | Tool::DrawingItems { snapshot, .. } => {
+                (Some(self.token(*snapshot)?), None)
+            }
+            Tool::Geometry { snapshot, .. } => {
+                let (token, query) = self.geometry(*snapshot, tool)?;
+                (Some(token), Some(query))
+            }
+            _ => (None, None),
+        })
+    }
+
+    /// Refuses more picks until the caller lets go of those it has.
+    fn no_room(&mut self) -> Error {
+        self.full = true;
+        Error::Outdated(untranslated("The selections of this snapshot take all the room there is for one branch. Call again without snapshot and offset to begin a new snapshot. That ends the selections read so far, also those of a staged batch, so use them first. Pages of the new snapshot can be read in any order, and a filter reads fewer rows.").to_owned())
+    }
+
     pub fn publish(
         &mut self,
-        picks: Vec<(Selection, Evidence)>,
+        mut picks: Vec<(Selection, Evidence)>,
         tool: &Tool,
-        result: &Value,
+        result: &mut Value,
     ) -> Result<(), Error> {
+        // Another call began a new snapshot meanwhile.
+        if picks.iter().any(|(p, _)| Some(p.snapshot) != self.snapshot) {
+            return Err(Error::Stale);
+        }
+        let retained = match tool {
+            Tool::Geometry { .. } => self.publish_geometry(tool, result, &mut picks)?,
+            _ => self.retained,
+        };
         if self.picks.len()
             + picks
                 .iter()
                 .filter(|(p, _)| !self.picks.contains_key(&p.id))
                 .count()
-            > 4096
+            > MAX_PICKS
         {
-            return Err(Error::TooLarge);
+            return Err(self.no_room());
         }
         match tool {
-            Tool::Snapshot {
-                document,
-                lookup,
-                offset,
-                ..
-            } => {
-                if !result["next_offset"].is_null() {
-                    let next = (*document, *lookup, offset + PAGE_SIZE);
-                    if self.continuations.len() >= 4096 && !self.continuations.contains(&next) {
-                        return Err(Error::TooLarge);
-                    }
-                    self.continuations.insert(next);
-                }
-            }
+            Tool::Snapshot { .. } | Tool::Geometry { .. } => {}
             Tool::DrawingItems {
                 document, offset, ..
             } => self.publish_drawing(*document, *offset, result, &picks)?,
-            Tool::Geometry { .. } => self.publish_geometry(tool, result, &picks)?,
             _ => return Err(Error::Invalid),
         }
+        self.retained = retained;
         for pair in picks {
             self.picks.entry(pair.0.id).or_insert(pair);
         }
@@ -395,6 +493,13 @@ pub(super) fn page(
     )
 }
 
+/// A kept answer must not offer a revision that later changes used up.
+pub(super) fn forget_revision(answer: &mut Value) {
+    if let Some(fields) = answer.as_object_mut() {
+        fields.remove("revision");
+    }
+}
+
 impl Grant {
     pub(super) fn invalidate(&mut self) {
         self.read = None;
@@ -403,7 +508,9 @@ impl Grant {
         self.version = self.version.wrapping_add(1);
         self.scope = Scope::default();
         self.job = None;
+        self.finished = None;
         if let Some(Receipt { call, value, .. }) = &mut self.last {
+            forget_revision(value);
             if matches!(call.tool(), Tool::Batch { .. } | Tool::FinalizeBatch { .. }) {
                 value["result"] = json!({"committed":true});
                 if let Some(fields) = value.as_object_mut() {

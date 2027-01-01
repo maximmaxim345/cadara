@@ -4,11 +4,15 @@
 
 use cadara_lib::harness::WorkspaceHarness;
 use design_tools::commands::{part_edit::Edit, sketch_edit};
-use design_tools::{part_edit, sketch_edit as sketch_planner, PlanError};
+use design_tools::{
+    part_edit, sketch_edit as sketch_planner, BranchLibrary, LibraryWrite, PlanError,
+};
+use materials::LibraryChange;
 use model_cache::ModelCache;
 use modeling_module::expression::Expression;
 use modeling_module::persistent_data::{ModelingTransaction as T, PersistentData, Reorder};
 use modeling_module::ModelingModule;
+use project::Change;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -117,10 +121,9 @@ fn made(part: &mut WorkspaceHarness, act: impl FnOnce(&mut WorkspaceHarness)) ->
 fn planned(part: &WorkspaceHarness, edit: Value, new: Uuid) -> Result<Vec<T>, PlanError> {
     let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
     let view = part.view();
-    let document = view.owner_of(part.data()).expect("the part is open");
     let cache = ModelCache::new(modules::kinds());
-    let (document, keys) = (document.uuid(), BTreeMap::new());
-    let planned = part_edit::plan_in(view, &cache, document, &edit, new, &keys);
+    let keys = BTreeMap::new();
+    let planned = part_edit::plan_in(view, &cache, part.data(), &edit, new, &keys);
     planned.map(|(writes, _, _)| writes)
 }
 
@@ -214,6 +217,92 @@ fn giving_bodies_a_material() {
     let none = json!({"action": "remove_material", "body_steps": [step(&part, 1)]});
     same(&mut part, none, choose("none"));
     same(&mut part, edit, choose("PLA"));
+}
+
+/// Checks that what the Material dialog does in `act` writes what the command `edit` does, before
+/// the dialog gives its bodies the material.
+fn same_in_the_library(
+    part: &mut WorkspaceHarness,
+    edit: Value,
+    act: impl FnOnce(&mut WorkspaceHarness),
+) -> Uuid {
+    let edit: Edit = serde_json::from_value(edit).expect("the command is well formed");
+    let library = BranchLibrary::of(part.project());
+    let (view, before) = (part.view().clone(), part.project().log().len());
+    act(part);
+    let entries = part.project().log()[before..].iter();
+    let changes = entries.filter_map(|entry| match entry.payload() {
+        project::LogPayload::Changes(changes) => Some(changes),
+        _ => None,
+    });
+    let gives = |change: &Change| {
+        let write = change.transaction::<ModelingModule>();
+        write.is_some_and(|(_, tx)| matches!(tx, T::SetBodyMaterial(set) if set.material.is_some()))
+    };
+    let dialog: Vec<_> = changes.flatten().filter(|change| !gives(change)).collect();
+    // The dialog makes up the ID of a new material.
+    let new = dialog
+        .iter()
+        .find_map(|change| match library.write(change) {
+            Some(LibraryWrite::Change(LibraryChange::Add(material))) => Some(material.id),
+            _ => None,
+        });
+    let plan = part_edit::plan_library(&view, library, &edit, new.unwrap_or(NEW));
+    let plan = plan.expect("the command is planned");
+    let command: Vec<_> = plan.writes.iter().collect();
+    assert_eq!(format!("{dialog:?}"), format!("{command:?}"));
+    plan.id
+}
+
+#[test]
+fn changing_the_materials_of_the_project() {
+    let mut part = part();
+    let open = |part: &mut WorkspaceHarness, messages: &[&str]| {
+        part.msg("material");
+        part.msg("part:0");
+        for message in messages {
+            part.msg(message);
+        }
+        part.msg("accept");
+    };
+    // The first one also makes the library.
+    let add = json!({"action": "add_material", "name": "Frosted glass", "color": "#DDE8EA",
+        "roughness": 0.6, "density_kg_m3": 2500});
+    let glass = same_in_the_library(&mut part, add, |part| {
+        open(
+            part,
+            &[
+                "materialnew",
+                "materialname:Frosted_glass",
+                "materialcolor:#DDE8EA",
+                "value:roughness=0.6",
+                "value:density=2.5",
+            ],
+        );
+    });
+    let edit = json!({"action": "edit_material", "material": glass, "name": "Opal glass",
+        "color": "#F0F0F0", "metalness": 0.1, "roughness": 0.3, "density_kg_m3": 2400});
+    same_in_the_library(&mut part, edit, |part| {
+        open(
+            part,
+            &[
+                "materialedit",
+                "materialname:Opal_glass",
+                "materialcolor:#F0F0F0",
+                "value:metalness=0.1",
+                "value:roughness=0.3",
+                "value:density=2.4",
+            ],
+        );
+    });
+    let delete = json!({"action": "delete_material", "material": glass});
+    same_in_the_library(&mut part, delete, |part| {
+        open(part, &["materialdelete:Opal_glass", "confirmdelete"]);
+    });
+    assert_eq!(data(&part).body_materials()[0].1, None, "the body lost it");
+    let brass = materials::built_in_named("Brass").expect("a built in").id;
+    let add = json!({"action": "use_material", "material": brass});
+    same_in_the_library(&mut part, add, |part| open(part, &["material:Brass"]));
 }
 
 #[test]
@@ -581,7 +670,7 @@ fn typing_what_is_stored_already_changes_nothing() {
         }),
     ];
     let stored = |part: &WorkspaceHarness, edit: &Value| match planned(part, edit.clone(), NEW) {
-        Err(PlanError::Design(why)) => assert!(why.contains("stored already"), "{why}"),
+        Err(PlanError::Unchanged(why)) => assert!(why.contains("stored already"), "{why}"),
         other => panic!("{edit}: {other:?}"),
     };
     for units in ["in", "mm"] {
@@ -609,7 +698,10 @@ fn typing_what_is_stored_already_changes_nothing() {
     });
     let edit: sketch_edit::Edit = serde_json::from_value(edit).unwrap();
     let planned = sketch_planner::plan(&data(&part), &part.built(), &edit, NEW);
-    assert!(matches!(planned, Err(PlanError::Design(_))), "{planned:?}");
+    assert!(
+        matches!(planned, Err(PlanError::Unchanged(_))),
+        "{planned:?}"
+    );
 }
 
 #[test]
@@ -621,7 +713,10 @@ fn changing_the_units() {
     same(&mut part, edit, |part| part.msg("units:rad"));
     let edit = json!({"action": "set_units", "length": "in", "angle": "rad"});
     let refusal = planned(&part, edit, NEW);
-    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+    assert!(
+        matches!(refusal, Err(PlanError::Unchanged(_))),
+        "{refusal:?}"
+    );
 }
 
 /// Checks that the Datum dialog makes with `messages` what the command `edit` does.
@@ -718,7 +813,10 @@ fn changing_what_a_datum_is_made_from() {
         part.msg("accept");
     });
     let refusal = planned(&part, edit, NEW);
-    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+    assert!(
+        matches!(refusal, Err(PlanError::Unchanged(_))),
+        "{refusal:?}"
+    );
 
     let turned = json!({
         "action": "edit_datum", "step": datum, "kind": "angle_plane", "angle_deg": 20,

@@ -10,6 +10,7 @@
 mod assembly;
 #[cfg(not(target_arch = "wasm32"))]
 mod drawing;
+mod library;
 mod part;
 mod sketch;
 mod state;
@@ -17,8 +18,12 @@ mod state;
 pub use part::StepKind;
 pub use state::State;
 
+use crate::edited::{edited, primary};
 use assembly_module::AssemblyModule;
-use design_commands::{sketch_edit::Target as Named, Operation};
+use design_commands::{
+    assembly_edit::Edit as AssemblyEdit, part_edit::Edit as PartEdit, sketch_edit::Target as Named,
+    Operation,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
 use drawing_module::{Cut, DimensionText, Finite, GivenTolerance, TitleField, Tolerance};
@@ -33,17 +38,31 @@ use modeling_module::{
     ModelingModule,
 };
 use module::Module;
-use project::{DataId, DocumentId, ModuleId, ProjectView};
+use project::{DataId, ModuleId, ProjectView};
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-/// Everything one command may write: in the data listed here, all of this document.
+/// Everything one command may write: in the data listed here, all of this document, and in the
+/// material library of the branch, which belongs to none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Effects {
     pub document: Uuid,
-    /// The primary data of the document first, then the parts modeled in an Assembly that the
-    /// command reaches, those that live in this same document. Any other data stays as it is.
+    /// The data the command edits: the primary data of the document, or the one part modeled in it
+    /// that a command on a Part names. An edit of an Assembly has the parts modeled in it that it
+    /// reaches after it, those that live in this same document. Any other data stays as it is.
     pub data: Vec<DataEffects>,
+    /// The part a command makes in the Assembly, of the document's own data and listed there by a
+    /// write of the command. Without one, no data comes to be.
+    pub created: Option<DataId>,
+    /// In the material library, which the first material a command adds also makes. Without any,
+    /// the library stays as it is.
+    pub library: Vec<Allowed>,
+    /// The material the bodies get, which the command may add to the library again as it is there,
+    /// so that it stays when the merge that brought it is undone. That changes nothing now.
+    pub kept: Option<Uuid>,
+    /// The Parts of any document in which bodies have the material the command deletes. It takes
+    /// that off them and does nothing else there.
+    pub cleared: Vec<DataEffects>,
 }
 
 /// What one command may write in one data.
@@ -122,6 +141,8 @@ pub enum Item {
     Joint,
     MotionLink,
     ExplodedView,
+    /// Of the material library.
+    Material,
     // A Drawing. The first is the settings all its sheets share.
     Drawing,
     Sheet,
@@ -202,6 +223,11 @@ pub enum Field {
     PatternNumbers,
     /// Whether a pattern leaves one of its places out.
     LeftOut,
+    // A material of the library.
+    Density,
+    Color,
+    Metalness,
+    Roughness,
     // A Drawing, its sheets and what is on them.
     ProjectionAngle,
     LengthUnit,
@@ -399,12 +425,6 @@ const fn id(target: &Named) -> Option<Uuid> {
     target.id()
 }
 
-fn primary(view: &ProjectView, document: Uuid) -> Option<DataId> {
-    let document = view.open_document(DocumentId::from_uuid(document))?;
-    let data = document.primary();
-    (view.owner_of(data) == Some(document.id)).then_some(data)
-}
-
 /// The effects of a resolved command run on `view`, where `seed` is the ID its
 /// new item gets.
 ///
@@ -413,10 +433,19 @@ fn primary(view: &ProjectView, document: Uuid) -> Option<DataId> {
 /// a batch. Nothing may be written then.
 #[must_use]
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
+    let mut created = None;
     let (document, data) = match operation {
         Operation::PartEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let (_, inline_part) = operation.place();
+            // A part modeled in an Assembly shows the units of the Assembly.
+            if inline_part.is_some() && matches!(edit, PartEdit::SetUnits { .. }) {
+                return None;
+            }
+            let data = edited(view, *document, inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
+            if edit.writes_library() {
+                return library::effects(view, *document, edit, seed);
+            }
             let allowed = part::effects(part, edit, seed)?;
             (
                 *document,
@@ -424,7 +453,8 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             )
         }
         Operation::SketchEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let (_, inline_part) = operation.place();
+            let data = edited(view, *document, inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let allowed = sketch::effects(part, edit, seed)?;
             (
@@ -433,9 +463,11 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             )
         }
         Operation::AssemblyEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let data = edited(view, *document, None)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let allowed = assembly::effects(view, (data, assembly), edit, seed)?;
+            created =
+                matches!(edit, AssemblyEdit::CreateInline { .. }).then(|| DataId::from_uuid(seed));
             let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
             // A grant covers a document, so a part that lives in another one is left out.
             let own = assembly::in_parts(view, assembly, edit)
@@ -448,7 +480,7 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         }
         #[cfg(not(target_arch = "wasm32"))]
         Operation::DrawingEdit { document, edit, .. } => {
-            let data = primary(view, *document)?;
+            let data = edited(view, *document, None)?;
             let drawing = view.open_data_by_id::<DrawingModule>(data)?.persistent;
             let allowed = drawing::effects(view, drawing, edit, seed)?;
             (
@@ -460,5 +492,19 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         Operation::DrawingEdit { .. } => return None,
         Operation::ChangeExtrude { .. } => return None,
     };
-    Some(Effects { document, data })
+    let kept = match operation {
+        Operation::PartEdit {
+            edit: design_commands::part_edit::Edit::SetMaterial { material, .. },
+            ..
+        } => Some(id(material)?),
+        _ => None,
+    };
+    Some(Effects {
+        document,
+        data,
+        created,
+        library: Vec::new(),
+        kept,
+        cleared: Vec::new(),
+    })
 }

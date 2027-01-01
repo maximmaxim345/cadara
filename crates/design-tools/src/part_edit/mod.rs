@@ -9,6 +9,9 @@ pub(crate) mod field;
 mod flat;
 mod forms;
 mod holes;
+mod image;
+mod materials;
+mod names;
 mod outcome;
 mod parameters;
 mod pattern_changes;
@@ -21,7 +24,10 @@ mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
-pub use outcome::{complaint, named, without_effect};
+pub(crate) use image::written as image_numbers;
+pub use materials::{material_values, plan_library, LibraryPlan, MAX_MATERIALS};
+pub use names::{named, Names};
+pub use outcome::{complaint, without_effect};
 pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
 pub(crate) use pattern_changes::{missing_copies, Inputs};
@@ -34,8 +40,11 @@ pub use profile_cuts::check_profile_result;
 pub(crate) use profile_cuts::missing_regions;
 pub(crate) use selected::picked;
 pub use selected::{check_region_picks, plan_in, plan_selected};
+pub(crate) use solids::moved_steps;
 pub use sweep::check_sweep_result;
 
+use crate::input;
+pub(crate) use dialog::datum_plane;
 use dialog::{New, Picks};
 
 use super::wire::{
@@ -43,7 +52,7 @@ use super::wire::{
     sketch_edit::Target,
 };
 use modeling_module::{
-    expression::{AngleUnit, Expression, LengthUnit, Units},
+    expression::{AngleUnit, Expression, LengthUnit, Parameter, Units},
     inputs::{NoProject, ProjectInputs},
     number::{Input, Number, Unit},
     operation::{
@@ -57,7 +66,7 @@ use modeling_module::{
 };
 use serde_json::{json, Value};
 
-use crate::PlanError as Error;
+use crate::{formula, PlanError as Error};
 use modeling_module::{
     operation::ModelingOperation,
     persistent_data::{ModelingTransaction as Tx, PersistentData, Step},
@@ -72,6 +81,7 @@ use modeling_module::{
     },
 };
 use module::{tool::Write, DataSection};
+use texts::untranslated;
 use uuid::Uuid;
 
 pub(super) fn step(part: &PersistentData, id: Uuid) -> Result<&Step, Error> {
@@ -113,12 +123,7 @@ fn draft(
         part.steps().iter().filter_map(|s| s.part_number),
     );
     let draft = StepTool::new_draft(id, name.to_owned(), operation, None, number);
-    for write in StepTool::open(draft) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    apply(&mut session, StepTool::open(draft))?;
     Ok(session)
 }
 
@@ -130,8 +135,8 @@ fn accept(
     landed: Option<NextSide>,
 ) -> Result<Vec<Tx>, Error> {
     let tool = StepTool::new(part, session);
-    if tool.refusal(&StepDialog::default()).is_some() {
-        return Err(Error::Invalid);
+    if let Some(refusal) = tool.refusal(&StepDialog::default()) {
+        return Err(Error::Input(refusal.into_owned()));
     }
     let writes = tool.accept_landed(landed).into_persistent();
     if !matches!(&writes[..],[Tx::Create(created)] if created.id==id) {
@@ -230,11 +235,20 @@ fn profile<'a>(
 ) -> Result<&'a (Uuid, Sketch), Error> {
     let id = id(target)?;
     let s = step(part, id)?;
-    if s.suppressed || !matches!(s.operation, ModelingOperation::Sketch(_)) {
-        return Err(Error::Invalid);
+    if !matches!(s.operation, ModelingOperation::Sketch(_)) {
+        return Err(input(untranslated("This field takes a sketch step, and the step given is none. List the sketches with inspect steps.")));
+    }
+    if s.suppressed {
+        return Err(input(untranslated(
+            "The sketch is suppressed. Turn it on with suppress before using it.",
+        )));
     }
     let mut sketches = model.sketches.iter().filter(|(i, _)| *i == id);
-    let sketch = sketches.next().ok_or(Error::Invalid)?;
+    let sketch = sketches.next().ok_or_else(|| {
+        input(untranslated(
+            "The sketch has no result in the finished Part. Read it with inspect issues first.",
+        ))
+    })?;
     if sketches.next().is_some() {
         return Err(Error::Invalid);
     }
@@ -324,7 +338,9 @@ fn feature(new: New, edit: &Edit, regions: RegionSelection) -> Result<Vec<Tx>, E
             diameter_mm,
         } => {
             if model.body_count() == 0 {
-                return Err(Error::Invalid);
+                return Err(input(untranslated(
+                    "The Part has no body to drill yet. Make one with extrude first.",
+                )));
             }
             let centers = centers_mm.iter().map(|[x, y]| Point2D::new(*x, *y));
             let mut hole = Hole::new(*diameter_mm);
@@ -375,7 +391,7 @@ fn create_feature(
     for n in Number::of(&op) {
         let value = n.get(&op).ok_or(Error::Invalid)?;
         if n.refusal(&op, value).is_some() {
-            return Err(problem(texts::untranslated(
+            return Err(problem(untranslated(
                 "This feature has an out of range input.",
             )));
         }
@@ -383,8 +399,68 @@ fn create_feature(
     create(part, seed, name, op)
 }
 
-fn numeric(
+/// The number fields a step has, with the unit each takes.
+fn taken_fields(operation: &ModelingOperation) -> String {
+    let fields: Vec<String> = Number::of(operation)
+        .into_iter()
+        .filter_map(input_field)
+        .map(|(field, unit)| {
+            // As the commands write them.
+            let [field, unit] = [json!(field), json!(unit)];
+            let name = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+            format!("{} {}", name(&field), name(&unit))
+        })
+        .collect();
+    if fields.is_empty() {
+        return untranslated("This step has no number to change.").to_owned();
+    }
+    format!(
+        "{} {}.",
+        untranslated("This step has no such field in that unit. It takes"),
+        fields.join(", ")
+    )
+}
+
+/// The saved step `s` in its open dialog.
+fn opened(s: &Step) -> Result<SessionData, Error> {
+    let mut session = SessionData::default();
+    apply(
+        &mut session,
+        StepTool::open(StepTool::edit_draft(s.clone())),
+    )?;
+    Ok(session)
+}
+
+fn apply(session: &mut SessionData, writes: Writes) -> Result<(), Error> {
+    for write in writes {
+        let Write::Session(change) = write else {
+            return Err(Error::Failed);
+        };
+        session.apply(change);
+    }
+    Ok(())
+}
+
+/// Makes `edits` in the open dialog and accepts it.
+fn accepted(
     part: &PersistentData,
+    session: &mut SessionData,
+    edits: Vec<Tx>,
+) -> Result<Vec<Tx>, Error> {
+    let mut dialog = StepDialog::default();
+    apply(
+        session,
+        StepTool::edit(&mut dialog.batch, None, edits, false),
+    )?;
+    let tool = StepTool::new(part, session);
+    if let Some(refusal) = tool.refusal(&dialog) {
+        return Err(Error::Input(refusal.into_owned()));
+    }
+    Ok(tool.accept().into_persistent())
+}
+
+fn numeric(
+    (part, outer): (&PersistentData, &[Parameter]),
     target: &Target,
     input: Field,
     expected: wire::Unit,
@@ -392,16 +468,18 @@ fn numeric(
 ) -> Result<(Uuid, Vec<Tx>), Error> {
     let s = step(part, id(target)?)?;
     let n = field::number(input);
-    if s.suppressed || unit(n) != expected || !Number::of(&s.operation).contains(&n) {
-        return Err(Error::Invalid);
+    if s.suppressed {
+        return Err(Error::Input(
+            untranslated(
+                "This step is suppressed. Turn it on with suppress before changing its numbers.",
+            )
+            .to_owned(),
+        ));
     }
-    let mut session = SessionData::default();
-    for write in StepTool::open(StepTool::edit_draft(s.clone())) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
+    if unit(n) != expected || !Number::of(&s.operation).contains(&n) {
+        return Err(Error::Input(taken_fields(&s.operation)));
     }
+    let mut session = opened(s)?;
     let tool = StepTool::new(part, &session).with_units(Units::default());
     let (text, expression) = match edit {
         Edit::Expression { expression, .. } => (
@@ -414,7 +492,7 @@ fn numeric(
             ..
         } => {
             if s.formula(&Input::Number(n)).is_some() && !replace_expression {
-                return Err(problem(texts::untranslated(
+                return Err(problem(untranslated(
                     "Replace the formula explicitly or edit its parameter.",
                 )));
             }
@@ -423,38 +501,32 @@ fn numeric(
         _ => return Err(Error::Invalid),
     };
     if expression.is_some()
-        && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), &[])
+        && tool.holds_expression(s.id, Input::Number(n), expression.as_ref(), outer)
     {
-        return Err(problem(STORED));
+        return Err(Error::Unchanged(STORED));
     }
-    let value = tool.evaluate(n, &text, &[]).map_err(|_| {
-        problem(texts::untranslated(
-            "Check the field range, expression and units.",
-        ))
+    let value = tool.evaluate(n, &text, outer).map_err(|hint| {
+        let parameters = part.parameters().scoped(outer);
+        let error = expression.as_ref().and_then(|expression| {
+            let error = expression.evaluate(n.unit(), &parameters).err()?;
+            Some((expression, error))
+        });
+        Error::Design(error.map_or(hint, |(expression, error)| {
+            formula::refusal(expression, Some(n.unit()), &parameters, &parameters, &error)
+        }))
     })?;
     let operation = tool.with_number(n, value).ok_or(Error::Invalid)?;
     let mut edits = tool.edits(&operation);
     if expression.is_some() || s.formula(&Input::Number(n)).is_some() {
         edits.push(expressions::set(s.id, Input::Number(n), expression));
     }
-    let mut dialog = StepDialog::default();
-    for write in StepTool::edit(&mut dialog.batch, None, edits, false) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
-    let tool = StepTool::new(part, &session);
-    if tool.refusal(&dialog).is_some() {
-        return Err(Error::Invalid);
-    }
-    let writes = tool.accept().into_persistent();
+    let writes = accepted(part, &mut session, edits)?;
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
     }
     let resolved = next
-        .resolve(step(&next, s.id)?, &[])
+        .resolve(step(&next, s.id)?, outer)
         .map_err(|_| Error::Invalid)?;
     let actual = n.get(&resolved.operation).ok_or(Error::Invalid)?;
     if (actual - value).abs() > 1e-9 * value.abs().max(1.) || !actual.is_finite() {
@@ -475,6 +547,33 @@ fn move_row(part: &PersistentData, moved: RowMove) -> Result<Writes, Error> {
             ),
         })
     })
+}
+
+/// Moves the whole `folder` to the place `to`, that of a step it goes `before` or the end.
+fn move_folder(
+    part: &PersistentData,
+    folder: Uuid,
+    to: usize,
+    before: bool,
+) -> Result<Writes, Error> {
+    let held = folders::row_places(part, folder).ok_or(Error::Stale)?;
+    if before && held.contains(&to) {
+        return Err(problem(untranslated(
+            "A folder cannot go before one of its own steps.",
+        )));
+    }
+    let moved = RowMove {
+        row: folder,
+        to,
+        folder: part.folder_around(to, to).map(|f| f.id),
+    };
+    let writes = move_row(part, moved)?;
+    if writes.iter().next().is_none() {
+        return Err(Error::Unchanged(untranslated(
+            "The folder is there already.",
+        )));
+    }
+    Ok(writes)
 }
 
 /// One edit of the Design tree through the tools the Part workspace calls. What a command asks for
@@ -520,17 +619,19 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
         Edit::JoinFolder { step, folder } => {
             let (step, folder) = (get(step)?, id(folder)?);
             part.folder(folder).ok_or(Error::Stale)?;
-            let moved = folders::joining(part, step, folder).ok_or_else(|| {
-                problem(texts::untranslated(
-                    "The step is in this folder already, or the folder holds no steps.",
-                ))
-            })?;
+            if part.folder_of(step).is_some_and(|held| held.id == folder) {
+                return Err(Error::Unchanged(untranslated(
+                    "The step is in this folder already.",
+                )));
+            }
+            let moved = folders::joining(part, step, folder)
+                .ok_or_else(|| problem(untranslated("The folder holds no steps.")))?;
             (step, move_row(part, moved)?)
         }
         Edit::LeaveFolder { step } => {
             let step = get(step)?;
             let moved = folders::leaving(part, step)
-                .ok_or_else(|| problem(texts::untranslated("The step is in no folder.")))?;
+                .ok_or(Error::Unchanged(untranslated("The step is in no folder.")))?;
             (step, move_row(part, moved)?)
         }
         Edit::MoveFolder { folder, before } => {
@@ -539,17 +640,7 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
                 Some(before) => position(get(before)?)?,
                 None => part.steps().len(),
             };
-            folders::row_places(part, folder).ok_or(Error::Stale)?;
-            let moved = RowMove {
-                row: folder,
-                to,
-                folder: part.folder_around(to, to).map(|f| f.id),
-            };
-            let writes = move_row(part, moved)?;
-            if writes.iter().next().is_none() {
-                return Err(problem(texts::untranslated("The folder is there already.")));
-            }
-            (folder, writes)
+            (folder, move_folder(part, folder, to, before.is_some())?)
         }
         Edit::Group { steps, name } => {
             let steps = steps.iter().map(get).collect::<Result<Vec<_>, _>>()?;
@@ -560,7 +651,7 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
                     .enumerate()
                     .any(|(i, s)| position(*s) != Ok(first + i) || part.folder_of(*s).is_some())
             {
-                return Err(Error::Invalid);
+                return Err(input(untranslated("steps have to follow each other in the Design tree, in that order, and lie in no folder yet. Read the order with inspect steps.")));
             }
             let grouped = folders::group(part, &steps, seed, Some(name.clone()));
             (seed, grouped.ok_or(Error::Invalid)?.writes)
@@ -580,7 +671,9 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
 }
 
 /// The batch executor validates the final rebuilt Part and all its dependents.
-/// Reads nothing outside `part`. For one of a project use [`plan_in`].
+///
+/// Reads nothing outside `part`. For one of a project use [`plan_in`], as a part modeled in an
+/// assembly also reads the parameters around it.
 ///
 /// # Errors
 /// Reject stale or ambiguous targets, malformed units, invalid changes and no-ops.
@@ -595,19 +688,35 @@ pub fn plan(
     if !edit.selections().is_empty() {
         return Err(Error::Invalid);
     }
-    plan_with(
+    let new = New {
         part,
         model,
-        edit,
-        seed,
-        RegionSelection::All,
-        (Picks::default(), &NoProject),
-    )
+        id: seed,
+        picks: Picks::default(),
+        inputs: &NoProject,
+        outer: &[],
+    };
+    plan_with(new, edit, RegionSelection::All)
+}
+
+/// A name in `outer`, the parameters of the assembly around a part, that `after` gives to a
+/// parameter of the part and `before` did not. Formulas of the part would read that one instead.
+#[must_use]
+pub fn hidden_name(
+    before: &PersistentData,
+    after: &PersistentData,
+    outer: &[Parameter],
+) -> Option<String> {
+    let has = |part: &PersistentData, name: &str| part.parameters().iter().any(|p| p.name == name);
+    let mut names = outer.iter().map(|p| &p.name);
+    names
+        .find(|name| has(after, name) && !has(before, name))
+        .cloned()
 }
 
 /// The writes of one edit with its object and reply, once they keep to what a Part may hold.
 fn checked(
-    part: &PersistentData,
+    (part, outer): (&PersistentData, &[Parameter]),
     model: &BuiltModel,
     inputs: &dyn ProjectInputs,
     (id, writes, result): (Uuid, Vec<Tx>, Value),
@@ -616,39 +725,49 @@ fn checked(
     for tx in &writes {
         next.apply(tx.clone());
     }
-    placements::check(part, &next, (&[], inputs), Some(model))?;
+    if let Some(name) = hidden_name(part, &next, outer) {
+        return Err(Error::Design(format!(
+            "{} {}. {}",
+            texts::untranslated("The assembly around this part has a parameter named"),
+            design_commands::quoted(&name),
+            texts::untranslated(
+                "One of the part would hide it from the formulas of the part. Choose another name."
+            ),
+        )));
+    }
+    placements::check(part, &next, (outer, inputs), Some(model))?;
     if next == *part {
-        return Err(Error::Invalid);
+        return Err(Error::Unchanged(untranslated(
+            "Nothing changed, the Part already has these values.",
+        )));
     }
     Ok((writes, id, result))
 }
 
 fn plan_with(
-    part: &PersistentData,
-    model: &BuiltModel,
+    new: New,
     edit: &Edit,
-    seed: Uuid,
     regions: RegionSelection,
-    (picks, inputs): (Picks, &dyn ProjectInputs),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
+    let New {
+        part,
+        model,
+        id: seed,
+        inputs,
+        outer,
+        ..
+    } = new;
     if seed.is_nil() || !edit.valid() {
         return Err(Error::Invalid);
     }
     let mut report = None;
-    let new = New {
-        part,
-        model,
-        id: seed,
-        picks,
-        inputs,
-    };
     let (id, writes) = match edit {
         Edit::Extrude { .. } | Edit::Revolve { .. } | Edit::ThroughHole { .. } => {
             (seed, feature(new, edit, regions)?)
         }
         Edit::Sweep { .. } => (seed, sweep::create(part, model, edit, seed)?),
         Edit::LinearPattern { .. } | Edit::CircularPattern { .. } | Edit::Mirror { .. } => {
-            (seed, patterns::create(part, model, edit, seed)?)
+            (seed, patterns::create(new, edit)?)
         }
         Edit::Loft { .. } | Edit::Combine { .. } | Edit::Move { .. } | Edit::Scale { .. } => {
             (seed, solids::create(part, model, edit, seed)?)
@@ -673,18 +792,23 @@ fn plan_with(
         }
         | Edit::Expression {
             step, field, unit, ..
-        } => numeric(part, step, *field, *unit, edit)?,
+        } => numeric((part, outer), step, *field, *unit, edit)?,
         Edit::AddParameter { .. }
         | Edit::EditParameter { .. }
         | Edit::RenameParameter { .. }
         | Edit::RemoveParameter { .. } => {
-            let (id, writes, result) = parameters::edit(part, edit, seed)?;
+            let (id, writes, result) = parameters::edit((part, outer), edit, seed)?;
             report = Some(result);
             (id, writes)
         }
         Edit::Datum { .. } | Edit::EditDatum { .. } => {
             let (id, writes, result) =
                 datum::plan(part, &datum::Inputs::without_picks(model), edit, seed)?;
+            report = Some(result);
+            (id, writes)
+        }
+        Edit::EditReferenceImage { .. } => {
+            let (id, writes, result) = image::plan(new, Some(model), edit)?;
             report = Some(result);
             (id, writes)
         }
@@ -695,11 +819,16 @@ fn plan_with(
         }
         Edit::RenameBody { body_step, name } => bodies::rename(part, model, body_step, name)?,
         // The materials are in the project around the Part.
-        Edit::SetMaterial { .. } | Edit::RemoveMaterial { .. } => return Err(Error::Invalid),
+        Edit::SetMaterial { .. }
+        | Edit::RemoveMaterial { .. }
+        | Edit::AddMaterial { .. }
+        | Edit::UseMaterial { .. }
+        | Edit::EditMaterial { .. }
+        | Edit::DeleteMaterial { .. } => return Err(Error::Invalid),
         Edit::SetUnits { length, angle } => {
             let shown = shown_units(*length, *angle);
             if part.units() == shown {
-                return Err(problem(texts::untranslated(
+                return Err(Error::Unchanged(untranslated(
                     "The part shows its numbers in these units already.",
                 )));
             }
@@ -708,6 +837,13 @@ fn plan_with(
         }
         _ => tree(part, edit, seed)?,
     };
-    let result = report.unwrap_or_else(|| json!({"object":id}));
-    checked(part, model, inputs, (id, writes, result))
+    let mut result = report.unwrap_or_else(|| json!({"object":id}));
+    if matches!(edit, Edit::Move { more_body_steps, .. } if !more_body_steps.is_empty()) {
+        let steps = writes.iter().filter_map(|tx| match tx {
+            Tx::Create(created) => Some(created.id),
+            _ => None,
+        });
+        result["steps"] = json!(steps.collect::<Vec<_>>());
+    }
+    checked((part, outer), model, inputs, (id, writes, result))
 }

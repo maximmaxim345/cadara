@@ -1,6 +1,7 @@
 //! One transient image of a committed model, drawing sheet or sketch.
-use super::{valid_distance_mm, MAX_VALUE};
+use super::{named, present_id, valid_distance_mm, MAX_VALUE};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub const DEFAULT_WIDTH_PX: u32 = 800;
@@ -27,7 +28,28 @@ pub enum Standard {
 #[serde(untagged, deny_unknown_fields)]
 pub enum View {
     Standard(Standard),
-    Camera { eye: [f64; 3], up: [f64; 3] },
+    Camera {
+        eye: [f64; 3],
+        up: [f64; 3],
+    },
+    /// Straight onto the reference image of this step, with the image as its file has it.
+    Image {
+        image: Uuid,
+    },
+}
+
+/// How the reference images of a Part lie in the picture.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Images {
+    /// In front of and behind the bodies, as in the app.
+    #[default]
+    Shown,
+    /// Half transparent over the bodies.
+    Over,
+    /// Over the bodies, with the edges of the bodies on top.
+    Outlines,
+    None,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -89,10 +111,6 @@ pub struct Focus {
     pub mode: Mode,
 }
 
-fn present_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Uuid>, D::Error> {
-    Uuid::deserialize(d).map(Some)
-}
-
 const fn yes() -> bool {
     true
 }
@@ -110,6 +128,9 @@ const fn iso() -> View {
 #[serde(deny_unknown_fields)]
 pub struct Render {
     pub document: Uuid,
+    /// A part modeled in the assembly of `document`, drawn in place of the assembly.
+    #[serde(default, deserialize_with = "present_id")]
+    pub inline_part: Option<Uuid>,
     #[serde(default = "width")]
     pub width_px: u32,
     #[serde(default = "height")]
@@ -124,6 +145,11 @@ pub struct Render {
     pub tile: Option<Tile>,
     pub section: Option<Cut>,
     pub focus: Option<Focus>,
+    #[serde(default)]
+    pub images: Images,
+    /// The images the person hides in the app, which no client sends.
+    #[serde(skip)]
+    pub hidden_images: BTreeSet<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
@@ -150,6 +176,9 @@ impl RenderSheet {
 #[serde(deny_unknown_fields)]
 pub struct RenderSketch {
     pub document: Uuid,
+    /// A part modeled in the assembly of `document`, drawn in place of the assembly.
+    #[serde(default, deserialize_with = "present_id")]
+    pub inline_part: Option<Uuid>,
     pub sketch: Uuid,
     #[serde(default = "width")]
     pub width_px: u32,
@@ -158,8 +187,8 @@ pub struct RenderSketch {
 }
 
 impl RenderSketch {
-    pub(super) const fn valid(&self) -> bool {
-        !self.document.is_nil()
+    pub(super) fn valid(&self) -> bool {
+        named(self.document, self.inline_part)
             && !self.sketch.is_nil()
             && valid_dimensions(self.width_px, self.height_px)
     }
@@ -185,7 +214,9 @@ fn squared([x, y, z]: [f64; 3]) -> f64 {
 
 impl Render {
     pub(super) fn valid(&self) -> bool {
-        if self.document.is_nil()
+        if !named(self.document, self.inline_part)
+            // Only an assembly has exploded views.
+            || (self.inline_part.is_some() && self.explosion.is_some())
             || self.explosion.is_some_and(|id| id.is_nil())
             || !valid_dimensions(self.width_px, self.height_px)
         {
@@ -216,6 +247,9 @@ impl Render {
             {
                 return false;
             }
+        }
+        if matches!(self.view, View::Image { image } if image.is_nil()) {
+            return false;
         }
         self.crop
             .is_none_or(|c| bounded(c.center_mm) && valid_distance_mm(c.width_mm))

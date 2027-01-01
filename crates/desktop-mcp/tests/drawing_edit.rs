@@ -134,7 +134,14 @@ fn drawing_text_rejects_hidden_marks_but_allows_multilingual_notes() {
         json!({"action":"add_note","sheet":key}),
         json!({"action":"edit_note","sheet":key,"note":key}),
     ] {
-        for text in ["A\u{202e}12", "A\u{2067}12", "A\u{200b}12", "A\u{2028}12"] {
+        for text in [
+            "A\u{202e}12",
+            "A\u{2067}12",
+            "A\u{200b}12",
+            "A\u{2028}12",
+            "A\u{ad}12",
+            "A\u{e0041}12",
+        ] {
             example["text"] = json!(text);
             assert!(!serde_json::from_value::<Edit>(example.clone())
                 .unwrap()

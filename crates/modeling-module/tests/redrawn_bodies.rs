@@ -27,7 +27,7 @@ use std::f64::consts::TAU;
 use uuid::Uuid;
 
 mod common;
-use common::{add, rect_sketch};
+use common::{add, assert_names_in_messages_follow, rect_sketch};
 
 const PROFILE: u128 = 1;
 const PATH: u128 = 2;
@@ -682,6 +682,7 @@ fn assert_warns_without_a_mark(step: fn(BodyId) -> ModelingOperation, missing: &
     let mut after = picking(after);
     assert_eq!(messages(&after), [UNMARKED], "{missing}");
     assert_eq!(warned(&after)[0].pick_again.as_ref(), Some(missing));
+    assert_names_in_messages_follow(&after);
 
     // Looks right on the Revolve says nothing about the half.
     let of_ring = |w: &StepWarning| w.step == id(MAKER);

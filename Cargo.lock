@@ -1651,6 +1651,7 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "view-lines",
+ "web-time",
 ]
 
 [[package]]
@@ -1665,6 +1666,7 @@ dependencies = [
  "texts",
  "thiserror 2.0.21",
  "tokio",
+ "unicode-normalization",
  "uuid",
  "windows-sys 0.61.2",
 ]
@@ -3644,6 +3646,7 @@ dependencies = [
  "js-sys",
  "log",
  "materials",
+ "memmap2",
  "metal",
  "model-cache",
  "model-mesh",

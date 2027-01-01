@@ -1,8 +1,8 @@
 //! An earlier edit can move a cut or a fit point after its immediate build.
 //! Compare the result of the complete batch in each effective placement.
 use super::{
-    text, AssemblyModule, BuiltModel, DataId, Issue, ModelingModule, PlanError, ProjectView, Uuid,
-    MAX_DIAGNOSTICS,
+    AssemblyModule, BuiltModel, DataId, Issue, ModelCache, ModelingModule, PlanError, ProjectView,
+    Uuid, MAX_DIAGNOSTICS,
 };
 use assembly_module::assembly::Instance;
 use modeling_module::operation::{extrude::RegionSelection, ModelingOperation};
@@ -35,13 +35,14 @@ impl Source<'_> {
 
     /// What the model says, which stays private for a placed source.
     fn says(&self, message: &str) -> Option<String> {
-        self.instance.is_none().then(|| text(message))
+        self.instance.is_none().then(|| message.to_owned())
     }
 
     // Several placements may use the same effective dimensions. Run the
     // individual tool previews once, still reporting each affected item.
     fn missing<'a>(
         &self,
+        cache: &ModelCache,
         view: &ProjectView,
         other: &ProjectView,
         model: &BuiltModel,
@@ -57,12 +58,12 @@ impl Source<'_> {
         Ok(match checked.entry(key) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => entry.insert(crate::part_edit::missing_regions(
+                cache,
                 view,
                 other,
                 self.part,
                 model,
-                self.instance,
-                self.prior,
+                (self.instance, self.prior),
                 self.baseline,
             )?),
         })
@@ -70,6 +71,7 @@ impl Source<'_> {
 
     fn collect(
         &self,
+        cache: &ModelCache,
         view: &ProjectView,
         other: &ProjectView,
         model: &BuiltModel,
@@ -119,9 +121,9 @@ impl Source<'_> {
                 issues.push(self.issue("profile", lost.step, json!(lost.pick)));
             }
         }
-        for (step, detail) in self.missing(view, other, model, checked)? {
+        for (step, detail) in self.missing(cache, view, other, model, checked)? {
             if issues.len() >= MAX_DIAGNOSTICS {
-                return Err(PlanError::TooLarge);
+                return Err(super::too_many_diagnostics());
             }
             issues.push(self.issue(
                 kind(*step).ok_or(PlanError::Invalid)?,
@@ -131,7 +133,7 @@ impl Source<'_> {
         }
         for (step, curve, pair) in crate::sketch_edit::image::collapsed_splines(model) {
             if issues.len() >= MAX_DIAGNOSTICS {
-                return Err(PlanError::TooLarge);
+                return Err(super::too_many_diagnostics());
             }
             issues.push(self.issue("spline", step, json!([curve, pair])));
         }
@@ -140,6 +142,7 @@ impl Source<'_> {
 }
 
 pub(super) fn collect(
+    cache: &ModelCache,
     view: &ProjectView,
     other: &ProjectView,
     data: DataId,
@@ -155,7 +158,7 @@ pub(super) fn collect(
             prior: None,
             baseline,
         }
-        .collect(view, other, model, &mut checked, issues);
+        .collect(cache, view, other, model, &mut checked, issues);
     };
     let previous = other.open_data_by_id::<AssemblyModule>(data);
     for placed in model.occurrences.iter().filter(|o| o.copy.is_none()) {
@@ -183,7 +186,7 @@ pub(super) fn collect(
             prior,
             baseline,
         }
-        .collect(view, other, &placed.source, &mut checked, issues)?;
+        .collect(cache, view, other, &placed.source, &mut checked, issues)?;
     }
     Ok(())
 }

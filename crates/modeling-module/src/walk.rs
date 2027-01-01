@@ -1,7 +1,7 @@
 // Builds run this, replay never does, so it may use the platform's math library.
 #![allow(clippy::disallowed_methods)]
 
-use crate::body::{Body, BodyId, Marked, PartId, PieceMark, Pieces};
+use crate::body::{BodyId, Marked, PartId, PieceMark, Pieces};
 use crate::built_model::{BuiltModel, ToolPreview, WallThread};
 use crate::expression::Values;
 use crate::inputs::{NoProject, ProjectInputs, WalkedStep};
@@ -49,6 +49,7 @@ mod end_face;
 mod extrude;
 mod flange;
 mod gear;
+mod given_names;
 mod grow;
 mod hole;
 mod move_face;
@@ -92,6 +93,7 @@ mod thread;
 mod touching;
 
 pub use cache::{WalkCache, Walking};
+use given_names::{GivenNames, Names};
 pub use pocket::{face_under, longest_edge};
 pub use references::{axis_line, face_frame, face_normal_line, point_at};
 pub use sketch::{project_edge, project_vertex};
@@ -231,7 +233,7 @@ impl PersistentData {
         state.preview_step = plan.preview;
         state.handle_drag = plan.handle_drag;
         state.dragged = plan.dragged;
-        state.part_names = self.body_names().to_vec();
+        state.called = Names::new(GivenNames::of(self, steps));
         let outer = sources.outer_parameters(&self.outer_names(steps));
         let parameters = self.parameters().scoped(&outer);
         let values = Values::new(&parameters);
@@ -273,11 +275,16 @@ impl PersistentData {
             state.later_picks.clone_from(&planned.later_picks);
             state.patterned = planned.patterned;
             state.coarse_reach.set(false);
+            if let Some(cache) = cache {
+                cache.count();
+            }
+            let before = state.message_counts();
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
-                    // What the clock ended is tried again by the next walk, so it and what follows isn't kept.
-                    let ended = state.ended_by_clock;
+                    state.note_names(planned.step.0.id, before);
+                    // The next walk tries again what the clock or a stop ended, so it and what follows isn't kept.
+                    let ended = state.ended_early;
                     if let Some(cache) = cache.filter(|cache| cache.keeps() && !ended) {
                         links.push(cache::Link::after(planned, &state, &recorder));
                         cache.walked(&state, &links);
@@ -292,11 +299,16 @@ impl PersistentData {
                     state.notes = trial.notes;
                     state.lost_picks = trial.lost_picks;
                     state.next_sides = trial.next_sides;
+                    state.called = trial.called;
+                    state.note_names(planned.step.0.id, before);
                 }
             }
         }
         if let Some(cache) = cache.filter(|cache| cache.keeps()) {
             cache.keep(&state, links);
+        }
+        if !state.called.read().is_empty() {
+            sources.names_read();
         }
         let mut built = state.into_built(hidden);
         built.threads = plan
@@ -478,22 +490,18 @@ struct WalkState<'a> {
     snapshots: Vec<(Uuid, Shape)>,
     /// What the steps walked so far cut with, for patterns.
     cut_tools: Vec<cut_tools::CutTools>,
-    /// Names of the suppressed steps, for the errors of steps reading them.
-    suppressed: HashMap<Uuid, String>,
+    /// The suppressed steps, which the errors of steps reading them name.
+    suppressed: HashSet<Uuid>,
     /// The picks of later steps that keep pieces from the fillet or chamfer being applied.
     later_picks: Vec<TopoRef>,
     /// Whether a pattern copies the tool of the step being applied, see [`crate::dependencies::patterned_reaches`].
     patterned: bool,
     /// Whether the step being applied measured its tool by the coarser triangles a very large body shows.
     coarse_reach: Cell<bool>,
-    /// Names of all steps, for the errors and warnings of steps reading them.
-    step_names: HashMap<Uuid, String>,
     /// The steps making a New body that holds no face, edge or corner of another one.
     own_body_steps: HashSet<Uuid>,
-    /// The names the user gave parts, for the warnings naming them.
-    part_names: Vec<(BodyId, String)>,
-    /// Whether a warning so far read `part_names`.
-    read_part_names: bool,
+    /// The names of steps and bodies, for the messages naming them.
+    called: Names,
     bodies: crate::body::BodyTracker,
     /// The body whose identity the solids of the step being applied take first, see [`crate::body::BodyTracker::update`].
     heir: Option<crate::body::Heir>,
@@ -515,8 +523,8 @@ struct WalkState<'a> {
     overlaps: overlaps::Overlaps,
     /// What is left of the time the walk may spend explaining failed fillets and chamfers.
     diagnosis_left: web_time::Duration,
-    /// Whether the clock ended a step the kernel might have built, so another walk may get further.
-    ended_by_clock: bool,
+    /// Whether the clock ended a step the kernel might have built, or a stop the walk, so another walk may get further.
+    ended_early: bool,
 }
 
 impl<'a> WalkState<'a> {
@@ -545,19 +553,17 @@ impl<'a> WalkState<'a> {
             suppressed: steps
                 .iter()
                 .filter(|s| s.suppressed)
-                .map(|s| (s.id, s.name.clone()))
+                .map(|s| s.id)
                 .collect(),
             later_picks: Vec::new(),
             patterned: false,
             coarse_reach: Cell::new(false),
-            step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
             own_body_steps: steps
                 .iter()
                 .filter(|s| s.operation.new_body_owns_faces() == Some(true))
                 .map(|s| s.id)
                 .collect(),
-            part_names: Vec::new(),
-            read_part_names: false,
+            called: Names::default(),
             bodies: crate::body::BodyTracker::new(
                 steps.iter().filter_map(|s| s.part_number).collect(),
             ),
@@ -573,20 +579,8 @@ impl<'a> WalkState<'a> {
             volumes: Rc::default(),
             overlaps: overlaps::Overlaps::default(),
             diagnosis_left: edge_feature::DIAGNOSIS_TIME,
-            ended_by_clock: false,
+            ended_early: false,
         }
-    }
-
-    /// The name the Parts panel shows for `body`.
-    fn part_name(&mut self, body: &Body) -> String {
-        self.read_part_names = true;
-        let named = |same: &dyn Fn(&BodyId) -> bool| {
-            let (_, name) = self.part_names.iter().find(|(id, _)| same(id))?;
-            Some(name.clone())
-        };
-        named(&|id| *id == body.id)
-            .or_else(|| named(&|id| self.bodies.listed(id).is_some_and(|b| b.id == body.id)))
-            .unwrap_or_else(|| body.default_name())
     }
 
     fn volume_of(&self, shape: &Shape) -> f64 {
@@ -721,7 +715,7 @@ impl<'a> WalkState<'a> {
         self.lost_picks.push(LostPick {
             step,
             pick,
-            suppressed: on.is_some_and(|on| self.suppressed.contains_key(&on)),
+            suppressed: on.is_some_and(|on| self.suppressed.contains(&on)),
         });
     }
 
@@ -1282,7 +1276,7 @@ impl<'a> WalkState<'a> {
             } else if (ids.iter()).any(|id| pieces.rejoined(id, marks, |s| later.contains(&s))) {
                 "A picked piece is no longer cut off from the rest of its body, check it.".into()
             } else if let Some(maker) = ids.iter().find_map(unsure) {
-                let name = self.step_names.get(&maker).cloned().unwrap_or_default();
+                let name = self.called.step(maker);
                 format!("A region of {name} changed, so a picked body may be the other half of a cut, check it.")
             } else {
                 continue;
@@ -1380,10 +1374,9 @@ impl<'a> WalkState<'a> {
             self.fail(step, missing);
             return;
         }
-        let name = |id: Uuid| self.step_names.get(&id).cloned().unwrap_or_default();
         let error = WalkError::InputFailed {
-            input: name(input),
-            step: name(step),
+            input: self.called.step(input),
+            step: self.called.step(step),
             missing,
         };
         self.fail(step, error);
@@ -1401,10 +1394,10 @@ impl<'a> WalkState<'a> {
             }
         }
         for sketch in read {
-            let name = self.step_names.get(&sketch).cloned().unwrap_or_default();
+            let [name, own] = [sketch, step.id].map(|id| self.called.step(id));
             self.warnings.push(StepWarning {
                 step: step.id,
-                message: format!("{name} has errors, so {} may be wrong.", step.name),
+                message: format!("{name} has errors, so {own} may be wrong."),
                 accept: vec![],
                 pick_again: None,
                 only_here: false,
@@ -1420,6 +1413,7 @@ impl<'a> WalkState<'a> {
             return;
         }
         let step = &self.take_pieces(step);
+        self.ended_early |= self.sources.ended();
         if let Some(halt) = self.sources.halted(walked) {
             self.fail(step.id, halt);
             self.snapshots.push((step.id, self.body.clone()));
@@ -1461,12 +1455,10 @@ impl<'a> WalkState<'a> {
             ModelingOperation::Scale(s) => self.apply_scale(step.id, s),
             ModelingOperation::Thread(t) => self.apply_thread(step.id, t),
         }
-        if let Some(name) = step
-            .operation
-            .referenced_steps()
-            .iter()
-            .find_map(|id| self.suppressed.get(id))
-        {
+        let read = step.operation.referenced_steps();
+        let suppressed = read.into_iter().find(|id| self.suppressed.contains(id));
+        if let Some(suppressed) = suppressed.filter(|_| self.errors.len() > failed_before) {
+            let name = self.called.step(suppressed);
             for error in &mut self.errors[failed_before..] {
                 error.suppressed = Some(name.clone());
             }

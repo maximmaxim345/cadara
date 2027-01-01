@@ -1,7 +1,7 @@
 //! A round profile is an ordinary circle and three independently editable constraints.
 use super::{
-    formula, id, length, problem, unique, wire, Change, Constraint, Editor, Entity, Error,
-    Expression, Input, PersistentData, Point2D, SketchPoint, Target, Unit, ORIGIN,
+    formula, id, input, length, problem, unique, wire, Change, Constraint, Editor, Entity, Error,
+    Expression, Input, Parameter, Point2D, SketchPoint, Target, Unit, ORIGIN,
 };
 use modeling_module::operation::{sketch::DistanceAxis, sketch_solve::typed_moves, Operation};
 use serde_json::{json, Value};
@@ -12,6 +12,10 @@ use uuid::Uuid;
 enum Axis {
     X,
     Y,
+}
+
+fn no_coordinate() -> Error {
+    input(untranslated("set_coordinate takes a constraint that holds a point across or up from the origin of the sketch. Read them with sketch."))
 }
 
 impl Axis {
@@ -45,7 +49,7 @@ impl Axis {
         }
     }
 
-    const fn measured(constraint: &Constraint) -> Result<(Self, Uuid), Error> {
+    fn measured(constraint: &Constraint) -> Result<(Self, Uuid), Error> {
         let (axis, a, b) = match *constraint {
             Constraint::Distance {
                 a,
@@ -61,11 +65,11 @@ impl Axis {
                 ..
             }
             | Constraint::HorizontalPoints { a, b } => (Self::Y, a, b),
-            _ => return Err(Error::Invalid),
+            _ => return Err(no_coordinate()),
         };
         match (a, b) {
             (ORIGIN, point) | (point, ORIGIN) => Ok((axis, point)),
-            _ => Err(Error::Invalid),
+            _ => Err(no_coordinate()),
         }
     }
 }
@@ -73,16 +77,18 @@ impl Axis {
 // Sketch distances are positive. Their side comes from the point's position.
 // Keep the signed input's magnitude linked to the same parameters.
 fn coordinate(
-    part: &PersistentData,
+    scope: &[Parameter],
     value: &wire::Coordinate,
 ) -> Result<(f64, Option<Expression>), Error> {
     let text = match value {
         wire::Coordinate::Millimeters(mm) => return Ok((*mm, None)),
         wire::Coordinate::Expression(text) => text,
     };
-    let (mm, expression) = formula(part, text, Unit::Millimeter)?;
+    let (mm, expression) = formula(scope, text, Unit::Millimeter)?;
     if !wire::coordinate(mm) {
-        return Err(Error::Invalid);
+        return Err(input(untranslated(
+            "The expression gives a position beyond 1000000 mm.",
+        )));
     }
     if expression.is_plain() {
         return Ok((mm, None));
@@ -109,12 +115,12 @@ pub(super) struct Center {
 
 impl Center {
     pub(super) fn new(
-        part: &PersistentData,
+        scope: &[Parameter],
         x: &wire::Coordinate,
         y: &wire::Coordinate,
     ) -> Result<Self, Error> {
-        let (x, x_formula) = coordinate(part, x)?;
-        let (y, y_formula) = coordinate(part, y)?;
+        let (x, x_formula) = coordinate(scope, x)?;
+        let (y, y_formula) = coordinate(scope, y)?;
         Ok(Self {
             pos: Point2D::new(x, y),
             x_formula,
@@ -171,21 +177,20 @@ pub fn profile_changes(edit: &wire::Edit, seed: Uuid) -> Result<Vec<Change>, Err
         return Err(Error::Invalid);
     }
     let builder = super::Profile { seed };
-    let part = PersistentData::default();
     let (changes, _) = match edit {
         Edit::RegularPolygon {
             x_mm: Position(_),
             y_mm: Position(_),
             radius_mm: Size(_),
             ..
-        } => builder.regular_polygon(&part, edit, &mut Vec::new())?,
+        } => builder.regular_polygon(&[], edit, &mut Vec::new())?,
         Edit::Slot {
             x_mm: Position(_),
             y_mm: Position(_),
             width_mm: Size(_),
             spacing_mm: Size(_),
             ..
-        } => builder.slot(&part, edit, &mut Vec::new())?,
+        } => builder.slot(&[], edit, &mut Vec::new())?,
         _ => return Err(Error::Invalid),
     };
     Ok(changes)
@@ -194,15 +199,14 @@ pub fn profile_changes(edit: &wire::Edit, seed: Uuid) -> Result<Vec<Change>, Err
 impl Editor<'_> {
     pub(super) fn round_profile(
         &self,
-        part: &PersistentData,
         [x, y]: [&wire::Coordinate; 2],
         radius: &wire::Length,
         expressions: &mut Vec<(Input, Option<Expression>)>,
     ) -> Result<(Vec<Change>, Value), Error> {
-        let position = Center::new(part, x, y)?;
-        let (radius, radius_formula) = length(part, radius)?;
+        let position = Center::new(&self.scope, x, y)?;
+        let (radius, radius_formula) = length(&self.scope, radius)?;
         if !wire::length(2. * radius) {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("The profile would reach beyond 1000000 mm from the origin of the sketch, or is smaller than 0.001 mm.")));
         }
 
         let center = self.seed;
@@ -243,7 +247,6 @@ impl Editor<'_> {
 
     pub(super) fn set_coordinate(
         &self,
-        part: &PersistentData,
         constraint: &Target,
         offset: &wire::Coordinate,
         replace_expression: bool,
@@ -252,7 +255,7 @@ impl Editor<'_> {
         let id = id(constraint)?;
         let old = unique(&self.stored.constraints, id)?;
         if self.stored.is_driven(id) || self.stored.fillet_owning(id).is_some() {
-            return Err(Error::Invalid);
+            return Err(input(untranslated("This dimension only measures, or belongs to a sketch fillet, so it holds no position.")));
         }
         let (axis, point) = Axis::measured(old)?;
         // A distance and a snap can share an ID and axis across edits. Require
@@ -262,7 +265,7 @@ impl Editor<'_> {
             return Err(Error::Stale);
         }
         let mut pos = self.coordinate_point(point)?;
-        let (mm, expression) = coordinate(part, offset)?;
+        let (mm, expression) = coordinate(&self.scope, offset)?;
         let input = Input::Dimension(id);
         let linked = self.step.formula(&input).is_some();
         if linked && expression.is_none() && !replace_expression {
@@ -280,8 +283,8 @@ impl Editor<'_> {
             mm != 0. && (*current == 0. || current.is_sign_negative() != mm.is_sign_negative());
         // A formula holds the distance alone, so the side has to be the same too.
         if let Some(formula) = expression.as_ref().filter(|_| !crosses) {
-            if self.holds(part, input, formula) {
-                return Err(problem(super::super::part_edit::STORED));
+            if self.holds(input, formula) {
+                return Err(Error::Unchanged(super::super::part_edit::STORED));
             }
         }
         if linked || expression.is_some() {

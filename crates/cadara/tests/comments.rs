@@ -677,3 +677,114 @@ fn the_page_of_a_project_opens_its_comments_with_view_only_access() {
     assert!(shell.shown_document().is_some(), "{:?}", shell.texts());
     assert!(shell.shows_text("too thin"), "{:?}", shell.texts());
 }
+
+#[test]
+fn an_answer_on_another_branch_shows_where_it_stands_and_opens_it() {
+    let _serial = serial();
+    let mut shell = shell();
+    for name in [
+        "comment",
+        "commentwhole",
+        "commenttext:Too thin",
+        "commentpost",
+    ] {
+        shell.workspace_msg(name);
+    }
+    shell.msg("branch:new:Tall");
+    for name in ["commentopen:1", "commenttext:8 mm now", "commentpost"] {
+        shell.workspace_msg(name);
+    }
+    let line = "Answered on the branch Tall";
+    assert!(shell.shows_text("8 mm now"));
+    assert!(!shell.shows_text(line));
+
+    shell.msg("branch:switch:Main");
+    shell.settle();
+    shell.workspace_msg("commentclose");
+    assert!(shell.shows_text(line), "{:?}", shell.texts());
+    assert!(!shell.shows_text("8 mm now"));
+    shell.workspace_msg("commentopen:1");
+    assert!(shell.shows_text("8 mm now"), "{:?}", shell.texts());
+    // Only the comment here has its menu, though the user wrote both.
+    let menus = |shell: &ShellHarness| shell.texts().iter().filter(|t| *t == "...").count();
+    assert_eq!(menus(&shell), 1);
+    // It asks what History asks before a switch, and the project waits for the answer.
+    shell.click_text("Open branch");
+    shell.settle();
+    let effect = "All tabs in this project switch to the latest version of Tall.";
+    assert!(shell.shows_text(effect), "{:?}", shell.texts());
+    assert_eq!(shell.open_branch(), "Main");
+    shell.click_text("Cancel");
+    shell.settle();
+    assert!(!shell.shows_text(effect), "{:?}", shell.texts());
+    assert_eq!(shell.open_branch(), "Main");
+    shell.click_text("Open branch");
+    shell.settle();
+    shell.click_text("Switch branch");
+    shell.settle();
+    assert_eq!(shell.open_branch(), "Tall");
+    shell.workspace_msg("commentopen:1");
+    assert!(shell.shows_text("8 mm now"), "{:?}", shell.texts());
+    assert_eq!(menus(&shell), 2);
+
+    // A merge brings the answer to Main and the line goes.
+    shell.msg("branch:switch:Main");
+    shell.msg("branch:merge:Tall");
+    shell.settle();
+    shell.workspace_msg("commentopen:1");
+    assert!(shell.shows_text("8 mm now"), "{:?}", shell.texts());
+    assert!(!shell.shows_text(line));
+}
+
+/// Answers of somebody new on a branch of their own show in the open card as they arrive, though
+/// the open branch stays as it is.
+#[test]
+fn answers_of_others_on_their_branch_show_in_the_open_card_in_order() {
+    let _serial = serial();
+    let mut shell = shell();
+    for name in [
+        "comment",
+        "commentwhole",
+        "commenttext:Too thin",
+        "commentpost",
+        "commentopen:1",
+    ] {
+        shell.workspace_msg(name);
+    }
+    let reg = modules::registry();
+    let view = shell.project_view().expect("a project is on screen");
+    let document = view.documents().next().expect("it has a document").id;
+    let comments = annotations::annotations(&view, document).expect("it has a comment");
+    let thread = comments.threads().next().expect("it has a comment").1.id;
+    let mut codex = shell.project().fork_replica(project::UserId::new());
+    codex.set_user(codex.user(), Some("Codex".into()));
+    let mut held = codex.log_len();
+    codex
+        .create_branch(project::BranchId::new(), "Thicker", &reg)
+        .expect("the name is free");
+    let mut answer = |shell: &mut ShellHarness, text: &str| {
+        let comment = annotations::Comment::new(codex.user(), 1_766_500_000_000, text.into());
+        let change = annotations::AnnotationsChange::Answer { thread, comment };
+        annotations::write_change(&mut codex, &reg, document, change).expect("it is written");
+        shell.entries_arrive(&codex.log()[held..]);
+        held = codex.log_len();
+        shell.settle();
+    };
+    answer(&mut shell, "8 mm now");
+    answer(&mut shell, "It weighs 40 g");
+    let written = shell.project().log_len();
+    for name in ["commenttext:Thanks", "commentpost"] {
+        shell.workspace_msg(name);
+    }
+    assert_eq!(shell.open_branch(), "Main");
+    let texts = shell.texts();
+    assert!(texts.iter().any(|text| text == "Codex"), "{texts:?}");
+    let card = ["Too thin", "8 mm now", "It weighs 40 g", "Thanks"];
+    let at = card.map(|text| texts.iter().rposition(|t| t == text));
+    assert!(at.iter().all(Option::is_some), "{texts:?}");
+    assert!(at.is_sorted(), "{at:?} {texts:?}");
+    let lines = texts.iter().filter(|t| *t == "Open branch").count();
+    assert_eq!(lines, 1, "one line names the branch of both: {texts:?}");
+    let added = shell.project().log_len() - written;
+    assert!(added <= 2, "only the answer is saved here, not {added}");
+}

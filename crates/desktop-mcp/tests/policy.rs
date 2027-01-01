@@ -1,6 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy::{client_name, text, Call, Error, Tool};
+use desktop_mcp::policy::{client_name, text, Call, Error, Limit, Tool};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -130,7 +130,7 @@ fn create_document_requires_an_explicit_kind_and_write_authority() {
         ("kind", json!(0)),
         ("kind", json!({"part":null})),
         ("document", json!(Uuid::new_v4())),
-        ("branch", json!(Uuid::new_v4())),
+        ("branch", json!("main")),
         ("path", json!("/Other")),
         ("overwrite", json!(true)),
         ("open", json!(true)),
@@ -187,11 +187,22 @@ fn comments_and_names_are_bounded_and_do_not_spoof_labels() {
         invalid["placement"] = placement;
         assert!(Call::parse("start_thread", invalid).is_err());
     }
-    for bad in ["", " \n ", "a\0b", "a\u{2066}b", &"x".repeat(1025)] {
+    for bad in [
+        "",
+        " \n ",
+        "a\0b",
+        "a\u{2066}b",
+        "a\u{e0041}b",
+        "a\u{3164}b",
+        &"x".repeat(1025),
+    ] {
         let mut invalid = args.clone();
         invalid["text"] = json!(bad);
         assert!(Call::parse("start_thread", invalid).is_err());
     }
+    let mut smiling = args;
+    smiling["text"] = json!("Fits \u{2764}\u{fe0f} \u{1f469}\u{200d}\u{1f527}");
+    assert!(Call::parse("start_thread", smiling).is_ok());
     assert_eq!(client_name(" Example ").as_deref(), Some("Example"));
     for reported in [
         " ",
@@ -309,7 +320,7 @@ fn batches_accept_only_complete_typed_operations_and_scoped_picks() {
         ("document", json!(Uuid::new_v4())),
         ("kind", json!("face")),
         ("path", json!([doc])),
-        ("branch", json!(doc)),
+        ("branch", json!("main")),
     ] {
         let mut bad = args.clone();
         bad["operations"][0]["step"][field] = value;
@@ -343,10 +354,10 @@ fn batches_accept_only_complete_typed_operations_and_scoped_picks() {
         ),
         Err(Error::Invalid)
     );
-    assert_eq!(
+    assert!(matches!(
         Call::parse("snapshot", json!({"grant":grant,"document":doc,"offset":1})),
-        Err(Error::Invalid)
-    );
+        Err(Error::Input(why)) if why.starts_with("offset needs the snapshot")
+    ));
     assert!(Call::parse(
         "snapshot",
         json!({"grant":grant,"document":doc,"offset":1,"snapshot":Uuid::new_v4()})
@@ -364,7 +375,10 @@ fn drawing_and_step_continuations_require_a_snapshot() {
         assert!(Call::parse(tool, first.clone()).is_ok());
         let mut next = first;
         next["offset"] = json!(32);
-        assert_eq!(Call::parse(tool, next.clone()), Err(Error::Invalid));
+        assert!(matches!(
+            Call::parse(tool, next.clone()),
+            Err(Error::Input(why)) if why.starts_with("offset needs the snapshot")
+        ));
         next["snapshot"] = json!(snapshot);
         assert!(Call::parse(tool, next.clone()).is_ok());
         for (field, invalid) in [
@@ -426,6 +440,189 @@ fn geometry_queries_require_consistent_units_of_selection_and_paging() {
         json!({"query":"vertices","path":[Uuid::nil()]}),
         json!({"query":"faces","snapshot":snapshot,"first":pick}),
     ] {
-        assert_eq!(parse(bad), Err(Error::Invalid));
+        // Each names the field, unless an ID is empty.
+        assert_eq!(parse(bad).unwrap_err().code(), "invalid");
     }
+}
+
+#[test]
+fn a_geometry_filter_takes_what_its_query_lists() {
+    let [grant, document, step] = [(); 3].map(|()| Uuid::new_v4());
+    let parse = |query: &str, filter: Value| {
+        let args = json!({"grant":grant,"document":document,"query":query,"filter":filter});
+        Call::parse("geometry", args)
+    };
+    for (query, filter) in [
+        ("edges", json!({"type":"circle","radius_mm":4})),
+        ("edges", json!({"step":step,"body_step":step,"type":"line"})),
+        ("faces", json!({"type":"cylinder","radius_mm":4.5})),
+        ("vertices", json!({"body_step":step})),
+        ("bodies", json!({"step":step})),
+    ] {
+        assert!(parse(query, filter.clone()).is_ok(), "{query} {filter}");
+    }
+    for (query, filter, named) in [
+        (
+            "lost",
+            json!({"step":step}),
+            "No other query takes a filter",
+        ),
+        (
+            "vertices",
+            json!({"type":"line"}),
+            "step and body_step for vertices",
+        ),
+        (
+            "edges",
+            json!({"type":"cylinder"}),
+            "filter.type of an edge",
+        ),
+        ("faces", json!({"type":"circle"}), "of a face plane"),
+        ("faces", json!({"type":"plane","radius_mm":4}), "radius_mm"),
+    ] {
+        let refused = parse(query, filter.clone());
+        assert!(
+            matches!(&refused, Err(Error::Input(why)) if why.contains(named)),
+            "{query} {filter}: {refused:?}"
+        );
+    }
+    let unknown = parse("faces", json!({"kind":"plane"}));
+    assert_eq!(unknown.unwrap_err().code(), "invalid");
+}
+
+#[test]
+fn a_call_can_name_its_branch_and_only_a_new_branch_takes_an_idea() {
+    let (grant, branch) = (Uuid::new_v4(), Uuid::new_v4());
+    let read = Call::parse("documents", json!({"grant":grant,"branch":branch})).unwrap();
+    assert_eq!(read.branch(), Some(branch));
+    let read = Call::parse("documents", json!({"grant":grant})).unwrap();
+    assert_eq!(read.branch(), None);
+    assert_eq!(read.on(branch).branch(), Some(branch));
+    // The original main branch has the nil UUID, which status reports.
+    assert!(Call::parse("documents", json!({"grant":grant,"branch":Uuid::nil()})).is_ok());
+
+    let create = |mut args: Value| {
+        args["grant"] = json!(grant);
+        Call::parse("create_branch", args)
+    };
+    let started = create(json!({"name":"Écrou, round base","from":branch})).unwrap();
+    assert!(!started.tool().writes());
+    assert!(create(json!({"name":"é".repeat(60)})).is_ok());
+    for bad in [
+        json!({"name":"base","from":"main"}),
+        json!({"name":"base","from":null}),
+        json!({"name":"base","branch":branch}),
+        json!({"name":"base","parent":branch}),
+        json!({"name":"base","revision":Uuid::new_v4(),"request_id":Uuid::new_v4()}),
+    ] {
+        assert_eq!(create(bad.clone()), Err(Error::Invalid), "{bad}");
+    }
+
+    assert!(Call::parse("switch_branch", json!({"grant":grant,"branch":branch})).is_ok());
+    for bad in [
+        json!({"grant":grant}),
+        json!({"grant":grant,"branch":branch,"force":true}),
+        json!({"grant":grant,"branch":branch,"revision":Uuid::new_v4()}),
+    ] {
+        assert_eq!(Call::parse("switch_branch", bad), Err(Error::Invalid));
+    }
+    for args in [json!({"grant":grant}), json!({"grant":grant,"with":branch})] {
+        assert!(Call::parse("compare_branches", args).is_ok());
+    }
+    for name in ["delete_branch", "rename_branch", "merge_branches"] {
+        let args = json!({"grant":grant,"branch":branch});
+        assert_eq!(Call::parse(name, args), Err(Error::Invalid));
+    }
+}
+
+#[test]
+fn an_idea_is_named_by_what_everyone_can_read() {
+    let named = |name: &str| {
+        let args = json!({"grant":Uuid::new_v4(),"name":name});
+        Call::parse("create_branch", args).map(|call| match call.tool() {
+            Tool::CreateBranch { name, .. } => name.clone(),
+            tool => panic!("{tool:?}"),
+        })
+    };
+    let sixty = "é".repeat(60);
+    for name in [
+        "round base",
+        "3 legs, 40 × 25 mm (60%) & 1/2 + O'Brien #2: a_b-c",
+        "Écrou à six pans",
+        "Основание круглое",
+        "丸い台座",
+        "둥근 받침",
+        "قاعدة مستديرة",
+        "בסיס עגול",
+        // These languages write marks of their own after a letter.
+        "गोल स्क्रू",
+        "ฐานกลมที่มั่นคง",
+        "Ẹ\u{301}rọ",
+        &sixty,
+    ] {
+        assert_eq!(named(name).as_deref(), Ok(name));
+    }
+    // One letter typed as two characters is the same name.
+    assert_eq!(named("E\u{301}crou").as_deref(), Ok("Écrou"));
+
+    let long = "e".repeat(61);
+    let stacked = format!("e{}", "\u{301}".repeat(9));
+    for name in [
+        "",
+        " ",
+        " round",
+        "round ",
+        "round  base",
+        "...",
+        "-round",
+        "\u{301}round",
+        &long,
+        &stacked,
+        // Marks of the connections box and of a name cut short.
+        "round · working here",
+        "round \u{2022} working here",
+        "round \u{a78f} working here",
+        "round \u{318d} working here",
+        "round \u{1427} working here",
+        "Main\u{2026}",
+        "round\nbase",
+        "<b>round</b>",
+        // Nobody sees these.
+        "round\u{a0}base",
+        "round\u{ad} base",
+        "round\u{200b}base",
+        "round\u{200d}base",
+        "round\u{202e}base",
+        "round\u{2060}base",
+        "round base\u{34f}",
+        "round base\u{fe0f}",
+        "round base\u{e0041}",
+        "round base\u{e0100}",
+        "round\u{3000}base",
+        "\u{115f}",
+        "\u{3164}",
+        "\u{ffa0}",
+        "\u{2800}",
+    ] {
+        let Err(Error::Design(reason)) = named(name) else {
+            panic!("{name:?} was taken")
+        };
+        assert!(reason.contains("Letters of any language"), "{reason}");
+        assert!(name.trim().is_empty() || !reason.contains(name));
+    }
+}
+
+/// A slow call names them in the status of its job, like a quick one in its reply.
+#[test]
+fn a_refusal_names_its_limit_and_operation() {
+    let limit = Limit::new("Sheets", 32, 33);
+    let reply = Error::Limit(limit).at(2).reply();
+    assert_eq!(reply["code"], "too_large");
+    assert_eq!(
+        reply["limit"],
+        json!({"what":"Sheets","most":32,"needs":33})
+    );
+    assert_eq!(reply["operation_index"], 2);
+    let plain = Error::Stale.reply();
+    assert!(plain.get("limit").is_none() && plain.get("operation_index").is_none());
 }
