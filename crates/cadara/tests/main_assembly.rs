@@ -14,7 +14,7 @@ use project::{ChangeBuilder, DataId, ModuleRegistry, Project, ProjectView};
 use std::path::Path;
 use uuid::Uuid;
 use workspace_kit::document_order::Group;
-use workspace_kit::ui::library::{scan, Listing, ProjectCard};
+use workspace_kit::ui::library::{scan, Listing, ProjectCard, Reads};
 
 const NAME: &str = "Machine";
 
@@ -126,7 +126,7 @@ impl Fixture {
         let root = std::env::temp_dir().join(format!("cadara-main-{}", Uuid::new_v4()));
         self.write(&root);
         let user = project::UserId::local();
-        let list = || scan(&root, &self.reg, user, &Listing::default(), &[]);
+        let list = || scan(&root, &self.reg, user, &Listing::default(), &[], Reads::Now);
         let read = list().projects.remove(0);
         assert_eq!(list().projects[0], read, "the kept card says the same");
         std::fs::remove_dir_all(&root).unwrap();
@@ -149,7 +149,7 @@ fn main_of(card: &ProjectCard) -> &str {
 }
 
 fn group(card: &ProjectCard, name: &str) -> Group {
-    let document = card.documents.iter().find(|d| d.name == name);
+    let document = card.documents.shown().iter().find(|d| d.name == name);
     document.expect("the project holds it").group
 }
 
@@ -319,7 +319,7 @@ fn the_card_of_the_example_changes_its_picture_once_on_the_first_launch() {
         assert_eq!(seen[0], None);
         let reg = modules::registry();
         let user = project::UserId::local();
-        let listing = scan(shell.projects_dir(), &reg, user, &Listing::default(), &[]);
+        let listing = scan(shell.projects_dir(), &reg, user, &Listing::default(), &[], Reads::Now);
         let main = listing.projects[0].main_assembly();
         let main = main.expect("the example holds an assembly");
         assert_eq!(seen[1].as_ref(), Some(&main.name));
