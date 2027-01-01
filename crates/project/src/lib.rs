@@ -561,7 +561,7 @@ pub struct Project {
 /// it can resume them, once, on reopening the same saved revision.
 #[derive(Debug)]
 pub struct LocalSessions {
-    project: uuid::Uuid,
+    uuid: uuid::Uuid,
     user: UserId,
     heads: BTreeSet<LogKey>,
     branches: HashMap<BranchId, SessionId>,
@@ -1030,7 +1030,7 @@ impl Project {
             self.parked.insert(self.branch, session);
         }
         (!self.parked.is_empty()).then_some(LocalSessions {
-            project: self.uuid,
+            uuid: self.uuid,
             user: self.user,
             heads: self.heads,
             branches: self.parked,
@@ -1046,7 +1046,7 @@ impl Project {
             && self.private.key.is_none()
             && self.access() == Access::Edit
             && !self.version_1_writer
-            && self.uuid == sessions.project
+            && self.uuid == sessions.uuid
             && self.user == sessions.user
             && self.heads == sessions.heads
         {
