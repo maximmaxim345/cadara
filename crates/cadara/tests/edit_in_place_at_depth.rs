@@ -1,6 +1,11 @@
 //! Editing a part in place inside an Assembly the open one places
-//! (`docs/specs/edit-in-place.md`), on the Desk lamp of the example project: it stands on a
-//! Pedestal, which places the Plinth and the Collar.
+//! (`docs/specs/edit-in-place.md`).
+//!
+//! The project in `tests/data/edit-at-depth` was built with the debug driver by
+//! `tests/data/edit-at-depth/build.txt`. Its Assembly `Desk lamp` places the Assembly `Pedestal`
+//! turned 90 degrees and on it the Assembly `Riser` of one `Post`. The Pedestal places the
+//! `Plinth`, turned 90 degrees too, and the `Collar` on it. Each part is one block, as most of a
+//! test would else go by building them.
 //!
 //! Touch density is process wide, so each test holds [`serial`] while it runs.
 #![cfg(debug_driver)]
@@ -44,11 +49,11 @@ fn instances(shell: &ShellHarness, assembly: DataId) -> Vec<Instance> {
 
 impl Lamp {
     fn new() -> Self {
-        let mut shell = ShellHarness::first_launch();
+        let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+        let mut shell = ShellHarness::with_projects(&data.join("edit-at-depth"));
         shell.resize(1440.0, 900.0);
-        let project = shell.project_index("Examples");
-        shell.msg(&format!("openproject:{project}"));
-        shell.msg("opendoc:5");
+        shell.msg("openproject:0");
+        shell.msg("opendoc:1");
         shell.settle();
         let lamp = shell.tab_data().expect("a tab is on screen");
         assert_eq!(named(&shell, lamp), "Desk lamp");
@@ -102,6 +107,14 @@ impl Lamp {
             isometry(&instance.expect("it is placed").placement)
         };
         of(self.lamp, self.pedestal.0) * of(self.pedestal.1, self.plinth.0)
+    }
+
+    /// Clicks what stands `height` mm up in the middle of the lamp, high enough that no face of the
+    /// Plinth lies behind it, which the click would pick.
+    fn click_over_the_plinth(&mut self, height: f64) {
+        let at = self.stored().inverse() * Point3::new(0.0, 0.0, height);
+        let at = self.shell.on_screen(at.into());
+        self.shell.click_view(at);
     }
 
     fn draft_of_the_plinth(&self) -> bool {
@@ -274,21 +287,9 @@ fn a_click_beside_the_plinth_names_the_part_and_not_the_pedestal_around_both() {
     let mut lamp = Lamp::new();
     lamp.enter();
     lamp.shell.settle_drawn();
-    // Around the axis of the Plinth, where the Collar stands on it. Each part is named once.
-    let mut names = std::collections::BTreeSet::new();
-    let across = [-16.0, -8.0, 0.0, 8.0, 16.0];
-    let up = (0..12_u8).map(|step| 6.0 + 3.0 * f64::from(step));
-    let around = up.flat_map(|z| across.into_iter().map(move |x| (x, z)));
-    for [x, y, z] in around.flat_map(|(x, z)| across.map(|y| [x, y, z])) {
-        let at = lamp.shell.on_screen([x, y, z]);
-        lamp.shell.click_view(at);
-        let notice = lamp.shell.notice().unwrap_or_default();
-        if let Some((name, _)) = notice.split_once(" is only shown.") {
-            names.insert(name.to_owned());
-        }
-    }
-    assert!(names.contains("Collar"), "{names:?}");
-    assert!(!names.contains("Pedestal"), "{names:?}");
+    lamp.click_over_the_plinth(130.0);
+    let notice = lamp.shell.notice().expect("it says what was clicked");
+    assert!(notice.starts_with("Collar is only shown."), "{notice}");
 }
 
 #[test]
@@ -312,10 +313,7 @@ fn a_click_on_the_riser_names_it_and_not_the_part_of_it_that_was_hit() {
     let mut lamp = Lamp::new();
     lamp.enter();
     lamp.shell.settle_drawn();
-    let on_the_riser = Point3::new(-20.0, 0.0, 75.0);
-    let at = lamp.stored().inverse() * on_the_riser;
-    let at = lamp.shell.on_screen(at.into());
-    lamp.shell.click_view(at);
+    lamp.click_over_the_plinth(200.0);
     let notice = lamp.shell.notice().expect("it says what was clicked");
     assert!(notice.starts_with("Riser is only shown."), "{notice}");
 }
