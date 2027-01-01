@@ -549,6 +549,33 @@ fn move_row(part: &PersistentData, moved: RowMove) -> Result<Writes, Error> {
     })
 }
 
+/// Moves the whole `folder` to the place `to`, that of a step it goes `before` or the end.
+fn move_folder(
+    part: &PersistentData,
+    folder: Uuid,
+    to: usize,
+    before: bool,
+) -> Result<Writes, Error> {
+    let held = folders::row_places(part, folder).ok_or(Error::Stale)?;
+    if before && held.contains(&to) {
+        return Err(problem(untranslated(
+            "A folder cannot go before one of its own steps.",
+        )));
+    }
+    let moved = RowMove {
+        row: folder,
+        to,
+        folder: part.folder_around(to, to).map(|f| f.id),
+    };
+    let writes = move_row(part, moved)?;
+    if writes.iter().next().is_none() {
+        return Err(Error::Unchanged(untranslated(
+            "The folder is there already.",
+        )));
+    }
+    Ok(writes)
+}
+
 /// One edit of the Design tree through the tools the Part workspace calls. What a command asks for
 /// besides is narrower: it names each step it groups, none of them in a folder, and never puts a
 /// step before itself. Names are written as given, since the receipt of a command repeats them.
@@ -613,19 +640,7 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
                 Some(before) => position(get(before)?)?,
                 None => part.steps().len(),
             };
-            folders::row_places(part, folder).ok_or(Error::Stale)?;
-            let moved = RowMove {
-                row: folder,
-                to,
-                folder: part.folder_around(to, to).map(|f| f.id),
-            };
-            let writes = move_row(part, moved)?;
-            if writes.iter().next().is_none() {
-                return Err(Error::Unchanged(untranslated(
-                    "The folder is there already.",
-                )));
-            }
-            (folder, writes)
+            (folder, move_folder(part, folder, to, before.is_some())?)
         }
         Edit::Group { steps, name } => {
             let steps = steps.iter().map(get).collect::<Result<Vec<_>, _>>()?;

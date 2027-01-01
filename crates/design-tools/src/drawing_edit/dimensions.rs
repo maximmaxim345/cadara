@@ -278,10 +278,15 @@ impl Editor<'_> {
         let read = looking.measure(model, &d.measures, writing);
         let rays = dimension::rays_of(&d.measures);
         if matches!(edit, Edit::ConfirmDimension { .. }) {
-            if read.trust != Trust::Repaired {
-                return Err(Error::Unchanged(untranslated(
-                    "This dimension needs no confirmation, its picks were found as they were.",
-                )));
+            match read.trust {
+                Trust::Repaired => {}
+                Trust::Sure => {
+                    return Err(Error::Unchanged(untranslated(
+                        "This dimension needs no confirmation, its picks were found as they were.",
+                    )))
+                }
+                Trust::PartTurned => return Err(input(untranslated("The part was turned in the assembly, so this number may be of its other side now. Pick the edges again with repick_dimension."))),
+                Trust::Lost(_) => return Err(input(untranslated("What this dimension measures is not in the view any more, so there is nothing to confirm. Pick again with repick_dimension or remove the dimension."))),
             }
             let updated =
                 dimension::confirmed_measures(model, looking, &d.measures).ok_or(Error::Stale)?;

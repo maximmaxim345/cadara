@@ -351,15 +351,10 @@ impl Dialog<'_> {
         number: Number,
         text: Option<&str>,
     ) -> Result<(Uuid, Vec<Tx>), Error> {
-        let Some(text) = text else {
-            if item.expressions().get(number).is_none() {
-                return Err(Error::Unchanged(untranslated(
-                    "This number has no formula.",
-                )));
-            }
+        if text.is_none() && item.expressions().get(number).is_some() {
             return Ok((id, vec![item.typed(number, None)]));
-        };
-        if item.value(number).is_none() || !item.moves(number) {
+        }
+        if item.value(number).is_none() || text.is_some() && !item.moves(number) {
             let held = NumberField::ALL.into_iter().filter(|field| {
                 let number = number_of(*field);
                 item.value(number).is_some() && item.moves(number)
@@ -374,6 +369,11 @@ impl Dialog<'_> {
                 format!("{why} {these} {}.", held.join(", "))
             }));
         }
+        let Some(text) = text else {
+            return Err(Error::Unchanged(untranslated(
+                "This number has no formula.",
+            )));
+        };
         if !item.free(self) {
             return Err(problem(untranslated(
                 "A formula needs a free root placement. Unground it or set the number of its joint.",

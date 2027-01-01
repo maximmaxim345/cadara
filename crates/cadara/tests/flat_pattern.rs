@@ -1049,11 +1049,18 @@ fn a_command_saves_what_the_dialog_saves_and_tells_the_flat_size() {
 fn a_command_is_refused_with_the_reason_the_dialog_shows() {
     let mut part = WorkspaceHarness::part();
     sharp_angle(&mut part);
-    let refusal = commanded(&part, json!({"k_factor":0.4}), None);
-    assert!(
-        matches!(&refusal, Err(PlanError::Design(why)) if why.contains("no bend")),
-        "{refusal:?}"
-    );
+    // The last two are what a body without choices has, which still does not lie flat.
+    for edit in [
+        json!({"k_factor":0.4}),
+        json!({"k_factor":0.44}),
+        json!({"base":{"kind":"largest"}}),
+    ] {
+        let refusal = commanded(&part, edit, None);
+        assert!(
+            matches!(&refusal, Err(PlanError::Design(why)) if why.contains("no bend")),
+            "{refusal:?}"
+        );
+    }
     let part = bracket();
     let refusal = commanded(&part, json!({"k_factor":0.44}), None);
     assert!(refusal.is_err(), "it is laid flat so already: {refusal:?}");

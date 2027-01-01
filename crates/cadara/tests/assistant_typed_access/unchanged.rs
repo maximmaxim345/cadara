@@ -5,12 +5,15 @@ use super::{
         machine::{Machine, BLOCK, DOOR, HINGE, TURNS},
         Fixture,
     },
-    Role, UserId, Window,
+    DrawingModule, ModelCache, ModelingModule, Project, Role, UserId, Window,
 };
 use assembly_module::assembly::AssemblyTransaction as Tx;
 use assembly_module::joint::{JointChange, JointLimits, Limits};
+use design_tools::drawing_edit;
+use modeling_module::persistent_data::ModelingTransaction;
 use project::DocumentId;
 use serde_json::{json, Value};
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// A machine whose door stops at 60 degrees.
@@ -182,6 +185,92 @@ fn what_is_there_stops_no_batch() {
         let alone = w.batch(doc.uuid(), &json!([op(edit)]), false, Uuid::new_v4());
         assert_eq!(alone.unwrap_err().code(), "unchanged", "{edit}");
     }
+}
+
+/// What can't be done is no edit that is done already.
+#[test]
+fn what_cannot_be_done_still_stops_a_batch() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(0.);
+    let [step, folder] = [2, 40].map(Uuid::from_u128);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let group = ModelingTransaction::Group {
+        id: folder,
+        name: "Folder".into(),
+        steps: vec![step],
+    };
+    let view = w.view();
+    w.manual(
+        &view.open_data_by_id::<ModelingModule>(data).unwrap(),
+        group,
+    );
+    let op = |edit: Value| json!({"op":"part_edit","document":doc,"edit":edit});
+    let other = op(json!({"action":"add_parameter","name":"gap","expression":"1 mm"}));
+    let edit = json!({"action":"move_folder","folder":folder,"before":step});
+    let tried = w.batch(doc.uuid(), &json!([op(edit), other]), true, Uuid::new_v4());
+    let refused = tried.expect_err("a folder can't go before its own step");
+    assert_ne!(refused.code(), "unchanged");
+
+    let (m, mut w) = stopped();
+    let doc = m.document;
+    let name = json!({"action":"rename_instance","instance":BLOCK,"name":"Other"});
+    for (field, fits) in [("angle_deg", true), ("spacing_mm", false)] {
+        let edit = json!({"action":"clear_expression","item":TURNS[0],"field":field});
+        let ops = json!([assembly_op(doc, &edit), assembly_op(doc, &name)]);
+        let tried = w.batch(doc.uuid(), &ops, true, Uuid::new_v4());
+        assert_eq!(tried.is_ok(), fits, "{field}: {tried:?}");
+    }
+}
+
+/// The dimension of a hole that is gone was not "found as it was", so the title is not saved.
+#[test]
+fn a_lost_dimension_is_not_called_unchanged() {
+    let registry = modules::registry();
+    let plate = include_bytes!("../data/assistant-drawing/plate");
+    let plate = Project::from_bytes(plate, &registry).unwrap();
+    let view = plate.create_view(&registry).unwrap();
+    let mut documents = view.documents();
+    let drawing = documents.find(|d| view.open_data_by_id::<DrawingModule>(d.primary()).is_some());
+    let drawing = drawing.unwrap();
+    let doc = drawing.id.uuid();
+    let sheet = view.open_data_by_id::<DrawingModule>(drawing.primary());
+    let sheet = sheet.unwrap().persistent.sheets()[0].id;
+    let mut documents = view.documents();
+    let part = documents.find_map(|d| view.open_data_by_id::<ModelingModule>(d.primary()));
+    let part = part.unwrap();
+    let cache = ModelCache::new(modules::kinds());
+    let mut seen = 0;
+    for step in part.persistent.steps() {
+        let mut w = Window::new(plate.fork_replica(UserId::new()));
+        // The person takes the step away after the drawing was made.
+        let hide = ModelingTransaction::Suppress {
+            step_id: step.id,
+            suppressed: true,
+        };
+        w.manual(&part, hide);
+        let Ok(rows) = drawing_edit::read(&Arc::new(w.view()), &cache, doc, 0) else {
+            continue;
+        };
+        for row in rows["items"].as_array().unwrap() {
+            if row["trust"] != "lost" {
+                continue;
+            }
+            seen += 1;
+            let edit = |edit: Value| json!({"op":"drawing_edit","document":doc,"edit":edit});
+            let confirm =
+                json!({"action":"confirm_dimension","sheet":sheet,"dimension":row["dimension"]});
+            let title =
+                json!({"action":"set_title","sheet":sheet,"field":"number","text":"Checked"});
+            let ops = json!([edit(confirm), edit(title)]);
+            let refused = w.batch(doc, &ops, false, Uuid::new_v4()).unwrap_err();
+            assert_eq!(refused.code(), "invalid", "{refused}");
+            assert!(
+                refused.to_string().contains("repick_dimension"),
+                "{refused}"
+            );
+        }
+    }
+    assert!(seen > 0);
 }
 
 /// No preview and no unchanged edit writes, whoever asks.

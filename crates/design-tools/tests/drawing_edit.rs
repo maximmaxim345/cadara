@@ -391,8 +391,8 @@ fn the_drilled_plate_requires_confirmation_only_for_the_replaced_hole() {
     )
     .unwrap();
     let check = |view| plan(view, &cache, document, &edit, Uuid::new_v4());
-    assert!(check(&before).is_err());
-    assert!(check(&lost).is_err());
+    assert!(matches!(check(&before), Err(Error::Unchanged(_))));
+    assert!(matches!(check(&lost), Err(Error::Input(_))));
     let repair = check(&replaced).unwrap();
     assert_eq!(repair.writes.len(), 1);
     let mut drawing = replaced
