@@ -105,7 +105,7 @@ iced = { version = "0.14", features = ["advanced", "webgl", "tokio", "canvas", "
 iced_runtime = "0.14"
 tracing-subscriber = "0.3"
 thiserror = "2.0"
-tiny-skia = { version = "0.11.4", default-features = false, features = ["std"] }
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std"] }
 dyn-clone = "1.0"
 fluent-syntax = "0.12"
 uuid = { version = "1.16", features = ["v4", "v5", "serde", "js"] }
@@ -145,8 +145,8 @@ adler2 = "2.0"
 blake3 = "1.8"
 unicode-normalization = "0.1.24"
 spake2 = "0.4"
-ed25519-dalek = { version = "2.2", default-features = false, features = ["zeroize"] }
-chacha20poly1305 = "0.10"
+ed25519-dalek = { version = "3.0", default-features = false, features = ["zeroize"] }
+chacha20poly1305 = "0.11"
 data-encoding = "2.9"
 webrtc = { version = "0.21.5", default-features = false, features = ["runtime-tokio", "crypto-ring", "turn-tls"] }
 rtc = { version = "0.21.5", default-features = false }
@@ -161,7 +161,7 @@ rfd = "0.18"
 cap-std = "4.0.3"
 same-file = "1.0"
 libc = "0.2"
-windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Threading"] }
 # Reading `statm` takes far less time than the default `smaps`.
 memory-stats = { version = "1.2", features = ["always_use_statm"] }
 # Pinned: replay of old sketch changes computes with it (`docs/specs/saved-format.md` section 11).
