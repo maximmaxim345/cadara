@@ -180,7 +180,7 @@ impl Relay {
 
 impl std::fmt::Debug for Relay {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Relay")
+        f.write_str(texts::untranslated("Relay"))
     }
 }
 
