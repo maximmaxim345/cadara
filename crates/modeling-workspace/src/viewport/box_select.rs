@@ -325,7 +325,8 @@ impl BoxDrag {
                         .faces
                         .iter()
                         .any(|f| crossed.get(*f as usize) == Some(&true))
-                    || item.contains(center));
+                    || item.contains(center)
+                    || item.touches(min, max));
             if !(window || crossed) {
                 continue;
             }
@@ -444,6 +445,12 @@ impl Item {
         inside(outer) && !holes.iter().any(|hole| inside(hole))
     }
 
+    /// Whether its boundary enters the box, also one too thin for a point of `shown`.
+    fn touches(&self, min: Vec2, max: Vec2) -> bool {
+        let mut segments = self.loops.iter().flat_map(|points| points.windows(2));
+        segments.any(|ends| enters(ends[0], ends[1], min, max))
+    }
+
     const fn new(target: Target) -> Self {
         Self {
             target,
@@ -453,6 +460,24 @@ impl Item {
             loops: Vec::new(),
         }
     }
+}
+
+/// Whether the line from `a` to `b` has a point in the box.
+fn enters(a: Vec2, b: Vec2, min: Vec2, max: Vec2) -> bool {
+    let along = b - a;
+    let (mut first, mut last) = (0.0_f32, 1.0_f32);
+    for axis in 0..2 {
+        if along[axis].abs() < f32::EPSILON {
+            if a[axis] < min[axis] || a[axis] > max[axis] {
+                return false;
+            }
+            continue;
+        }
+        let ends = [min, max].map(|side| (side[axis] - a[axis]) / along[axis]);
+        first = first.max(ends[0].min(ends[1]));
+        last = last.min(ends[0].max(ends[1]));
+    }
+    first <= last
 }
 
 /// What a box can take, compared by identity so the state stays cheap to compare.

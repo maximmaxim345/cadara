@@ -301,9 +301,8 @@ fn a_crossing_box_inside_a_hole_takes_only_the_disk() {
         frame: ResolvedFrame::world(Plane::XY),
     };
     let view = View::new();
-    let crossing = |x| {
-        let at = view.screen(Vec3::new(x, 0.5, 0.0));
-        let offset = iced::Vector::new(5.0, -5.0);
+    let crossing = |x, offset: iced::Vector, down: f32| {
+        let at = view.screen(Vec3::new(x, 0.5, 0.0)) + iced::Vector::new(0.0, down);
         let mut drag = BoxDrag::new(
             at + offset,
             BoxMode::Field(PickMode::Regions),
@@ -328,12 +327,18 @@ fn a_crossing_box_inside_a_hole_takes_only_the_disk() {
         .iter()
         .find(|r| !r.holes.is_empty())
         .unwrap();
+    let square = iced::Vector::new(5.0, -5.0);
     for (x, region) in [(0.5, disk), (0.9, ring)] {
-        let picks = crossing(x);
+        let picks = crossing(x, square, 0.0);
         assert_eq!(picks.len(), 1);
         assert_eq!(picks[0].1.key, region.key);
     }
-    assert_eq!(crossing(0.75).len(), 2);
+    assert_eq!(crossing(0.75, square, 0.0).len(), 2);
+    let flat = iced::Vector::new(8.0, -0.5);
+    for down in 0..5_u8 {
+        let picks = crossing(0.74, flat, f32::from(down));
+        assert_eq!(picks.len(), 2, "a flat box over the rim, {down} px down");
+    }
 }
 
 #[test]
