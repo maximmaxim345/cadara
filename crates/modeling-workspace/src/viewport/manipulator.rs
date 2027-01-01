@@ -269,7 +269,7 @@ impl Drag {
         if let Some(handle) = state.inbox.manipulator {
             state
                 .outbox
-                .replace(ViewRequest::ManipulatorDropped(handle.step, self.start));
+                .replace(ViewRequest::ManipulatorDropped(handle.step));
         }
     }
 

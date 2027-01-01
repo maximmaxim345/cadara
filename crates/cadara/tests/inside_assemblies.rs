@@ -349,6 +349,66 @@ fn a_second_finger_takes_back_only_the_current_move_drag() {
     }
 }
 
+#[test]
+fn a_dropped_move_drag_leaves_undo_at_the_typing_before_it() {
+    use iced::touch::{Event, Finger};
+
+    let x = |table: &WorkspaceHarness| {
+        let handle = table.view_state().inbox.manipulator.expect("Move is open");
+        handle.placement.translation[0]
+    };
+    for travels in [true, false] {
+        let mut table = table();
+        table.msg("part:2");
+        table.msg("move");
+        table.msg("value:x=2*10");
+        table.msg("accept");
+        table.msg("part:2");
+        table.msg("move");
+        let before = x(&table);
+        table.msg("value:x=10");
+        let typed = x(&table);
+        assert!((typed - before).abs() > 1.0);
+        let middle = table.on_screen([typed, 50.0, 2.5]);
+        let arrow = middle + iced::Vector::new(30.0, 0.0);
+        let along = table.on_screen([typed + 1.0, 50.0, 2.5]) - middle;
+        // Along the arrow, or right beside it so that it snaps to no travel at all.
+        let dragged = arrow
+            + if travels {
+                along * (80.0 / along.x.hypot(along.y))
+            } else {
+                iced::Vector::new(along.y, -along.x) * (25.0 / along.x.hypot(along.y))
+            };
+        let (first, second) = (Finger(1), Finger(2));
+        let beside = dragged + iced::Vector::new(0.0, 100.0);
+        table.touch(Event::FingerPressed {
+            id: first,
+            position: arrow,
+        });
+        table.touch(Event::FingerMoved {
+            id: first,
+            position: dragged,
+        });
+        assert_eq!((x(&table) - typed).abs() > 1.0, travels);
+        table.touch(Event::FingerPressed {
+            id: second,
+            position: beside,
+        });
+        assert!((x(&table) - typed).abs() < 1e-9);
+        table.touch(Event::FingerLifted {
+            id: second,
+            position: beside,
+        });
+        table.touch(Event::FingerLifted {
+            id: first,
+            position: dragged,
+        });
+        assert!((x(&table) - typed).abs() < 1e-9);
+        table.msg("undo");
+        assert!((x(&table) - before).abs() < 1e-9);
+    }
+}
+
 /// How many solids Export writes, `None` where it refuses.
 fn exported(harness: &mut WorkspaceHarness) -> Option<usize> {
     let file = std::env::temp_dir().join(format!("cadara-inside-{}.step", Uuid::new_v4()));

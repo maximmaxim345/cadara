@@ -18,6 +18,7 @@ use assembly_module::shared_data::{OthersDraft, SharedChange};
 use assembly_module::tool::numbers::{moved_instance, turned_about};
 use assembly_module::tool::parameters::ParameterTool;
 use assembly_module::tool::pattern::{PatternField, PatternType};
+use assembly_module::tool::ItemTool;
 use assembly_module::user_data::UserChange;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::{LengthUnit, Parameter, Units};
@@ -1011,7 +1012,7 @@ impl AssemblyWorkspace {
                 s.outbox
                     .take(|request| match request {
                         ViewRequest::ManipulatorMoved(moved) => Some(Ok(*moved)),
-                        ViewRequest::ManipulatorDropped(id, start) => Some(Err((*id, *start))),
+                        ViewRequest::ManipulatorDropped(id) => Some(Err(*id)),
                         _ => None,
                     })
                     .pop()
@@ -1022,9 +1023,9 @@ impl AssemblyWorkspace {
         };
         let moved = match request {
             Ok(moved) => moved,
-            Err((id, start)) => {
+            Err(id) => {
                 if Self::draft_instance(&cx.read()).is_some_and(|instance| instance.id == id) {
-                    self.restore_manipulator_drag(cx, start);
+                    self.drop_manipulator_drag(cx);
                 }
                 return;
             }
@@ -1076,17 +1077,25 @@ impl AssemblyWorkspace {
         else {
             return false;
         };
-        self.restore_manipulator_drag(cx, start);
-        true
-    }
-
-    fn restore_manipulator_drag(&mut self, cx: &mut Cx<'_>, start: Placement) {
         if let Some(id) = self.handle_draft.take() {
             self.cancel_draft(cx);
             Self::select_instance(&cx.read(), Some(id));
         } else {
             let restored = Self::tool(&cx.read()).drag_taken_back(start);
             self.edit_draft(cx, Some(Batch::Drag), restored);
+        }
+        true
+    }
+
+    /// Takes back a drag another finger ended: the draft it opened closes with the part selected
+    /// again, else only what the drag changed goes, without a step of Undo.
+    fn drop_manipulator_drag(&mut self, cx: &mut Cx<'_>) {
+        if let Some(id) = self.handle_draft.take() {
+            self.cancel_draft(cx);
+            Self::select_instance(&cx.read(), Some(id));
+        } else {
+            Self::commit_writes(cx, ItemTool::take_back(&mut self.batch, Batch::Drag));
+            self.end_preview_hold(cx);
         }
     }
 

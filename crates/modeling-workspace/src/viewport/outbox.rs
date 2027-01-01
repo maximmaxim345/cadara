@@ -75,8 +75,8 @@ pub enum ViewRequest {
     PlacedMenuReleased,
     /// The placement the manipulator drag's last move produced.
     ManipulatorMoved(Moved),
-    /// A lost or second finger dropped an instance drag. Restore its starting placement.
-    ManipulatorDropped(Uuid, modeling_module::placement::Placement),
+    /// A lost or second finger dropped the drag of this instance, which goes back.
+    ManipulatorDropped(Uuid),
     /// The value the handle drag's last move produced.
     ValueDragged(ValueDragged),
     /// A lost or second finger dropped the handle drag, until the application puts its value back.
