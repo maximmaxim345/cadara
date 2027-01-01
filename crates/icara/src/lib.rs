@@ -116,7 +116,7 @@ pub use dimension_line::dimension_line;
 pub use drop_below::{drop_below, drop_while_typing, open_above};
 pub use ellipsized::{
     cut_line, cut_to_width, ellipsized, ellipsized_before, ellipsized_lines, ellipsized_middle,
-    ellipsized_name, text_width, TEXT_FONT,
+    ellipsized_name, text_height, text_width, TEXT_FONT,
 };
 pub use explorer::{
     empty_state, empty_state_with, file_row, gutter_chevron, thumbnail, FileRow, Landing, RowKeys,

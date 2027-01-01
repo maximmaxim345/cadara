@@ -8,7 +8,7 @@ mod common;
 use assembly_module::assembly::{AssemblyTransaction, Instance, InstanceChange};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
-use common::drawing::{at, drawing, line, number, on_screen, serial, showing, Written};
+use common::drawing::{at, drawing, line, number, on_screen, pair, serial, showing, Written};
 use design_tools::commands::drawing_edit::Edit;
 use design_tools::drawing_edit::plan;
 use drawing_module::{DrawingModule, DrawingTransaction as Tx, Finite, View};
@@ -208,6 +208,28 @@ fn a_section_follows_its_assembly_and_says_when_the_line_passes_beside_it() {
     let shown = line(&shell, "Section A-A");
     assert!(shown.contains("trouble=NotCut"), "{shown}");
     assert!(shell.shows_text(says::drawing_not_cut_short()));
+    // A phone shows the frame smaller than the words at their usual size.
+    let mut fits = |width: f32, height: f32| {
+        shell.resize(width, height);
+        shell.workspace_msg("fit");
+        shell.settle();
+        let words = shell.text_bounds(says::drawing_not_cut_short());
+        let words = words.expect("the sheet says why");
+        let middle = on_screen(&shell, "Section A-A");
+        let zoom = number(&shell.dump()[0], "zoom=");
+        let size = pair(&line(&shell, "Section A-A"), "size=(");
+        #[expect(clippy::cast_possible_truncation, reason = "pixels")]
+        let [across, up] = size.map(|side| (side * zoom) as f32 / 2.0 + 6.0);
+        let frame = iced::Rectangle {
+            x: middle.x - across,
+            y: middle.y - up,
+            width: 2.0 * across,
+            height: 2.0 * up,
+        };
+        assert!(words.is_within(&frame), "{words:?} in {frame:?}");
+    };
+    fits(390.0, 844.0);
+    fits(1400.0, 900.0);
     lift(&mut shell, &plates, 0.0);
     assert!((strokes(&shell) - both).abs() < 0.5);
 }

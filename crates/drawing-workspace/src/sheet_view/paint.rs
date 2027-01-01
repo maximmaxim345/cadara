@@ -14,7 +14,7 @@ use uuid::Uuid;
 use viewport::ErasedPrimitive;
 
 /// Pixels between a view and its frame.
-const FRAME_GAP: f32 = 6.0;
+pub const FRAME_GAP: f32 = 6.0;
 /// Pixels between a parts list and its frame.
 const LIST_GAP: f32 = 3.0;
 /// Pixels of the lines pointed out for a dimension.

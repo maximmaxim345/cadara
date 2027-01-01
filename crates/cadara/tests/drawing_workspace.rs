@@ -25,6 +25,8 @@ use modeling_module::persistent_data::{Create, Delete, ModelingTransaction};
 use modeling_module::ModelingModule;
 use project::DataId;
 
+texts::area!(says, "drawing");
+
 /// The middle of the room above the title block of a landscape A4 sheet.
 const MIDDLE: [f64; 2] = [153.5, 116.0];
 
@@ -256,6 +258,48 @@ fn dragging_a_view_moves_it_alone_and_starts_no_line_work() {
     shell.resize(390.0, 844.0);
     shell.settle();
     assert_eq!(asks(&shell), asked, "nor does another zoom or an undo");
+}
+
+#[test]
+fn the_words_of_a_view_without_lines_follow_a_drag() {
+    let _serial = serial();
+    let mut shell = showing("Two plates");
+    let assembly = shell.tab_data().unwrap();
+    shell.msg("newdrawing");
+    shell.settle();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg("viewpart:0");
+    shell.workspace_msg("accept");
+    shell.settle();
+    let view = shell.project_view().unwrap();
+    let data = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+    let other = data.persistent.instances()[1].id;
+    shell.change_assembly(assembly, AssemblyTransaction::RemoveInstance(other));
+    shell.settle();
+    let words = says::drawing_all_left_out_short();
+    let before = shell.text_bounds(words).expect("the view says why");
+    let from = on_screen(&shell, "Front");
+    let by = [-1.5 * before.width, 40.0];
+    let on = |share: f32| Point::new(from.x + by[0] * share, from.y + by[1] * share);
+    let mut pointer = |event, at| shell.view_event(&iced::Event::Mouse(event), at);
+    let left = mouse::Button::Left;
+    pointer(mouse::Event::CursorMoved { position: from }, from);
+    pointer(mouse::Event::ButtonPressed(left), from);
+    for at in [on(0.4), on(1.0)] {
+        pointer(mouse::Event::CursorMoved { position: at }, at);
+    }
+    let held = shell.text_bounds(words).expect("the words stay");
+    let moved = held.position() - before.position();
+    let off = [moved.x - by[0], moved.y - by[1]];
+    assert!(
+        off.iter().all(|off| off.abs() < 1.0),
+        "{moved:?}, not {by:?}"
+    );
+    let up = mouse::Event::ButtonReleased(left);
+    shell.view_event(&iced::Event::Mouse(up), on(1.0));
+    shell.settle();
+    let dropped = shell.text_bounds(words).expect("the words stay");
+    assert!((dropped.x - held.x).abs() < 1.0 && (dropped.y - held.y).abs() < 1.0);
 }
 
 #[test]

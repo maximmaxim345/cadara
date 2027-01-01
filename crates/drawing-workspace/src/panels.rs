@@ -9,15 +9,17 @@ use crate::words::words;
 use crate::{says, DrawingWorkspace, Message, ViewCx};
 use drawing_module::{DimensionText, Drawing, Paper, Seen, Sheet, Shows, Side, View};
 use iced::widget::{column, container, pin, row, text};
-use iced::{Element, Length};
+use iced::{Element, Length, Size};
 use model_io::dimension::{Trust, Unmeasured};
 use model_io::sheet::scale_name;
 use std::borrow::Cow;
 use uuid::Uuid;
 use workspace::{DialogPlace, Panels, Read, Suggestion, SuggestionBar, Workspace};
 
-/// Side of the square around what the sheet says in place of missing lines.
-const NOTE_SIDE: f32 = 110.0;
+/// Pixels between what the sheet says in place of missing lines and the frame of the view.
+const NOTE_GAP: f32 = 3.0;
+/// The smallest size those words are read at.
+const SMALLEST_NOTE: f32 = 7.0;
 /// Width of what the sheet warns of about a view, and the height kept for it.
 const WARNING_SIZE: [f32; 2] = [270.0, 64.0];
 /// Pixels between such a view and what the sheet says about it.
@@ -29,6 +31,18 @@ pub fn note<'a, Message: 'a>(words: impl text::IntoFragment<'a>) -> Element<'a, 
         .size(icara::theme::TEXT_SMALL)
         .color(icara::theme::DIMMED_INK)
         .into()
+}
+
+/// The text size at which `words` fit into `room`, at most that of a small text, `None` where they
+/// would be too small to read.
+fn size_within(words: &str, room: Size) -> Option<f32> {
+    let fits = |&size: &f32| {
+        let mut each = words.split_whitespace();
+        each.all(|word| icara::text_width(word, size) <= room.width)
+            && icara::text_height(words, size, room.width) <= room.height
+    };
+    let sizes = std::iter::successors(Some(icara::theme::TEXT_SMALL), |size| Some(size - 0.5));
+    sizes.take_while(|&size| size >= SMALLEST_NOTE).find(fits)
 }
 
 /// Why a number can't be trusted, in the few words the bar has room for.
@@ -174,17 +188,23 @@ impl DrawingWorkspace {
     fn notes<'a>(&self, state: &SheetState) -> Vec<Element<'a, Message>> {
         (state.sheet.views.iter())
             .filter(|view| view.picture.0.is_none())
-            .map(|view| {
+            .filter_map(|view| {
                 let words = (self.status(view.id)).map_or("Working out the lines", Trouble::short);
+                let frame = state.frame_of(view);
+                let room = Size::new(
+                    2.0f32.mul_add(-NOTE_GAP, frame.width),
+                    2.0f32.mul_add(-NOTE_GAP, frame.height),
+                );
                 let words = text(words)
-                    .size(icara::theme::TEXT_SMALL)
+                    .size(size_within(words, room)?)
                     .color(icara::theme::INK)
                     .align_x(iced::alignment::Horizontal::Center);
-                let at = state.on_screen(view.at);
-                pin(container(words).center(NOTE_SIDE))
-                    .x(at.x - NOTE_SIDE / 2.0)
-                    .y(at.y - NOTE_SIDE / 2.0)
-                    .into()
+                let at = state.on_screen(state.place_of(view));
+                let note = container(words).center_x(room.width).center_y(room.height);
+                let note = pin(note)
+                    .x(at.x - room.width / 2.0)
+                    .y(at.y - room.height / 2.0);
+                Some(note.into())
             })
             .collect()
     }

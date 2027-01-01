@@ -104,6 +104,8 @@ yet" lists the rest.
 - A view without lines says why on the sheet, and its row in the Sheets panel
   turns red with the full sentence as its tip: what it showed was deleted, has
   no shape yet, could not be built, or its lines could not be worked out.
+  The words stay inside the frame of the view, in smaller letters where it is
+  small on screen, and are left out where they would be too small to read.
 - A view showing an exploded view draws every part where all of its steps leave
   it, whatever the Assembly shows on screen, and follows when its steps change.
   Each part that moves has its trail, from the middle of the part where it stands
@@ -568,6 +570,7 @@ they are made of, with a number for each that stands at the part in the view too
   `Arrange the numbers` lets all of them find their places again. Both buttons are there only
   once something was moved.
 - A part with no visible line in the view has no number there, and the dialog says how many.
+  A view without lines, like one with all parts left out, has no numbers at all.
   Every part has its row all the same.
 - A click selects the list or one of its circles, and a double click on either opens the dialog.
   Deleting the list takes its circles along, and one circle can't be deleted alone. Moving either
