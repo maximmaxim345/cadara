@@ -60,8 +60,7 @@ pub struct ExportDialog<Id> {
     pub choices: Choices,
     /// The user chose the format, so the next dialog opens on it once this one exports.
     chose_format: bool,
-    /// The parts selected before it opened, which alone start picked while the model has one
-    /// of them, else the shown ones do.
+    /// The exportable parts selected at opening. Only an empty list defaults to shown parts.
     selected: Vec<Id>,
     /// The face or sketch selected before it opened, which DXF writes, else what to select.
     picked: Result<Picked, OutlineError>,
@@ -385,7 +384,6 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         if parts.len() == 1 {
             return vec![true];
         }
-        let selected = parts.iter().any(|part| self.selected.contains(&part.id));
         parts
             .iter()
             .map(|part| {
@@ -394,10 +392,10 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
                     .find(|(id, _)| *id == part.id)
                     .map_or_else(
                         || {
-                            if selected {
-                                self.selected.contains(&part.id)
-                            } else {
+                            if self.selected.is_empty() {
                                 !part.hidden
+                            } else {
+                                self.selected.contains(&part.id)
                             }
                         },
                         |(_, checked)| *checked,
@@ -475,12 +473,13 @@ impl<Id: Clone + PartialEq> ExportDialog<Id> {
         self.failed = self.print.as_mut().and_then(Print::commit_size);
         self.job = match current().map_or(output, |files| Err(ExportError::Busy(files))) {
             Ok(output) => {
-                if std::mem::take(&mut self.chose_format) {
+                let job = start(output, self.stamp.as_deref(), self.choices, to, replace);
+                if job.is_some() && std::mem::take(&mut self.chose_format) {
                     let root = storage::layout::projects_root();
                     let kept = library::set_export_format(&root, self.choices.format);
                     self.failed = kept.err().map(|e| e.to_string());
                 }
-                start(output, self.stamp.as_deref(), self.choices, to, replace)
+                job
             }
             Err(e) => Some(Job::ended(Err(e))),
         };
@@ -1099,6 +1098,23 @@ pub(super) enum Saved {
     Exists(Replace),
 }
 
+/// Asks for one file or, with no file name, a folder for a file per part.
+#[cfg(not(target_arch = "wasm32"))]
+fn pick(file: Option<(&str, Format)>) -> Option<std::path::PathBuf> {
+    #[cfg(debug_driver)]
+    if let Some(picker) = super::NEXT_PICKER.take() {
+        return picker(if file.is_some() {
+            Files::One
+        } else {
+            Files::PerPart
+        });
+    }
+    match file {
+        Some((stem, format)) => super::ask_file(stem, format),
+        None => rfd::FileDialog::new().pick_folder(),
+    }
+}
+
 /// Starts to write `output` to `to` or where the user says, `None` when they close the picker.
 #[cfg(not(target_arch = "wasm32"))]
 fn start(
@@ -1113,7 +1129,7 @@ fn start(
     match output {
         Output::One { name, product } => {
             let path =
-                to.or_else(|| super::ask_file(&files::stamped(&name, stamp), choices.format))?;
+                to.or_else(|| pick(Some((&files::stamped(&name, stamp), choices.format))))?;
             let job = Job::start(Making::one(file_label(&path)), steps, move |progress| {
                 super::write(&product, choices, &path, progress).map(Saved::Made)
             });
@@ -1122,7 +1138,7 @@ fn start(
         }
         Output::Dxf { name, text } => {
             let stem = files::stamped(&name, stamp);
-            let path = to.or_else(|| super::ask_file(&stem, Format::Dxf))?;
+            let path = to.or_else(|| pick(Some((&stem, Format::Dxf))))?;
             let job = Job::start(Making::one(file_label(&path)), steps, move |progress| {
                 super::write_file(&path, text.as_bytes(), progress).map(Saved::Made)
             });
@@ -1156,9 +1172,7 @@ fn start(
         }
         Output::PerPart { parts, .. } => {
             let (asked, agreed) = replace.map(|r| (r.folder, r.existing)).unzip();
-            let folder = to
-                .or(asked)
-                .or_else(|| rfd::FileDialog::new().pick_folder())?;
+            let folder = to.or(asked).or_else(|| pick(None))?;
             let files = Making::several(parts.len(), file_label(&folder));
             let stamp = stamp.map(str::to_owned);
             Some(Job::start(files, steps, move |progress| {

@@ -92,6 +92,33 @@ fn hinge() -> Vec<Product> {
 }
 
 #[test]
+fn moving_two_overlapping_boxes_far_from_the_origin_keeps_them_together() {
+    use occara::geom::Vector;
+    use occara::shape::{AddableToWire, Edge, Wire};
+
+    let cube = |name: &str, x: f64| {
+        let corners = [(x, 0.0), (x + 10.0, 0.0), (x + 10.0, 10.0), (x, 10.0)]
+            .map(|(x, y)| Point::new(x, y, 0.0));
+        let edges: Vec<Edge> = (0..4)
+            .map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap())
+            .collect();
+        let edges: Vec<&dyn AddableToWire> = edges.iter().map(|edge| edge as _).collect();
+        let face = Wire::new(&edges).unwrap().face().unwrap();
+        let shape = face.extrude(&Vector::new(0.0, 0.0, 10.0)).unwrap();
+        Product {
+            name: name.into(),
+            content: Content::Part(shape, None),
+        }
+    };
+    for x in [0.0, 9990.0] {
+        // The overlap is 0.0102 mm, but rounds to 0.009765625 mm in the second file.
+        let pair = part("Pair", vec![cube("Left", x), cube("Right", x + 9.9898)]);
+        let made = objects("overlap", &pair);
+        assert_eq!(names(&made), [("Pair", vec!["Left", "Right"])], "x = {x}");
+    }
+}
+
+#[test]
 fn bodies_of_a_part_that_reach_into_each_other_are_one_object() {
     let objects = objects("part", &part("Hinge", hinge()));
     assert_eq!(

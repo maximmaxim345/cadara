@@ -686,3 +686,8 @@ kit-doubt-snap = { $joint } of { $assembly } may hold in the wrong place. Open {
 # $pattern: the name of the pattern, for example "Pattern 1".
 # $assembly: the name of the assembly it is in, for example "Table".
 kit-doubt-axis = { $pattern } of { $assembly } may follow the wrong axis. Open { $assembly } to check.
+
+# Error in Export when a link would make two parts overwrite the same file.
+# $first: the file name of one part, for example "Base.step".
+# $second: the file name of the other part, for example "Lid.step".
+kit-export-same-file = { $first } and { $second } point to the same file. Choose another folder.

@@ -426,6 +426,34 @@ fn hidden(harness: &WorkspaceHarness) -> String {
 }
 
 #[test]
+fn picking_an_inner_part_for_print_or_export_picks_its_whole_assembly() {
+    let picked = |table: &WorkspaceHarness| {
+        table
+            .view_state()
+            .inbox
+            .part_picks
+            .clone()
+            .unwrap()
+            .instances
+    };
+    for tool in ["print", "export"] {
+        let mut table = table();
+        let gearbox = path(&table, [1, 1])[0];
+        open_list(&mut table, INNER);
+        table.msg("pickchoose:1");
+        table.msg(tool);
+        assert_eq!(picked(&table), [gearbox]);
+        table.msg("inside:1/1");
+        assert!(picked(&table).is_empty());
+        table.msg("inside:1/0");
+        assert_eq!(picked(&table), [gearbox]);
+        if tool == "export" {
+            assert_eq!(exported(&mut table), Some(2));
+        }
+    }
+}
+
+#[test]
 fn a_hidden_inner_part_is_out_of_picks_and_exports_of_its_assembly_only() {
     let mut table = table();
     assert_eq!(exported(&mut table), Some(5));
@@ -489,6 +517,25 @@ fn an_inner_part_stays_hidden_in_a_reopened_tab_and_through_undo_and_changes_of_
     table.show_tab_of(shown);
     assert_eq!(hidden(&table), name);
     assert_eq!(exported(&mut table), Some(6), "both Gearboxes gained one");
+}
+
+#[test]
+fn export_and_print_need_a_body_shown_inside_a_placed_assembly() {
+    let mut table = empty_table();
+    insert(&mut table, GEARBOX, [0.0, 0.0]);
+    table.msg("insidehide:0/0");
+    table.msg("insidehide:0/1");
+    let hint = Some("Show a part inside a placed assembly first");
+    assert_eq!(table.export_tip(), hint);
+    assert_eq!(table.print_tip(), hint);
+    for tool in ["export", "print"] {
+        table.msg(tool);
+        assert!(!table.has_dialog());
+    }
+    table.msg("insidehide:0/0");
+    table.msg("parthide:0");
+    assert_eq!(table.export_tip(), None);
+    assert_eq!(table.print_tip(), None);
 }
 
 #[test]

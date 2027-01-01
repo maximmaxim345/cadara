@@ -2,7 +2,7 @@
 
 use super::{charge_name, ExportError, Progress};
 use model_io::mesh_export::{Base, Body, Object, Refinement, Triangles};
-use model_io::together::{bounds, overlapping};
+use model_io::together::{bounds, overlapping, Bounds};
 use occara::step::{compose, Content, Location, Product};
 
 /// Most bodies an object is named after before the rest is counted.
@@ -13,6 +13,21 @@ const NAMED_BODIES: usize = 3;
 struct Pending {
     name: String,
     bodies: Vec<(f64, Body)>,
+    /// A body in its part's frame, before rounding to the file's coordinates.
+    local_bounds: Option<Bounds>,
+}
+
+impl Pending {
+    fn bounds(&self) -> Option<Bounds> {
+        self.local_bounds.or_else(|| {
+            // A nested product may already have placed its bodies.
+            let corners = self
+                .bodies
+                .iter()
+                .flat_map(|(_, body)| &body.triangles.vertices);
+            bounds(corners.map(|corner| corner.map(f64::from)))
+        })
+    }
 }
 
 /// The objects of `product`, one per body. Only the bodies of one part whose boxes overlap, like
@@ -62,10 +77,13 @@ fn add(
     match &product.content {
         Content::Part(shape, material) => {
             progress.go_on()?;
-            let (mut mesh, volume) = Triangles::of_with_volume(shape, refinement)?;
-            if let Some(at) = at {
-                mesh = mesh.placed(at);
-            }
+            let (mesh, volume, local_bounds) = match at {
+                Some(at) => {
+                    let (mesh, volume) = Triangles::of_with_volume(shape, refinement)?;
+                    (mesh.placed(at), volume, None)
+                }
+                None => Triangles::of_with_bounds(shape, refinement)?,
+            };
             progress.made_one();
             let body = Body {
                 name: product.name.clone(),
@@ -78,6 +96,7 @@ fn add(
             objects.push(Pending {
                 name: body.name.clone(),
                 bodies: vec![(volume, body)],
+                local_bounds,
             });
         }
         Content::Bodies { placed, bodies } => {
@@ -92,14 +111,7 @@ fn add(
                     extra_name_bytes,
                 )?;
             }
-            let boxes: Vec<_> = alone
-                .iter()
-                .map(|object| {
-                    let bodies = object.bodies.iter();
-                    let corners = bodies.flat_map(|(_, body)| &body.triangles.vertices);
-                    bounds(corners.map(|corner| corner.map(f64::from)))
-                })
-                .collect();
+            let boxes: Vec<_> = alone.iter().map(Pending::bounds).collect();
             let place = placed.as_ref().map(within).or_else(|| at.copied());
             let mut alone: Vec<_> = alone.into_iter().map(Some).collect();
             for (index, group) in overlapping(&boxes).into_iter().enumerate() {
@@ -136,7 +148,11 @@ fn add(
                         body.triangles = std::mem::take(&mut body.triangles).placed(place);
                     }
                 }
-                objects.push(Pending { name, bodies });
+                objects.push(Pending {
+                    name,
+                    bodies,
+                    local_bounds: None,
+                });
             }
         }
         Content::Assembly(components) => {

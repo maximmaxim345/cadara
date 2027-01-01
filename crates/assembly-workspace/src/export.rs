@@ -99,6 +99,12 @@ impl AssemblyWorkspace {
                 self.toggle_exported(cx, *id);
                 true
             }
+            Message::Row(RowMessage::SelectInside(path)) => {
+                if let Some(&instance) = path.first() {
+                    self.toggle_exported(cx, instance);
+                }
+                true
+            }
             Message::Row(RowMessage::SelectPattern(id)) => {
                 self.toggle_exported_copies(cx, *id);
                 true
@@ -157,10 +163,11 @@ impl AssemblyWorkspace {
         PartPicks::show(cx.viewport, picks);
     }
 
-    /// The instances selected as whole parts or by a face or edge, none while Measure takes the
-    /// picks or the assembly has one instance.
+    /// The instances selected directly, through an inner part or by a face or edge, none while
+    /// Measure takes the picks or the assembly has one instance.
     fn selected_to_export(&self, cx: &ViewCx<'_>) -> Vec<Uuid> {
-        if self.analysis.measuring() || self.listed(cx).len() == 1 {
+        let listed = self.listed(cx);
+        if self.analysis.measuring() || listed.len() == 1 {
             return Vec::new();
         }
         let Some(state) = cx.viewport.state.plugin_state::<ModelingViewportState>() else {
@@ -177,7 +184,15 @@ impl AssemblyWorkspace {
             .selected_parts
             .iter()
             .copied()
+            .chain(
+                state
+                    .view
+                    .selected_inside
+                    .iter()
+                    .filter_map(|path| path.first().copied()),
+            )
             .chain(faces)
+            .filter(|id| listed.iter().any(|part| part.id == *id))
             .collect()
     }
 
@@ -389,12 +404,14 @@ impl AssemblyWorkspace {
             return Some("Insert a part first");
         }
         let built = self.built(cx)?;
-        if built.model.occurrences.iter().any(|o| has_body(&o.source)) {
+        if built.model.occurrences.iter().any(exports_body) {
             return None;
         }
         // The model without a body may stand in for the one that builds.
         Some(if self.cache.building(cx.data) {
             BUILDING
+        } else if built.model.occurrences.iter().any(|o| has_body(&o.source)) {
+            crate::words::assembly_show_part_inside()
         } else if built.failures.iter().any(|f| f.missing) {
             "The placed parts don't build, open one to fix it"
         } else {

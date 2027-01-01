@@ -133,3 +133,6 @@ assembly-more-gaps = { $count ->
     [one] And 1 more, see the marked rows in Parts and Joints.
    *[other] And { $count } more, see the marked rows in Parts and Joints.
 }
+
+# Hint on the disabled Export and 3D print tools when all bodies are hidden inside placed assemblies.
+assembly-show-part-inside = Show a part inside a placed assembly first

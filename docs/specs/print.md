@@ -17,7 +17,8 @@ and arranging is `crates/model-io/src/print.rs`, the dialog
    slicer. Export saves files as modeled.", in a browser "downloads them for
    your slicer". It is greyed while there is no
    body ("Make a body first", in an Assembly "Insert a part first" or "Model
-   a placed part first"), which its tip says then.
+   a placed part first"), which its tip says then. If every body is hidden
+   inside placed assemblies, the tip says "Show a part inside a placed assembly first".
 2. The dialog starts with what it does, "Lays parts flat on the plate of
    your 3D printer.", and shows the plate with the picked parts on it, each
    already on a flat side. A click or tap on a face puts that face down

@@ -355,6 +355,52 @@ fn a_line_says_what_the_chosen_format_is_for() {
 }
 
 #[test]
+fn cancelling_either_picker_keeps_the_format_only_in_the_open_dialog() {
+    use workspace_kit::export::{Files, NEXT_PICKER};
+    let mut part = boxes(2);
+    for files in [Files::One, Files::PerPart] {
+        part.msg("export");
+        part.msg("exportformat:stl");
+        match files {
+            Files::One => NEXT_PICKER.set(Some(|kind| {
+                assert_eq!(kind, Files::One);
+                None
+            })),
+            Files::PerPart => {
+                part.msg("exportfiles:each");
+                NEXT_PICKER.set(Some(|kind| {
+                    assert_eq!(kind, Files::PerPart);
+                    None
+                }));
+            }
+        }
+        part.msg("exportreplace");
+        assert!(NEXT_PICKER.take().is_none());
+        assert!(part
+            .ui_text("For 3D printing with older programs. Keeps no colors.")
+            .is_some());
+        part.msg("cancel");
+        part.msg("export");
+        assert!(part
+            .ui_text("For other CAD programs. Keeps the exact shape.")
+            .is_some());
+        part.msg("cancel");
+    }
+
+    // A retry after cancelling still remembers the choice once a file is accepted.
+    let folder = Folder::new();
+    part.msg("export");
+    part.msg("exportformat:stl");
+    NEXT_PICKER.set(Some(|_| None));
+    part.msg("exportreplace");
+    save(&mut part, &folder.file("retry.stl"));
+    part.msg("export");
+    assert!(part
+        .ui_text("For 3D printing with older programs. Keeps no colors.")
+        .is_some());
+}
+
+#[test]
 fn the_format_of_the_last_export_is_the_first_choice_of_the_next() {
     let folder = Folder::new();
     let step = "For other CAD programs. Keeps the exact shape.";
@@ -595,6 +641,20 @@ fn an_export_while_rolled_back_leaves_out_the_open_step() {
     part.msg("edit:1");
     save(&mut part, &folder.file("edited.stl"));
     assert_eq!(shells(&folder.file("edited.stl")), [FIRST, SECOND]);
+}
+
+#[test]
+fn undoing_the_initial_selection_keeps_a_cleared_export_empty() {
+    let mut part = boxes(3);
+    part.click_world([70.0, 5.0, 10.0]);
+    part.msg("export");
+    assert!(part.ui_text("Writes Part 3.step.").is_some());
+    // Like the field's cross, remove only what was picked.
+    part.msg("exportpart:2");
+    assert!(part.ui_text("Pick parts").is_some());
+    part.msg("undo");
+    assert!(part.ui_text("Pick at least one part to export.").is_some());
+    assert!(part.ui_text("Add all 2").is_some());
 }
 
 #[test]

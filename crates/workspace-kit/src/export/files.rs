@@ -181,6 +181,16 @@ struct Place {
     old: Option<std::fs::Metadata>,
 }
 
+/// See [`Place::destination`].
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(PartialEq, Eq, Hash)]
+enum Destination {
+    Path(std::path::PathBuf),
+    /// The device and number of a file written into.
+    #[cfg(unix)]
+    Open(u64, u64),
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 impl Place {
     /// The place at `path`, which fails when the file there takes no bytes.
@@ -203,6 +213,30 @@ impl Place {
             std::fs::OpenOptions::new().write(true).open(&place.path)?;
         }
         Ok(place)
+    }
+
+    /// What a second name of an export must not lead to. A file that is written into, as its
+    /// folder takes no `staged` one, counts under all its paths.
+    fn destination(&self, staged: Option<&std::path::Path>) -> Destination {
+        #[cfg(unix)]
+        if let (None, Some(old)) = (staged, &self.old) {
+            use std::os::unix::fs::MetadataExt;
+            return Destination::Open(old.dev(), old.ino());
+        }
+        #[cfg(not(unix))]
+        let _ = staged;
+        // A missing file is found through its parent, since a link may use another path to the
+        // same folder. As for part names, allow for case-insensitive file systems.
+        let path = match (&self.old, self.path.parent(), self.path.file_name()) {
+            (None, Some(parent), Some(name)) => {
+                let folder = parent.canonicalize().unwrap_or_else(|_| parent.to_owned());
+                let plain = || folder.join(name);
+                name.to_str()
+                    .map_or_else(plain, |name| folder.join(folded(name)))
+            }
+            _ => self.path.clone(),
+        };
+        Destination::Path(path)
     }
 
     /// Whether a pipe or a device is there, which takes the bytes itself.
@@ -343,6 +377,17 @@ pub fn write_each(
         .zip(&contents)
         .map(|(place, (_, bytes))| place.stage(&mut staged, bytes))
         .collect::<Result<Vec<_>, _>>()?;
+    if !agreed.is_empty() {
+        let mut destinations = std::collections::HashMap::new();
+        for ((place, ready), (name, _)) in places.iter().zip(&ready).zip(&files) {
+            if let Some(first) = destinations.insert(place.destination(ready.as_deref()), name) {
+                return Err(ExportError::SameFile {
+                    first: first.clone(),
+                    second: name.clone(),
+                });
+            }
+        }
+    }
     progress.place_files()?;
     let mut written = Vec::with_capacity(files.len());
     let made = places.into_iter().zip(ready).zip(&contents);

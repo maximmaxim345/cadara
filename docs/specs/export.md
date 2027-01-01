@@ -71,8 +71,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   with the rows of the Parts panel picking as beside it. That reaches a
   part inside another, which no click in the view does.
 - Closing the system's file or folder picker without a choice leaves the
-  dialog open with every choice as it was. So does an export that made no
-  file: the line above the footer says why in red ("Export failed. Writing
+  dialog open with every choice as it was. The new format is remembered
+  only once a destination is chosen. An export that made no
+  file also leaves the dialog open. The line above the footer says why in red ("Export failed. Writing
   the file failed: …") until a choice changes or the next export.
 - A notice at the bottom names what an export made ("Exported
   Untitled 1.stl", "Downloading Untitled 1.stl" on the web) and takes the
@@ -215,8 +216,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   removes it. A click on nothing changes nothing, a drag moves the camera
   as ever, a double click counts as one, and the selection from before is there again when the dialog
   closes. An Assembly picks its instances, a placed sub-assembly as one, and
-  leaves out those without a body. The row of a pattern picks all its copies
-  at once.
+  leaves out those without a body. Selecting a part inside a placed assembly
+  or clicking its row in the dialog picks the whole placed assembly.
+  The row of a pattern picks all its copies at once.
 - Picked parts are outlined in the view like the selection and their rows
   show selected. The part under the pointer, or under it in the Parts panel
   of a Part, lights up.
@@ -225,8 +227,9 @@ printer and opening them in a slicer is `3D print`, `print.md`.
   greyed and the line above it says "Pick at least one part to export."
 - The parts selected before the dialog opened start picked: every part
   whose row shows selected, also through a face or edge picked in the view.
-  With nothing selected the shown parts start picked. Picks of an open
-  step or of Measure pick no part for an export.
+  With nothing selected the shown parts start picked. Losing the last
+  selected part to Undo does not pick the others while the field is open.
+  Picks of an open step or of Measure pick no part for an export.
 - `Export…` in the menu of a Parts row opens the dialog with only that part
   picked, the short way to one part.
 - A hidden part starts left out unless it is selected. No click in the view
@@ -270,7 +273,8 @@ On the desktop:
   dialog says which ("The folder Prints already has Base.stl. Replace
   it?") and its footer offers `Back` and `Replace`. `Back`, Esc and any
   changed choice go back to Export, which asks for a folder again. A link
-  counts as a file, also when what it points to is gone. The folder's other
+  counts as a file, also when what it points to is gone. If two names
+  point to the same file, Export names both and writes nothing. The folder's other
   files are never touched: when one of these names turns up while the export
   is made, that file stays and the part gets the next free number.
 - Every file is made and written under a temporary name before the first
@@ -298,8 +302,9 @@ a pin in an object of its own falls out of its hinge.
   are objects of their own. Three bodies where only neighbours reach into
   each other are one object.
 - The boxes are those of the Part's own axes, so an instance keeps the same
-  bodies together wherever an Assembly places it. Boxes that only touch, or
-  overlap by up to 0.01 mm, stay apart.
+  bodies together wherever an Assembly places it. The boxes are measured
+  before rounding the mesh for the file. Boxes that only touch, or overlap
+  by up to 0.01 mm, stay apart.
 - Only picked bodies count. In a Part a body that is not picked joins
   nothing and is not in the file.
 - Bodies of different instances are never joined, also when the instances
@@ -552,7 +557,8 @@ independently of the selection in the geometry export dialog.
   (`assembly.md` section 12), without closing the view.
 - A placed sub-assembly exports as it shows, without the parts hidden inside
   it here (`assembly.md`, section 16). What its own tab hides stays in that
-  tab.
+  tab. If every body is hidden inside placed assemblies, Export is greyed
+  and asks to show a part inside one of them.
 - The copies of a pattern (`assembly.md`, section 13) export like
   instances, named "Leg #2" after the part they copy.
 - Exports carry the names the Parts panel shows

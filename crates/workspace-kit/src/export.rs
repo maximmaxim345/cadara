@@ -111,6 +111,16 @@ pub enum Files {
     PerPart,
 }
 
+#[cfg(debug_driver)]
+type Picker = fn(Files) -> Option<std::path::PathBuf>;
+
+#[cfg(debug_driver)]
+thread_local! {
+    /// A stand-in for the next file or folder picker of the Export dialog on this thread.
+    pub static NEXT_PICKER: std::cell::Cell<Option<Picker>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// What an Export dialog writes besides which solids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Choices {
@@ -151,6 +161,9 @@ pub enum ExportError {
     Write(#[from] std::io::Error),
     #[error("{part}: {source}")]
     Part { part: String, source: Box<Self> },
+    #[cfg(not(target_arch = "wasm32"))]
+    #[error("{}", crate::words::kit_export_same_file(.first, .second))]
+    SameFile { first: String, second: String },
     #[error("Only {written} of {files} files were written, {file} could not be: {source}")]
     Partly {
         written: usize,
