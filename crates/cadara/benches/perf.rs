@@ -1602,7 +1602,7 @@ fn merge_review(table: &mut Table, name: &str, changes: u32) {
     table.add(format!("{name}: check after a choice"), again);
     let accepted = time(|| {
         session
-            .accept(&mut project, &reg)
+            .accept(&mut project, &reg, part)
             .expect("nothing changed since")
     })
     .1;
