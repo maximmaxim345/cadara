@@ -125,7 +125,7 @@ pub fn to_vec(value: &impl Serialize) -> Result<Vec<u8>, serde_json::Error> {
 ///
 /// A build from before names were folded ordered the keys of
 /// a name in a value by the alphabet, which the text it folds to keeps. It read none that
-/// [`plain`] does not put back.
+/// `plain` does not put back.
 #[must_use]
 pub fn is_same(a: &Value, b: &Value) -> bool {
     a == b || plain(a) == plain(b)
