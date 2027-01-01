@@ -178,9 +178,9 @@ which installed Flatpaks accept as well.
      release.
   4. Tell people on the website and in the release notes. An installed
      Flatpak keeps working but finds no update any more, and
-     `flatpak update` only says "Nothing to update". They have to remove it
-     and its source once and open the link again. Projects and settings
-     stay:
+     `flatpak update` only says "Nothing to update" or "Nothing to do".
+     They have to remove it and its source once and open the link again.
+     Projects and settings stay:
 
      ```
      flatpak uninstall app.hinagata.Hinagata
