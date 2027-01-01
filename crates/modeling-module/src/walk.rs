@@ -21,7 +21,7 @@ use occara::shape::{
     Shape, ShapeHistory, ShapeOperation,
 };
 use std::borrow::Cow;
-use std::cell::{OnceCell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -238,6 +238,7 @@ impl PersistentData {
             .map(|(s, _)| s.resolved(&values))
             .collect();
         let mut later_picks = crate::dependencies::later_picks(steps);
+        let patterned = crate::dependencies::patterned_reaches(steps);
         let mut before = 0;
         let planned: Vec<cache::Planned<'_, '_>> = plan
             .steps
@@ -253,6 +254,7 @@ impl PersistentData {
                     role: *role,
                     previewed: (plan.preview == Some(step.id)).then_some(plan.handle_drag),
                     later_picks: later_picks.remove(&step.id).unwrap_or_default(),
+                    patterned: patterned.contains(&step.id),
                     walked,
                 }
             })
@@ -266,6 +268,8 @@ impl PersistentData {
             .repair_only(Some(plan.steps.iter().map(|(step, _)| step.id).collect()));
         for planned in &planned[taken..] {
             state.later_picks.clone_from(&planned.later_picks);
+            state.patterned = planned.patterned;
+            state.coarse_reach.set(false);
             match planned.role {
                 Role::Apply => {
                     state.apply(planned.step, planned.walked);
@@ -474,6 +478,10 @@ struct WalkState<'a> {
     suppressed: HashMap<Uuid, String>,
     /// The picks of later steps that keep pieces from the fillet or chamfer being applied.
     later_picks: Vec<TopoRef>,
+    /// Whether a pattern copies the tool of the step being applied, see [`crate::dependencies::patterned_reaches`].
+    patterned: bool,
+    /// Whether the step being applied measured its tool by the coarser triangles a very large body shows.
+    coarse_reach: Cell<bool>,
     /// Names of all steps, for the errors and warnings of steps reading them.
     step_names: HashMap<Uuid, String>,
     /// The steps making a New body that holds no face, edge or corner of another one.
@@ -535,6 +543,8 @@ impl<'a> WalkState<'a> {
                 .map(|s| (s.id, s.name.clone()))
                 .collect(),
             later_picks: Vec::new(),
+            patterned: false,
+            coarse_reach: Cell::new(false),
             step_names: steps.iter().map(|s| (s.id, s.name.clone())).collect(),
             own_body_steps: steps
                 .iter()

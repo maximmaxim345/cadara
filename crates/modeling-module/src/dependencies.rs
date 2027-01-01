@@ -7,7 +7,7 @@ use crate::operation::contour_flange::ContourFlange;
 use crate::operation::datum::{DatumKind, DatumPlane};
 use crate::operation::datum_axis::DatumAxis;
 use crate::operation::datum_point::DatumPoint;
-use crate::operation::extrude::{ExtrudeExtent, ExtrudeMode};
+use crate::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode};
 use crate::operation::fillet::{Fillet, FilletTarget};
 use crate::operation::gear::{Gear, GearCenter};
 use crate::operation::hole::Hole;
@@ -29,7 +29,7 @@ use crate::step_error::{
     WalkError,
 };
 use crate::topo::name::{RefSelector, SubshapeKind, TopoName, TopoRef};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -70,6 +70,34 @@ pub fn later_picks(steps: &[Step]) -> HashMap<Uuid, Vec<TopoRef>> {
         }
     }
     later
+}
+
+/// The steps of `steps` whose tool the copies of a pattern may cut with, and which measure the body to make it.
+/// Suppressed patterns count, since a draft may apply one.
+pub fn patterned_reaches(steps: &[Step]) -> HashSet<Uuid> {
+    let mut found = HashSet::new();
+    for step in steps {
+        let ModelingOperation::Pattern(pattern) = &step.operation else {
+            continue;
+        };
+        let sources = pattern.source_steps();
+        let is_source = |step: &Step| sources.contains(&step.id);
+        let first = steps.iter().position(is_source);
+        let last = steps.iter().rposition(is_source);
+        // The copies cut with the tools of the steps in between too.
+        if let Some((first, last)) = first.zip(last) {
+            let measuring = steps[first..=last].iter().filter(|step| {
+                matches!(
+                    &step.operation,
+                    ModelingOperation::Extrude(Extrude { extent, .. })
+                        | ModelingOperation::Hole(Hole { extent, .. })
+                        if extent.measures_body()
+                )
+            });
+            found.extend(measuring.map(|step| step.id));
+        }
+    }
+    found
 }
 
 impl ModelingOperation {

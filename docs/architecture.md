@@ -1373,6 +1373,8 @@ Failures are data: `WalkState::fail` pushes a `StepError`.
 its input error, whether it was the previewed draft, which attachments it
 read, for a Fillet or Chamfer the picks of later steps that keep pieces of a
 cut edge (`later_picks` in `src/dependencies.rs`, `naming.md` section 21),
+whether it took the length of its tool from the coarser triangles of a very
+large body, which a later pattern of it can't copy (`patterned_reaches`),
 and the full walk state after it (`Link::after`, so memory per open
 part grows with steps times model size). `Walking::resume` restores the
 state after the longest prefix whose links match the planned steps by

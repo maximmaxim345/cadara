@@ -117,6 +117,8 @@ pub(super) struct Link {
     previewed: Option<bool>,
     /// The picks of later steps that kept pieces from the step.
     later_picks: Vec<TopoRef>,
+    /// Whether the step measured its tool by the coarser triangles a very large body shows, which a pattern can't copy.
+    coarse_reach: bool,
     /// The attachments the step read, and whether the project held them.
     attachments: Vec<(AttachmentId, bool)>,
     after: Arc<Saved>,
@@ -194,6 +196,7 @@ pub(super) struct Planned<'p, 's> {
     pub(super) role: Role,
     pub(super) previewed: Option<bool>,
     pub(super) later_picks: Vec<TopoRef>,
+    pub(super) patterned: bool,
     pub(super) walked: crate::inputs::WalkedStep,
 }
 
@@ -238,6 +241,7 @@ fn walked_alike(
                 && link.error == *error
                 && link.previewed == planned.previewed
                 && link.later_picks == planned.later_picks
+                && !(link.coarse_reach && planned.patterned)
                 && (same_reserved || !link.after.bodies.read_reserved())
                 && (same_part_names || !link.after.read_part_names)
                 && link
@@ -550,6 +554,7 @@ impl Link {
             error: error.clone(),
             previewed: planned.previewed,
             later_picks: planned.later_picks.clone(),
+            coarse_reach: state.coarse_reach.get(),
             attachments: recorder.take(),
             after: Arc::new(state.save()),
         }

@@ -888,14 +888,19 @@ impl WalkState<'_> {
 
     /// A distance guaranteed to span the whole body from the sketch plane, `None` when the
     /// body can't be meshed. On a very large round body it depends on which faces were meshed
-    /// before, so only a tool that ends outside the body may take it.
+    /// before, so only a tool that ends outside the body may take it. A tool that a pattern copies
+    /// takes [`Self::kept_reach`], since a copy may end in the body and then cuts as far as the tool is long.
     pub(super) fn body_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
-        self.body.triangulate_bounded(crate::VIEW_DEFLECTION).ok()?;
+        if self.patterned {
+            return self.kept_reach(frame);
+        }
+        let coarse = self.body.triangulate_bounded(crate::VIEW_DEFLECTION).ok()?;
+        self.coarse_reach.set(self.coarse_reach.get() || coarse);
         reach_of(&self.body, frame)
     }
 
-    /// [`Self::body_reach`] from the triangles the kernel makes without a bound, for an extrude
-    /// whose result is that long. Where the body holds others it measures a copy. The body
+    /// [`Self::body_reach`] from the triangles the kernel makes without a bound, for a tool
+    /// whose length shows in the result. Where the body holds others it measures a copy. The body
     /// gets triangles either way, since the kernel cuts a body with and without them apart in places.
     fn kept_reach(&self, frame: &ResolvedFrame) -> Option<f64> {
         if self.body.triangulate_bounded(crate::VIEW_DEFLECTION).ok()? {
