@@ -352,6 +352,8 @@ Builds on: the CRDT log of the `project` crate, attachments
     while false. Older args and drafts read unchanged.
   - 78 of the Part module: `ClearBody`, which drops the name or the material
     of a body (section 16). Older args and drafts read unchanged.
+  - 79 of the Part module: `Drill::both_ways` (section 11), left out while
+    false. Older args and drafts read unchanged.
   - 3 of the Assembly module: Planar joints with their limits across the
     axis. Older args and drafts read unchanged.
   - 4 of the Assembly module: Ball joints with their tilt and its limit.
@@ -1013,6 +1015,10 @@ promise covers more than the bytes:
   `Drill::oriented` on a plane without `PlaneFrame::oriented` takes the
   normal from the face's orientation (`hole.md`). `GeometryKey::Plane`
   keeps the axis formula on every face.
+- Holes: a hole saved without a `drill` reads its extent like an Extrude's,
+  so Through all goes both ways from its plane. A `drill` goes one way, and
+  both with `Drill::both_ways`, which the dialog sets when it opens such an
+  old hole, so an edit keeps what it cuts (`hole.md`).
 - Snap frames: where the snaps of joints and Aligns lie and which way they
   look (`snap::frame_at`, and for the axis of a round face in an Align the
   end stored in `AlignPick::toward`, or the kernel's own direction without
@@ -1426,6 +1432,9 @@ message:
   facing far apart saved before `follows_turns` builds the volume it did, and
   `crates/cadara/tests/loft_dialog.rs` accepts its dialog without giving it the
   flag, nor `makes_planes`.
+- `crates/modeling-module/tests/hole_both_ways.rs`: a hole saved without a
+  `drill` keeps its shape and the names of its faces and edges once its dialog
+  drills it, and a drill that goes one way keeps its saved form.
 - `crates/modeling-module/tests/loft_planes.rs`: a loft saved before
   `makes_planes` keeps its splines and its saved form, and one with it gives
   its faces, edges and corners the same names.

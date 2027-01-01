@@ -53,6 +53,8 @@ mod halted_steps;
 mod held_on_curves;
 #[path = "../hole.rs"]
 mod hole;
+#[path = "../hole_both_ways.rs"]
+mod hole_both_ways;
 #[path = "../hole_size.rs"]
 mod hole_size;
 #[path = "../hole_split_face.rs"]

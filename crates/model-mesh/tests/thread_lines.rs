@@ -65,6 +65,7 @@ fn through(hole: Hole, center: Point2D) -> ModelingOperation {
             tip: HoleTip::Flat,
             flipped: true,
             oriented: true,
+            both_ways: false,
         }),
         ..hole
     })

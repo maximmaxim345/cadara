@@ -18,7 +18,8 @@ use uuid::Uuid;
 /// Round holes or pockets drilled at `centers` on `plane` or at sketch `points`, or a round hole on a `cylinder`.
 ///
 /// A hole with a `drill` reads `extent` from the plane along its drilling direction:
-/// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way and
+/// `Blind` to the depth where the tip starts, `ThroughAll` through every body that way, or both
+/// ways when [`Drill::both_ways`], and
 /// `UpToFace` or `UpToDatum` to where each axis meets the flat face's or datum's plane, or to a
 /// curved face itself. Without a `drill` it reads `extent` like an extrude's from the plane,
 /// with a flat end, and opens its counterbore or countersink toward the side it reaches.
@@ -90,6 +91,7 @@ impl Hole {
                 },
                 flipped: false,
                 oriented: true,
+                both_ways: false,
             }),
             size: None,
             thread: None,
@@ -264,38 +266,64 @@ impl Hole {
         )
     }
 
-    /// The hole as it drills today, building like this one where the old reading of its
-    /// extent and this one agree. `datums` holds the frames of the datum planes it may sit on.
+    /// The hole as it drills today, with the same shape. One with an extent no drill takes keeps it,
+    /// which fails with [`HoleError::DrillExtent`]. `datums` holds the frames of the datum planes it
+    /// may sit on.
     #[must_use]
     pub fn drilled(&self, datums: &[(Uuid, ResolvedFrame)]) -> Self {
         if self.drill.is_some() {
             return self.clone();
         }
-        let (extent, flipped) = match &self.extent {
+        let flat = |flipped| Drill {
+            tip: HoleTip::Flat,
+            flipped,
+            oriented: false,
+            both_ways: false,
+        };
+        let mut extent = self.extent.clone();
+        let drill = match &mut extent {
             ExtrudeExtent::Blind { depth } => {
-                (ExtrudeExtent::Blind { depth: depth.abs() }, *depth > 0.0)
+                let along_normal = *depth > 0.0;
+                *depth = depth.abs();
+                flat(along_normal)
             }
-            ExtrudeExtent::UpToFace(face) => {
-                (self.extent.clone(), self.ahead(face_plane(face), datums))
-            }
+            ExtrudeExtent::UpToFace(face) => flat(self.ahead(face_plane(face), datums)),
             ExtrudeExtent::UpToDatum(id) => {
-                let end = picked_frame(&SketchPlane::Datum(*id), datums);
-                (self.extent.clone(), self.ahead(end, datums))
+                flat(self.ahead(picked_frame(&SketchPlane::Datum(*id), datums), datums))
             }
-            ExtrudeExtent::ThroughAll
-            | ExtrudeExtent::Symmetric { .. }
+            // It widened along the plane's normal, also on a face.
+            ExtrudeExtent::ThroughAll if self.recess_depth() > 0.0 => Drill {
+                both_ways: true,
+                ..flat(true)
+            },
+            ExtrudeExtent::ThroughAll => Drill::both_ways_from(&self.plane),
+            ExtrudeExtent::Symmetric { .. }
             | ExtrudeExtent::TwoSides { .. }
             | ExtrudeExtent::UpToNext
-            | ExtrudeExtent::UpToNextBackward => (ExtrudeExtent::ThroughAll, false),
+            | ExtrudeExtent::UpToNextBackward => flat(false),
         };
         Self {
             extent,
-            drill: Some(Drill {
-                tip: HoleTip::Flat,
-                flipped,
-                oriented: false,
-            }),
+            drill: Some(drill),
             ..self.clone()
+        }
+    }
+
+    /// Whether the hole goes through everything on both sides of its plane.
+    #[must_use]
+    pub fn drills_both_ways(&self) -> bool {
+        self.extent == ExtrudeExtent::ThroughAll
+            && self.on_cylinder().is_none()
+            && self.drill.is_some_and(|drill| drill.both_ways)
+    }
+
+    /// Makes a hole that drills both ways one that drills into the face it is placed on next.
+    pub const fn drill_one_way(&mut self) {
+        if let Some(drill) = &mut self.drill {
+            if drill.both_ways {
+                drill.both_ways = false;
+                drill.flipped = false;
+            }
         }
     }
 
@@ -567,6 +595,24 @@ pub struct Drill {
     /// before it read from the face's plane axis, the other way on some revolved and mirrored faces.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub oriented: bool,
+    /// Goes through everything on the other side of the plane too, which only a hole through all
+    /// does. Its counterbore or countersink stays on the side it drills into.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub both_ways: bool,
+}
+
+impl Drill {
+    /// Drills both ways from `plane`, into its face first, or along the normal of any other plane,
+    /// the side a part usually stands on.
+    #[must_use]
+    pub fn both_ways_from(plane: &SketchPlane) -> Self {
+        Self {
+            tip: HoleTip::Flat,
+            flipped: !matches!(plane.base(), SketchPlane::Face { .. }),
+            oriented: true,
+            both_ways: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

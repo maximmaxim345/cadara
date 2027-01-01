@@ -621,6 +621,7 @@ fn hole_text(data: &PersistentData, change: &HoleChange) -> Option<String> {
             return Some(format!("{count} of {}", named(data, points.sketch)));
         }
         HoleChange::SetReferences(edges) => return Some(counted(edges.len(), "edge")),
+        HoleChange::SetDrill(Some(drill)) if drill.both_ways => "Both ways",
         HoleChange::SetDrill(drill) => match drill.map(|drill| (drill.tip, drill.flipped)) {
             Some((HoleTip::Flat, false)) => "Flat",
             Some((HoleTip::Flat, true)) => "Flat, flipped",

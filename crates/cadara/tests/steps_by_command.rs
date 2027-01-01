@@ -375,7 +375,7 @@ fn an_extrude_is_the_same_in_every_mode() {
 }
 
 /// The dialog drills into the face that was clicked, a command from a plane of the origin to both
-/// sides, so it needs no drill tip.
+/// sides.
 #[test]
 fn a_through_hole_is_the_same_but_for_where_it_sits() {
     let mut part = fillets::block();
@@ -391,10 +391,10 @@ fn a_through_hole_is_the_same_but_for_where_it_sits() {
         panic!("two holes");
     };
     assert!(matches!(hole.plane, SketchPlane::Face { .. }));
-    assert!(hole.drill.is_some() && command.drill.is_none());
+    assert!(!hole.drills_both_ways() && command.drills_both_ways());
     assert_eq!((hole.centers.len(), command.centers.len()), (1, 2));
     hole.plane = SketchPlane::World(Plane::XY);
-    hole.drill = None;
+    hole.drill = command.drill;
     hole.centers.clone_from(&command.centers);
     assert_eq!(step, commanded);
 }

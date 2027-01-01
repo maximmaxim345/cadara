@@ -217,6 +217,7 @@ fn hole_to_datum(offset: f64) -> PersistentData {
                 tip: HoleTip::Flat,
                 flipped: false,
                 oriented: true,
+                both_ways: false,
             }),
             ..Hole::new(2.0)
         }),
@@ -552,6 +553,7 @@ fn each_hole_drills_to_a_tilted_datum_at_its_own_depth() {
                 tip: HoleTip::Flat,
                 flipped: false,
                 oriented: true,
+                both_ways: false,
             }),
             ..Hole::new(1.0)
         }),

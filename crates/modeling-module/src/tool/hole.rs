@@ -9,7 +9,7 @@ use super::StepTool;
 use crate::built_model::{BuiltModel, RoundSeat};
 use crate::operation::extrude::ExtrudeExtent;
 use crate::operation::hole::{
-    EdgeDistance, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
+    Drill, EdgeDistance, EdgeLine, Hole, HoleChange, HoleKind, HoleTip, SketchPoints,
 };
 use crate::operation::hole_size::{HoleFit, HoleShape};
 use crate::operation::on_cylinder::OnCylinder;
@@ -124,22 +124,23 @@ pub fn start(hole: &mut Hole, from: &StartSizes) {
     );
 }
 
-/// Takes everything away that says where `hole` drills but its plane.
+/// Takes everything away that says where `hole` drills but its plane. Placed again, it drills one way.
 pub fn unplace(hole: &mut Hole) {
     hole.centers.clear();
     hole.points = None;
     hole.references.clear();
     hole.concentric = None;
     hole.cylinder = None;
+    hole.drill_one_way();
 }
 
 /// Drills through the whole part at the points `centers` of `plane`, to both sides of it.
 pub fn drill_through(hole: &mut Hole, plane: SketchPlane, centers: Vec<Point2D>) {
     unplace(hole);
+    hole.drill = Some(Drill::both_ways_from(&plane));
     hole.plane = plane;
     hole.centers = centers;
     hole.extent = ExtrudeExtent::ThroughAll;
-    hole.drill = None;
 }
 
 /// Drills at the points `points` of the sketch `sketch`, along its plane.
@@ -202,6 +203,9 @@ pub fn take_face_spot(
         });
     } else {
         hole.references.clear();
+    }
+    if !same_face {
+        hole.drill_one_way();
     }
     hole.points = None;
     hole.cylinder = None;
@@ -575,7 +579,7 @@ impl StepTool<'_> {
 /// A switch of a Hole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HoleSwitch {
-    /// Drills out of the face instead of into it.
+    /// Drills out of the face instead of into it, only that way from now on.
     Flipped(bool),
     /// The end of a blind hole, see [`StepTool::hole_tip`].
     Tip(HoleTip),
@@ -615,6 +619,7 @@ impl Kind for Hole {
             HoleSwitch::Flipped(flipped) => {
                 if let Some(drill) = &mut self.drill {
                     drill.flipped = flipped;
+                    drill.both_ways = false;
                 }
             }
             HoleSwitch::Tip(tip) => {

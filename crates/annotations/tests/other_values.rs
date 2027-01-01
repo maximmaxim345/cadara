@@ -231,6 +231,7 @@ fn rows(left: (u32, f64), right: (u32, f64)) -> PersistentData {
             tip: HoleTip::Flat,
             flipped: true,
             oriented: true,
+            both_ways: false,
         }),
         ..Hole::new(5.0)
     };

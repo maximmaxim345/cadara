@@ -487,6 +487,7 @@ fn every_circle_of_a_hole_gives_it_one_key() {
         tip: HoleTip::Flat,
         flipped: true,
         oriented: true,
+        both_ways: false,
     };
     for kind in [counterbore, countersink] {
         // Holes saved before `Drill` name fewer of their walls.

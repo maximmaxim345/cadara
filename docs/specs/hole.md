@@ -139,7 +139,11 @@ frames (sketch.md).
    (`PartWorkspace::drafted_before`).
 7. The hole drills into the face, or against the sketch plane's normal.
    Flip beside Depth (or End face for To face) drills the other way,
-   along the face normal (`Hole::drill`).
+   along the face normal (`Hole::drill`). A hole saved before holes drilled
+   one way and one an assistant made with `through_hole` go through everything
+   on both sides of their plane. Their dialog keeps that, with All pressed and
+   Depth reading "Both ways", until Flip or a new place makes the hole go one
+   way. Their counterbore or countersink goes on the side Flip says.
 8. Size, between Type and Diameter, sizes the hole for something bought. The
    rows of a simple custom hole run Type, Size, Diameter, Extent,
    Depth with Flip and More options. The short sheet on an upright phone opens through
@@ -480,6 +484,9 @@ Centers field reads "1 point on a round face".
   face behind the material, or pick All." when a To face hole would reach a
   body further on. Else "This hole removes nothing, since there is no
   material where it drills."
+- "The counterbore is outside the part. Press Flip to put it on the other
+  side.", or the same for a countersink, as a warning, when a hole that goes
+  both ways has material only on the other side of its plane.
 - The face and sketch plane errors of other steps when the face or sketch
   is gone.
 
@@ -586,30 +593,41 @@ version doesn't list shows as Custom.
 
 A hole with a `drill` drills against its plane's normal, into the face, or
 along it when `flipped`. On a face, the plane's normal points out of the
-material for a plane picked since `PlaneFrame::oriented`, else along the
-face's plane axis, as it was saved (`saved-format.md` section 11). A new
-hole is `oriented`: it takes the normal of a face it sits on, directly or
-through its sketch, from the face's orientation. A hole saved before
-(`oriented` false) reads it from the face's plane axis, which points into
-the material on some revolved and mirrored faces, and keeps building as it
-was saved. Both flags stay, since holes were saved with `Drill::oriented`
-on planes without `PlaneFrame::oriented`. A click on the face a hole
-without `oriented` sits on sets it, and the hole drills into the body
-where the new frame's normal runs the other way (`Hole::orient`). Its `extent` reads `Blind { depth }` as the depth
-to where the tip starts, above 0, `ThroughAll` as through every body that
-way, `UpToFace` as to the plane of that flat face or to that curved face
-itself and `UpToDatum` as to that datum's plane. Other extents fail with "A hole drills to a depth, to
-a face or through all. Pick one of them."
+material for a plane picked since `PlaneFrame::oriented`, else along the face's
+plane axis, as it was saved (`saved-format.md` section 11). A new hole is
+`oriented`: it takes the normal of a face it sits on, directly or through its
+sketch, from the face's orientation. A hole saved before (`oriented` false)
+reads it from the face's plane axis, which points into the material on some
+revolved and mirrored faces, and keeps building as it was saved. Both flags
+stay, since holes were saved with `Drill::oriented` on planes without
+`PlaneFrame::oriented`. A click on the face a hole without `oriented` sits on
+sets it, and the hole drills into the body where the new frame's normal runs
+the other way (`Hole::orient`). Its `extent` reads `Blind { depth }` as the
+depth to where the tip starts, above 0, `ThroughAll` as through every body that
+way, `UpToFace` as to the plane of that flat face or to that curved face itself
+and `UpToDatum` as to that datum's plane. With `both_ways`, which is left out
+while false, `ThroughAll` also goes through every body on the other side of the
+plane, and the counterbore or countersink stays on the side the hole drills
+into. Other extents, and a hole on a cylinder, don't read it. Other extents
+fail with "A hole drills to a depth, to a face or through all. Pick one of
+them."
 
-A hole without a `drill` builds as it did when it was saved: its `extent`
-reads like an Extrude's (a signed depth along the plane's normal, Through
-all both ways), with a flat end and the old face names. Editing it opens
-the dialog on `Hole::drilled`, which carries the depth's direction, or the
-side its To face lies on, over to Flip and turns the extents a hole no
-longer takes into All. The change needs no undo step of its own and is
-stored only when the edit is accepted, together with the depth's
-expression as the dialog showed it (`Step::opening_edits`), so Flip in the
-same dialog keeps it. Its walls keep their names, and a blind hole's floor gains the
+A hole without a `drill` builds as it did when it was saved: its `extent` reads
+like an Extrude's (a signed depth along the plane's normal, Through all both
+ways), with a flat end and the old face names. Editing it opens the dialog on
+`Hole::drilled`, which has the same shape, so accepting it without a change
+cuts what it cut before. It carries the depth's direction, or the side its To
+face lies on, over to Flip and sets `both_ways` for Through all. That one is
+`flipped` off a face, along the normal of an origin or datum plane, where a
+part usually stands, and into the face on a face, so a head added to it meets
+the part. A counterbore or countersink saved with Through all stays along the
+normal, where it was. Two cases can't keep the shape and fail by name instead,
+and no app ever saved one: the extents Symmetric, Two sides and To next, which
+a hole doesn't take, ask for one of its own, and a counterbore or countersink
+as deep as its hole asks for a shallower one. The change needs no undo step of
+its own and is stored only when the edit is accepted, together with the depth's
+expression as the dialog showed it (`Step::opening_edits`), so Flip in the same
+dialog keeps it. Its walls keep their names, and a blind hole's floor gains the
 `HoleFloor` name: a later step that picked the old floor finds it while it
 stays in place, and fails naming the pick once the edit moves it.
 

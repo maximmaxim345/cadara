@@ -176,6 +176,7 @@ fn drillings() -> Vec<(&'static str, PersistentData)> {
         tip: HoleTip::Flat,
         flipped: false,
         oriented: true,
+        both_ways: false,
     });
     let all = ExtrudeExtent::ThroughAll;
     let simple = HoleKind::Simple {
