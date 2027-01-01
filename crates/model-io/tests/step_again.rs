@@ -97,3 +97,24 @@ fn a_file_whose_reader_was_cut_off_is_read_again_once_the_user_asks() {
     assert_eq!(errors(&view), (vec![], 1));
     assert!(!cache.is_partial(&view, part));
 }
+
+#[test]
+fn a_file_read_again_is_not_taken_unread_from_a_build_an_assistant_made() {
+    let marker: PathBuf =
+        std::env::temp_dir().join(format!("cadara-cut-off-shelf-{}", std::process::id()));
+    let marker_arg = marker.to_str().unwrap();
+    reader_with("child_that_is_cut_off_first", &[marker_arg]).install();
+    let (_, view, part) = project_of(PLATE);
+    let window = ModelCache::new(modules::kinds());
+    let shelf = window.shelf(None);
+    let mut call = ModelCache::new(modules::kinds());
+    call.build_on(&shelf);
+    cut_off_next(&marker);
+    for cache in [&window, &call] {
+        assert!(cache.built(&view, part).unwrap().bodies.is_empty());
+    }
+
+    window.read_again(&view, part);
+    assert_eq!(window.built(&view, part).unwrap().bodies.len(), 1);
+    assert!(!window.is_partial(&view, part));
+}

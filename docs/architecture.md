@@ -3371,7 +3371,9 @@ place of the page's start function. It is a crate of its own since
   in use and from the three retired last (`RETIRED`). Every call of a grant
   works on a disposable cache, whose builds and walks stay on the shelf for
   the next call, bounded like the window's cache. The window takes any build
-  it lacks from its shelves. The other way there is one look per approval
+  it lacks from its shelves, but for one that leaves out a step or could not
+  read a file, which each cache tries itself. The other way there is one look
+  per approval
   (`ModelCache::begun_of`), when the person approves: the plain builds the
   window showed of the shared design on its branch. No draft, no override by
   itself, no build of another branch, not even one that would hold, and no

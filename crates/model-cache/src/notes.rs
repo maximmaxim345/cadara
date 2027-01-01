@@ -276,7 +276,7 @@ pub fn halted_steps(built: &Built, of: fn(Halt) -> bool) -> Vec<Uuid> {
 }
 
 /// The steps of its own `built` leaves out since reading their file failed in a way that may pass.
-fn unread_steps(built: &Built) -> Vec<Uuid> {
+pub fn unread_steps(built: &Built) -> Vec<Uuid> {
     failed_steps(
         built,
         |error| matches!(error, WalkError::Import(error) if error.may_pass()),

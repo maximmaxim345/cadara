@@ -10,7 +10,7 @@
 //! caller makes itself ([`Ahead`]).
 
 use crate::ahead::Ahead;
-use crate::notes::halted_steps;
+use crate::notes::{halted_steps, unread_steps};
 use crate::{
     own_last, placed, same, valid, Background, Build, Entries, Entry, Kinds, ModelCache, PartStep,
 };
@@ -225,13 +225,16 @@ fn holding(
 }
 
 /// Adds `entry` after the entries it placed to `lent`, `false` when one leaves out a step or is gone.
+/// One that could not read a file counts too, as [`ModelCache::read_again`] marks it in its own
+/// cache alone.
 fn take(
     entries: &Entries,
     key: (DataId, Build),
     entry: &Entry,
     lent: &mut Vec<((DataId, Build), Entry)>,
 ) -> bool {
-    if !halted_steps(&entry.value, |_| true).is_empty() {
+    let value = &entry.value;
+    if !halted_steps(value, |_| true).is_empty() || !unread_steps(value).is_empty() {
         return false;
     }
     for (source, value) in &entry.sources {
