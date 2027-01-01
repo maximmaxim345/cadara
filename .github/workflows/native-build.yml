@@ -34,8 +34,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The Flatpak starts only when its runtime has a glibc at least as new as this system's.
-          - os: ubuntu-latest
+          # Older than ubuntu-latest, since the app starts only on a Linux, or in a Flatpak runtime, with a
+          # glibc at least as new as this system's.
+          - os: ubuntu-24.04
             display: xvfb-run -a -s "-screen 0 1920x1080x24"
           - os: macos-latest
           - os: windows-2022

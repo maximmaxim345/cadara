@@ -93,8 +93,9 @@ imports a DLL of that runtime (`VCRUNTIME*`, `MSVCP*`, `CONCRT*`,
 them pass. The runner has the runtime installed, so only this check shows
 that a PC without it can start the app.
 
-The tar file needs a Linux with a glibc at least as new as the one of
-GitHub's `ubuntu-latest`. The Flatpak brings its own.
+The tar file needs a Linux with a glibc at least as new as the one of Ubuntu
+24.04 (2.39), on which GitHub builds it, such as Debian 13 or Fedora 40. The
+Flatpak brings its own.
 
 ## When a run fails
 
