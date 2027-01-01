@@ -38,7 +38,7 @@ const BESIDE: f64 = 8.0;
 /// The digits a number has after the point when nobody chose them and no tolerance needs more.
 const MM_DIGITS: u8 = 2;
 const INCH_DIGITS: u8 = 3;
-/// The most a dimension is written with, but for limits that only differ further on.
+/// The most digits someone can choose for the number of a dimension.
 const MOST_DIGITS: u8 = 6;
 /// Six places in inches convert exactly to seven places in millimeters.
 const CONVERTED_MM_DIGITS: u8 = 7;
@@ -283,7 +283,7 @@ impl Looking {
         let angle = dimension.measures.is_angle();
         let writing = Writing {
             unit,
-            decimals: dimension.decimals.map(|decimals| decimals.min(MOST_DIGITS)),
+            decimals: dimension.decimals,
         };
         let tolerance = dimension.applied_tolerance();
         let fine = tolerance.map_or(writing, |off| writing.as_fine_as(off, angle));
@@ -291,9 +291,16 @@ impl Looking {
             Some(_) => writing,
             None => fine,
         };
-        let mut measured = self.measure(model, &dimension.measures, writing);
+        // A saved dimension can ask for more, which only its tolerance in inches takes.
+        let number = Writing {
+            unit,
+            decimals: dimension
+                .decimals
+                .map_or(fine.decimals, |digits| Some(digits.min(MOST_DIGITS))),
+        };
+        let mut measured = self.measure(model, &dimension.measures, number);
         measured.finer = (measured.value)
-            .map(|value| [writing, fine].map(|writing| writing.value(value, angle)))
+            .map(|value| [number, fine].map(|writing| writing.value(value, angle)))
             .filter(|[chosen, fine]| read_back(chosen) != read_back(fine))
             .map(|[_, fine]| fine);
         if let Some(words) = measured.shape.words_mut() {

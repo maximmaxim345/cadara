@@ -1211,10 +1211,10 @@ fn decimals_someone_chose_stay_and_tell_what_they_round_away() {
     assert_eq!(inches, ("0.4860 ±0.000039".into(), Some("0.486024".into())));
     dimension.decimals = None;
     assert_eq!(read(&dimension, mm), ("12.345 ±0.001".into(), None));
-    // No drawing ever showed more than six.
+    // A number never showed more than six, unlike its tolerance in inches.
     dimension.decimals = Some(9);
     let (inches, _) = read(&dimension, LengthUnit::Inches);
-    assert_eq!(inches, "0.486024 ±0.000039");
+    assert_eq!(inches, "0.486024 ±0.000039370");
 }
 
 #[test]
