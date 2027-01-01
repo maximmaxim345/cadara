@@ -9,8 +9,13 @@
     clippy::suboptimal_flops,
     reason = "a fused step is a slow call on processors without one"
 )]
+#![allow(
+    clippy::future_not_send,
+    reason = "the thread that looks runs it to its end, and a page has only one"
+)]
 
 use crate::print::{Printable, Side};
+use crate::slices::at_once;
 use crate::together::{bounds, overlapping, Bounds};
 use nalgebra::Vector3;
 use std::collections::{HashMap, HashSet};
@@ -62,6 +67,16 @@ struct Spent;
 /// circle move as one there, and every other split of them is a pull that works.
 #[must_use]
 pub fn held(bodies: &[&Printable], snapped: &[Snap], work: usize) -> Held {
+    at_once(held_in_slices(bodies, snapped, work, async || {}))
+}
+
+/// Like [`held`], awaiting what `pause` returns every few milliseconds at most.
+pub async fn held_in_slices(
+    bodies: &[&Printable],
+    snapped: &[Snap],
+    work: usize,
+    pause: impl AsyncFnMut(),
+) -> Held {
     let mut check = Check {
         bodies,
         boxes: bodies.iter().map(|body| body.bounds()).collect(),
@@ -72,6 +87,7 @@ pub fn held(bodies: &[&Printable], snapped: &[Snap], work: usize) -> Held {
         turning: HashSet::new(),
         snapped,
         left: work,
+        pause,
     };
     let mut held = Held::default();
     let mut open: Vec<Vec<usize>> = vec![(0..bodies.len()).collect()];
@@ -79,7 +95,7 @@ pub fn held(bodies: &[&Printable], snapped: &[Snap], work: usize) -> Held {
         if set.len() < 2 {
             continue;
         }
-        match check.split(&set) {
+        match check.split(&set).await {
             Ok(Split::Apart(sets)) => open.extend(sets),
             Ok(Split::Holds) => held.pieces.push(set),
             Ok(Split::Unknown(pieces)) => {
@@ -113,7 +129,7 @@ enum Over {
     Yes,
 }
 
-struct Check<'a> {
+struct Check<'a, P> {
     bodies: &'a [&'a Printable],
     boxes: Vec<Option<Bounds>>,
     /// Every direction tried so far.
@@ -129,10 +145,11 @@ struct Check<'a> {
     snapped: &'a [Snap],
     /// What may still be spent.
     left: usize,
+    pause: P,
 }
 
-impl Check<'_> {
-    fn split(&mut self, set: &[usize]) -> Result<Split, Spent> {
+impl<P: AsyncFnMut()> Check<'_, P> {
+    async fn split(&mut self, set: &[usize]) -> Result<Split, Spent> {
         let boxes: Vec<_> = set.iter().map(|body| self.boxes[*body]).collect();
         let apart = |parts: Vec<Vec<usize>>| {
             let bodies = |part: Vec<usize>| part.into_iter().map(|at| set[at]).collect();
@@ -142,14 +159,14 @@ impl Check<'_> {
         if groups.len() != 1 {
             return Ok(apart(groups));
         }
-        self.spend(set.len() * set.len())?;
+        self.spend(set.len() * set.len()).await?;
         let near: Vec<(usize, usize)> = pairs(set)
             .filter(|(a, b)| overlapping(&[self.boxes[*a], self.boxes[*b]]).len() == 1)
             .collect();
-        let (directions, all) = self.directions(&near)?;
+        let (directions, all) = self.directions(&near).await?;
         // The boxes alone tell most bodies apart that only stand beside each other.
         for direction in &directions {
-            let parts = self.circles(*direction, set, Over::Maybe)?;
+            let parts = self.circles(*direction, set, Over::Maybe).await?;
             if parts.len() > 1 {
                 return Ok(apart(parts));
             }
@@ -159,7 +176,7 @@ impl Check<'_> {
             // Every two of the bodies have fewer ways to try.
             let mut sure = HashSet::new();
             for (a, b) in &near {
-                if self.surely_hold((*a, *b))? {
+                if self.surely_hold((*a, *b)).await? {
                     sure.extend([(*a, *b), (*b, *a)]);
                 }
             }
@@ -170,15 +187,15 @@ impl Check<'_> {
         }
         for direction in &directions {
             for (a, b) in &near {
-                self.look(*direction, *a, *b)?;
+                self.look(*direction, *a, *b).await?;
             }
-            if self.circles(*direction, set, Over::Yes)?.len() == 1 {
+            if self.circles(*direction, set, Over::Yes).await?.len() == 1 {
                 continue;
             }
             for (a, b) in pairs(set) {
-                self.look(*direction, a, b)?;
+                self.look(*direction, a, b).await?;
             }
-            let parts = self.circles(*direction, set, Over::Yes)?;
+            let parts = self.circles(*direction, set, Over::Yes).await?;
             if parts.len() > 1 {
                 return Ok(apart(parts));
             }
@@ -201,15 +218,15 @@ impl Check<'_> {
     }
 
     /// Whether two bodies hold each other in every direction the faces where they meet give.
-    fn surely_hold(&mut self, pair: (usize, usize)) -> Result<bool, Spent> {
-        let (directions, all) = self.directions(&[pair])?;
+    async fn surely_hold(&mut self, pair: (usize, usize)) -> Result<bool, Spent> {
+        let (directions, all) = self.directions(&[pair]).await?;
         if !all || self.turns(pair) {
             return Ok(false);
         }
         for direction in directions {
-            self.span(direction, pair.0)?;
-            self.span(direction, pair.1)?;
-            self.look(direction, pair.0, pair.1)?;
+            self.span(direction, pair.0).await?;
+            self.span(direction, pair.1).await?;
+            self.look(direction, pair.0, pair.1).await?;
             if !self.hold(&[direction], pair) {
                 return Ok(false);
             }
@@ -229,7 +246,9 @@ impl Check<'_> {
         })
     }
 
-    fn spend(&mut self, work: usize) -> Result<(), Spent> {
+    /// Pauses before each bit of work too, none of which takes long.
+    async fn spend(&mut self, work: usize) -> Result<(), Spent> {
+        (self.pause)().await;
         let left = self.left.checked_sub(work);
         self.left = left.unwrap_or(0);
         left.map(|_| ()).ok_or(Spent)
@@ -238,15 +257,15 @@ impl Check<'_> {
     /// The directions to pull the bodies of the pairs `near` in, the likeliest first, and whether
     /// these are all: the axes, those of the round faces where two meet and what the flat ones
     /// there look at.
-    fn directions(&mut self, near: &[(usize, usize)]) -> Result<(Vec<usize>, bool), Spent> {
+    async fn directions(&mut self, near: &[(usize, usize)]) -> Result<(Vec<usize>, bool), Spent> {
         let mut round: Vec<(usize, usize)> = [Vector3::x(), Vector3::y(), Vector3::z()]
             .map(|axis| (self.direction(axis), 0))
             .to_vec();
         let mut flat = Vec::new();
         for pair in near {
-            self.meet(*pair)?;
+            self.meet(*pair).await?;
             let sides = self.meeting[pair].clone();
-            self.spend(sides.len() * TRIANGLE)?;
+            self.spend(sides.len() * TRIANGLE).await?;
             for axis in sides.iter().filter_map(|side| side.axis) {
                 let axis = self.direction(axis);
                 match round.iter_mut().find(|(known, _)| *known == axis) {
@@ -289,7 +308,7 @@ impl Check<'_> {
     }
 
     /// Finds the faces where two bodies can meet.
-    fn meet(&mut self, (a, b): (usize, usize)) -> Result<(), Spent> {
+    async fn meet(&mut self, (a, b): (usize, usize)) -> Result<(), Spent> {
         if self.meeting.contains_key(&(a, b)) {
             return Ok(());
         }
@@ -304,7 +323,7 @@ impl Check<'_> {
                 .collect()
         };
         let sides = [reaching(a, b), reaching(b, a)];
-        self.spend(sides[0].len() * sides[1].len())?;
+        self.spend(sides[0].len() * sides[1].len()).await?;
         let meeting = |of: usize| {
             let others = &sides[1 - of];
             (sides[of].iter()).filter(|side| {
@@ -329,15 +348,15 @@ impl Check<'_> {
 
     /// The bodies of `set` in groups that block each other in a circle along a direction. What is
     /// over a body at least as surely as `least` blocks it.
-    fn circles(
+    async fn circles(
         &mut self,
         direction: usize,
         set: &[usize],
         least: Over,
     ) -> Result<Vec<Vec<usize>>, Spent> {
-        self.spend(set.len() * set.len())?;
+        self.spend(set.len() * set.len()).await?;
         for body in set {
-            self.span(direction, *body)?;
+            self.span(direction, *body).await?;
         }
         Ok(circles(set.len(), |low, high| {
             let over = self.over(direction, set[low], set[high]);
@@ -365,12 +384,12 @@ impl Check<'_> {
     }
 
     /// The box around a body as `direction` sees it.
-    fn span(&mut self, direction: usize, body: usize) -> Result<Option<Bounds>, Spent> {
+    async fn span(&mut self, direction: usize, body: usize) -> Result<Option<Bounds>, Spent> {
         if let Some(span) = self.spans.get(&(direction, body)) {
             return Ok(*span);
         }
         let vertices = &self.bodies[body].vertices;
-        self.spend(vertices.len())?;
+        self.spend(vertices.len()).await?;
         let frame = frame(&self.directions[direction]);
         let span = bounds(vertices.iter().map(|vertex| seen(&frame, vertex)));
         self.spans.insert((direction, body), span);
@@ -378,12 +397,15 @@ impl Check<'_> {
     }
 
     /// Finds whether one of two bodies is over the other along `direction`.
-    fn look(&mut self, direction: usize, a: usize, b: usize) -> Result<(), Spent> {
+    async fn look(&mut self, direction: usize, a: usize, b: usize) -> Result<(), Spent> {
         let maybe = |low, high| self.over(direction, low, high) == Over::Maybe;
         if !maybe(a, b) && !maybe(b, a) {
             return Ok(());
         }
-        let spans = [self.span(direction, a)?, self.span(direction, b)?];
+        let spans = [
+            self.span(direction, a).await?,
+            self.span(direction, b).await?,
+        ];
         let [Some(one), Some(other)] = spans else {
             return Ok(());
         };
@@ -394,7 +416,8 @@ impl Check<'_> {
         for ([body, other], inside) in [[a, b], [b, a]].into_iter().zip(&mut triangles) {
             let locking = self.locking(body, other);
             let body = self.bodies[body];
-            self.spend(body.vertices.len() + body.triangles.len())?;
+            self.spend(body.vertices.len() + body.triangles.len())
+                .await?;
             let corners: Vec<_> = (body.vertices.iter())
                 .map(|vertex| seen(&frame, vertex))
                 .collect();
@@ -414,7 +437,9 @@ impl Check<'_> {
         let mut found = [false; 2];
         for columns in COLUMNS {
             // Neither pass sees all the other does.
-            let seen = self.pass(&Columns::new(from, to, columns), &triangles)?;
+            let seen = self
+                .pass(&Columns::new(from, to, columns), &triangles)
+                .await?;
             found = [found[0] || seen[0], found[1] || seen[1]];
             if found == [true; 2] {
                 break;
@@ -427,12 +452,12 @@ impl Check<'_> {
 
     /// Whether the second body is over the first in one of `columns`, and the first over the
     /// second.
-    fn pass(
+    async fn pass(
         &mut self,
         columns: &Columns,
         [one, other]: &[Vec<Corners>; 2],
     ) -> Result<[bool; 2], Spent> {
-        let others = self.fill(columns, other, [0.0; 2])?;
+        let others = self.fill(columns, other, [0.0; 2]).await?;
         // The least of the first body in each column, wherever within the play it stands.
         let mut own = vec![[f64::NEG_INFINITY, f64::INFINITY]; others.len()];
         for shift in [
@@ -442,7 +467,7 @@ impl Check<'_> {
             [0.0, PLAY],
             [0.0, -PLAY],
         ] {
-            let spans = self.fill(columns, one, shift)?;
+            let spans = self.fill(columns, one, shift).await?;
             for (own, [low, high]) in own.iter_mut().zip(spans) {
                 *own = [own[0].max(low), own[1].min(high)];
             }
@@ -454,13 +479,13 @@ impl Check<'_> {
         ])
     }
 
-    fn fill(
+    async fn fill(
         &mut self,
         columns: &Columns,
         triangles: &[Corners],
         shift: [f64; 2],
     ) -> Result<Vec<[f64; 2]>, Spent> {
-        self.spend(columns.count[0] * columns.count[1])?;
+        self.spend(columns.count[0] * columns.count[1]).await?;
         let filled = columns.filled(triangles, shift, self.left);
         let (spans, spent) = filled.ok_or(Spent).inspect_err(|_| self.left = 0)?;
         self.left -= spent;

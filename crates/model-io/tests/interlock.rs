@@ -3,8 +3,9 @@
 mod common;
 
 use common::{ball, block, cylinder, init};
-use model_io::interlock::{held, Held, Snap, WORK};
+use model_io::interlock::{held, held_in_slices, Held, Snap, WORK};
 use model_io::print::Printable;
+use model_io::slices::at_once;
 use nalgebra::Matrix3;
 use occara::geom::{Axis, Direction, Point, Transformation, Vector};
 use occara::pipe_shell::PipeShell;
@@ -384,4 +385,17 @@ fn bodies_that_lie_as_one_stand_on_a_side_of_the_whole() {
     assert!((length.max(width) - 40.0).abs() < 0.1, "{length} {width}");
     let faces: usize = read.iter().map(Printable::face_count).sum();
     assert_eq!(whole.face_count(), faces);
+}
+
+#[test]
+fn a_look_that_pauses_often_finds_the_same() {
+    init();
+    for work in [WORK, WORK / 200] {
+        let bodies = read(&hinge(0.0, true));
+        let bodies: Vec<&Printable> = bodies.iter().collect();
+        let mut pauses = 0;
+        let found = at_once(held_in_slices(&bodies, &[], work, async || pauses += 1));
+        assert_eq!(found, held(&bodies, &[], work));
+        assert!(pauses > 20, "{pauses} pauses");
+    }
 }
