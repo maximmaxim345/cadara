@@ -753,7 +753,7 @@ fn files_nothing_may_be_moved_onto_are_written_into() {
         &names.map(String::from),
         &Progress::default(),
     );
-    access(&["-N", "-R"], &folder);
+    access(&["-R", "-N"], &folder);
     assert_eq!(
         written.unwrap(),
         Written::Files(names.map(String::from).into())
