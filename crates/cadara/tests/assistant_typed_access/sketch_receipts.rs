@@ -566,36 +566,46 @@ fn what_a_user_gave_a_pattern_stays_when_an_assistant_edits_the_rest() {
 
 #[test]
 fn a_batch_with_more_than_history_can_check_says_so() {
+    // A copy takes a check for each polygon it makes and for the last two of their points, so 16
+    // of them take the 256 there are. They go into several sketches, as every new polygon places
+    // all the others of its sketch again.
+    const SKETCHES: u128 = 8;
+    const POLYGONS: u128 = 14;
+    let polygon = |sketch: u128, n: u128| id(1000 + 100 * sketch + n);
     let mut d = Drawn::new();
-    let polygons: Vec<Uuid> = (0..60).map(|n| id(1000 + n)).collect();
-    let mut rows = Sketch::default();
-    for (n, polygon) in (0_u8..).zip(&polygons) {
-        let at = Point2D::new(20. * f64::from(n % 10), 20. * f64::from(n / 10));
-        let center = polygon_part(*polygon, PolygonPart::Center);
-        let corner = polygon_part(*polygon, PolygonPart::Corner(0));
-        for (id, pos) in [(center, at), (corner, Point2D::new(at.x + 5., at.y))] {
-            rows.points.push((id, SketchPoint { pos, fixed: false }));
+    for sketch in 0..SKETCHES {
+        let mut row = Sketch::default();
+        for (n, at) in (0..POLYGONS).zip((0_u8..).map(|n| 20. * f64::from(n))) {
+            let polygon = polygon(sketch, n);
+            let center = polygon_part(polygon, PolygonPart::Center);
+            let corner = polygon_part(polygon, PolygonPart::Corner(0));
+            for (id, x) in [(center, at), (corner, at + 5.)] {
+                let pos = Point2D::new(x, 0.);
+                row.points.push((id, SketchPoint { pos, fixed: false }));
+            }
+            let shape = SketchPolygon {
+                center,
+                sides: 3,
+                fit: PolygonFit::Inscribed,
+            };
+            row.polygons.push((polygon, shape));
         }
-        let shape = SketchPolygon {
-            center,
-            sides: 3,
-            fit: PolygonFit::Inscribed,
-        };
-        rows.polygons.push((*polygon, shape));
+        d.f.step(d.data, 3 + sketch, ModelingOperation::Sketch(row));
     }
-    d.f.step(d.data, 3, ModelingOperation::Sketch(rows));
-    let copies = |times: i32| -> Value {
+    let copies = |times: u128| -> Value {
         let copy = |n| {
+            let (sketch, again) = (n % SKETCHES, 1 + n / SKETCHES);
+            let polygons: Vec<Uuid> = (0..POLYGONS).map(|n| polygon(sketch, n)).collect();
             json!({"op":"sketch_edit","document":d.doc.uuid(),"edit":{"action":"transform",
-                "sketch":id(3),"geometry":polygons,"move_mm":[0, 150 * n],"copy":true}})
+                "sketch":id(3 + sketch),"geometry":polygons,"move_mm":[0, 150 * again],"copy":true}})
         };
-        (1..=times).map(copy).collect()
+        (0..times).map(copy).collect()
     };
     let mut w = d.window();
     let len = w.project.log_len();
     let mut run = |times| w.batch(d.doc.uuid(), &copies(times), true, Uuid::new_v4());
-    run(4).unwrap();
-    let refused = run(5);
+    run(16).unwrap();
+    let refused = run(17);
     assert!(
         matches!(&refused, Err(Error::Design(reason)) if reason.contains("smaller batches")),
         "{refused:?}"
