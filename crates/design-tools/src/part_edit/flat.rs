@@ -78,7 +78,7 @@ pub(super) fn edit(
     }
     let writes = bodies::lay_flat(part, model, &body.id, &pattern).into_persistent();
     if writes.is_empty() {
-        return Err(problem(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "The body is laid flat with these choices already.",
         )));
     }

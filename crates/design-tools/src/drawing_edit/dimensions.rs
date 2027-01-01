@@ -279,7 +279,7 @@ impl Editor<'_> {
         let rays = dimension::rays_of(&d.measures);
         if matches!(edit, Edit::ConfirmDimension { .. }) {
             if read.trust != Trust::Repaired {
-                return Err(input(untranslated(
+                return Err(Error::Unchanged(untranslated(
                     "This dimension needs no confirmation, its picks were found as they were.",
                 )));
             }

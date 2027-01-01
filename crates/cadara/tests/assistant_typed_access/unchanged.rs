@@ -114,6 +114,22 @@ fn a_drive_past_a_limit_says_so_each_time() {
     assert_eq!(assembly(&w, m.data).joint(turn).unwrap().angle_deg, 30.);
 }
 
+/// A limit the joint has passes, one its field never has is refused.
+#[test]
+fn a_limit_that_is_there_stops_no_batch() {
+    let (m, mut w) = stopped();
+    let doc = m.document;
+    let turn = TURNS[0];
+    let limit = |bound: &str| json!({"action":"set_limit","joint":turn,"field":"angle_deg","bound":bound,"value":45});
+    let clear = json!({"action":"clear_limit","joint":turn,"field":"angle_deg","bound":"min"});
+    run(&mut w, doc, &[&assembly_op(doc, &limit("max"))]);
+    let name = json!({"action":"rename_instance","instance":BLOCK,"name":"Other"});
+    let edits = [limit("max"), clear, name].map(|edit| assembly_op(doc, &edit));
+    let rows = run(&mut w, doc, &edits.iter().collect::<Vec<_>>());
+    assert_eq!(rows[0]["unchanged"], true, "{rows:?}");
+    assert_eq!(rows[1]["unchanged"], true, "{rows:?}");
+}
+
 /// Nothing in the Part changed, so what was picked in it still counts.
 #[test]
 fn an_unchanged_edit_does_not_end_the_picks() {
@@ -130,6 +146,42 @@ fn an_unchanged_edit_does_not_end_the_picks() {
     let fillet = op(json!({"action":"fillet","name":"Corners","radius_mm":0.1,"edges":[edge]}));
     let rows = run(&mut w, doc, &[&same, &fillet]);
     assert_eq!(rows[0]["unchanged"], true);
+}
+
+/// As the spec says of an operation that asks for what is there.
+#[test]
+fn what_is_there_stops_no_batch() {
+    let mut f = Fixture::new();
+    let (doc, _) = f.part(0.);
+    let mut w = Window::new(f.project().fork_replica(UserId::new()));
+    let op = |edit: &Value| json!({"op":"part_edit","document":doc,"edit":edit});
+    let step = Uuid::from_u128(2);
+    let oak = materials::built_in_named("Oak").unwrap().id;
+    let all = [
+        json!({"action":"use_material","material":oak}),
+        json!({"action":"edit_material","material":oak,"roughness":0.5}),
+        json!({"action":"rename_body","body_step":step,"name":"Block"}),
+        json!({"action":"set_material","body_steps":[step],"material":oak}),
+        json!({"action":"set_units","length":"cm","angle":"deg"}),
+        json!({"action":"rename","step":step,"name":"Base"}),
+        json!({"action":"suppress","step":step,"suppressed":false}),
+        json!({"action":"leave_folder","step":step}),
+    ];
+    for edit in &all {
+        // Two of them ask for what the new Part is.
+        let _ = w.batch(doc.uuid(), &json!([op(edit)]), false, Uuid::new_v4());
+    }
+    let other = op(&json!({"action":"add_parameter","name":"gap","expression":"1 mm"}));
+    for edit in &all {
+        let again = w.batch(doc.uuid(), &json!([op(edit), other]), true, Uuid::new_v4());
+        let again = again.unwrap_or_else(|e| panic!("{edit}: {e}"));
+        assert_eq!(
+            again["result"]["operations"][0]["unchanged"], true,
+            "{edit}"
+        );
+        let alone = w.batch(doc.uuid(), &json!([op(edit)]), false, Uuid::new_v4());
+        assert_eq!(alone.unwrap_err().code(), "unchanged", "{edit}");
+    }
 }
 
 /// No preview and no unchanged edit writes, whoever asks.

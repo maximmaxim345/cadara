@@ -699,7 +699,10 @@ fn changing_the_units() {
     same(&mut part, edit, |part| part.msg("units:rad"));
     let edit = json!({"action": "set_units", "length": "in", "angle": "rad"});
     let refusal = planned(&part, edit, NEW);
-    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+    assert!(
+        matches!(refusal, Err(PlanError::Unchanged(_))),
+        "{refusal:?}"
+    );
 }
 
 /// Checks that the Datum dialog makes with `messages` what the command `edit` does.
@@ -796,7 +799,10 @@ fn changing_what_a_datum_is_made_from() {
         part.msg("accept");
     });
     let refusal = planned(&part, edit, NEW);
-    assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+    assert!(
+        matches!(refusal, Err(PlanError::Unchanged(_))),
+        "{refusal:?}"
+    );
 
     let turned = json!({
         "action": "edit_datum", "step": datum, "kind": "angle_plane", "angle_deg": 20,

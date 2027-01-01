@@ -17,7 +17,9 @@ pub(super) fn rename(
     let body = built_body(part, model, target)?;
     let writes = bodies::rename(part, Some(model), &body.id, name).into_persistent();
     if writes.is_empty() {
-        return Err(problem(untranslated("The body has this name already.")));
+        return Err(Error::Unchanged(untranslated(
+            "The body has this name already.",
+        )));
     }
     Ok((body.id.step, writes))
 }
@@ -61,7 +63,7 @@ pub(super) fn assign(
     let first = bodies.first().ok_or(Error::Invalid)?.step;
     let writes = materials::assign(part, model, &bodies, material);
     if writes.is_empty() {
-        return Err(problem(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "The bodies have this material already.",
         )));
     }

@@ -353,7 +353,9 @@ impl Dialog<'_> {
     ) -> Result<(Uuid, Vec<Tx>), Error> {
         let Some(text) = text else {
             if item.expressions().get(number).is_none() {
-                return Err(problem(untranslated("This number has no formula.")));
+                return Err(Error::Unchanged(untranslated(
+                    "This number has no formula.",
+                )));
             }
             return Ok((id, vec![item.typed(number, None)]));
         };

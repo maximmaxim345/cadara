@@ -11,9 +11,9 @@ use modeling_module::{
     number::{Input, Unit},
     operation::{
         sketch::{
-            axis_ends, DimensionPlacement, Plane, Point2D, Sketch, SketchChange as Change,
-            SketchConstraint as Constraint, SketchEntity as Entity, SketchPlane, SketchPoint,
-            ORIGIN, X_AXIS, Y_AXIS,
+            axis_ends, axis_line, DimensionPlacement, Plane, Point2D, Sketch,
+            SketchChange as Change, SketchConstraint as Constraint, SketchEntity as Entity,
+            SketchPlane, SketchPoint, ORIGIN, X_AXIS, Y_AXIS,
         },
         sketch_commit::{
             constraint_value, drive_dimension, set_dimension_value, solve_edit, DriveError,
@@ -313,20 +313,20 @@ impl Editor<'_> {
                 ..
             } => {
                 let id = self.entity(entity)?;
-                let kept = || {
-                    input(untranslated("The curve already is as asked, or belongs to a polygon, a text or a projection, which keep their own."))
-                };
-                if stored.shape_owning(id).is_some() || stored.is_projected(id) {
-                    return Err(kept());
+                let owned = stored.shape_owning(id).is_some() || stored.is_projected(id);
+                if owned || axis_line(id).is_some() {
+                    return Err(input(untranslated("The curve belongs to a polygon, a text or a projection, or is an axis. These keep their own.")));
                 }
-                let change = set_construction(stored, id, *construction).ok_or_else(kept)?;
+                let change = set_construction(stored, id, *construction).ok_or(
+                    Error::Unchanged(untranslated("The curve already is as asked.")),
+                )?;
                 Ok((id, vec![change]))
             }
             Edit::Keep { constraint, .. } => {
                 let id = id(constraint)?;
                 unique(&stored.constraints, id)?;
                 if !stored.is_automatic(id) {
-                    return Err(input(untranslated(
+                    return Err(Error::Unchanged(untranslated(
                         "This constraint is no automatic one, so it stays already.",
                     )));
                 }

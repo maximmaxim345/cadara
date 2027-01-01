@@ -61,7 +61,7 @@ pub fn plan_library(
         }
         Edit::UseMaterial { material } => {
             if held.listed().any(|m| m.id == *material) {
-                return Err(problem(untranslated(
+                return Err(Error::Unchanged(untranslated(
                     "The project has this material already. Give it to bodies with set_material.",
                 )));
             }
@@ -91,7 +91,7 @@ pub fn plan_library(
     };
     let writes: Vec<Change> = cb.changes().cloned().collect();
     if writes.is_empty() {
-        return Err(problem(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "The material has these values already.",
         )));
     }

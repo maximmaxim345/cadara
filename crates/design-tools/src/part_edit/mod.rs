@@ -592,17 +592,19 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
         Edit::JoinFolder { step, folder } => {
             let (step, folder) = (get(step)?, id(folder)?);
             part.folder(folder).ok_or(Error::Stale)?;
-            let moved = folders::joining(part, step, folder).ok_or_else(|| {
-                problem(texts::untranslated(
-                    "The step is in this folder already, or the folder holds no steps.",
-                ))
-            })?;
+            if part.folder_of(step).is_some_and(|held| held.id == folder) {
+                return Err(Error::Unchanged(untranslated(
+                    "The step is in this folder already.",
+                )));
+            }
+            let moved = folders::joining(part, step, folder)
+                .ok_or_else(|| problem(untranslated("The folder holds no steps.")))?;
             (step, move_row(part, moved)?)
         }
         Edit::LeaveFolder { step } => {
             let step = get(step)?;
             let moved = folders::leaving(part, step)
-                .ok_or_else(|| problem(texts::untranslated("The step is in no folder.")))?;
+                .ok_or(Error::Unchanged(untranslated("The step is in no folder.")))?;
             (step, move_row(part, moved)?)
         }
         Edit::MoveFolder { folder, before } => {
@@ -619,7 +621,9 @@ fn tree(part: &PersistentData, edit: &Edit, seed: Uuid) -> Result<(Uuid, Vec<Tx>
             };
             let writes = move_row(part, moved)?;
             if writes.iter().next().is_none() {
-                return Err(problem(texts::untranslated("The folder is there already.")));
+                return Err(Error::Unchanged(untranslated(
+                    "The folder is there already.",
+                )));
             }
             (folder, writes)
         }
@@ -809,7 +813,7 @@ fn plan_with(
         Edit::SetUnits { length, angle } => {
             let shown = shown_units(*length, *angle);
             if part.units() == shown {
-                return Err(problem(texts::untranslated(
+                return Err(Error::Unchanged(untranslated(
                     "The part shows its numbers in these units already.",
                 )));
             }

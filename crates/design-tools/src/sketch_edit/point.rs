@@ -127,7 +127,7 @@ impl Editor<'_> {
             .filter(|(_, c)| matches!(c, Constraint::Fix { geometry: held } if *held == geometry));
         let (fix, constraint) = fixes
             .next()
-            .ok_or_else(|| input(untranslated("This geometry has no Fix.")))?;
+            .ok_or(Error::Unchanged(untranslated("This geometry has no Fix.")))?;
         if fixes.next().is_some() || s.fillet_owning(*fix).is_some() {
             return Err(Error::Invalid);
         }

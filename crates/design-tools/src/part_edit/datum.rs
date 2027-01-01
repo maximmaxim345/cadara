@@ -536,7 +536,7 @@ fn change(
     }
     let mut edits = tool.edits(&operation);
     if edits.is_empty() {
-        return Err(problem(untranslated(
+        return Err(Error::Unchanged(untranslated(
             "The datum is made like this already.",
         )));
     }

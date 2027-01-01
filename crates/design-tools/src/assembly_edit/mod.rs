@@ -784,9 +784,11 @@ impl Dialog<'_> {
                     self.tool().with_teeth_used(Some(self.built))
                 } else if pair.interlocked() == Some(false) {
                     self.tool().interlocked(Some(self.built))
+                } else if pair.interlocked() == Some(true) {
+                    return Err(Error::Unchanged(untranslated("The teeth mesh already.")));
                 } else {
                     return Err(problem(untranslated(
-                        "The teeth mesh already, or no turn of the second gear makes them.",
+                        "No turn of the second gear makes the teeth mesh.",
                     )));
                 };
                 self.edit(changes);

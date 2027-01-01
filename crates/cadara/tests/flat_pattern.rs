@@ -1028,7 +1028,10 @@ fn a_command_saves_what_the_dialog_saves_and_tells_the_flat_size() {
     // The same choice again changes nothing.
     for same in [json!({"k_factor":0.4}), json!({"base":{"kind":"largest"}})] {
         let refusal = commanded(&part, same, None);
-        assert!(matches!(refusal, Err(PlanError::Design(_))), "{refusal:?}");
+        assert!(
+            matches!(refusal, Err(PlanError::Unchanged(_))),
+            "{refusal:?}"
+        );
     }
 
     // The inner face of the long leg, which keeps the K factor.
