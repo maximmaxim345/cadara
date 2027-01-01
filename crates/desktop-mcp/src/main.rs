@@ -18,6 +18,7 @@ fn main() -> std::process::ExitCode {
     // A read on the client's stdin can still be blocking when the window disconnects.
     runtime.shutdown_background();
     if result.is_err() {
+        // The release checks in ci/ look for the first words.
         eprintln!("Press Share in Hinagata, choose Connect an AI assistant, turn on connections and reconnect.");
         std::process::ExitCode::FAILURE
     } else {

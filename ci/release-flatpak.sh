@@ -257,7 +257,7 @@ APP
     # Without an open window the helper says where to turn connections on.
     local said
     said=$(flatpak run --user --command=hinagata-mcp "$id" < /dev/null 2>&1) || true
-    grep -q "Assistants (MCP)" <<< "$said" || fail "The assistant helper does not start: $said"
+    grep -q "Press Share in Hinagata" <<< "$said" || fail "The assistant helper does not start: $said"
 }
 
 case "${1:-}:$#" in
