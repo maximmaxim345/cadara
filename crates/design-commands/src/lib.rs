@@ -78,8 +78,7 @@ pub const fn hidden(c: char) -> bool {
 pub fn text(s: &str) -> String {
     let all: Vec<char> = s.chars().take(MAX_TEXT).collect();
     let shown = all.iter().enumerate().map(|(at, c)| {
-        let kept = matches!(c, '\n' | '\t') || letters::joins_emoji(&all, at);
-        if hidden(*c) && !kept {
+        if hidden(*c) && !matches!(c, '\n' | '\t') && !letters::belongs(&all, at) {
             '�'
         } else {
             *c

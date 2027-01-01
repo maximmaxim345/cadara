@@ -442,10 +442,14 @@ and a text copy. An image is a separate MCP image block.
   Only a name that is one plain word, ASCII letters, digits, `_` and `-` up
   to 60 characters, can stand in a message of the model without quotes.
 - A comment, name or label the assistant writes may hold only characters a
-  person sees, in any script. Zero width characters, marks that turn the
-  direction of the text, tag letters and fillers are refused. Emoji stay whole,
+  person sees. Zero width characters, marks that turn the direction of the
+  text, tag letters and fillers are refused. Words keep what their script
+  needs: the zero width joiner and non joiner between two letters of the Arabic
+  script, of an Indic script with Sinhala, of Khmer and of Mongolian, the
+  marks of Mongolian, and one variation selector after a Han character. The
+  zero width space some type between Khmer words is refused. Emoji stay whole,
   but for the flags of regions such as Scotland, which are spelled in letters
-  nobody sees.
+  nobody sees. The assistant reads such words back as they are.
 - If a reply was lost, retry the last
   write verbatim on the same connection. The window remembers its result.
   After disconnecting, check History before attempting a new write.
