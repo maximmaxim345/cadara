@@ -537,8 +537,11 @@ keeps the source frozen while the review is open (section 5).
   the numbers of the parts list that its branch set for it. What was chosen for
   one of them before stays, except an exploded view of the other model: "You
   chose Wide, but the result uses Apart." Another paper moves everything on its
-  sheet, so a view the other branch dragged gives an item for its position. Iso
-  can't be chosen for a view that has a side view or a section in the result.
+  sheet, so a view the other branch dragged gives an item for its position.
+  Choosing a paper puts everything where its branch had it, and what that branch
+  never placed at the same share of the paper, also over a position chosen
+  before, which its item says. Iso can't be chosen for a view that has a side
+  view or a section in the result.
 - A pattern of placed parts has its Type, Parts, Direction or Axis, Count,
   Spacing or Angle, its name and each copy it leaves out as fields. An
   exploded view has its Steps, Trail lines and name. Its steps are one

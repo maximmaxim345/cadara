@@ -5,6 +5,7 @@
 //! "scale" }`. Saved choices hold these names, so they stay as they are. The value of a field is
 //! the change that sets it.
 
+use crate::tool::{moved, SheetChoice};
 use crate::{
     Dimension, DimensionChange, Drawing, DrawingModule, DrawingTransaction, Note, NoteChange,
     PartsTable, PartsTableChange, Sheet, SheetChange, Shows, View, ViewChange,
@@ -245,23 +246,25 @@ impl FieldWrites for DrawingModule {
     }
 
     /// Another model of a view drops its exploded view, the parts left out and the numbers of its
-    /// parts list.
+    /// parts list. Other paper moves what lies on it.
     fn goes_along(target: &Value, args: &DrawingTransaction) -> bool {
-        if target.get("field") != Some(&json!("source")) {
-            return false;
-        }
         let view = id(target, "view");
-        match args {
-            DrawingTransaction::EditView {
-                id,
-                change: ViewChange::SetExplosion(_) | ViewChange::SetPartShown { .. },
-            } => view == Some(*id),
-            DrawingTransaction::AddPartsTable(list) => view == Some(list.view),
-            // Whose list it is only the drawing tells.
-            DrawingTransaction::EditPartsTable { change, .. } => matches!(
-                change,
-                PartsTableChange::GiveNumbers(_) | PartsTableChange::PlaceBalloon { .. }
-            ),
+        match target.get("field").and_then(Value::as_str) {
+            Some("source") => match args {
+                DrawingTransaction::EditView {
+                    id,
+                    change: ViewChange::SetExplosion(_) | ViewChange::SetPartShown { .. },
+                } => view == Some(*id),
+                DrawingTransaction::AddPartsTable(list) => view == Some(list.view),
+                // Whose list it is only the drawing tells.
+                DrawingTransaction::EditPartsTable { change, .. } => matches!(
+                    change,
+                    PartsTableChange::GiveNumbers(_) | PartsTableChange::PlaceBalloon { .. }
+                ),
+                _ => false,
+            },
+            // On which sheet it lies only the drawing tells.
+            Some("paper" | "landscape") => is_place(args),
             _ => false,
         }
     }
@@ -278,9 +281,28 @@ impl FieldWrites for DrawingModule {
                 id,
                 change: ViewChange::SetSource(source),
             }) => with_model(data, id, source, along, chosen),
+            Some(DrawingTransaction::EditSheet { id, change }) => {
+                with_paper(data, id, &change, along)
+            }
             _ => Vec::new(),
         }
     }
+}
+
+const fn is_place(args: &DrawingTransaction) -> bool {
+    matches!(
+        args,
+        DrawingTransaction::EditView {
+            change: ViewChange::SetPlace(_),
+            ..
+        } | DrawingTransaction::EditNote {
+            change: NoteChange::SetPlace(_),
+            ..
+        } | DrawingTransaction::EditPartsTable {
+            change: PartsTableChange::SetPlace(_),
+            ..
+        }
+    )
 }
 
 /// What the branch that gave the view `view` the model `source` set for it, which `along` holds.
@@ -339,4 +361,55 @@ fn with_model(
         change: ViewChange::SetExplosion(exploded),
     });
     back.into_iter().collect()
+}
+
+/// The places on the sheet `id` after `change` gave it other paper: those its branch had, which
+/// `along` holds, and the same share of the paper for what that branch did not place on it.
+fn with_paper(
+    data: &Drawing,
+    id: Uuid,
+    change: &SheetChange,
+    along: &[DrawingTransaction],
+) -> Vec<DrawingTransaction> {
+    let Some(sheet) = data.sheet(id).filter(|_| !along.is_empty()) else {
+        return Vec::new();
+    };
+    let held = SheetChoice::of(data, sheet);
+    let mut now = held;
+    match change {
+        SheetChange::SetPaper(paper) => now.paper = *paper,
+        SheetChange::SetLandscape(landscape) => now.landscape = *landscape,
+        _ => {}
+    }
+    if now == held {
+        return Vec::new();
+    }
+    let placed = |args: &DrawingTransaction| {
+        let field = target(args);
+        let of_field = along.iter().rev().find(|other| target(other) == field);
+        // It can be a place on the paper as it lay on that branch.
+        of_field.filter(|args| is_on(args, now.size())).cloned()
+    };
+    let moved = moved(sheet, &now).into_iter();
+    moved.map(|args| placed(&args).unwrap_or(args)).collect()
+}
+
+/// Whether the place `args` sets is on paper of `size`.
+fn is_on(args: &DrawingTransaction, size: [f64; 2]) -> bool {
+    let at = match args {
+        DrawingTransaction::EditView {
+            change: ViewChange::SetPlace(at),
+            ..
+        }
+        | DrawingTransaction::EditNote {
+            change: NoteChange::SetPlace(at),
+            ..
+        } => Some(*at),
+        DrawingTransaction::EditPartsTable {
+            change: PartsTableChange::SetPlace(at),
+            ..
+        } => *at,
+        _ => None,
+    };
+    at.is_none_or(|at| (0..2).all(|axis| (0.0..=size[axis]).contains(&at[axis].get())))
 }

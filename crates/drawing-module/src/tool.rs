@@ -41,6 +41,7 @@ mod view;
 
 pub use annotate::{DimensionEdit, NoteEdit, NOTE_LINES};
 pub use parts::PartsTableEdit;
+pub(crate) use sheet::moved;
 pub use sheet::{
     middle, paper_side, scale, SheetChoice, LARGEST_SCALE, PAPER_SIDES, SCALES, TITLE_LETTERS,
 };

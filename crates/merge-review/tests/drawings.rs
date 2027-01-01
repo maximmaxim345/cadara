@@ -1237,3 +1237,49 @@ fn an_exploded_view_chosen_for_the_other_model_gives_way_and_says_so() {
         "{said}"
     );
 }
+
+#[test]
+fn a_chosen_paper_brings_the_places_on_it() {
+    let paper = |paper, x, y| {
+        [
+            on_sheet(SheetChange::SetPaper(paper)),
+            on_view(1, ViewChange::SetPlace(at(x, y))),
+            on_note(NoteChange::SetPlace(at(x, y))),
+        ]
+    };
+    let (mut shop, drawing, part) = drawn();
+    draw(&mut shop, drawing, paper(Paper::A3, 150.0, 210.0));
+    let mut new = base(9, part, Direction::Top);
+    if let Shows::Model { at: place, .. } = &mut new.shows {
+        *place = at(700.0, 1000.0);
+    }
+    let new = DrawingTransaction::AddView {
+        sheet: SHEET,
+        view: new,
+    };
+    let edit = paper(Paper::A0, 420.0, 590.0).into_iter().chain([new]);
+    shop.on_tall(|shop| draw(shop, drawing, edit));
+    let mut session = shop.session();
+    // The paper chosen last moves what it finds, also a place chosen before.
+    choose(&mut session, &shop, "Position", "420, 590 mm").unwrap();
+    choose(&mut session, &shop, "Paper", "A3").unwrap();
+    let result = shown(&session, drawing);
+    let place = |id| match result.view(Uuid::from_u128(id)).unwrap().1.shows {
+        Shows::Model { at, .. } | Shows::Section { at, .. } => at.map(Finite::get),
+        Shows::Side { .. } => panic!("lies beside its view"),
+    };
+    assert_eq!(place(1), [150.0, 210.0]);
+    let note = result.note(Uuid::from_u128(5)).unwrap().at;
+    assert_eq!(note, at(150.0, 210.0));
+    // Main never saw this one, so it keeps its share of the paper.
+    let [width, height] = result.sheet(SHEET).unwrap().size();
+    let [x, y] = place(9);
+    assert!(
+        x > width / 2.0 && x < width && y > height / 2.0 && y < height,
+        "{x} {y}"
+    );
+    assert_eq!(
+        says(&session, "Position"),
+        "Both branches changed this. You chose 420, 590 mm, but the result uses 150, 210 mm."
+    );
+}
