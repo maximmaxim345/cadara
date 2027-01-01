@@ -1,7 +1,7 @@
 # Builds the baseline project `ball-arms` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/ball-arms \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/ball-arms \
 #     crates/cadara/tests/data/baselines/build/ball-arms.txt
 #
 # which writes `/tmp/ball-arms/ball-arms.cadara`. In it three arms hang on the top corners of a

@@ -1,6 +1,6 @@
 """Model and resize a mounting plate through the desktop SDK in a scratch project.
 
-From the repository root with debug builds of cadara and cadara-mcp, run
+From the repository root with debug builds of hinagata and hinagata-mcp, run
 uv run --python 3.14 --no-project --with mcp==1.26.0 --with tiktoken python crates/desktop-mcp/tests/bracket_client.py
 """
 
@@ -229,7 +229,7 @@ if __name__ == "__main__":
         tmp = Path(directory)
         (tmp / "projects").mkdir()
         app = subprocess.Popen(
-            ["target/debug/cadara"], stdout=sys.stderr,
+            ["target/debug/hinagata"], stdout=sys.stderr,
             env={**os.environ, "CADARA_PROJECTS_DIR": str(tmp / "projects"),
                  "CADARA_BACKGROUND": "1", "CADARA_DEBUG_DRIVER": str(tmp / "driver"),
                  "CADARA_MCP_DIR": str(tmp / "ipc")},

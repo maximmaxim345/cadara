@@ -18,7 +18,7 @@ differs from them is a finding, behavior they describe is at most a design
 note.
 
 Setup:
-- Binary: `<absolute path to target/debug/cadara>`. Don't build.
+- Binary: `<absolute path to target/debug/hinagata>`. Don't build.
 - Your folder: `<scratch>/<tester>/`. Everything you write goes there. Never write into `~/CADara`.
 - Launch: `CADARA_DEBUG_DRIVER=<folder>/cmds CADARA_PROJECTS_DIR=<folder>/projects CADARA_BACKGROUND=1 <binary> 2> <folder>/app.log &` and note the pid (`$!`). Stop only that pid. Never `pkill -f` the binary: other testers run it too.
 - Window: `resize <W> <H>` first. Sizes: Wide 1440 x 900, Medium 1000 x 700 and 1180 x 820, Compact 800 x 600 and 700 x 900, tablet 820 x 1180, Phone 390 x 844 and 844 x 390.

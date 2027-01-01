@@ -1,7 +1,7 @@
 # Builds the baseline project `align` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/align \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/align \
 #     crates/cadara/tests/data/baselines/build/align.txt
 #
 # which writes `/tmp/align/align.cadara`. In it a tilted peg goes into the hole of a plate by

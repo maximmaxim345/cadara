@@ -1,6 +1,6 @@
 """Compare two enclosure recipes against the same debug binaries and fixture.
 
-From the repository root, after building cadara and cadara-mcp, run
+From the repository root, after building hinagata and hinagata-mcp, run
 uv run --python 3.14 --no-project --with mcp==1.26.0 --with tiktoken python crates/desktop-mcp/tests/efficient_client.py
 
 Count each workflow's tools/call params (name and arguments including grant and
@@ -244,7 +244,7 @@ def run(workflow):
         tmp = Path(directory)
         (tmp / "projects").mkdir()
         app = subprocess.Popen(
-            ["target/debug/cadara"], stdout=sys.stderr,
+            ["target/debug/hinagata"], stdout=sys.stderr,
             env={**os.environ, "CADARA_PROJECTS_DIR": str(tmp / "projects"),
                  "CADARA_BACKGROUND": "1", "CADARA_DEBUG_DRIVER": str(tmp / "driver"),
                  "CADARA_MCP_DIR": str(tmp / "ipc")},

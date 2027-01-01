@@ -51,8 +51,8 @@ async def exercise(tmp, app, stack):
     await command("msg assistants")
     await command("msg assistants:on")
     config = json.loads(Path("crates/desktop-mcp/examples/client.json").read_text())
-    server = config["mcpServers"]["cadara"]
-    server["command"] = str(Path("target/debug/cadara-mcp").absolute())
+    server = config["mcpServers"]["hinagata"]
+    server["command"] = str(Path("target/debug/hinagata-mcp").absolute())
     params = StdioServerParameters(**server, env={"CADARA_MCP_DIR": str(tmp / "ipc")})
 
     async def connect(project, role):
@@ -143,7 +143,7 @@ if __name__ == "__main__":
         tmp = Path(directory)
         (tmp / "projects").mkdir()
         process = subprocess.Popen(
-            ["target/debug/cadara"],
+            ["target/debug/hinagata"],
             env={**os.environ, "CADARA_PROJECTS_DIR": str(tmp / "projects"),
                  "CADARA_BACKGROUND": "1", "CADARA_DEBUG_DRIVER": str(tmp / "driver"),
                  "CADARA_MCP_DIR": str(tmp / "ipc")},

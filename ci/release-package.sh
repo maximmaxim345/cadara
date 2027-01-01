@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Release packages, each written with a .sha256 file beside it.
 #
-#   ci/release-package.sh native VERSION BIN NOTICES OUT   packs BIN and cadara-mcp beside it into OUT:
-#                                                          a zipped cadara.app on macOS, a zip on Windows,
+#   ci/release-package.sh native VERSION BIN NOTICES OUT   packs BIN and hinagata-mcp beside it into OUT:
+#                                                          a zipped Hinagata.app on macOS, a zip on Windows,
 #                                                          a tarball on Linux
 #   ci/release-package.sh web VERSION SITE NOTICES OUT     packs the web app in SITE into a zip in OUT
 #   ci/release-package.sh licenses VERSION NOTICES OUT     packs the notices alone into a zip in OUT
@@ -57,7 +57,9 @@ info_plist() {
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>cadara</string>
+    <string>hinagata</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.hinagata.Hinagata</string>
     <key>CFBundleName</key>
     <string>Hinagata</string>
     <key>CFBundlePackageType</key>
@@ -81,40 +83,40 @@ native() {
     local version=$1 bin=$2 notices=$3 out=$4
     local system name archive helper
     system=$(system)
-    name=cadara-$version-$system
-    helper=$(dirname "$bin")/cadara-mcp
+    name=hinagata-$version-$system
+    helper=$(dirname "$bin")/hinagata-mcp
     if [[ $system == windows-* ]]; then helper=$helper.exe; fi
     [ -s "$helper" ] || { echo "Missing desktop helper $helper." >&2; exit 1; }
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     case $system in
         macos-*)
-            local contents=$work/cadara.app/Contents
+            local contents=$work/Hinagata.app/Contents
             mkdir -p "$contents/MacOS" "$contents/Resources"
-            cp "$bin" "$contents/MacOS/cadara"
-            cp "$helper" "$contents/MacOS/cadara-mcp"
-            codesign --force --sign - "$contents/MacOS/cadara-mcp"
-            codesign --verify --strict "$contents/MacOS/cadara-mcp"
+            cp "$bin" "$contents/MacOS/hinagata"
+            cp "$helper" "$contents/MacOS/hinagata-mcp"
+            codesign --force --sign - "$contents/MacOS/hinagata-mcp"
+            codesign --verify --strict "$contents/MacOS/hinagata-mcp"
             cp -R "$notices" "$contents/Resources/licenses"
             info_plist "$version" > "$contents/Info.plist"
             # Without a signature over the whole bundle a downloaded app counts as damaged, not as unsigned.
-            codesign --force --sign - "$work/cadara.app"
-            codesign --verify --strict "$work/cadara.app"
+            codesign --force --sign - "$work/Hinagata.app"
+            codesign --verify --strict "$work/Hinagata.app"
             archive=$out/$name.zip
-            ditto -c -k --keepParent "$work/cadara.app" "$archive"
+            ditto -c -k --keepParent "$work/Hinagata.app" "$archive"
             ;;
         windows-*)
             mkdir "$work/$name"
-            cp "$bin" "$work/$name/cadara.exe"
-            cp "$helper" "$work/$name/cadara-mcp.exe"
+            cp "$bin" "$work/$name/hinagata.exe"
+            cp "$helper" "$work/$name/hinagata-mcp.exe"
             cp -R "$notices" "$work/$name/licenses"
             archive=$out/$name.zip
             zip_folder "$work/$name" "$archive"
             ;;
         linux-*)
             mkdir "$work/$name"
-            cp "$bin" "$work/$name/cadara"
-            cp "$helper" "$work/$name/cadara-mcp"
+            cp "$bin" "$work/$name/hinagata"
+            cp "$helper" "$work/$name/hinagata-mcp"
             cp -R "$notices" "$work/$name/licenses"
             archive=$out/$name.tar.gz
             tar -czf "$archive" -C "$work" "$name"
@@ -125,7 +127,7 @@ native() {
 
 web() {
     local version=$1 site=$2 notices=$3 out=$4
-    local name=cadara-$version-web
+    local name=hinagata-$version-web
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     cp -R "$site" "$work/$name"
@@ -136,7 +138,7 @@ web() {
 
 licenses() {
     local version=$1 notices=$2 out=$3
-    local name=cadara-$version-licenses
+    local name=hinagata-$version-licenses
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     cp -R "$notices" "$work/$name"
@@ -150,15 +152,15 @@ unpack() {
     case $archive in
         *-macos-*.zip)
             ditto -x -k "$archive" "$dir"
-            echo "$dir/cadara.app/Contents/MacOS/cadara"
+            echo "$dir/Hinagata.app/Contents/MacOS/hinagata"
             ;;
         *-windows-*.zip)
             "$python" -I -m zipfile -e "$archive" "$dir"
-            echo "$dir/$(basename "$archive" .zip)/cadara.exe"
+            echo "$dir/$(basename "$archive" .zip)/hinagata.exe"
             ;;
         *-linux-*.tar.gz)
             tar -xzf "$archive" -C "$dir"
-            echo "$dir/$(basename "$archive" .tar.gz)/cadara"
+            echo "$dir/$(basename "$archive" .tar.gz)/hinagata"
             ;;
         *)
             echo "$archive is no native package." >&2

@@ -1,7 +1,7 @@
 # Builds the baseline project `four-bar-together` with the debug driver (docs/debug-driver.md,
 # Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/four-bar-together \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/four-bar-together \
 #     crates/cadara/tests/data/baselines/build/four-bar-together.txt
 #
 # which writes `/tmp/four-bar-together/four-bar-together.cadara`. In it the linkage of `four-bar`,

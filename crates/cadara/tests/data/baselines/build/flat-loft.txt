@@ -1,7 +1,7 @@
 # Builds the baseline project `flat-loft` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/flat-loft \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/flat-loft \
 #     crates/cadara/tests/data/baselines/build/flat-loft.txt
 #
 # which writes `/tmp/flat-loft/flat-loft.cadara`. In it a loft goes from a rectangle to a

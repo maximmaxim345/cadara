@@ -1,7 +1,7 @@
 # Builds the baseline project `ball-in-socket` with the debug driver (docs/debug-driver.md, Picture
 # comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/ball-in-socket \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/ball-in-socket \
 #     crates/cadara/tests/data/baselines/build/ball-in-socket.txt
 #
 # which writes `/tmp/ball-in-socket/ball-in-socket.cadara`. In it the ball of a stem turns in the

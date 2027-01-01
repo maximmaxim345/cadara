@@ -10,7 +10,7 @@ publish = false
 test = false
 
 [[bin]]
-name = "cadara-mcp"
+name = "hinagata-mcp"
 path = "src/main.rs"
 test = false
 

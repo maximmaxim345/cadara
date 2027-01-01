@@ -1078,8 +1078,26 @@ fn log_sweep(swept: Result<storage::unused::Swept, storage::unused::SweepError>)
     }
 }
 
+/// The id of the app on every system, the one its packages carry too.
+#[cfg(any(target_os = "linux", windows))]
+const APP_ID: &str = "app.hinagata.Hinagata";
+
+/// Groups the windows on the taskbar under the Start menu entry with the same id.
+#[cfg(windows)]
+fn identify() {
+    use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+    let id: Vec<u16> = APP_ID.encode_utf16().chain([0]).collect();
+    // SAFETY: id ends with a zero and lives through the call, which copies it.
+    let result = unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
+    if result < 0 {
+        log::warn!("Windows did not take the app id: {result:#x}");
+    }
+}
+
 fn run_app() {
     icara::fonts::load();
+    #[cfg(windows)]
+    identify();
     let app = iced::application(App::boot, App::update, App::view).default_font(icara::fonts::SANS);
     let background = cfg!(debug_driver)
         && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
@@ -1089,7 +1107,7 @@ fn run_app() {
             visible: !background,
             #[cfg(target_os = "linux")]
             platform_specific: iced::window::settings::PlatformSpecific {
-                application_id: "cadara".to_owned(),
+                application_id: APP_ID.to_owned(),
                 ..Default::default()
             },
             ..iced::window::Settings::default()

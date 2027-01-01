@@ -1,7 +1,7 @@
 # Builds the baseline project `flexible-door` with the debug driver (docs/debug-driver.md,
 # Picture comparison):
 #
-#   cargo make shots run --app target/debug/cadara --out /tmp/flexible-door \
+#   cargo make shots run --app target/debug/hinagata --out /tmp/flexible-door \
 #     crates/cadara/tests/data/baselines/build/flexible-door.txt
 #
 # which writes `/tmp/flexible-door/flexible-door.cadara`. In it a door assembly is placed twice.

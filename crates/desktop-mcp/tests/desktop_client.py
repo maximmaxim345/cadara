@@ -2239,9 +2239,9 @@ async def exercise(tmp, app, extra_workflow=None):
         await command(block)
 
     config = json.loads(Path("crates/desktop-mcp/examples/client.json").read_text())
-    server = config["mcpServers"]["cadara"]
-    assert server["command"] == "/absolute/path/to/cadara-mcp"
-    server["command"] = str(Path("target/debug/cadara-mcp").absolute())
+    server = config["mcpServers"]["hinagata"]
+    assert server["command"] == "/absolute/path/to/hinagata-mcp"
+    server["command"] = str(Path("target/debug/hinagata-mcp").absolute())
     params = StdioServerParameters(**server, env={"CADARA_MCP_DIR": str(tmp / "ipc")})
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         initialized = await client.initialize()
@@ -2441,7 +2441,7 @@ if __name__ == "__main__":
         tmp = Path(directory)
         (tmp / "projects").mkdir()
         process = subprocess.Popen(
-            ["target/debug/cadara"],
+            ["target/debug/hinagata"],
             env={**os.environ, "CADARA_PROJECTS_DIR": str(tmp / "projects"),
                  "CADARA_BACKGROUND": "1", "CADARA_DEBUG_DRIVER": str(tmp / "driver"),
                  "CADARA_MCP_DIR": str(tmp / "ipc")},

@@ -39,7 +39,7 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `cadara` | The app: shell, Projects page, tabs, the box with the settings of the app (`settings.rs`), the list of kinds, the autosave loop, import, debug driver, web glue |
 | `design-commands` | Typed edits, references, input checks and optional JSON schemas for four editing guides |
 | `design-tools` | Plan changes to sketches, Parts, Assemblies and Drawings, query geometry and measure models for a sheet without a window (section 7.6) |
-| `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `cadara-mcp` stdio executable (section 3.15) |
+| `desktop-mcp` | Local desktop transport and typed tool requests, and the separate `hinagata-mcp` stdio executable (section 3.15) |
 | `workspace-kit` | What the shell and the workspaces share: the kinds of document and what the shell lends a workspace, the settings of the projects folder and reopening the drafts of its recovery file, background work, reading and comparing STEP files, Section, Measure and Interference, export, the pick list, the free part of the view, value boxes, the Parameters panel, undo notices |
 | `part-workspace` | The Part workspace: steps, sketches, the Design tree, the Parts and Parameters panels, the Material dialog |
 | `assembly-workspace` | The Assembly workspace: inserting, moving and joining parts, the parts list and the Parts, Joints and Parameters panels |
@@ -3444,7 +3444,7 @@ stop halfway.
 
 ### 3.15 Desktop assistants (`desktop-mcp`, `cadara/src/assistants`)
 
-A client starts `cadara-mcp` over stdio. The binary uses `rmcp` for MCP
+A client starts `hinagata-mcp` over stdio. The binary uses `rmcp` for MCP
 discovery, schemas, calls and results. Its library has the local transport
 and the request types the window accepts. Neither needs the project store,
 the CAD kernel or an iced application. The native shell only starts accepting

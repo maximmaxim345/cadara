@@ -170,7 +170,7 @@ captures real pixels, and all driver input still works.
 S=/tmp/cadara-debug
 mkdir -p "$S/projects"
 cargo build -p cadara --all-features
-CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/cadara &
+CADARA_DEBUG_DRIVER="$S/cmds" CADARA_PROJECTS_DIR="$S/projects" CADARA_BACKGROUND=1 ./target/debug/hinagata &
 sleep 4
 printf 'msg newproject:Personal\nmsg newdoc\n' > "$S/c.tmp" && mv "$S/c.tmp" "$S/cmds"
 sleep 0.6
@@ -580,13 +580,13 @@ models once, shoot the states twice with the base build and once with the
 tip, and compare:
 
 ```bash
-cargo build -p cadara --all-features  # on the base, then copy target/debug/cadara to /tmp/cadara-base
+cargo build -p cadara --all-features  # on the base, then copy target/debug/hinagata to /tmp/cadara-base
 cargo make shots run --app /tmp/cadara-base --out /tmp/shots/models crates/shots/scripts/drawing-models.txt
 M=/tmp/shots/models/driver/projects
 S=crates/shots/scripts/drawing-states.txt
 cargo make shots run --app /tmp/cadara-base --projects $M --out /tmp/shots/base1 $S
 cargo make shots run --app /tmp/cadara-base --projects $M --out /tmp/shots/base2 $S
-cargo make shots run --app target/debug/cadara --projects $M --out /tmp/shots/tip $S
+cargo make shots run --app target/debug/hinagata --projects $M --out /tmp/shots/tip $S
 cargo make shots compare /tmp/shots/tip /tmp/shots/base1 /tmp/shots/base2
 ```
 

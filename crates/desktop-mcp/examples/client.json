@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "cadara": {
-      "command": "/absolute/path/to/cadara-mcp",
+    "hinagata": {
+      "command": "/absolute/path/to/hinagata-mcp",
       "args": []
     }
   }
