@@ -389,6 +389,7 @@ impl WalkError {
             | Self::Rib(_)
             | Self::InputFailed { .. }
             | Self::FeatureFailed { .. }
+            | Self::FeatureCutsNothing { .. }
             | Self::Draft(_) => self.to_string(),
         }
     }
@@ -539,6 +540,7 @@ impl WalkError {
             | Self::ConvertToSheet(_)
             | Self::InputFailed { .. }
             | Self::FeatureFailed { .. }
+            | Self::FeatureCutsNothing { .. }
             | Self::Draft(_) => None,
         }
     }
