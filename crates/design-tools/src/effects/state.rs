@@ -518,7 +518,7 @@ fn assembly_write(assembly: &Assembly, tx: &AssemblyTransaction) -> Option<Write
                 I::MoveNumbers(_) => edit(Field::PlacementNumbers),
                 I::SetGrounded(set) => edit(Field::Grounded).value(flag(*set)),
                 I::Rename(name) => edit(Field::Name).value(Value::Text(name.clone())),
-                I::SetOverrides(_) => edit(Field::Overrides),
+                I::SetOverrides(_) | I::ChangeOverrides(_) => edit(Field::Overrides),
                 I::SetExpression(_, formula) => edit(Field::Formula).value(flag(formula.is_some())),
                 I::SetPosition(_) => edit(Field::InnerPosition),
                 I::SetFlexible(set) => edit(Field::Flexible).value(flag(*set)),

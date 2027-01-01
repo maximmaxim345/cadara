@@ -94,13 +94,32 @@ fn override_value(change: &Change) -> Change {
     let (data, original) = change.transaction::<AssemblyModule>().unwrap();
     let mut tx = original.clone();
     let A::EditInstance {
-        change: InstanceChange::SetOverrides(values),
+        change: InstanceChange::ChangeOverrides(values),
         ..
     } = &mut tx
     else {
         panic!()
     };
-    values.values_mut().next().unwrap().text = "1".into();
+    let value = values.values_mut().next().unwrap();
+    value.as_mut().unwrap().text = "1".into();
+    Change::new_transaction::<AssemblyModule>(data, tx)
+}
+
+/// `change` with `value` for one more parameter than the request names.
+fn another_override(change: &Change, value: Option<&str>) -> Change {
+    use modeling_module::expression::{Expression, Units};
+
+    let (data, original) = change.transaction::<AssemblyModule>().unwrap();
+    let mut tx = original.clone();
+    let A::EditInstance {
+        change: InstanceChange::ChangeOverrides(values),
+        ..
+    } = &mut tx
+    else {
+        panic!()
+    };
+    let value = value.map(|text| Expression::new(text, Units::default()));
+    values.insert(Uuid::from_u128(77), value);
     Change::new_transaction::<AssemblyModule>(data, tx)
 }
 
@@ -173,6 +192,8 @@ pub(super) fn alter(op: &Operation, group: &[Change]) -> Option<Vec<Change>> {
         "pivot" => changed[0] = wrong_pivot(&group[0]),
         "number" => changed[0] = pattern_field(&group[0]),
         "override" => changed[0] = override_value(&group[0]),
+        "second_override" => changed[0] = another_override(&group[0], Some("1")),
+        "idle_override" => changed[0] = another_override(&group[0], None),
         "profile" => profile(&mut changed),
         m if m.starts_with("region_") => {
             changed[0] = super::profiles::regions::alter(m, &group[0]);

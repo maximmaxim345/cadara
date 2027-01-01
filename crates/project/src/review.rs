@@ -5,6 +5,7 @@
 
 use crate::branch::BranchId;
 use crate::history::LogKey;
+use crate::hooks::{FieldHooks, FieldWrite};
 use crate::module_data::{ErasedDataTransactionArgs, ModuleRegistry};
 use crate::names::ChangeKey;
 use crate::oplog::{Change, LogEntry, LogPayload, FIELD};
@@ -94,6 +95,7 @@ pub struct Settled {
 }
 
 /// One write to a field: a transaction setting it, or the value of a choice.
+#[derive(Clone)]
 struct Write {
     key: LogKey,
     value: Value,
@@ -109,9 +111,32 @@ struct Write {
     part: bool,
 }
 
+impl Write {
+    /// What a transaction writes as the change `at`.
+    const fn new((key, place): ChangeKey, value: Value, whole: bool) -> Self {
+        Self {
+            key,
+            value,
+            settles: None,
+            whole,
+            place,
+            part: false,
+        }
+    }
+}
+
 /// Whether `held`, an expression, stays where a transaction writes `number` along with others.
 fn stays(held: &Value, number: &Value) -> bool {
     number.is_number() && !held.is_number() && !held.is_null()
+}
+
+/// Whether `target` is a field of what `object` names.
+fn holds(object: &Value, target: &Value) -> bool {
+    let parts = object.as_object();
+    parts.is_some_and(|parts| {
+        let mut parts = parts.iter();
+        parts.all(|(name, part)| target.get(name) == Some(part))
+    })
 }
 
 /// The transaction as `state` names what it writes, one for each name of it, none when that is
@@ -133,15 +158,49 @@ fn named(
     }
 }
 
+/// The fields written, each with its writes in key order.
+type Written = BTreeMap<(DataId, String), (Value, Vec<Write>)>;
+
+/// Adds each write of `cleared` to the fields of its object in `out` that its entry does not set
+/// later or by name.
+fn clear(out: &mut Written, cleared: Vec<(DataId, Value, Write)>) {
+    for (data, object, write) in cleared {
+        let fields = out.iter_mut().filter(|((id, _), _)| *id == data);
+        for (_, (_, writes)) in fields.filter(|(_, (target, _))| holds(&object, target)) {
+            let at = writes.partition_point(|earlier| earlier.key < write.key);
+            match writes.get_mut(at).filter(|own| own.key == write.key) {
+                Some(own) if own.place >= write.place => {}
+                Some(own) => *own = write.clone(),
+                None => writes.insert(at, write.clone()),
+            }
+        }
+    }
+}
+
+/// The writes of a choice stored as `args`, whose write `chosen` names the field it is of, with what
+/// it clears. One that names none is an older choice, of all the fields `args` writes as one.
+fn of_choice(
+    fields: &FieldHooks,
+    args: &ErasedDataTransactionArgs,
+    chosen: Option<usize>,
+) -> (Vec<FieldWrite>, Option<FieldWrite>) {
+    let mut all = (fields.writes)(args);
+    if let Some(chosen) = chosen {
+        return (vec![all.swap_remove(chosen)], None);
+    }
+    let cleared = (fields.clears)(args);
+    if cleared.is_none() {
+        all.clear();
+    }
+    (all, cleared)
+}
+
 /// The writes of each field among the entries `by` applies, which show `state`, leaving out entries
 /// of format version 1 and writes whose object is gone. Each names its field as it is named now.
 /// Within one entry the last write of a field counts.
-async fn writes(
-    by: &Repairs<'_>,
-    state: &State,
-    pause: &mut impl AsyncFnMut(),
-) -> BTreeMap<(DataId, String), (Value, Vec<Write>)> {
-    let mut out: BTreeMap<(DataId, String), (Value, Vec<Write>)> = BTreeMap::new();
+async fn writes(by: &Repairs<'_>, state: &State, pause: &mut impl AsyncFnMut()) -> Written {
+    let mut out = Written::new();
+    let mut cleared: Vec<(DataId, Value, Write)> = Vec::new();
     let reg = by.reg;
     for key in by.effective {
         pause().await;
@@ -174,25 +233,18 @@ async fn writes(
                                 continue;
                             }
                         }
-                        let stored = Write {
-                            key: *key,
-                            value: write.value,
-                            settles: None,
-                            whole: whole && !dropped,
-                            place: i,
-                            part: false,
-                        };
+                        let stored = Write::new(at, write.value, whole && !dropped);
                         last.insert(field, (write.target, stored));
                     }
+                    let clears = args.iter().filter_map(fields.clears);
+                    cleared.extend(
+                        clears.map(|write| (*id, write.target, Write::new(at, write.value, whole))),
+                    );
                     for target in args.iter().flat_map(fields.touches) {
                         let field = (*id, target.to_string());
                         let touched = Write {
-                            key: *key,
-                            value: Value::Null,
-                            settles: None,
-                            whole: false,
-                            place: i,
                             part: true,
+                            ..Write::new(at, Value::Null, false)
                         };
                         let (_, write) = last.entry(field).or_insert((target, touched));
                         write.whole = false;
@@ -211,21 +263,22 @@ async fn writes(
                     let chosen = (fields.writes)(args)
                         .iter()
                         .position(|w| w.target == *target);
-                    let Some(chosen) = chosen else {
-                        continue;
+                    let stored = |value| {
+                        let settles = Some(settles.clone());
+                        let whole = chosen.is_none();
+                        Write {
+                            settles,
+                            ..Write::new(at, value, whole)
+                        }
                     };
                     for args in named(by, state, at, *id, args) {
-                        let write = (fields.writes)(&args).swap_remove(chosen);
-                        let field = (*id, write.target.to_string());
-                        let stored = Write {
-                            key: *key,
-                            value: write.value,
-                            settles: Some(settles.clone()),
-                            whole: false,
-                            place: i,
-                            part: false,
-                        };
-                        last.insert(field, (write.target, stored));
+                        let (all, clears) = of_choice(&fields, &args, chosen);
+                        let clears = clears.map(|write| (*id, write.target, stored(write.value)));
+                        cleared.extend(clears);
+                        for write in all {
+                            let field = (*id, write.target.to_string());
+                            last.insert(field, (write.target, stored(write.value)));
+                        }
                     }
                 }
                 _ => {}
@@ -238,6 +291,7 @@ async fn writes(
                 .push(write);
         }
     }
+    clear(&mut out, cleared);
     out
 }
 
@@ -251,6 +305,8 @@ struct Origins<'a> {
     viewer: UserId,
     branch: BranchId,
     history: &'a Rc<History>,
+    /// What the branch showed after its last entry of format version 1, which count as no writes.
+    first: OnceCell<Option<State>>,
     makers: OnceCell<Makers<'a>>,
     copies: OnceCell<HashMap<DataId, Rc<State>>>,
 }
@@ -266,6 +322,14 @@ impl<'a> Origins<'a> {
             changes.iter().map(move |change| (*key, change))
         });
         changes.collect()
+    }
+
+    fn first(&self) -> Option<State> {
+        let effective = self.rules.effective(self.branch, self.history);
+        let mut keys = effective.iter().rev();
+        let last = keys.find(|key| self.rules.entry(key).seen.is_none())?;
+        let upto = self.rules.up_to(Upto::Key((last.lamport, last.session)));
+        replay::state_at(self.rules, self.reg, self.viewer, self.branch, &upto).ok()
     }
 
     fn makers(&self) -> Makers<'a> {
@@ -299,17 +363,21 @@ impl<'a> Origins<'a> {
         copies
     }
 
-    /// The value the field `target` of `data` had when what holds it was made, `None` when that
-    /// is unknown. `written` is a value some write of the field stores.
+    /// The value the field `target` of `data` had before any write, `None` when that is unknown.
+    /// `written` is a value some write of the field stores.
     fn of(&self, data: DataId, target: &Value, written: &Value) -> Option<Value> {
-        let makers = self.makers.get_or_init(|| self.makers());
-        let holds = |object: &Value| {
-            let mut parts = object.as_object()?.iter();
-            Some(parts.all(|(name, part)| target.get(name) == Some(part)))
+        let held = |state: &State| {
+            let data = state.data.get(&data)?;
+            (self.reg.hooks(data.module).fields?.value)(data, target, written)
         };
+        let first = self.first.get_or_init(|| self.first()).as_ref();
+        if let Some(value) = first.and_then(held) {
+            return Some(value);
+        }
+        let makers = self.makers.get_or_init(|| self.makers());
         let mut makers = makers.get(&data).into_iter().flatten();
         let made = makers.find_map(|(object, args)| {
-            holds(object).filter(|holds| *holds)?;
+            holds(object, target).then_some(())?;
             let module = self.reg.0.get(&args.module)?;
             let mut made = (module.init_data)();
             (module.apply_data_transaction)(&mut made, args).ok()?;
@@ -317,8 +385,7 @@ impl<'a> Origins<'a> {
         });
         made.or_else(|| {
             let copies = self.copies.get_or_init(|| self.copies());
-            let copy = copies.get(&data)?.data.get(&data)?;
-            (self.reg.hooks(copy.module).fields?.value)(copy, target, written)
+            held(copies.get(&data)?)
         })
     }
 }
@@ -471,7 +538,7 @@ impl Field<'_> {
 /// The transactions of each data in the order they apply.
 type Transactions<'a> = HashMap<DataId, Vec<(ChangeKey, &'a ErasedDataTransactionArgs)>>;
 
-/// The transactions among the entries `by` applies.
+/// The transactions among the entries `by` applies, also those of choices.
 fn transactions_of<'a>(by: &Repairs<'a>) -> Transactions<'a> {
     let mut transactions = Transactions::new();
     for key in by.effective {
@@ -479,8 +546,8 @@ fn transactions_of<'a>(by: &Repairs<'a>) -> Transactions<'a> {
             continue;
         };
         for (i, change) in changes.iter().enumerate() {
-            if let Change::Transaction { id, args } = change {
-                transactions.entry(*id).or_default().push(((*key, i), args));
+            if let Some((id, args)) = change.applied() {
+                transactions.entry(id).or_default().push(((*key, i), args));
             }
         }
     }
@@ -525,6 +592,7 @@ async fn items(
         viewer,
         branch,
         history,
+        first: OnceCell::new(),
         makers: OnceCell::new(),
         copies: OnceCell::new(),
     };
@@ -570,7 +638,8 @@ async fn items(
         let competing = field.competing(origin, current.as_ref());
         let pairs = field.unsettled(&competing);
         let mut keys: Vec<LogKey> = pairs.iter().map(|i| writes[*i].key).collect();
-        if keys.is_empty() {
+        let worked_out = |fields: FieldHooks| (fields.worked_out)(current_data, &target);
+        if keys.is_empty() || hooks.fields.is_some_and(worked_out) {
             continue;
         }
         keys.sort();

@@ -109,6 +109,30 @@ fn input(mut object: Value, number: Number) -> Value {
     object
 }
 
+/// The value the instance `id` sets for `parameter` of its part.
+fn overridden(id: Uuid, parameter: Uuid) -> Value {
+    let mut target = field(instance(id), "override");
+    target["of"] = json!(parameter);
+    target
+}
+
+fn override_writes<'a>(
+    id: Uuid,
+    all: impl Iterator<Item = (&'a Uuid, Option<&'a Expression>)>,
+) -> Vec<FieldWrite> {
+    let writes = all.map(|(parameter, value)| FieldWrite {
+        target: overridden(id, *parameter),
+        // Following the part again is a value too, which null would not tell.
+        value: json!({ "set": value }),
+    });
+    writes.collect()
+}
+
+/// The parameter of a placed part a field names.
+pub fn parameter_of(target: &Value) -> Option<Uuid> {
+    read(target.get("of")?)
+}
+
 /// The value a field holds for `expression`: its number when it reads no parameter.
 fn typed(number: Number, expression: Option<&Expression>) -> Value {
     let plain = expression.filter(|e| e.is_plain());
@@ -149,7 +173,19 @@ fn instance_writes(id: Uuid, change: &InstanceChange) -> Vec<FieldWrite> {
         InstanceChange::SetGrounded(grounded) => ("grounded", json!(grounded)),
         InstanceChange::SetTarget(target) => ("target", json!(target)),
         InstanceChange::Rename(name) => ("name", json!(name)),
-        InstanceChange::SetOverrides(overrides) => ("overrides", json!(overrides)),
+        InstanceChange::SetOverrides(set) => {
+            let all = set
+                .iter()
+                .map(|(parameter, value)| (parameter, Some(value)));
+            return override_writes(id, all);
+        }
+        InstanceChange::ChangeOverrides(changed) => {
+            let all = changed.iter();
+            return override_writes(
+                id,
+                all.map(|(parameter, value)| (parameter, value.as_ref())),
+            );
+        }
         InstanceChange::SetFlexible(flexible) => ("flexible", json!(flexible)),
         InstanceChange::SetOrigin(origin) => ("origin", json!({ "at": origin })),
         InstanceChange::SetPosition(position) => {
@@ -345,7 +381,10 @@ fn instance_change(
         (None, Some("grounded")) => InstanceChange::SetGrounded(value.as_bool()?),
         (None, Some("target")) => InstanceChange::SetTarget(read(value)?),
         (None, Some("name")) => InstanceChange::Rename(read(value)?),
-        (None, Some("overrides")) => InstanceChange::SetOverrides(read(value)?),
+        (None, Some("override")) => {
+            let set = read(value.get("set")?)?;
+            InstanceChange::ChangeOverrides([(parameter_of(target)?, set)].into())
+        }
         (None, Some("flexible")) => InstanceChange::SetFlexible(value.as_bool()?),
         (None, Some("origin")) => InstanceChange::SetOrigin(read(value.get("at")?)?),
         (None, Some("position")) => {
@@ -414,13 +453,37 @@ impl FieldWrites for AssemblyModule {
         matches!(
             args,
             AssemblyTransaction::EditInstance {
-                change: InstanceChange::SetPlacement(_) | InstanceChange::MoveNumbers(_),
+                change: InstanceChange::SetPlacement(_)
+                    | InstanceChange::MoveNumbers(_)
+                    | InstanceChange::SetOverrides(_),
                 ..
             } | AssemblyTransaction::EditJoint {
                 change: JointChange::SetSwing(_),
                 ..
             }
         )
+    }
+
+    fn is_worked_out(data: &Assembly, target: &Value) -> bool {
+        let number = target.get("input").and_then(read::<Number>);
+        let id = target.get("instance").and_then(read);
+        number.is_some_and(|number| Number::PLACEMENT.contains(&number))
+            && id.is_some_and(|id| data.hangs_on_joints(id))
+    }
+
+    // The parameters a whole table leaves out follow the part again.
+    fn clears(args: &AssemblyTransaction) -> Option<FieldWrite> {
+        let AssemblyTransaction::EditInstance {
+            id,
+            change: InstanceChange::SetOverrides(_),
+        } = args
+        else {
+            return None;
+        };
+        Some(FieldWrite {
+            target: field(instance(*id), "override"),
+            value: json!({ "set": null }),
+        })
     }
 
     fn goes_along(target: &Value, args: &AssemblyTransaction) -> bool {
@@ -613,7 +676,7 @@ impl FieldWrites for AssemblyModule {
                 "grounded" => json!(instance.grounded),
                 "target" => json!(instance.target),
                 "name" => json!(instance.name),
-                "overrides" => json!(instance.overrides),
+                "override" => json!({ "set": instance.overrides.get(&parameter_of(target)?) }),
                 "flexible" => json!(instance.flexible.is_some()),
                 "origin" => json!({ "at": instance.origin }),
                 "position" => {

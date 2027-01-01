@@ -390,9 +390,7 @@ fn formulas(old: &Assembly, new: &Assembly) -> Vec<A> {
                 ));
             }
         }
-        if now.overrides != item.overrides {
-            edit(InstanceChange::SetOverrides(item.overrides.clone()));
-        }
+        writes.extend(now.change_overrides(item.overrides.clone()));
     }
     for item in old.joints() {
         let Some(now) = new.joint(item.id) else {

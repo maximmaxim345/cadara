@@ -129,7 +129,11 @@ pub enum InstanceChange {
     SetGrounded(bool),
     SetTarget(InstanceTarget),
     Rename(String),
+    /// The whole table, which only builds before [`Self::ChangeOverrides`] wrote, for every value.
     SetOverrides(ParameterOverrides),
+    /// Only the parameters whose value changed, so those set apart both stay. `None` for one that
+    /// follows the part again.
+    ChangeOverrides(BTreeMap<Uuid, Option<Expression>>),
     /// Types a number as an expression, `None` leaving it its stored value.
     SetExpression(Number, Option<Expression>),
     /// Lets the joints of the placed assembly stand elsewhere for this instance only, or makes it
@@ -146,16 +150,58 @@ impl InstanceChange {
     #[must_use]
     pub fn covers(&self, earlier: &Self) -> bool {
         match (self, earlier) {
-            (Self::SetPlacement(_), Self::MoveNumbers(_)) => true,
+            (Self::SetPlacement(_), Self::MoveNumbers(_))
+            | (Self::SetOverrides(_), Self::ChangeOverrides(_)) => true,
             (Self::MoveNumbers(own), Self::MoveNumbers(earlier)) => own.covers(earlier),
+            (Self::ChangeOverrides(own), Self::ChangeOverrides(earlier)) => {
+                earlier.keys().all(|parameter| own.contains_key(parameter))
+            }
             (Self::SetExpression(a, _), Self::SetExpression(b, _)) => a == b,
             (Self::SetPosition(a), Self::SetPosition(b)) => a.same_number(b),
             _ => std::mem::discriminant(self) == std::mem::discriminant(earlier),
         }
     }
+
+    /// The table `overrides` once this change applies, `None` for a change of something else.
+    #[must_use]
+    pub fn overrides(&self, mut overrides: ParameterOverrides) -> Option<ParameterOverrides> {
+        match self {
+            Self::SetOverrides(set) => return Some(set.clone()),
+            Self::ChangeOverrides(changed) => change_overrides(&mut overrides, changed.clone()),
+            _ => return None,
+        }
+        Some(overrides)
+    }
+}
+
+fn change_overrides(
+    overrides: &mut ParameterOverrides,
+    changed: BTreeMap<Uuid, Option<Expression>>,
+) {
+    for (parameter, value) in changed {
+        match value {
+            Some(value) => overrides.insert(parameter, value),
+            None => overrides.remove(&parameter),
+        };
+    }
 }
 
 impl Instance {
+    /// The edit giving this instance `overrides`, `None` when it has them.
+    #[must_use]
+    pub fn change_overrides(&self, overrides: ParameterOverrides) -> Option<AssemblyTransaction> {
+        let has = &self.overrides;
+        let reset = has.keys().filter(|p| !overrides.contains_key(p));
+        let mut changed: BTreeMap<_, _> = reset.map(|p| (*p, None)).collect();
+        let set = overrides.into_iter();
+        let set = set.filter(|(parameter, value)| has.get(parameter) != Some(value));
+        changed.extend(set.map(|(parameter, value)| (parameter, Some(value))));
+        (!changed.is_empty()).then_some(AssemblyTransaction::EditInstance {
+            id: self.id,
+            change: InstanceChange::ChangeOverrides(changed),
+        })
+    }
+
     pub fn apply_change(&mut self, change: InstanceChange) {
         match change {
             InstanceChange::SetPlacement(placement) => self.placement = placement,
@@ -167,6 +213,9 @@ impl Instance {
                 self.set_expression(number, expression);
             }
             InstanceChange::SetOverrides(overrides) => self.overrides = overrides,
+            InstanceChange::ChangeOverrides(changed) => {
+                change_overrides(&mut self.overrides, changed);
+            }
             InstanceChange::SetFlexible(true) => {
                 self.flexible.get_or_insert_default();
             }
@@ -874,7 +923,9 @@ impl DataSection for Assembly {
                 InstanceChange::SetGrounded(false) => "Unground part",
                 InstanceChange::SetTarget(_) => "Set placed body",
                 InstanceChange::Rename(_) => "Rename part",
-                InstanceChange::SetOverrides(_) => "Set part parameters",
+                InstanceChange::SetOverrides(_) | InstanceChange::ChangeOverrides(_) => {
+                    "Set part parameters"
+                }
                 InstanceChange::SetFlexible(true) => "Make flexible",
                 InstanceChange::SetFlexible(false) => "Make rigid",
                 InstanceChange::SetPosition(Position { value: None, .. }) => "Reset position",

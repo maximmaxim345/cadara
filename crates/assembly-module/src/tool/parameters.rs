@@ -3,7 +3,7 @@
 //! The parts made in the assembly read its parameters, and so do the values its instances set for
 //! them, so an edit reaches these too and returns [`HostWrites`].
 
-use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::assembly::{Assembly, AssemblyTransaction, Instance};
 use crate::names::source_name;
 use crate::number::Expressions;
 use crate::session::DraftItem;
@@ -371,10 +371,9 @@ impl<'a> ParameterTool<'a> {
             for expression in overrides.values_mut() {
                 expression.text = expression::replace_name(&expression.text, from, to);
             }
-            writes.assembly(AssemblyTransaction::EditInstance {
-                id: instance.id,
-                change: InstanceChange::SetOverrides(overrides),
-            });
+            if let Some(edit) = instance.change_overrides(overrides) {
+                writes.assembly(edit);
+            }
         }
         let reading = self.reading_parts(from);
         for data in self.assembly.parts().iter().map(|part| part.data) {

@@ -16,7 +16,7 @@ use modeling_module::{
     },
     persistent_data::Create,
 };
-use project::{Attachment, AttachmentId, DataId, DocumentId, ProjectSource};
+use project::{Attachment, AttachmentId, ChangeBuilder, DataId, DocumentId, ProjectSource};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -175,6 +175,57 @@ fn undo_checks_the_restored_count_with_later_source_or_placement_values() {
     assert_eq!(w.project.log_len(), len);
 }
 
+/// The tables two stacks of edits reach together count, though no edit names a whole one.
+#[test]
+fn undo_checks_the_overrides_that_two_redos_bring_back_together() {
+    let mut f = Fixture::new();
+    let (doc, data) = f.part(2.);
+    let size = Parameter::new("span", "10 mm");
+    let [wide, high] = ["wide", "high"].map(|name| Parameter::new(name, "1"));
+    for p in [&size, &wide, &high] {
+        f.part_change(data, ModelingTransaction::SetParameter(p.clone()));
+    }
+    row(&mut f, data, 10, "span / (1 mm) * wide * high");
+    let (_, places) = f.document::<AssemblyModule>();
+    f.place(places, 10, data, 0.);
+    let reg = modules::registry();
+    let double = |w: &mut Window, parameter: Uuid, scope: DataId| {
+        let view = w.view();
+        let mut cb = ChangeBuilder::from(&view);
+        let two = Expression::new("2", Units::default());
+        view.open_data_by_id::<AssemblyModule>(places)
+            .unwrap()
+            .apply_persistent(
+                AssemblyTransaction::EditInstance {
+                    id: Uuid::from_u128(10),
+                    change: InstanceChange::ChangeOverrides([(parameter, Some(two))].into()),
+                },
+                &mut cb,
+            );
+        w.project.apply_changes_in(cb, scope, &reg).unwrap();
+    };
+    // 10 copies become 5, and the old 10 mm needs 20 with one parameter doubled, 40 with both.
+    let change = json!([{"op":"part_edit","document":doc,"edit":{"action":"edit_parameter","parameter":size.id,"expression":"5 mm"}}]);
+    for both in [false, true] {
+        let mut w = Window::new(f.project().fork_replica(UserId::new()));
+        w.batch(doc.uuid(), &change, false, Uuid::new_v4()).unwrap();
+        let key = w.project.log().last().unwrap().key();
+        double(&mut w, wide.id, places);
+        if both {
+            double(&mut w, high.id, data);
+            w.project.undo_in(data);
+        }
+        w.project.undo_in(places);
+        let len = w.project.log_len();
+        if both {
+            assert_eq!(w.undo_batch(key), Err(Error::TooLarge));
+            assert_eq!(w.project.log_len(), len);
+        } else {
+            w.undo_batch(key).unwrap();
+        }
+    }
+}
+
 #[test]
 fn a_different_historical_count_is_not_the_original_desktop_pattern() {
     let mut f = Fixture::new();
@@ -260,11 +311,18 @@ fn pattern_counts_include_placement_overrides_in_edits_and_validation_trials() {
     override_edit[0]["edit"]["expression"] = json!("2");
     w.batch(assembly.uuid(), &override_edit, true, Uuid::new_v4())
         .unwrap();
-    override_edit[0]["as"] = json!("tamper_override");
-    assert_eq!(
-        w.batch(assembly.uuid(), &override_edit, false, Uuid::new_v4()),
-        Err(Error::Denied.at(0))
-    );
+    for forged in [
+        "tamper_override",
+        "tamper_second_override",
+        "tamper_idle_override",
+    ] {
+        override_edit[0]["as"] = json!(forged);
+        assert_eq!(
+            w.batch(assembly.uuid(), &override_edit, false, Uuid::new_v4()),
+            Err(Error::Denied.at(0)),
+            "{forged}"
+        );
+    }
     assert_eq!(w.project.log_len(), len);
 
     f.change(

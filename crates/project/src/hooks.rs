@@ -32,6 +32,12 @@ pub trait FieldWrites: Module {
     fn writes_whole(_args: &<Self::PersistentData as DataSection>::Args) -> bool {
         false
     }
+    /// The fields `args` sets without naming them, such as the parameters a whole table leaves out:
+    /// what all their targets hold, with the value each gets. Goes with [`FieldWrites::writes_whole`].
+    #[must_use]
+    fn clears(_args: &<Self::PersistentData as DataSection>::Args) -> Option<FieldWrite> {
+        None
+    }
     /// The args that set `target` of `data` to `value`, `None` when the module can not write it.
     fn write_field(
         data: &Self::PersistentData,
@@ -41,6 +47,12 @@ pub trait FieldWrites: Module {
     /// The value `target` holds in `data`, `None` when `data` has no such field. `written` is a
     /// value some write of the field stores.
     fn field_value(data: &Self::PersistentData, target: &Value, written: &Value) -> Option<Value>;
+    /// Whether `data` works out what `target` stands at from other fields, such as the place of a
+    /// part its joints hold. The review asks nothing about the values stored in it.
+    #[must_use]
+    fn is_worked_out(_data: &Self::PersistentData, _target: &Value) -> bool {
+        false
+    }
     /// The fields whose value `args` changes a part of, such as the type of a chamfer for its
     /// second size. Such a change competes with a write that takes the part away, and the review
     /// passes null as its value to [`FieldWrites::same_value`].
@@ -370,9 +382,11 @@ pub trait WritesState: Module {
 pub struct FieldHooks {
     pub writes: fn(&ErasedDataTransactionArgs) -> Vec<FieldWrite>,
     pub whole: fn(&ErasedDataTransactionArgs) -> bool,
+    pub clears: fn(&ErasedDataTransactionArgs) -> Option<FieldWrite>,
     pub write: fn(&ErasedData, &Value, &Value) -> Option<ErasedDataTransactionArgs>,
     pub value: fn(&ErasedData, &Value, &Value) -> Option<Value>,
     pub same: fn(&ErasedData, &Value, &Value, &Value) -> bool,
+    pub worked_out: fn(&ErasedData, &Value) -> bool,
     pub touches: ObjectsFn,
     pub goes_along: fn(&Value, &ErasedDataTransactionArgs) -> bool,
     pub rest: RestFn,
@@ -507,6 +521,7 @@ impl ModuleRegistry {
                 args.downcast_ref::<M>()
                     .is_some_and(|args| M::writes_whole(&args.0))
             },
+            clears: |args| M::clears(&args.downcast_ref::<M>()?.0),
             write: |data, target, value| {
                 M::write_field(&data.downcast_ref::<M>()?.persistent, target, value)
                     .map(|args| ErasedDataTransactionArgs::from(DataTransactionArgs::<M>(args)))
@@ -517,6 +532,10 @@ impl ModuleRegistry {
             same: |data, target, a, b| {
                 data.downcast_ref::<M>()
                     .is_some_and(|data| M::same_value(&data.persistent, target, a, b))
+            },
+            worked_out: |data, target| {
+                data.downcast_ref::<M>()
+                    .is_some_and(|data| M::is_worked_out(&data.persistent, target))
             },
             touches: |args| {
                 args.downcast_ref::<M>()

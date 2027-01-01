@@ -1032,6 +1032,70 @@ fn what_was_set_in_a_later_entry_than_the_switch_goes_along_too() {
         InstancePatternKind::Circular { angle_deg, .. } if angle_deg == 180.0));
 }
 
+/// The kind of the one pattern of `/Table` on the open branch of `shop`.
+fn kind_of(project: &project::Project, shop: &Workshop) -> InstancePatternKind {
+    let view = project.create_view(&shop.reg).unwrap();
+    let table = view.open_data_by_id::<AssemblyModule>(shop.table).unwrap();
+    table.persistent.patterns()[0].kind.clone()
+}
+
+#[test]
+fn a_type_chosen_later_brings_the_angle_an_earlier_review_chose() {
+    let angle_of = |kind: InstancePatternKind| match kind {
+        InstancePatternKind::Circular { angle_deg, .. } => angle_deg,
+        kind => panic!("circular, not {kind:?}"),
+    };
+    for (chosen, angle) in [(0, 180.0), (1, 90.0)] {
+        let mut shop = copied();
+        shop.branch();
+        let wide = BranchId::new();
+        let write = |shop: &mut Workshop, on, change| {
+            shop.peer.project.open_branch(on);
+            assemble(&mut shop.peer, &shop.reg, shop.table, [pattern(change)]);
+        };
+        let main = BranchId::main();
+        write(&mut shop, main, circular(360.0));
+        let project = &mut shop.peer.project;
+        project.create_branch(wide, "Wide", &shop.reg).unwrap();
+        write(&mut shop, main, InstancePatternChange::SetAngle(180.0));
+        write(&mut shop, wide, InstancePatternChange::SetAngle(90.0));
+        shop.peer.project.open_branch(main);
+        let mut first = shop.peer.project.propose_merge(&shop.reg, wide).unwrap();
+        let angles = first.items()[0].clone();
+        let value = angles.alternatives[chosen].1.clone();
+        assert_eq!(value, json!(angle));
+        first.choose(&shop.reg, &angles, Some(value)).unwrap();
+        first.accept(&mut shop.peer.project, &shop.reg).unwrap();
+        assert_eq!(angle_of(kind_of(&shop.peer.project, &shop)), angle);
+
+        let tall = shop.tall;
+        write(&mut shop, tall, linear(20.0));
+        let mut merge = shop.merge();
+        assert_eq!(
+            merge.items(),
+            [item("Type", ["Circular", "Linear"], "Linear")]
+        );
+        assert_eq!(
+            angle_of(merge.chosen(0, 0).patterns()[0].kind.clone()),
+            angle
+        );
+        let Merge { shop, mut proposal } = merge;
+        let types = proposal.items()[0].clone();
+        let value = types.alternatives[0].1.clone();
+        proposal.choose(&shop.reg, &types, Some(value)).unwrap();
+        let mut project = shop.peer.project.fork_replica(peers::user(1));
+        project.start_session();
+        proposal.accept(&mut project, &shop.reg).unwrap();
+        let bytes = project.to_bytes(&shop.reg).unwrap();
+        let loaded = project::Project::from_bytes(&bytes, &shop.reg).unwrap();
+        for project in [&project, &loaded] {
+            assert_eq!(angle_of(kind_of(project, &shop)), angle);
+            let left = project.review_items(&shop.reg, main).unwrap();
+            assert_eq!(left, []);
+        }
+    }
+}
+
 fn end(radius: f64) -> EndRadius {
     EndRadius {
         radius,

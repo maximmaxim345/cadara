@@ -1,6 +1,8 @@
 // Every file brings the helpers it uses along.
 #![allow(clippy::duplicate_mod)]
 
+#[path = "../hung.rs"]
+mod hung;
 #[path = "../interference.rs"]
 mod interference;
 #[path = "../joint_tool.rs"]

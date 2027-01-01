@@ -283,7 +283,7 @@ impl Later {
                 }
                 let mut check = |links: &mut links::Links<'_>| -> Result<(), Error> {
                     if placements {
-                        links.placements(group, &sources, self, &mut remaining)?;
+                        links.placements(group, stack, &sources, self, &mut remaining)?;
                     }
                     if drawings {
                         links.drawings(group, stack, self, (before, after), &mut remaining)?;

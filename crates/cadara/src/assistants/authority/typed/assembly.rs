@@ -1,6 +1,8 @@
 //! Assembly edits may carry the positions and joint values from the same
 //! solve. They never authorize changing another placement's source or inputs.
-use super::{Assembly as Tx, AssemblyModule, Before, Change, ProjectView, Uuid};
+use super::{
+    receipts::next_overrides, Assembly as Tx, AssemblyModule, Before, Change, ProjectView, Uuid,
+};
 use assembly_module::{
     assembly::{InstanceChange as I, InstanceTarget},
     joint::{JointChange as J, Snap},
@@ -106,13 +108,7 @@ pub(super) fn drops_unused(
 }
 
 /// The request states one parameter. Fit it again and compare the whole table.
-fn overrides_match(
-    view: &ProjectView,
-    data: DataId,
-    edit: &Edit,
-    id: Uuid,
-    next: &ParameterOverrides,
-) -> bool {
+fn overrides_match(view: &ProjectView, data: DataId, edit: &Edit, id: Uuid, change: &I) -> bool {
     let (Edit::SetOverride { parameter, .. } | Edit::ResetOverride { parameter, .. }) = edit else {
         return false;
     };
@@ -120,6 +116,9 @@ fn overrides_match(
         return false;
     };
     let Some(item) = assembly.persistent.instance(id) else {
+        return false;
+    };
+    let Some(next) = &next_overrides(item, change) else {
         return false;
     };
     let Some(data) = view.open_data_by_id::<ModelingModule>(item.source) else {
@@ -261,8 +260,8 @@ fn stated(view: &ProjectView, edit: &Edit, group: &[Change]) -> bool {
         }
         Tx::EditInstance {
             id,
-            change: I::SetOverrides(next),
-        } => overrides_match(view, data, edit, *id, next),
+            change: change @ (I::SetOverrides(_) | I::ChangeOverrides(_)),
+        } => overrides_match(view, data, edit, *id, change),
         Tx::EditInstance {
             change: I::SetExpression(number, formula),
             ..

@@ -370,6 +370,13 @@ entry the last write of a field counts. Old entries hold no writes, so an
 old write competes with no write, old or new (section 15, point 8). User state
 holds no writes.
 
+The parameters a placed part sets for itself are one field each
+(`InstanceChange::ChangeOverrides`), a reset storing that it follows the part
+again. Before version 24 of the Assembly module one change stored the whole
+table (`SetOverrides`), which still replays so. It writes every parameter of
+the part as a whole (below), one the table leaves out as a reset. A choice
+written then for a whole table settles each parameter.
+
 A drag, an arrow or a typed number of a part, a Move step or a reference
 image writes only the numbers it moved, by more than 1e-9 mm or degrees, so two moves along
 different axes made apart both stay and open no item. The three angles only
@@ -382,13 +389,14 @@ decides what moved: applying the change sets exactly what it holds.
 Some changes write several fields as a whole, also those their writer left
 alone: the three angles of a turn, a sketch pattern, a polygon, the round
 profile of a Sweep and the end of a fillet's changing radius, the
-placement of a part as Ground stores it, and what older builds wrote: the
+placement of a part as Ground stores it, and what older builds wrote: all
+parameters a placed part sets (before version 24 of the Assembly module), the
 whole placement of a part (before version 21 of the Assembly module), of a
 Move step (before version 72 of the Part module) or a reference image and
 the plane of a sketch with its offset (both before version 73). A field
 written so competes for nothing when it stores what its writer had, which is
-the value of the newest write that was its input, else the one its object was
-made with. A number written so over an expression competes for nothing
+the value of the newest write that was its input, else the one the last entry
+of format version 1 left, else the one its object was made with. A number written so over an expression competes for nothing
 either, since the expression stays. One case is left: the write went over a
 change its writer had not seen, and the field still holds what it put back.
 Then the two compete, and the item names the write as put back. Alex turns
@@ -429,7 +437,10 @@ and the value the field shows now. The data, the field, the kind (a
 field write) and these keys identify it. Every peer holding the same
 entries derives the same items, in the same order. Competing writes to
 data that no longer exists open no item (section 15, point 9), and undoing the
-deletion brings the item back. Project wide data gets no items.
+deletion brings the item back. Project wide data gets no items. Nor does a
+field the shown data works out from others, whatever was stored in it: the
+place of a part that hangs on a joint (`branches.md` section 6). The writes
+stay, so the item opens once the joint is gone, also long after the merge.
 
 A later ordinary edit does not close an item, even one made after seeing
 both sides (1.2A). It changes the value, and the item shows the original
@@ -477,12 +488,13 @@ either order. A switch shows every copy again, so a copy
 left out apart from it stays out only when the switch applies first, and
 neither opens an item.
 
-A choice gives the field what the chosen branch had. What that branch set
-after a switch goes along with it as further transactions of the same entry:
-the `Spacing` or `Angle` typed for the new type of a pattern and the copies
-it left out since, or the end radius of a fillet that changes along its
-edges. So does a number typed after any other setting that brought it, such
-as the depth of an extent, when the step does not hold that number.
+A choice gives the field what the chosen branch had. What that branch set after
+a switch goes along with it as further transactions of the same entry: the
+`Spacing` or `Angle` typed for the new type of a pattern, or chosen for it in
+an earlier review, and the copies it left out since, or the end radius of a
+fillet that changes along its edges. So does a number typed after any other
+setting that brought it, such as the depth of an extent, when the step does not
+hold that number.
 
 The plan's exceptions to field writes (a deleted step wins over an edit
 to it, constraints and joints whose target is gone, a sketch solved

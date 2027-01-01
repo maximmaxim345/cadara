@@ -126,6 +126,73 @@ fn a_number_moved_back_over_a_whole_placement_is_stored() {
     assert_eq!(written(&edits), edits);
 }
 
+fn overridden(change: InstanceChange) -> AssemblyTransaction {
+    AssemblyTransaction::EditInstance {
+        id: Uuid::from_u128(LEG),
+        change,
+    }
+}
+
+/// Sets the parameters `all` of the placed part, each by its number.
+fn values(all: &[(u128, Option<&str>)]) -> AssemblyTransaction {
+    let all = all.iter().map(|(id, text)| {
+        let value = text.map(|text| Expression::new(text, Units::default()));
+        (Uuid::from_u128(*id), value)
+    });
+    overridden(InstanceChange::ChangeOverrides(all.collect()))
+}
+
+#[test]
+fn a_draft_stores_the_last_value_of_each_parameter_it_changed() {
+    let (a, b) = (values(&[(8, Some("1"))]), values(&[(9, Some("2"))]));
+    let last = values(&[(8, Some("3"))]);
+    assert_eq!(
+        written(&[a.clone(), b.clone(), last.clone()]),
+        [b.clone(), last]
+    );
+    // Typed and reset again.
+    assert_eq!(written(&[a, b.clone(), values(&[(8, None)])]), [b]);
+}
+
+#[test]
+fn a_value_reset_over_a_whole_table_is_stored() {
+    let table = [(8, "1"), (9, "2")]
+        .map(|(id, text)| (Uuid::from_u128(id), Expression::new(text, Units::default())));
+    let edits = [
+        overridden(InstanceChange::SetOverrides(table.into())),
+        values(&[(8, None)]),
+    ];
+    assert_eq!(written(&edits), edits);
+}
+
+#[test]
+fn rebasing_a_value_keeps_a_concurrent_one_of_another_parameter() {
+    let (mut assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(values(&[(8, Some("1"))])));
+    assembly.apply(values(&[(9, Some("2"))]));
+    let (rebased, _) = draft(&session).clone().rebased(&assembly, None);
+    for edit in rebased.accept(&assembly, None) {
+        assembly.apply(edit);
+    }
+    let set = assembly.instances()[0].overrides.values();
+    assert_eq!(set.map(|e| e.text.as_str()).collect::<Vec<_>>(), ["1", "2"]);
+}
+
+#[test]
+fn renaming_a_parameter_rewrites_the_values_a_draft_changed() {
+    let (assembly, mut session) = move_draft();
+    session.apply(SessionChange::EditDraft(values(&[
+        (8, Some("gap * 2")),
+        (9, Some("7")),
+    ])));
+    session.apply(SessionChange::ReplaceInOverrides {
+        from: "gap".into(),
+        to: "g".into(),
+    });
+    let expected = values(&[(8, Some("g * 2")), (9, Some("7"))]);
+    assert_eq!(draft(&session).accept(&assembly, None), [expected]);
+}
+
 #[test]
 fn rebasing_a_move_keeps_a_concurrent_one_along_another_axis() {
     let (mut assembly, mut session) = move_draft();

@@ -5,7 +5,7 @@
 //! an edit of the part and the edit returns [`HostWrites`]. A part with its own document has none:
 //! the instances of other documents keep what they say.
 
-use crate::assembly::{Assembly, AssemblyTransaction, Instance, InstanceChange};
+use crate::assembly::{Assembly, AssemblyTransaction, Instance};
 use crate::host_of;
 use crate::names::instance_name;
 use crate::tool::host::HostWrites;
@@ -140,7 +140,9 @@ impl<'a> PartParameterTool<'a> {
                 return Err(NameRefusal::TooLong(from).into());
             }
             for instance in self.naming(&from) {
-                writes.assembly(rewritten(instance, &from, &to));
+                if let Some(edit) = rewritten(instance, &from, &to) {
+                    writes.assembly(edit);
+                }
             }
         }
         Ok(writes)
@@ -184,7 +186,9 @@ impl<'a> PartParameterTool<'a> {
         self.stand_in(name)?;
         let mut writes = HostWrites::of_part(self.part, self.own.delete(name)?);
         for (instance, value) in self.stand_ins(name) {
-            writes.assembly(rewritten(instance, name, &value));
+            if let Some(edit) = rewritten(instance, name, &value) {
+                writes.assembly(edit);
+            }
         }
         Ok(writes)
     }
@@ -197,13 +201,10 @@ fn may_take(instance: &Instance, from: &str, to: &str) -> bool {
 }
 
 /// Writes `to` in place of the parameter `from` into the values set for `instance`.
-fn rewritten(instance: &Instance, from: &str, to: &str) -> AssemblyTransaction {
+fn rewritten(instance: &Instance, from: &str, to: &str) -> Option<AssemblyTransaction> {
     let mut overrides = instance.overrides.clone();
     for value in overrides.values_mut() {
         value.text = expression::replace_name(&value.text, from, to);
     }
-    AssemblyTransaction::EditInstance {
-        id: instance.id,
-        change: InstanceChange::SetOverrides(overrides),
-    }
+    instance.change_overrides(overrides)
 }

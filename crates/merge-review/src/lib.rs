@@ -15,6 +15,7 @@ mod brings;
 mod check;
 mod findings;
 mod lost;
+mod overrides;
 mod places;
 mod session;
 mod states;
@@ -270,7 +271,7 @@ fn field_item(
     let Fields { view, .. } = fields;
     let (data, target) = (item.data, &item.target);
     let same = |a: &Value, b: &Value| view.same_value(reg, data, target, a, b);
-    let text = |value: &Value| view.value_text(reg, data, target, value);
+    let text = |value: &Value| overrides::text(view, reg, data, target, value);
     let mut inputs: Vec<Input> = Vec::new();
     for (key, value) in &item.alternatives {
         let branch = (fields.branch)(key);
@@ -358,8 +359,8 @@ fn field_item(
         text,
         about: About::Field(Box::new(Field {
             item: item.clone(),
-            label: view
-                .field_name(reg, data, target)
+            label: overrides::label(view, data, target)
+                .or_else(|| view.field_name(reg, data, target))
                 .unwrap_or_else(|| "Input".into()),
             inputs,
             used,
