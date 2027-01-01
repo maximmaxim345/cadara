@@ -28,6 +28,8 @@ pub const CHIP_GAP: f32 = 6.0;
 
 /// Gap between the suggestion bar and the row of floating buttons under it.
 const FLOATING_GAP: f32 = 8.0;
+/// The width that shows a notice of a sentence on one or two lines.
+const NOTICE_ROOM: f32 = 440.0;
 
 impl App {
     /// The document tab: the viewport under the shell's and the workspace's layers.
@@ -165,8 +167,24 @@ impl App {
         } else {
             0.0
         };
+        // The notices center beside a side sheet, or like the suggestion bar. A floating dialog that
+        // leaves them too little room in a narrow window counts as if it was not there.
+        let notice_left = if page.small() {
+            sheet
+        } else {
+            [panel_dialog.is_some(), false]
+                .map(|dialog| workspace_kit::view_frame::free_area_left(&layout, dialog))
+                .into_iter()
+                .find(|left| page.window.width - left - gallery >= NOTICE_ROOM)
+                .unwrap_or(0.0)
+        };
+        let taken = if at_the_top {
+            0.0
+        } else {
+            notice_left + gallery
+        };
         let notice = self
-            .notice_and_file_error(notice, if at_the_top { 0.0 } else { sheet + gallery })
+            .notice_and_file_error(notice, taken)
             .map(|notice| around(notice, AroundMessage::Notice));
         let room = Room::new(
             page,
@@ -175,7 +193,7 @@ impl App {
             notice_bottom,
             Hints {
                 prompt,
-                notice: notice.is_some() && !at_the_top,
+                notice: (notice.is_some() && !at_the_top).then_some(notice_left),
                 start,
             },
             &self.around,
@@ -193,7 +211,8 @@ impl App {
                 at_top(notice)
             } else {
                 let free = container(at_bottom(notice, notice_bottom));
-                free.padding(iced::Padding::ZERO.right(gallery)).into()
+                free.padding(iced::Padding::ZERO.left(notice_left).right(gallery))
+                    .into()
             }
         };
         // A failure shows over everything that would cover it or take the press on its button.

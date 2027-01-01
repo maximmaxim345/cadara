@@ -646,7 +646,7 @@ pub fn drop_down<'a>(
             .padding(4)
             .into()
     });
-    icara::drop_below(field.on_activate(toggle), dropped)
+    icara::drop_below(field.dropdown().on_activate(toggle), dropped)
 }
 
 /// The Scale row of a dialog, which shows `now`. `follows` names what it takes its scale from

@@ -82,3 +82,60 @@ fn a_short_window_scrolls_the_inputs_above_the_hint_and_the_footer() {
     assert!(hint < footer, "{hint} {footer}");
     assert!(footer <= 250.0, "{footer}");
 }
+
+/// The widest thing of `height` in `layout`.
+fn of_height(layout: Layout<'_>, height: f32) -> Option<Rectangle> {
+    let bounds = layout.bounds();
+    if (bounds.height - height).abs() < 0.01 {
+        return Some(bounds);
+    }
+    layout.children().find_map(|child| of_height(child, height))
+}
+
+#[test]
+fn inputs_that_scroll_keep_their_margin_beside_the_scrollbar() {
+    const INPUTS: f32 = 400.0;
+    const SCROLLBAR: f32 = 10.0;
+    type Show = fn(icara::Dialog<'static, f32>, f32) -> Element<'static, f32>;
+    let shown: [(&str, Show); 4] = [
+        ("floating dialog", |dialog, _| dialog.floating(300.0)),
+        ("bottom sheet", |dialog, height| {
+            let height = icara::SheetHeight {
+                inputs: height,
+                full: true,
+                more: true,
+                collapsed: false,
+                on_toggle: 0.0,
+            };
+            dialog.bottom_sheet(1, height, |full, _| full, |_| 0.0, |_| 0.0)
+        }),
+        ("full sheet", |dialog, height| dialog.full_sheet(height)),
+        ("side sheet", |dialog, _| {
+            dialog.side_sheet(300.0, false, 0.0)
+        }),
+    ];
+    let renderer = iced::futures::executor::block_on(iced::Renderer::new(
+        Font::DEFAULT,
+        Pixels(16.0),
+        Some("tiny-skia"),
+    ))
+    .expect("tiny-skia renders headless");
+    for (name, show) in shown {
+        let margins = |height: f32| {
+            let inputs = space().width(iced::Fill).height(INPUTS);
+            let mut dialog = show(icara::Dialog::new("Fillet", inputs), height);
+            let mut tree = Tree::new(&dialog);
+            let limits = layout::Limits::new(Size::ZERO, Size::new(300.0, height));
+            let node = dialog.as_widget_mut().layout(&mut tree, &renderer, &limits);
+            let inputs = of_height(Layout::new(&node), INPUTS).expect("the inputs lie in it");
+            (inputs.x, 300.0 - inputs.x - inputs.width)
+        };
+        let (left, right) = margins(1000.0);
+        assert!((left - right).abs() < 0.01, "{name}: {left} and {right}");
+        let (left, right) = margins(250.0);
+        assert!(
+            (left + SCROLLBAR - right).abs() < 0.01,
+            "{name}: {left} px left of its inputs, {right} px right of them"
+        );
+    }
+}

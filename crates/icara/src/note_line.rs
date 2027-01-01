@@ -5,7 +5,20 @@ use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell, Widget};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Vector};
 
-/// `label`, `note` and `boxed` on one line where `label_width` and `note_room` fit beside the box, else `note` under the box on a line at least `reserve` tall. With `as_chip` the box is as wide as the chip of a [`selection_field`](crate::selection_field()).
+/// How wide the box of a [`note_line`] gets.
+#[derive(Clone, Copy)]
+pub enum BoxWidth {
+    /// Keeps its own width, shrunk only when the label leaves less room.
+    Natural,
+    /// Matches the chip of a [`selection_field`](crate::selection_field()).
+    AsChip,
+    /// Takes the width the label leaves, and the note `note` wide where it fits beside a box `from`
+    /// wide, so a box that grows from that width moves no row.
+    Grown { from: f32, note: f32 },
+}
+
+/// `label`, `note` and `boxed` on one line where `label_width` and `note_room` fit beside the box,
+/// else `note` under the box on a line at least `reserve` tall.
 pub fn note_line<'a, Message: 'a>(
     label: Element<'a, Message>,
     note: Element<'a, Message>,
@@ -13,14 +26,14 @@ pub fn note_line<'a, Message: 'a>(
     label_width: f32,
     note_room: f32,
     reserve: f32,
-    as_chip: bool,
+    box_width: BoxWidth,
 ) -> Element<'a, Message> {
     Element::new(NoteLine {
         children: [label, note, boxed],
         label_width,
         note_room,
         reserve,
-        as_chip,
+        box_width,
     })
 }
 
@@ -54,7 +67,7 @@ struct NoteLine<'a, Message> {
     label_width: f32,
     note_room: f32,
     reserve: f32,
-    as_chip: bool,
+    box_width: BoxWidth,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for NoteLine<'_, Message> {
@@ -83,10 +96,18 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for NoteLine<'_, Mess
         };
         let fit =
             |room: f32| layout::Limits::new(Size::ZERO, Size::new(room.max(0.0), f32::INFINITY));
-        let box_room = if self.as_chip {
-            chip_width(renderer, width)
-        } else {
-            (width - self.label_width.ceil() - SPACING).max(MIN_BOX_WIDTH.min(width))
+        let available = (width - self.label_width.ceil() - SPACING).max(MIN_BOX_WIDTH.min(width));
+        let box_room = match self.box_width {
+            BoxWidth::Natural => available,
+            BoxWidth::AsChip => chip_width(renderer, width),
+            BoxWidth::Grown { from, note } => {
+                let free = width - self.label_width - SPACING - SPACING;
+                if free - self.note_room >= from {
+                    (free - self.note_room.max(note)).floor().max(from)
+                } else {
+                    available
+                }
+            }
         };
         let boxed = boxed
             .as_widget_mut()

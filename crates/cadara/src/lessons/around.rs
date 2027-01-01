@@ -52,7 +52,8 @@ impl Around {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Hints {
     pub prompt: bool,
-    pub notice: bool,
+    /// The notice, centered in the page right of this.
+    pub notice: Option<f32>,
     pub start: bool,
 }
 
@@ -80,10 +81,6 @@ impl Room {
         around: &Around,
     ) -> Self {
         let bottom = page.window.height - above_bar - sheet;
-        let beside = match dialog {
-            Some(DialogPlace::Side { width, .. }) => width,
-            _ => 0.0,
-        };
         let above = |size: Size, center: f32, bottom: f32| {
             let corner = Point::new(center - size.width / 2.0, bottom - size.height);
             Rectangle::new(corner, size)
@@ -101,7 +98,7 @@ impl Room {
             hints: [
                 shown
                     .notice
-                    .then(|| above(around.notice, middle + beside / 2.0, bottom)),
+                    .map(|left| above(around.notice, middle + left / 2.0, bottom)),
                 shown.start.then(|| {
                     above(
                         start,

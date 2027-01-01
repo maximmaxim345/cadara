@@ -539,6 +539,9 @@ suggestion bar can never disagree with the toolbar.
 - A two-finger undo notice shows above it. The card of a lesson or goal makes
   room for the notices there and for a sketch's prompt on Phone
   (`lessons.md` section 4.1).
+- On Wide and Medium every notice and the file banner center like the bar, in
+  the width right of the left column and a floating dialog. A dialog that
+  leaves them less than 440 px doesn't count.
 - A step accepted although it doesn't work, new or edited, says so in a notice
   there (`crates/part-workspace/src/failed_step.rs`), since otherwise only the
   red mark of its row does: "Fillet 1 doesn't work yet." and its error, with
@@ -924,6 +927,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   it lies across the bottom, in a landscape window down the left side, so
   the view keeps a square working area. A long title wraps in the space
   beside the sheet's button, so its label and arrow stay visible.
+- Where the inputs of a sheet or a dialog scroll, the scrollbar lies beside
+  them, outside the margin they keep on both sides.
 - A bottom sheet has two heights: short (title, the inputs down to the
   first number field, else the first pick field or checkbox, the status
   block and the footer, `icara::first_input`, `icara::short_end`) and full
@@ -1536,7 +1541,8 @@ macOS, on Windows and in the browser it finds nothing yet.
   control that takes no press, never for something to read, like why it takes
   none.
 - White text lies on `ACCENT_FILL`, blue text is `ACCENT_INK`. `ACCENT` itself
-  is for outlines and marks.
+  is for outlines and marks. A button without an outline that stands among
+  text (`icara::link_button`) is lettered in `ACCENT_INK`, so it reads as one.
 - The glyph of an automatic constraint is paler, `AUTOMATIC_INK` at 1.9:1 on the
   canvas and 2.6:1 on a panel. No grey has 3:1 there and stands apart from the
   ink of a kept one as well as it does, and the tip of the glyph says the same.

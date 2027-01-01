@@ -8,8 +8,8 @@ use crate::panel::{
     CONTENT_BOTTOM, CONTENT_INSET, CONTENT_TOP, FOOTER_CORNER,
 };
 use crate::theme::{
-    panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, TEXT_BODY, TEXT_SMALL,
-    WARNING_INK,
+    panel_translucent_style, DANGER, DIMMED_INK, OUTLINE, PANEL_OUTLINE, SEPARATOR, TEXT_BODY,
+    TEXT_SMALL, WARNING_INK,
 };
 use crate::words;
 use iced::widget::{column, container, mouse_area, row, text};
@@ -253,7 +253,8 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                     .padding([10, 12])
                     .width(Length::Fill),
             )
-            .width(Length::Fill),
+            .width(Length::Fill)
+            .spacing(0.0),
         )
         .padding(iced::Padding::new(POPOVER_INSET).bottom(0))
         .into();
@@ -305,7 +306,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             None => column![].push(hint).into(),
         };
         let inset = iced::Padding::ZERO.horizontal(CONTENT_INSET);
-        let above = above.map(|above| container(above).padding(inset.top(CONTENT_TOP)).into());
+        let above = above.map(|above| {
+            column![
+                container(above).padding(inset.top(CONTENT_TOP).bottom(8)),
+                hairline(SEPARATOR),
+            ]
+            .into()
+        });
         let inputs = usize::from(above.is_some());
         // The inputs give up height first, so the hint and the footer stay in a short window.
         let content = crate::share_column(
@@ -318,6 +325,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                             .width(Length::Fill),
                     )
                     .id(DIALOG_INPUTS)
+                    .spacing(0.0)
                     .into(),
                     container(hint).padding(inset.bottom(CONTENT_BOTTOM)).into(),
                 ])
@@ -533,7 +541,11 @@ pub const SHEET_INPUTS: &str = "icara-sheet-inputs";
 fn sheet_scroll<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
 ) -> crate::Scrollable<'a, Message> {
-    crate::scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
+    // The scrollbar lies beside the inputs, which keep their margin to it.
+    crate::scrollable(body)
+        .id(SHEET_INPUTS)
+        .width(Length::Fill)
+        .spacing(0.0)
 }
 
 /// A sheet keeps its pinned rows in view as long as a field fits below them.

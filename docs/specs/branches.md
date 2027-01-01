@@ -428,7 +428,8 @@ keeps the source frozen while the review is open (section 5).
   notice shows, and a state that fails shows its step errors, never the
   model of another state under its name.
 - Under the three buttons one sentence says how much the merge brings:
-  "Tall brings 4 changes to Leg and Table." When there are fields to choose,
+  "Tall brings 4 changes to Leg and Table." It scrolls with the list, which
+  ends at a hairline under the buttons. When there are fields to choose,
   the dialog says "Your choices apply to Main when you merge. If you leave
   a conflict unresolved, the merged design uses the value shown here. You
   can change it later in History." With no items it says "No items to

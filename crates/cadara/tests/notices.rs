@@ -298,3 +298,56 @@ fn a_failure_leaves_the_buttons_of_a_question_free() {
     shell.workspace_msg("delparam:rise");
     assert_failures_close_beside(&mut shell, &["Cancel", "Delete"], "Cancel");
 }
+
+#[test]
+fn a_notice_centers_over_the_suggestion_bar() {
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.show_notice(EXPORTED);
+    for (width, height) in [(1440.0, 900.0), (960.0, 700.0)] {
+        shell.resize(width, height);
+        let beside_panels = notice_center(&shell);
+        let more = shell.text_bounds("More").expect("the bar shows").center_x();
+        shell.msg("drawer");
+        let alone = notice_center(&shell);
+        let moved = more - shell.text_bounds("More").expect("the bar shows").center_x();
+        assert!((alone - width / 2.0).abs() < 2.0, "{alone} of {width}");
+        assert!(
+            moved > 100.0 && (beside_panels - alone - moved).abs() < 1.0,
+            "the panels move the notice from {alone} to {beside_panels} and the bar by {moved}"
+        );
+        shell.msg("drawer");
+    }
+}
+
+#[test]
+fn a_notice_lies_beside_a_dialog_that_leaves_it_room() {
+    let mut shell = ShellHarness::new();
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:datum");
+    shell.show_notice(EXPORTED);
+    shell.resize(1440.0, 900.0);
+    let accept = shell.text_bounds("Accept").expect("the dialog shows");
+    let notice = shell.text_bounds(EXPORTED).expect("the notice shows");
+    assert!(
+        notice.x > accept.x + accept.width,
+        "{notice:?} right of the dialog with {accept:?}"
+    );
+
+    shell.resize(960.0, 700.0);
+    let panels = shell.text_bounds("Design").expect("the panels show");
+    let notice = shell.text_bounds(EXPORTED).expect("the notice shows");
+    assert!(
+        notice.x > panels.x + panels.width && notice.center_x() < 700.0,
+        "{notice:?} centers in the width right of the panels"
+    );
+}
+
+const EXPORTED: &str = "Exported bracket.step";
+
+fn notice_center(shell: &ShellHarness) -> f32 {
+    let notice = shell.text_bounds(EXPORTED);
+    notice.expect("the notice shows").center_x()
+}

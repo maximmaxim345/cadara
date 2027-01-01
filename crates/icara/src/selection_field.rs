@@ -23,6 +23,7 @@ pub struct SelectionField<'a, Message> {
     hint: Option<std::borrow::Cow<'a, str>>,
     kept_end: usize,
     mark: Option<PickMark>,
+    dropdown: bool,
 }
 
 /// The dot in a field that says how the view marks its picks, where a dialog tells two sets apart.
@@ -71,6 +72,7 @@ pub fn selection_field<'a, Message>(
         hint: None,
         kept_end: 0,
         mark: None,
+        dropdown: false,
     }
 }
 
@@ -124,6 +126,37 @@ impl<'a, Message> SelectionField<'a, Message> {
         self.mark = mark;
         self
     }
+
+    /// Shows a trailing down chevron, like other dropdown fields.
+    #[must_use]
+    pub const fn dropdown(mut self) -> Self {
+        self.dropdown = true;
+        self
+    }
+}
+
+fn chip_style(active: bool, invalid: bool) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(PANEL)),
+        border: Border {
+            color: if active {
+                ACCENT
+            } else if invalid {
+                DANGER
+            } else {
+                OUTLINE
+            },
+            width: if active {
+                2.0
+            } else if invalid {
+                1.5
+            } else {
+                1.2
+            },
+            radius: RADIUS_MD.into(),
+        },
+        ..container::Style::default()
+    }
 }
 
 impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, Message> {
@@ -139,6 +172,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             hint,
             kept_end,
             mark,
+            dropdown,
         } = field;
         let picked = summary.is_some();
         // One line, cut in its middle or before its kept end, so a long pick moves no row below it.
@@ -158,6 +192,17 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
             .push(summary)
             .spacing(6)
             .align_y(iced::Alignment::Center);
+        let summary: Element<'a, Message> = if dropdown {
+            row![
+                container(summary).width(Length::Fill).clip(true),
+                crate::inline_icon(crate::Icon::ChevronDown, 10.0),
+            ]
+            .spacing(4)
+            .align_y(iced::Alignment::Center)
+            .into()
+        } else {
+            summary.into()
+        };
         let mut chip = row![button(summary)
             .name(label.clone())
             .style(ghost_button_style)
@@ -182,27 +227,7 @@ impl<'a, Message: Clone + 'a> From<SelectionField<'a, Message>> for Element<'a, 
         }
         let invalid = error.is_some();
         let chip = container(chip)
-            .style(move |_theme| container::Style {
-                background: Some(Background::Color(PANEL)),
-                border: Border {
-                    color: if active {
-                        ACCENT
-                    } else if invalid {
-                        DANGER
-                    } else {
-                        OUTLINE
-                    },
-                    width: if active {
-                        2.0
-                    } else if invalid {
-                        1.5
-                    } else {
-                        1.2
-                    },
-                    radius: RADIUS_MD.into(),
-                },
-                ..container::Style::default()
-            })
+            .style(move |_theme| chip_style(active, invalid))
             .padding(1)
             .width(Length::FillPortion(7));
         // A share of the row and not its own width, so the chips of a dialog start on one line. A

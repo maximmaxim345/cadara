@@ -5,8 +5,8 @@ use crate::focus::{stop, Role};
 use crate::hit_area::touch_wide;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
-    armed_style, button_style, ACCENT, ACTIVE_FILL, AUTOMATIC_INK, DANGER, DIMMED_INK, HOVER_FILL,
-    INK, OUTLINE, RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
+    armed_style, button_style, ACCENT, ACCENT_INK, ACTIVE_FILL, AUTOMATIC_INK, DANGER, DIMMED_INK,
+    HOVER_FILL, INK, OUTLINE, RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{container, text};
 use iced::{Background, Border, Element, Length, Padding, Shadow, Theme};
@@ -319,6 +319,14 @@ pub fn link_height() -> f32 {
     TEXT_BODY.mul_add(1.3, 2.0 * density::padding(2.0, line))
 }
 
+fn link_button_style(_theme: &Theme, status: Status) -> Style {
+    let mut style = button_style(status, false, 0.0, RADIUS_SM);
+    if status != Status::Disabled {
+        style.text_color = ACCENT_INK;
+    }
+    style
+}
+
 /// Borderless small text button, for secondary actions at the end of a list.
 pub fn link_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
@@ -335,7 +343,7 @@ fn link<'a, Message: Clone + 'a>(
 ) -> Button<'a, Message> {
     button(touch_wide(content, 6.0))
         .name(name)
-        .style(|_theme, status| button_style(status, false, 0.0, RADIUS_SM))
+        .style(link_button_style)
         .padding([density::padding(2.0, density::line(TEXT_BODY)), 6.0])
         .on_press_maybe(on_press)
 }

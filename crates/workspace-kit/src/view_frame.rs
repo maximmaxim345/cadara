@@ -508,6 +508,20 @@ pub fn bar_above_buttons(layout: &workspace::Layout, dialog: bool) -> f32 {
     }
 }
 
+/// Left edge of the free area right of the left column and, while `dialog` shows, a floating
+/// dialog, where the suggestion bar and bottom notices center on Wide and Medium.
+#[must_use]
+pub fn free_area_left(layout: &workspace::Layout, dialog: bool) -> f32 {
+    let mut left = 0.0_f32;
+    if let Some(column) = layout.column {
+        left = left.max(column.left + column.width);
+    }
+    if let (DialogPlace::Float { at, width }, true) = (layout.dialog, dialog) {
+        left = left.max(at.x + width);
+    }
+    left
+}
+
 /// The suggestion bar on Wide and Medium in the safe area of `size`: at the
 /// bottom, centred in the width right of the left column and, while `dialog`
 /// shows, the floating dialog, whatever their heights.
@@ -520,13 +534,7 @@ pub fn suggestion_bar_place(
     let gap = SUGGESTION_BAR_GAP;
     let iced::Size { width, height } = layout.bar;
     let top = size.height - gap - height;
-    let mut left = gap;
-    if let Some(column) = layout.column {
-        left = left.max(column.left + column.width + gap);
-    }
-    if let (DialogPlace::Float { at, width }, true) = (layout.dialog, dialog) {
-        left = left.max(at.x + width + gap);
-    }
+    let left = free_area_left(layout, dialog) + gap;
     let right = size.width - gap;
     let x = ((left + right - width) / 2.0).min(right - width).max(gap);
     iced::Rectangle::new(iced::Point::new(x, top), layout.bar)

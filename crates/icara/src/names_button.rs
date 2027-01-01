@@ -16,9 +16,9 @@ use std::ops::Range;
 /// Width of the button.
 const WIDTH: f32 = 18.0;
 /// Gap between the text, the button and the unit.
-const GAP: f32 = 2.0;
+pub const GAP: f32 = 2.0;
 /// The padding of the text input left and right of its text, with its caret.
-const TEXT_FRAME: f32 = 10.0;
+pub const TEXT_FRAME: f32 = 10.0;
 
 /// What the button of a field sends: the text before the caret to list the names there, `None` to
 /// close the list.
