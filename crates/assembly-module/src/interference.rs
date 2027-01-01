@@ -10,7 +10,7 @@ use modeling_module::occurrence::{placed_shape, Occurrence};
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::VIEW_DEFLECTION;
 use nalgebra::{Isometry3, Point3};
-use occara::shape::{Closest, Measures, Shape};
+use occara::shape::{Closest, Measures, PointState, Shape};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -98,7 +98,7 @@ pub enum Overlap {
     Contact([f64; 3]),
     /// Sharing `solid`, placed and triangulated for the view, of `volume` cubic millimeters.
     Interference { volume: f64, solid: Shape },
-    /// The kernel can't compare them.
+    /// The kernel can't compare them, or loses the solid they share.
     Failed,
     /// What compared them broke down, so the next check compares them again.
     BrokeDown,
@@ -125,21 +125,70 @@ fn compare_placed(a: &Shape, a_at: &Isometry3<f64>, b: &Shape, b_at: &Isometry3<
     if let Some(clear) = apart {
         return clear;
     }
-    if !a.solids().is_empty() && !b.solids().is_empty() {
-        let Ok(solid) = a.common(&b) else {
-            return Overlap::Failed;
-        };
-        let Some(Measures { area, volume, .. }) = solid.measures() else {
-            return Overlap::Failed;
-        };
-        let volume = volume.abs();
-        // Twice the volume over the surface area is the thickness of a thin slab.
-        if area > 0.0 && 2.0 * volume / area > CONTACT_TOLERANCE {
-            let _ = solid.triangulate(VIEW_DEFLECTION);
-            return Overlap::Interference { volume, solid };
-        }
+    if a.solids().is_empty() || b.solids().is_empty() {
+        return closest(&a, &b).unwrap_or(Overlap::Failed);
     }
-    closest(&a, &b).unwrap_or(Overlap::Failed)
+    let Ok(solid) = a.common(&b) else {
+        return Overlap::Failed;
+    };
+    let Some(Measures { area, volume, .. }) = solid.measures() else {
+        return Overlap::Failed;
+    };
+    let volume = volume.abs();
+    // Twice the volume over the surface area is the thickness of a thin slab.
+    if area > 0.0 && 2.0 * volume / area > CONTACT_TOLERANCE {
+        let _ = solid.triangulate(VIEW_DEFLECTION);
+        return Overlap::Interference { volume, solid };
+    }
+    match closest(&a, &b) {
+        // The boolean loses what two threads share at some angles, and a contact would be a wrong answer.
+        Some(Overlap::Contact(_)) if area <= 0.0 && (cuts_into(&a, &b) || cuts_into(&b, &a)) => {
+            Overlap::Failed
+        }
+        found => found.unwrap_or(Overlap::Failed),
+    }
+}
+
+/// Whether a point of the surface of `a` lies clearly deeper in `b` than a contact reaches.
+fn cuts_into(a: &Shape, b: &Shape) -> bool {
+    /// How far around the point `b` has to reach, in millimeters.
+    const DEPTH: f64 = 0.01;
+    /// Points looked at, spread over the surface.
+    const POINTS: usize = 1000;
+    /// Points inside looked at again with what lies around them.
+    const INSIDE: usize = 50;
+    let (Ok(mesh), Some((min, max))) = (a.mesh_mapped(VIEW_DEFLECTION), b.bounding_box()) else {
+        return false;
+    };
+    let near = |p: &[f64; 3]| (0..3).all(|axis| min[axis] <= p[axis] && p[axis] <= max[axis]);
+    let near: Vec<[f64; 3]> = mesh.vertices().iter().copied().filter(near).collect();
+    let spread = |points: Vec<[f64; 3]>, most: usize| {
+        let step = points.len().div_ceil(most).max(1);
+        points.into_iter().step_by(step).collect::<Vec<_>>()
+    };
+    let inside = |points: &[[f64; 3]]| {
+        b.classify_points(points, CONTACT_TOLERANCE)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|state| state == PointState::Inside)
+            .collect::<Vec<_>>()
+    };
+    let near = spread(near, POINTS);
+    let deep = near.iter().zip(inside(&near)).filter(|(_, inside)| *inside);
+    let deep = spread(deep.map(|(point, _)| *point).collect(), INSIDE);
+    let around: Vec<[f64; 3]> = deep
+        .iter()
+        .flat_map(|point| {
+            (0..6).map(|side| {
+                let mut beside = *point;
+                beside[side / 2] += if side % 2 == 0 { DEPTH } else { -DEPTH };
+                beside
+            })
+        })
+        .collect();
+    inside(&around)
+        .chunks(6)
+        .any(|sides| sides.iter().all(|inside| *inside))
 }
 
 /// Whether two placed shapes that share no solid touch, and how far apart they are if not.

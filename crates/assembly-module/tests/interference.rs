@@ -5,13 +5,16 @@ use common::{cube, source_cube, source_rod, source_tube};
 use modeling_module::body::PartId;
 use modeling_module::occurrence::Occurrence;
 use modeling_module::operation::coil::{Coil, CoilSection, CoilSize};
-use modeling_module::operation::extrude::ExtrudeMode;
+use modeling_module::operation::extrude::{ExtrudeMode, RegionSelection};
 use modeling_module::operation::pattern::{Axis, WorldAxis};
+use modeling_module::operation::revolve::{Revolve, RevolveExtent};
+use modeling_module::operation::sketch::{Plane, SketchEntity, SketchPlane};
+use modeling_module::operation::thread_step::{ThreadLength, ThreadStep};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData};
 use nalgebra::Isometry3;
 use occara::geom::Point;
-use occara::shape::{Compound, Edge, Shape, Wire};
+use occara::shape::{Compound, Edge, Shape, SurfaceType, Wire};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -449,4 +452,91 @@ fn pair_that_lands_after_the_check_stopped_is_dropped() {
     serve(&request, |reply| check.land(Some(&reply))).unwrap();
 
     assert_eq!(check.progress(), (0, 1));
+}
+
+/// Adds the solid of `outline`, given along X and away from it, turned around X.
+fn turned(part: &mut PersistentData, id: u128, mode: ExtrudeMode, outline: &[(f64, f64)]) {
+    let points = (id..).zip(outline).map(|(i, (x, y))| (i, *x, *y));
+    let corners = (id..).take(outline.len());
+    let lines = corners.clone().zip(corners.cycle().skip(1));
+    let lines = (id + 20..).zip(lines).map(|(line, ends)| {
+        let [start, end] = <[u128; 2]>::from(ends).map(Uuid::from_u128);
+        (line, SketchEntity::Line { start, end })
+    });
+    let mut sketch = common::sketch(points.collect(), lines.collect());
+    sketch.plane = SketchPlane::World(Plane::XZ);
+    common::add(part, id + 50, ModelingOperation::Sketch(sketch));
+    let turn = Revolve {
+        sketch_id: Uuid::from_u128(id + 50),
+        axis: Some(Axis::world(WorldAxis::X)),
+        angle: std::f64::consts::TAU,
+        mode,
+        owns_faces: false,
+        regions: RegionSelection::All,
+        extent: RevolveExtent::OneSide,
+    };
+    common::add(part, id + 51, ModelingOperation::Revolve(turn));
+}
+
+/// Cuts an M12 x 3 thread into the round face around X of `radius`.
+fn threaded(part: &mut PersistentData, radius: f64, play: f64, length: ThreadLength) {
+    let before = part.build();
+    let is_wall = |surface| matches!(surface, Some(SurfaceType::Cylinder { radius: r, .. }) if (r - radius).abs() < 1e-6);
+    let wall = before.shape.faces().find(|f| is_wall(f.surface_type()));
+    let wall = common::reference(&before, &Shape::from_face(&wall.unwrap()));
+    let thread = ThreadStep {
+        faces: vec![wall],
+        diameter: 12.0,
+        pitch: 3.0,
+        length,
+        play,
+        ..ThreadStep::default()
+    };
+    common::add(part, 40, ModelingOperation::Thread(thread));
+}
+
+/// The cap's thread ends half a millimeter before its wider bore, so the screw cuts into that ring at
+/// every angle. The kernel finds no shared solid at some of them.
+#[test]
+fn threads_that_cut_into_each_other_are_never_a_contact() {
+    let built = |part: &PersistentData| {
+        let built = part.build();
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        Arc::new(built)
+    };
+    let mut screw = PersistentData::default();
+    let outline = [
+        (-245.0, 0.0),
+        (-245.0, 12.0),
+        (-261.0, 13.0),
+        (-261.0, 6.0),
+        (-285.0, 6.0),
+        (-285.0, 0.0),
+    ];
+    turned(&mut screw, 100, ExtrudeMode::NewBody, &outline);
+    threaded(&mut screw, 6.0, 0.1, ThreadLength::WholeFace);
+    let mut cap = PersistentData::default();
+    let outline = [(-266.0, 0.0), (-266.0, 13.0), (-296.0, 13.0), (-296.0, 0.0)];
+    turned(&mut cap, 100, ExtrudeMode::NewBody, &outline);
+    let core = [(-265.0, 0.0), (-265.0, 5.2), (-291.0, 5.2), (-291.0, 0.0)];
+    turned(&mut cap, 200, ExtrudeMode::Subtract, &core);
+    threaded(&mut cap, 5.2, 0.25, ThreadLength::Distance { length: 12.0 });
+    let bore = [(-278.5, 0.0), (-278.5, 6.3), (-291.0, 6.3), (-291.0, 0.0)];
+    turned(&mut cap, 300, ExtrudeMode::Subtract, &bore);
+    let (screw, cap) = (built(&screw), built(&cap));
+    let at = |degrees: f64| {
+        let mut cap = occurrence(2, &cap, [0.0; 3]);
+        cap.placement = Isometry3::rotation(nalgebra::Vector3::x() * degrees.to_radians());
+        compare(&placed(1, &screw, [0.0; 3]), &Piece::from(&cap))
+    };
+
+    let shared = volume(&at(180.0));
+    assert!((50.0..65.0).contains(&shared), "{shared}");
+    for lost in [40.0, 80.0] {
+        let found = at(lost);
+        assert!(
+            matches!(found, Overlap::Failed | Overlap::Interference { .. }),
+            "{found:?}"
+        );
+    }
 }

@@ -1517,7 +1517,9 @@ that this Assembly does not model is refused, also one of another document.
   assemblies too. The assistant cannot render or export the incomplete assembly,
   export a drawing of it or check clearance for a pair that includes that placement.
   Each motion sample starts from the same model. A clear pair at the sampled
-  poses cannot prove clearance throughout the motion.
+  poses cannot prove clearance throughout the motion. A pair the kernel
+  cannot compare, or whose shared solid it loses although one part reaches
+  into the other, is `incomplete` with a message, never `contact`.
 - **drawing** gives sheets, views, effective scales, notes and dimension
   values and trust. Use complete `drawing_items` selections to add or repick
   dimensions. Check a repaired reference before confirming it.
