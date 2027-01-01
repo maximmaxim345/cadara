@@ -17,16 +17,13 @@
 #include <cmath>
 #include <numeric>
 #include <random>
+#include <unordered_map>
 #include <vector>
 
 namespace occara::shape {
 namespace {
 
 using ShapeSet = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;
-
-TopoDS_Shape without_location(const TopoDS_Shape &sub) {
-  return sub.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD);
-}
 
 // The faces, edges and corners `BRepOffset_MakeOffset::BuildOffsetByArc` keeps in its map, as it adds them: the faces,
 // the edges that get a tube and the corners that get a ball.
@@ -105,60 +102,60 @@ occ::handle<TopoDS_TShape> blank(TopAbs_ShapeEnum type) {
   }
 }
 
+// `TopTools_ShapeMapHasher` of a shape at `address`, whose location has the hash `location`, 0 when it has none.
+size_t hash_at(const TopoDS_TShape *address, size_t location) {
+  return location == 0 ? opencascade::hash(address)
+                       : opencascade::MurmurHash::hash_combine(address, sizeof(address), location);
+}
+
+// Makes `copy` put each of `shapes` at an address whose bucket follows its `rank`. A shape hashes by its address and its
+// location, so one blank can serve any of the locations.
+void take_seats(TopologyCopy &copy, const ShapeSet &shapes, const std::vector<size_t> &rank) {
+  const size_t buckets = bucket_count(shapes), count = rank.size();
+  std::vector<occ::handle<TopoDS_TShape>> refused;
+  for (const TopAbs_ShapeEnum type : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX}) {
+    // The shapes still without a seat at each location, by the bucket they belong in.
+    using Wanted = std::unordered_map<size_t, std::vector<TopoDS_Shape>>;
+    std::unordered_map<size_t, Wanted> by_location;
+    for (size_t i = 0; i < count; ++i) {
+      const TopoDS_Shape &sub = shapes(static_cast<int>(i) + 1);
+      if (sub.ShapeType() == type) {
+        by_location[std::hash<TopLoc_Location>{}(sub.Location())][rank[i] * buckets / count].push_back(sub);
+      }
+    }
+    std::vector<std::pair<size_t, Wanted>> groups(by_location.begin(), by_location.end());
+    while (!groups.empty()) {
+      const occ::handle<TopoDS_TShape> seat = blank(type);
+      const auto group = std::find_if(groups.begin(), groups.end(), [&](auto &group) {
+        const auto wanted = group.second.find(hash_at(seat.get(), group.first) % buckets);
+        if (wanted == group.second.end()) {
+          return false;
+        }
+        copy.place(wanted->second.back(), seat);
+        wanted->second.pop_back();
+        if (wanted->second.empty()) {
+          group.second.erase(wanted);
+        }
+        return true;
+      });
+      if (group == groups.end()) {
+        // Held until the end, so the next one gets another address.
+        refused.push_back(seat);
+      } else if (group->second.empty()) {
+        std::swap(*group, groups.back());
+        groups.pop_back();
+      }
+    }
+  }
+}
+
 } // namespace
 
 TopologyCopy steady_copy(const TopoDS_Shape &solid, const NCollection_List<TopoDS_Shape> &opened, double offset,
                          double tolerance, unsigned order) {
   const ShapeSet shapes = offset_shapes(solid, opened, offset, tolerance);
-  const size_t buckets = bucket_count(shapes);
-  const size_t count = static_cast<size_t>(shapes.Extent());
-  const std::vector<size_t> rank = ranks(count, order);
-
-  // The seats still to be found, one list for each kind of shape at each location.
-  struct Group {
-    TopAbs_ShapeEnum type;
-    TopLoc_Location location;
-    std::vector<std::vector<TopoDS_Shape>> wanted;
-    size_t left = 0;
-  };
-  std::vector<Group> groups;
-  TopologyCopy copy;
-  ShapeSet placed;
-  for (size_t i = 0; i < count; ++i) {
-    const TopoDS_Shape &sub = shapes(static_cast<int>(i) + 1);
-    const TopoDS_Shape key = without_location(sub);
-    if (placed.Contains(key)) {
-      continue;
-    }
-    placed.Add(key);
-    auto group = std::find_if(groups.begin(), groups.end(), [&](const Group &g) {
-      return g.type == sub.ShapeType() && g.location == sub.Location();
-    });
-    if (group == groups.end()) {
-      groups.push_back({sub.ShapeType(), sub.Location(), std::vector<std::vector<TopoDS_Shape>>(buckets)});
-      group = groups.end() - 1;
-    }
-    group->wanted[rank[i] * buckets / count].push_back(key);
-    ++group->left;
-  }
-  // Blanks that fall into no wanted bucket are held until the end, so the next one gets another address.
-  std::vector<occ::handle<TopoDS_TShape>> refused;
-  for (Group &group : groups) {
-    while (group.left > 0) {
-      const occ::handle<TopoDS_TShape> seat = blank(group.type);
-      TopoDS_Shape probe;
-      probe.TShape(seat);
-      probe.Location(group.location);
-      auto &wanted = group.wanted[TopTools_ShapeMapHasher{}(probe) % buckets];
-      if (wanted.empty()) {
-        refused.push_back(seat);
-        continue;
-      }
-      copy.place(wanted.back(), seat);
-      wanted.pop_back();
-      --group.left;
-    }
-  }
+  TopologyCopy copy(true);
+  take_seats(copy, shapes, ranks(static_cast<size_t>(shapes.Extent()), order));
   copy.add(solid);
   return copy;
 }

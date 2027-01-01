@@ -3045,11 +3045,12 @@ algorithm of it that walks such a map (`NCollection_Map`,
 `BRepOffset_MakeOffset` does when it offsets with rounded joins, and the
 order decides which walls meet first. So `ShellBuilder` hands it a
 `steady_copy` (`cpp/steady_copy.cpp`) of the solid, whose faces, edges and
-corners lie at addresses picked by their place in the solid. The copy follows
-the map's hash and growth and counts what the kernel puts into it, so it has
-to be looked at again with every new kernel version. It also keeps what the
-kernel writes into its argument away from the body.
-`crates/modeling-module/tests/steady_shell.rs` guards it.
+corners lie at addresses picked by their place in the solid. A shape the
+solid holds at several places, as the two ends of a prism, gets a copy for
+each. The copy follows the map's hash and growth and counts what the kernel
+puts into it, so it has to be looked at again with every new kernel version.
+It also keeps what the kernel writes into its argument away from the body.
+`tests/steady_shell.rs` of `occara` and of `modeling-module` guard it.
 
 **What the bridge does on a throw.** Most bridge declarations in
 `src/ffi.rs` return `Result`. Each runs inside `rust::behavior::trycatch`

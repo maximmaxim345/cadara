@@ -514,8 +514,15 @@ struct ShapeOperation {
 class TopologyCopy {
   NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> copies;
   NCollection_DataMap<TopoDS_Shape, occ::handle<TopoDS_TShape>, TopTools_ShapeMapHasher> places;
+  bool apart = false;
+
+  TopoDS_Shape key(const TopoDS_Shape &sub) const;
 
 public:
+  TopologyCopy() = default;
+  // With `apart` a subshape the shape holds at several locations, as the two ends of a prism, gets a copy for each.
+  explicit TopologyCopy(bool apart) : apart(apart) {}
+
   TopoDS_Shape add(const TopoDS_Shape &shape);
   // Makes `add` put its copy of the face, edge or corner `sub` into `place`, a new one of its kind.
   void place(const TopoDS_Shape &sub, const occ::handle<TopoDS_TShape> &place);

@@ -3589,12 +3589,16 @@ static void fill_copy(const TopoDS_Shape &sub, const TopoDS_Shape &copy) {
   }
 }
 
+TopoDS_Shape TopologyCopy::key(const TopoDS_Shape &sub) const {
+  return (apart ? sub : sub.Located(TopLoc_Location())).Oriented(TopAbs_FORWARD);
+}
+
 void TopologyCopy::place(const TopoDS_Shape &sub, const occ::handle<TopoDS_TShape> &place) {
-  places.Bind(sub.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD), place);
+  places.Bind(key(sub), place);
 }
 
 TopoDS_Shape TopologyCopy::add(const TopoDS_Shape &shape) {
-  const TopoDS_Shape own = shape.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD);
+  const TopoDS_Shape own = key(shape);
   if (!copies.IsBound(own)) {
     TopoDS_Shape copy = own;
     if (const occ::handle<TopoDS_TShape> *place = places.Seek(own)) {
@@ -3619,7 +3623,7 @@ void TopologyCopy::undo(const TopologyCopy &other) {
 }
 
 TopoDS_Shape TopologyCopy::copied(const TopoDS_Shape &sub) const {
-  const TopoDS_Shape *copy = copies.Seek(sub.Located(TopLoc_Location()).Oriented(TopAbs_FORWARD));
+  const TopoDS_Shape *copy = copies.Seek(key(sub));
   return copy ? copy->Located(sub.Location()).Oriented(sub.Orientation()) : TopoDS_Shape();
 }
 
