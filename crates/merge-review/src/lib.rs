@@ -15,6 +15,7 @@ mod brings;
 mod check;
 mod findings;
 mod lost;
+mod materials;
 mod overrides;
 mod places;
 mod session;
@@ -24,8 +25,8 @@ pub use check::Progress;
 pub use session::Session;
 
 use project::{
-    DataId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView, ProjectViewError, ReviewItem,
-    UserId,
+    ChooseError, DataId, DocumentId, LogKey, ModuleRegistry, Project, ProjectView,
+    ProjectViewError, ReviewItem, UserId,
 };
 use serde_json::Value;
 use states::Writers;
@@ -36,16 +37,17 @@ use std::time::SystemTime;
 /// Everything one review lists.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Review {
-    /// Sorted by the name of the document, what belongs to no document first.
+    /// Folders first, then the material library, then the documents by name.
     pub groups: Vec<Group>,
 }
 
 /// The items of one document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
-    /// `None` for items about folders.
+    /// `None` for items about folders and those of the material library.
     pub document: Option<DocumentId>,
-    /// The path of the document, in the result where it is there.
+    /// The path of the document, in the result where it is there. What the list calls the
+    /// material library, empty for folders.
     pub name: String,
     pub items: Vec<Item>,
 }
@@ -97,6 +99,8 @@ pub enum About {
     Loop,
     /// A sketch whose constraints do not solve.
     Unsolved,
+    /// A material one branch deleted while the other one changed, added or used it.
+    MaterialDeleted,
 }
 
 /// A field with competing inputs.
@@ -155,16 +159,23 @@ impl Review {
     }
 
     fn of(views: &[&ProjectView], items: Vec<Item>, folders: Vec<Item>) -> Self {
-        let mut groups: BTreeMap<(String, Option<DocumentId>), Vec<Item>> = BTreeMap::new();
+        type Key = (bool, String, Option<DocumentId>);
+        let mut groups: BTreeMap<Key, Vec<Item>> = BTreeMap::new();
         if !folders.is_empty() {
-            groups.insert((String::new(), None), folders);
+            groups.insert(Key::default(), folders);
         }
         for item in items {
-            let key = item.data.map(|data| states::document_of(views, data));
+            let key = item.data.map(|data| {
+                materials::heading(views, data).map_or_else(
+                    || states::document_of(views, data),
+                    |heading| (None, heading.into()),
+                )
+            });
             let (document, name) = key.unwrap_or_default();
-            groups.entry((name, document)).or_default().push(item);
+            let key = (document.is_some(), name, document);
+            groups.entry(key).or_default().push(item);
         }
-        let groups = groups.into_iter().map(|((name, document), mut items)| {
+        let groups = groups.into_iter().map(|((_, name, document), mut items)| {
             items.sort_by_cached_key(|item| {
                 let object = item.object.as_ref().map(ToString::to_string);
                 (
@@ -219,6 +230,39 @@ pub fn review_left(project: &Project, reg: &ModuleRegistry) -> Result<Review, Pr
         items.push(field_item(&fields, reg, &item, None, true));
     }
     Ok(Review::of(&[&view], items, Vec::new()))
+}
+
+/// Settles `item` of the open branch of `project`, which `view` shows, with `value`
+/// ([`Project::choose`]).
+///
+/// The choice keeps what it uses when the merge is undone. Undo of the data holding the field
+/// takes it back, and that of `tab` where no document holds it.
+///
+/// # Errors
+/// Returns an error like [`Project::choose`] and writes nothing then.
+pub fn settle(
+    project: &mut Project,
+    view: &ProjectView,
+    reg: &ModuleRegistry,
+    item: &ReviewItem,
+    value: &Value,
+    tab: DataId,
+) -> Result<(), ChooseError> {
+    let from = project.log().len();
+    project.choose_in(reg, item, value, undone_in(view, item.data, tab))?;
+    materials::keep_chosen(project, view, reg, from);
+    Ok(())
+}
+
+/// The data whose Undo takes back a choice about `data`, made in `tab`. No tab edits what belongs
+/// to no document, such as the material library.
+#[must_use]
+pub fn undone_in(view: &ProjectView, data: DataId, tab: DataId) -> DataId {
+    if view.owner_of(data).is_some() {
+        view.home_of(data)
+    } else {
+        tab
+    }
 }
 
 /// The name of the branch a change came from.

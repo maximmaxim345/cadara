@@ -10,7 +10,9 @@ use model_cache::ModelCache;
 use modeling_module::operation::fillet::FilletChange;
 use modeling_module::operation::ModelingChange;
 use modeling_module::persistent_data::ModelingTransaction;
-use project::{BranchId, DataId, MergeProposal, ModuleRegistry, ProjectView};
+use project::{
+    AcceptMergeError, BranchId, DataId, MergeProposal, Merged, ModuleRegistry, ProjectView,
+};
 use std::sync::Arc;
 
 /// `/Bracket` and `/Table`, an assembly placing it as Leg and as Top, with the branch Tall from
@@ -78,6 +80,11 @@ impl Workshop {
 
     pub fn session(&self) -> Session {
         Session::new(self.propose(), &self.reg).unwrap()
+    }
+
+    /// Merges as `session` shows it, in the tab of the part.
+    pub fn accept(&mut self, session: &Session) -> Result<Merged, AcceptMergeError> {
+        session.accept(&mut self.peer.project, &self.reg, self.peer.part)
     }
 
     pub fn review(&self) -> Review {

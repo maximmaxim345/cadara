@@ -712,6 +712,67 @@ fn a_parameter_both_branches_renamed_tells_the_name_that_holds() {
 }
 
 #[test]
+fn a_parameter_both_branches_renamed_is_not_mistaken_for_one_with_the_name_that_lost() {
+    let width = || ModelingTransaction::SetParameter(Parameter::new("width", "7"));
+    for main_first in [true, false] {
+        let mut shop = Workshop::new();
+        let on_tall = |shop: &mut Workshop| {
+            shop.part(rename("w", "span"));
+            shop.part(width());
+        };
+        if main_first {
+            shop.part(rename("w", "width"));
+            shop.on_tall(on_tall);
+        } else {
+            shop.on_tall(on_tall);
+            shop.part(rename("w", "width"));
+        }
+        // The earlier rename holds.
+        let holds = if main_first { "width" } else { "span" };
+        for [into, from] in [[BranchId::main(), shop.tall], [shop.tall, BranchId::main()]] {
+            let review = review_into(&mut shop, into, from);
+            let mut items = review.items().filter(|item| item.about == About::Renamed);
+            let item = items.next().unwrap();
+            let text = format!("Both branches renamed w. The result names it {holds}.");
+            assert_eq!(item.text, text);
+            assert_eq!(item.name.as_deref(), Some(holds));
+            assert_eq!(item.object, Some(json!({ "parameter": holds })));
+            assert_eq!(items.next(), None);
+        }
+    }
+}
+
+#[test]
+fn a_parameter_both_branches_renamed_shows_when_its_old_name_was_used_again() {
+    let again = || ModelingTransaction::SetParameter(Parameter::new("w", "7"));
+    for main_first in [true, false] {
+        let mut shop = Workshop::new();
+        let on_main = |shop: &mut Workshop| {
+            shop.part(rename("w", "width"));
+            shop.part(again());
+            shop.part(rename("w", "spare"));
+        };
+        if main_first {
+            on_main(&mut shop);
+        }
+        shop.on_tall(|shop| shop.part(rename("w", "span")));
+        if !main_first {
+            on_main(&mut shop);
+        }
+        let holds = if main_first { "width" } else { "span" };
+        for [into, from] in [[BranchId::main(), shop.tall], [shop.tall, BranchId::main()]] {
+            let review = review_into(&mut shop, into, from);
+            let mut items = review.items().filter(|item| item.about == About::Renamed);
+            let item = items.next().unwrap();
+            let text = format!("Both branches renamed w. The result names it {holds}.");
+            assert_eq!(item.text, text);
+            assert_eq!(item.object, Some(json!({ "parameter": holds })));
+            assert_eq!(items.next(), None);
+        }
+    }
+}
+
+#[test]
 fn names_and_folders_that_met_show_with_the_document_they_changed() {
     let mut shop = Workshop::new();
     new_part(&mut shop.peer, &shop.reg, "/Pin");
@@ -1094,6 +1155,107 @@ fn a_document_put_back_at_the_top_level_says_so() {
     let text = "Both branches moved Bracket. The result has it at the top level.";
     let top = "/Bracket".into();
     assert_eq!(shop.told(), (top, About::Folder, text.into()));
+}
+
+/// The review of a merge of `from` into `into`.
+fn review_into(shop: &mut Workshop, into: BranchId, from: BranchId) -> Review {
+    shop.peer.project.open_branch(into);
+    let proposal = shop.peer.project.propose_merge(&shop.reg, from).unwrap();
+    built(&mut Session::new(proposal, &shop.reg).unwrap(), &shop.reg)
+}
+
+/// Bracket in the folder Frames on both branches, beside the folder Metal.
+fn bracket_in_frames() -> Workshop {
+    let mut shop = Workshop::with_folders(&["/Frames", "/Metal"]);
+    shop.move_bracket(inside("/Frames"));
+    shop.bring_to_tall();
+    shop
+}
+
+fn delete_bracket(shop: &mut Workshop) {
+    let part = shop.peer.part;
+    shop.arrange(|view, cb| {
+        let bracket = view.open_document(view.owner_of(part).unwrap());
+        bracket.unwrap().delete(cb);
+    });
+}
+
+#[test]
+fn a_document_one_branch_renamed_or_moved_and_the_other_deleted_shows_once() {
+    type Work = fn(&mut Workshop);
+    let works: [(Work, &str, &str); 3] = [
+        (|shop| shop.rename_bracket("Arm"), "/Frames/Arm", "Arm"),
+        (
+            |shop| shop.move_bracket(inside("/Metal")),
+            "/Metal/Bracket",
+            "Bracket",
+        ),
+        (
+            |shop| {
+                shop.part(depth(9.0));
+                shop.rename_bracket("Arm");
+                shop.part(fillet_radius(2.0));
+            },
+            "/Frames/Arm",
+            "Arm",
+        ),
+    ];
+    let with_folder: Work =
+        |shop| shop.arrange(|view, cb| view.delete_folder(cb, &path("/Frames")));
+    for (work, group, name) in works {
+        let text = format!("{name} was deleted on Main, so this change has no effect.");
+        for delete in [delete_bracket as Work, with_folder] {
+            for deleted_first in [true, false] {
+                let mut shop = bracket_in_frames();
+                if deleted_first {
+                    delete(&mut shop);
+                    shop.on_tall(work);
+                } else {
+                    shop.on_tall(work);
+                    delete(&mut shop);
+                }
+                for [into, from] in [[BranchId::main(), shop.tall], [shop.tall, BranchId::main()]] {
+                    let review = review_into(&mut shop, into, from);
+                    let item = only(&review);
+                    assert_eq!((item.about, &item.text), (About::Deleted, &text));
+                    assert_eq!(review.groups[0].name, group);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_document_deleted_in_sight_of_its_new_name_or_on_both_branches_is_no_item() {
+    let mut shop = bracket_in_frames();
+    shop.on_tall(|shop| shop.rename_bracket("Arm"));
+    let project = &mut shop.peer.project;
+    project.merge_branch(shop.tall, BranchId::main());
+    delete_bracket(&mut shop);
+    assert_eq!(shop.review(), Review::default());
+
+    let mut shop = bracket_in_frames();
+    shop.on_tall(|shop| {
+        shop.rename_bracket("Arm");
+        delete_bracket(shop);
+    });
+    delete_bracket(&mut shop);
+    assert_eq!(shop.review(), Review::default());
+}
+
+#[test]
+fn a_renamed_document_the_other_branch_never_made_after_all_was_undone() {
+    let mut shop = Workshop::new();
+    let (pin, _) = new_part(&mut shop.peer, &shop.reg, "/Pin");
+    shop.bring_to_tall();
+    shop.on_tall(|shop| {
+        shop.arrange(|view, cb| {
+            view.open_document(pin).unwrap().rename(cb, "Nail");
+        });
+    });
+    shop.peer.project.undo();
+    let text = "Nail was undone on Main, so this change has no effect.";
+    assert_eq!(shop.told(), ("/Nail".into(), About::Undone, text.into()));
 }
 
 #[test]

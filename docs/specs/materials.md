@@ -652,13 +652,15 @@ the review come from plan step 21 and 22):
 | A and B both use built in PLA for the first time | One PLA, since its id is the built in id | No |
 | A and B each add a material of their own | Both stay. With the same name, the one added with the higher key shows "Blue PLA (2)" | No |
 | A changes PLA's color, B its density | Both land | No |
-| A and B set PLA's density, neither having seen the other | The change with the higher log key wins | Yes, with both values |
-| A deletes PLA, B assigns PLA to a body | B's body keeps PLA, listed as "PLA (deleted)" while a body uses it | Yes |
-| A and B set different materials on one body | The change with the higher log key wins | Yes |
+| A and B set PLA's density, neither having seen the other | The change with the higher log key wins | Yes, as "PLA · Density" with both values in g/cm³, also where a document shows inches |
+| A deletes PLA, B assigns PLA to a body | B's body keeps PLA, listed as "PLA (deleted)" while a body uses it | Yes: "PLA was deleted on Main and given to a body on Tall. The body keeps it as PLA (deleted)." |
+| A and B set different materials on one body | The change with the higher log key wins | Yes. A material chosen there stays in the library when the merge is undone, a deleted one as deleted |
 | A deletes PLA (setting body X to no material), B sets X to Steel | The change of X with the higher key wins, so X can end with no material although B chose Steel | Yes |
 | A renames PLA, B renames it otherwise | The rename with the higher key wins | Yes |
-| A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes, from plan step 22, as the plan's edit against delete row |
-| A deletes PLA, B uses built in PLA again (an `Add`) | By key order (section 2): the higher `Add` brings it back with its stored values, the higher `Delete` leaves it deleted and still resolving | Yes, from plan step 22 |
+| A edits PLA, B deletes it | Both land: PLA stays deleted, with A's values | Yes: "PLA was deleted on Main and changed on Tall. It stays deleted." |
+| A deletes PLA, B merges that, A undoes the delete and merges again | PLA is listed again | No |
+| A deletes PLA, B merges that and chooses the deleted PLA for a body or copies a body that has it, then A undoes the delete and they merge again | PLA stays deleted, as the choice or the copy added it as deleted, and it keeps its values. Choosing it in the Material dialog lists it again | No |
+| A deletes PLA, B uses built in PLA again (an `Add`) | By key order (section 2): the higher `Add` brings it back with its stored values, the higher `Delete` leaves it deleted and still resolving | Yes, with which of the two holds |
 | A assigns PLA to a body B's edit removed | The assignment stays stored and has no effect | No |
 | A and B each cut the same body, and A sets a material on a piece its cut made | When B's cut comes first in the steps, the piece can get another id and show the material of the body it came from, see "Steps are reordered" above. Both sides show the same | No |
 

@@ -553,6 +553,56 @@ fn a_copy_of_a_document_keeps_what_a_merge_brought_the_original() {
     assert_eq!(copy.given(&project).as_deref(), Some("Red"));
 }
 
+#[test]
+fn a_copy_of_a_body_keeps_a_deleted_material_only_a_merge_brought() {
+    for into_another in [false, true] {
+        let (f, mut project) = part();
+        let idea = BranchId::new();
+        project.create_branch(idea, "Idea", &f.reg).unwrap();
+        f.write(&mut project, Kind::Materials, "Red");
+        f.give(&mut project, "Red");
+        // Deleted by somebody who had not seen the body take it.
+        let view = project.create_view(&f.reg).unwrap();
+        let id = materials::library_id(&project);
+        let red = materials::library(&view, id).unwrap().materials()[0].clone();
+        let mut cb = ChangeBuilder::from(&view);
+        materials::plan_delete(&view, id, red.id, &mut cb).unwrap();
+        project.apply_changes_in(cb, f.part, &f.reg).unwrap();
+        let taken = project.heads();
+        project.switch_branch(BranchId::main());
+        project
+            .merge_branch_at(idea, BranchId::main(), taken)
+            .unwrap();
+
+        let mut other = project.fork_replica(UserId::new());
+        let view = other.create_view(&f.reg).unwrap();
+        let document = if into_another {
+            // As from another project whose body has the same deleted material.
+            modules::copy_document(&view, f.document, |_| true, &mut other, &f.reg)
+                .unwrap()
+                .document
+        } else {
+            let mut cb = ChangeBuilder::from(&view);
+            let original = view.open_document(f.document).unwrap();
+            materials::plan_keep_named(&other, &view, id, original.data(), &mut cb);
+            other.apply_changes_in(cb, id, &f.reg).unwrap();
+            let at = "/Box (2)".try_into().unwrap();
+            other.duplicate_document(f.document, at, &f.reg).unwrap()
+        };
+        meet(&mut project, &mut other, &f.reg);
+        project.undo();
+        let view = project.create_view(&f.reg).unwrap();
+        let copy = Fixture {
+            part: view.open_document(document).unwrap().primary(),
+            document,
+            reg: modules::registry(),
+        };
+        assert_eq!(copy.given(&project).as_deref(), Some("Red"));
+        let held = materials::library(&view, id).unwrap().get(red.id).unwrap();
+        assert_eq!((held.density, held.deleted), (red.density, true));
+    }
+}
+
 /// Two devices write, give materials, make branches, merge them, also from an older point, undo,
 /// redo and exchange what they did, all by chance. What was added on a branch always shows there,
 /// and after every merge into Main is undone Main shows that and nothing else.

@@ -3,26 +3,10 @@
 use crate::analysis::Densities;
 use crate::ui::numbers::format_significant;
 use crate::words;
+pub use materials::density_text;
 use materials::{DensityUnit, Library, Look, Material, Resolved, Unweighed};
 use project::DataId;
 use std::sync::Arc;
-
-/// A density in kg/m³ with its unit: "1.24 g/cm³".
-#[must_use]
-pub fn density_text(density: f64, unit: DensityUnit) -> String {
-    let mut text = format_significant(density / unit.factor(), 4);
-    if unit == DensityUnit::GramPerCubicCentimeter {
-        // "2.7" would look less exact than the "1.24" listed above it.
-        let point = text.find('.').unwrap_or_else(|| {
-            text.push('.');
-            text.len() - 1
-        });
-        while text.len() < point + 3 {
-            text.push('0');
-        }
-    }
-    format!("{text} {}", unit.suffix())
-}
 
 /// The density of `material` as the lists show it.
 #[must_use]

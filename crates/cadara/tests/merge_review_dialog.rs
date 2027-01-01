@@ -1214,6 +1214,89 @@ fn a_choice_for_an_inline_part_says_which_part_undoes_it() {
 }
 
 #[test]
+fn a_choice_for_a_material_is_undone_in_the_tab_it_was_made_in() {
+    let _serial = serial();
+    let mut shell = bracket();
+    shell.material_msg("add:PLA");
+    shell.msg("branch:new:Tall");
+    shell.material_msg("edit:PLA:density:1300");
+    shell.msg("branch:switch:Main");
+    shell.material_msg("edit:PLA:density:1250");
+    open_review(&mut shell);
+    let dump = review(&shell);
+    assert!(has(&dump, "item 1: Materials · PLA"), "{dump:?}");
+    assert!(has(&dump, "Density [1.25 g/cm³ | 1.30 g/cm³]"), "{dump:?}");
+    for text in ["Materials", "PLA · Density", "1.25 g/cm³", "1.30 g/cm³"] {
+        assert!(shell.shows_text(text), "{text}: {:?}", shell.texts());
+    }
+    assert!(!shell.shows_text("Folders"));
+    merge(&mut shell, "Tall");
+
+    review_left(&mut shell);
+    shell.click_text("PLA · Density");
+    shell.settle_review();
+    let dump = review(&shell);
+    assert!(has(&dump, "tag \"Main\""), "the part stays: {dump:?}");
+    assert!(!has(&dump, "exist"), "{dump:?}");
+    shell.click_text("1.30 g/cm³");
+    shell.settle_review();
+    let told = "Applied your choice for Density of PLA. Undo it in Bracket.";
+    assert!(shell.shows_text(told), "{:?}", shell.texts());
+    assert!(shell.shows_text("No items left to review."));
+    shell.click_text("Close");
+    shell.key("Escape");
+
+    shell.msg("undo");
+    review_left(&mut shell);
+    let dump = review(&shell);
+    assert!(has(&dump, "Main has 1.25 g/cm³ now."), "{dump:?}");
+    shell.click_text("Close");
+    shell.key("Escape");
+    shell.msg("redo");
+    shell.msg("history");
+    shell.settle_view();
+    assert!(!shell.shows_text("Resolve 1 conflict"));
+}
+
+#[test]
+fn a_choice_for_a_material_is_undone_beside_the_tab_the_merge_closes() {
+    let _serial = serial();
+    let mut shell = bracket();
+    let bracket = shell.tab_data();
+    shell.msg("newdoc");
+    name_document(&mut shell, "Table");
+    shell.material_msg("add:PLA");
+    shell.msg("branch:new:Tall");
+    shell.material_msg("edit:PLA:density:1300");
+    shell.msg("branch:switch:Main");
+    shell.material_msg("edit:PLA:density:1250");
+    deleted_on_tall(&mut shell, 1);
+    assert_ne!(shell.tab_data(), bracket);
+    open_review(&mut shell);
+    let dump = review(&shell);
+    assert!(has(&dump, "item 1: Materials · PLA"), "{dump:?}");
+    shell.click_text("1.30 g/cm³");
+    shell.settle_review();
+    merge(&mut shell, "Tall");
+    let told = "Applied your choice for Density of PLA. Undo it in Bracket.";
+    assert!(has(&shell.texts(), told), "{:?}", shell.texts());
+    assert_eq!((shell.tab_count(), shell.tab_data()), (1, bracket));
+
+    let density = |shell: &ShellHarness| {
+        let view = shell.project_view().expect("a project is open");
+        let library = materials::library_in(&view).expect("PLA is in it");
+        let library = materials::library(&view, library).expect("PLA is in it");
+        library.materials()[0].density
+    };
+    assert_eq!(density(&shell), Some(1300.0));
+    shell.msg("undo");
+    assert_eq!(density(&shell), Some(1250.0));
+    shell.msg("redo");
+    assert_eq!(density(&shell), Some(1300.0));
+    assert_eq!(shell.document_names(), ["Bracket"]);
+}
+
+#[test]
 fn closing_the_review_at_a_fork_keeps_the_path_forward() {
     let _serial = serial();
     let mut shell = left_open();

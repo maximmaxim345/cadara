@@ -396,25 +396,22 @@ pub fn counted(items: usize) -> String {
 /// Most width of a branch's name in the switch between the states.
 const STATE_NAME: f32 = 90.0;
 
-/// What the list calls `group`: its document with the folders it lies in.
+/// What the list calls `group`, a document with the folders it lies in.
 pub(super) fn heading(group: &Group) -> &str {
-    if group.document.is_some() {
-        group.name.trim_start_matches('/')
-    } else {
+    if group.document.is_none() && group.name.is_empty() {
         words::merge_folders()
+    } else {
+        group.name.trim_start_matches('/')
     }
 }
 
-/// The name of the document of `group`.
-pub(super) fn document(group: &Group) -> &str {
-    heading(group).rsplit('/').next().unwrap_or_default()
-}
-
-/// What `item` of `group` is about, `None` for folders, which no view shows.
+/// What `item` of `group` is about, `None` for folders and materials, which no view shows.
 pub(super) fn place(group: &Group, item: &Item) -> Option<Place> {
+    group.document?;
+    let document = heading(group).rsplit('/').next().unwrap_or_default();
     Some(Place {
         data: item.data?,
-        document: document(group).to_owned(),
+        document: document.to_owned(),
         object: item.object.clone(),
         name: item.name.clone(),
     })

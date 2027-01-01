@@ -1318,13 +1318,12 @@ impl Project {
         if let Some(refusal) = refusal.filter(|_| cb.writes_log() && !user_state) {
             return Err(refusal.into());
         }
-        self.index_log();
-        let shared = |change: &PendingChange| match change {
-            PendingChange::Change(change) => self.writes_shared([change], reg),
-            _ => false,
-        };
-        if matches!(self.private.access, Access::OwnBranch(_)) && cb.changes.iter().any(shared) {
-            return Err(WriteRefusal::SharedByBranches.into());
+        let written = cb.changes.iter().filter_map(|change| match change {
+            PendingChange::Change(change) => Some(change),
+            _ => None,
+        });
+        if let Some(refusal) = self.shared_refusal(written, reg) {
+            return Err(refusal.into());
         }
         let private = refusal.is_some() || (user_state && self.keeps_private());
         let session = (!private).then(|| self.ensure_session());

@@ -12,7 +12,7 @@ pub fn target(id: Uuid, field: &str) -> Value {
     json!([id, field])
 }
 
-fn parse_target(target: &Value) -> Option<(Uuid, &str)> {
+pub fn parse_target(target: &Value) -> Option<(Uuid, &str)> {
     let [id, field] = target.as_array()?.as_slice() else {
         return None;
     };
@@ -30,7 +30,7 @@ fn stored(change: &MaterialChange) -> Value {
     }
 }
 
-fn change_of(field: &str, value: &Value) -> Option<MaterialChange> {
+pub fn change_of(field: &str, value: &Value) -> Option<MaterialChange> {
     let value = value.clone();
     Some(match field {
         "name" => MaterialChange::SetName(serde_json::from_value(value).ok()?),
@@ -45,7 +45,7 @@ fn change_of(field: &str, value: &Value) -> Option<MaterialChange> {
 }
 
 /// An `Edit` writes its one field. An `Add` and a `Delete` write no field: two peers adding one
-/// built in agree, and a delete against an edit or an add is a repair of plan step 22.
+/// built in agree, and the review of a merge compares a delete with what the other branch did.
 impl FieldWrites for MaterialsModule {
     fn field_writes(args: &LibraryChange) -> Vec<FieldWrite> {
         match args {

@@ -35,6 +35,7 @@ mod bodies;
 mod built_in;
 mod copying;
 mod density;
+mod describe;
 mod draft;
 mod fields;
 mod library;
@@ -47,7 +48,7 @@ pub use bodies::{
 };
 pub use built_in::{built_in, built_in_named, BuiltIn, BUILT_IN};
 pub use copying::{plan_copied, CopyMaterialsError};
-pub use density::DensityUnit;
+pub use density::{density_text, DensityUnit};
 pub use draft::{Choice, DraftError, MaterialDraft};
 pub use fields::target;
 pub use library::{Library, LibraryChange, Material, MaterialChange, MAX_DENSITY};
@@ -56,7 +57,8 @@ pub use look::{
 };
 pub use write::{
     assign, check_edit, library, library_id, plan_add, plan_delete, plan_edit, plan_keep,
-    plan_keep_named, plan_use, AddError, DeleteError, EditError, InvalidValue, UseError,
+    plan_keep_as_is, plan_keep_named, plan_use, AddError, DeleteError, EditError, InvalidValue,
+    UseError,
 };
 
 use module::{DataSection, Module};
@@ -83,6 +85,22 @@ impl Module for MaterialsModule {
 
     fn version() -> u32 {
         1
+    }
+
+    fn object_name(data: &Library, object: &serde_json::Value) -> Option<String> {
+        describe::object_name(data, object)
+    }
+
+    fn field_name(_: &Library, target: &serde_json::Value) -> Option<String> {
+        describe::field_name(target)
+    }
+
+    fn value_text(
+        _: &Library,
+        target: &serde_json::Value,
+        value: &serde_json::Value,
+    ) -> Option<String> {
+        describe::value_text(target, value)
     }
 }
 

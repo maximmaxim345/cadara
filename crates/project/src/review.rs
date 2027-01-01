@@ -750,6 +750,31 @@ impl Project {
         item: &ReviewItem,
         value: &Value,
     ) -> Result<LogKey, ChooseError> {
+        self.choose_scoped(reg, item, value, None)
+    }
+
+    /// Like [`Project::choose`], but in an entry of `scope`, whose [`Project::undo_in`] takes it
+    /// back, for data no tab edits.
+    ///
+    /// # Errors
+    /// Returns an error like [`Project::choose`].
+    pub fn choose_in(
+        &mut self,
+        reg: &ModuleRegistry,
+        item: &ReviewItem,
+        value: &Value,
+        scope: DataId,
+    ) -> Result<LogKey, ChooseError> {
+        self.choose_scoped(reg, item, value, Some(scope))
+    }
+
+    fn choose_scoped(
+        &mut self,
+        reg: &ModuleRegistry,
+        item: &ReviewItem,
+        value: &Value,
+        scope: Option<DataId>,
+    ) -> Result<LogKey, ChooseError> {
         if let Some(refusal) = self.write_refusal() {
             return Err(refusal.into());
         }
@@ -757,7 +782,7 @@ impl Project {
         if !items.contains(item) {
             return Err(ChooseError::Stale);
         }
-        self.write_choice(reg, &mut state, item, value)
+        self.write_choice(reg, &mut state, item, value, scope)
     }
 
     /// Settles those of `choices` whose item the open branch shows in `shown`, then those whose
@@ -785,7 +810,7 @@ impl Project {
                     later.push((item, value));
                     continue;
                 };
-                match self.write_choice(reg, &mut state, now, &value) {
+                match self.write_choice(reg, &mut state, now, &value, None) {
                     Ok(_) => settled.kept.push((now.clone(), value)),
                     Err(error) => settled.dropped.push((item, error)),
                 }
@@ -805,13 +830,15 @@ impl Project {
         }
     }
 
-    /// Writes the choice of `value` for `item` on top of `state`, which shows it from then on.
+    /// Writes the choice of `value` for `item` on top of `state`, which shows it from then on, in
+    /// `scope`, by default that a change of its data goes into.
     fn write_choice(
         &mut self,
         reg: &ModuleRegistry,
         state: &mut State,
         item: &ReviewItem,
         value: &Value,
+        scope: Option<DataId>,
     ) -> Result<LogKey, ChooseError> {
         let held = state.data.get_mut(&item.data).ok_or(ChooseError::Stale)?;
         let entry = reg.0.get(&held.module).ok_or(ChooseError::Stale)?;
@@ -819,6 +846,13 @@ impl Project {
         // An earlier choice can take the field away.
         (fields.value)(held, &item.target, value).ok_or(ChooseError::Stale)?;
         let args = (fields.write)(held, &item.target, value).ok_or(ChooseError::Value)?;
+        let written = Change::Transaction {
+            id: item.data,
+            args: args.clone(),
+        };
+        if let Some(refusal) = self.shared_refusal([&written], reg) {
+            return Err(refusal.into());
+        }
         let of_value = |(_, alternative): &(LogKey, Value)| alternative == value;
         let along = item.alternatives.iter().position(of_value);
         let along = along.map_or(&[][..], |at| item.along[at].0.as_slice());
@@ -838,7 +872,7 @@ impl Project {
             id: item.data,
             args,
         }));
-        let scope = home_of(&state.fixed, &state.documents, item.data);
+        let scope = scope.unwrap_or_else(|| home_of(&state.fixed, &state.documents, item.data));
         Ok(self.write_entry(Some(scope), LogPayload::Changes(changes)))
     }
 }

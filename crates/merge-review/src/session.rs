@@ -1,8 +1,8 @@
 //! An open review of a merge.
 
 use crate::check::{Check, Progress};
-use crate::states::{Branches, States};
-use crate::{brings, lost, places, Item, Review};
+use crate::states::{document_of, Branches, States};
+use crate::{brings, lost, materials, places, Item, Review};
 use model_cache::ModelCache;
 use project::{
     AcceptMergeError, ChooseError, DataId, MergeProposal, Merged, ModuleRegistry, Project,
@@ -131,7 +131,9 @@ impl Session {
         Ok(dropped)
     }
 
-    /// Writes the merge to `project`, then each choice, see [`MergeProposal::accept`].
+    /// Writes the merge to `project`, then each choice, see [`MergeProposal::accept`], and what a
+    /// choice uses, so it stays when the merge is undone. Undo of the data holding a chosen field
+    /// takes the choice back, and that of `tab` where no document holds it.
     ///
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
@@ -140,8 +142,13 @@ impl Session {
         &self,
         project: &mut Project,
         reg: &ModuleRegistry,
+        tab: DataId,
     ) -> Result<Merged, AcceptMergeError> {
-        self.proposal.accept(project, reg)
+        let from = project.log().len();
+        let scope = |data| crate::undone_in(&self.result, data, tab);
+        let merged = self.proposal.accept_in(project, reg, scope)?;
+        materials::keep_chosen(project, &self.result, reg, from);
+        Ok(merged)
     }
 
     /// Goes on checking the models for what fails or was repaired in the result alone, one model
@@ -212,7 +219,7 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
     let mut items: Vec<Item> = items
         .map(|item| crate::field_item(&fields, reg, item, proposal.chosen(item), false))
         .collect();
-    let renamed = lost::renamed(states, reg);
+    let renamed = lost::renamed(states);
     let mut lost = lost::without_effect(states, reg)?;
     lost.retain(|lost| {
         let name = lost
@@ -224,11 +231,20 @@ fn told(states: &States, reg: &ModuleRegistry) -> Result<(Vec<Item>, Vec<Item>),
         };
         !renamed.iter().any(told)
     });
+    // One item stands for everything done in a deleted document.
+    let gone = places::deleted(states);
+    let views = states.views();
+    lost.retain(|lost| {
+        let document = lost.data.and_then(|data| document_of(&views, data).0);
+        !gone.iter().any(|(id, _)| document == Some(*id))
+    });
+    items.extend(gone.into_iter().map(|(_, item)| item));
     items.extend(renamed.into_iter().map(|(item, _)| item));
     items.extend(lost);
     let (numbered, mut folders) = lost::reported(states, reg);
     items.extend(numbered);
     items.extend(places::documents(states));
+    items.extend(materials::deleted(states, reg));
     folders.extend(places::folders(states));
     Ok((items, folders))
 }

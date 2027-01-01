@@ -653,10 +653,21 @@ impl App {
             review.session = Some(session);
             return true;
         }
-        match session.accept(&mut self.project, &self.reg) {
+        let tab = self.undoes_choices(index, session.result());
+        let accepted = session.accept(&mut self.project, &self.reg, tab);
+        let own = self.tabs[index].home().1 == tab;
+        let Some(review) = review_in(&mut self.tabs, index) else {
+            return false;
+        };
+        match accepted {
             Ok(_) => {
                 let [into, from] = &review.names;
-                let merged = words::merge_merged(from, into, review.left());
+                let mut merged = words::merge_merged(from, into, review.left());
+                if !own {
+                    for told in review.undone_elsewhere(session.result(), tab) {
+                        merged = format!("{merged} {told}");
+                    }
+                }
                 if let Some(history) = self.tabs[index].history.as_deref_mut() {
                     history.review = None;
                 }
@@ -690,6 +701,27 @@ impl App {
                 true
             }
         }
+    }
+
+    /// The data whose Undo takes back what the merge reviewed in the tab at `index` chooses for a
+    /// material: that of the tab, or where the merge deletes its document, that of the nearest tab
+    /// or else of the first document that stays.
+    fn undoes_choices(&self, index: usize, result: &ProjectView) -> DataId {
+        let shown = &self.tabs[index];
+        let tabs = self.tabs.iter().enumerate();
+        let mut tabs: Vec<_> = tabs.filter(|(_, tab)| tab.path == shown.path).collect();
+        tabs.sort_by_key(|(at, _)| at.abs_diff(index));
+        let mut documents: Vec<_> = result
+            .documents()
+            .map(|document| (document.name().into_owned(), document.primary()))
+            .collect();
+        documents.sort();
+        let tabs = tabs.into_iter().map(|(_, tab)| tab.home().1);
+        let documents = documents.into_iter().map(|(_, data)| data);
+        let mut stays = tabs
+            .chain(documents)
+            .filter(|data| result.owner_of(*data).is_some());
+        stays.next().unwrap_or_else(|| shown.home().1)
     }
 
     /// Goes on checking the models of the review of the tab at `index`, what the view shows first.

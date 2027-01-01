@@ -9,7 +9,9 @@ use crate::replay::Upto;
 use crate::review::{Choice, Reviewed};
 use crate::rules::Rules;
 use crate::user::SessionId;
-use crate::{ChooseError, MergeBranchError, Project, ProjectViewError, ReviewItem, UserStateAt};
+use crate::{
+    ChooseError, DataId, MergeBranchError, Project, ProjectViewError, ReviewItem, UserStateAt,
+};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -489,11 +491,26 @@ impl MergeProposal {
     ///
     /// # Errors
     /// Returns [`AcceptMergeError::Moved`] when the open branch changed since, before
-    /// [`MergeProposal::refresh`], and writes nothing then.
+    /// [`MergeProposal::refresh`], or a refusal when the project may not write a choice anymore,
+    /// and writes nothing then.
     pub fn accept(
         &self,
         project: &mut Project,
         reg: &ModuleRegistry,
+    ) -> Result<Merged, AcceptMergeError> {
+        self.accept_in(project, reg, |scope| scope)
+    }
+
+    /// Like [`MergeProposal::accept`], but each choice goes into the scope `scope` gives for the
+    /// one [`Project::choose`] would write it in.
+    ///
+    /// # Errors
+    /// Returns an error like [`MergeProposal::accept`].
+    pub fn accept_in(
+        &self,
+        project: &mut Project,
+        reg: &ModuleRegistry,
+        scope: impl Fn(DataId) -> DataId,
     ) -> Result<Merged, AcceptMergeError> {
         if let Some(refusal) = project.write_refusal() {
             return Err(MergeBranchError::Refused(refusal).into());
@@ -501,11 +518,20 @@ impl MergeProposal {
         if !self.is_current(project, reg) {
             return Err(AcceptMergeError::Moved);
         }
+        let written = self.result.log[self.merged.project.log.len()..].iter();
+        let choices = written.filter_map(|entry| match &entry.payload {
+            LogPayload::Changes(changes) => Some((entry.scope, changes)),
+            _ => None,
+        });
+        // The access can have changed since the choices were made.
+        let changes = choices.clone().flat_map(|(_, changes)| changes);
+        if let Some(refusal) = project.shared_refusal(changes, reg) {
+            return Err(MergeBranchError::Refused(refusal).into());
+        }
         project.merge_branch_at(self.from, self.into, self.taken.clone())?;
-        for entry in &self.result.log[self.merged.project.log.len()..] {
-            if matches!(entry.payload, LogPayload::Changes(_)) {
-                project.write_entry(entry.scope, entry.payload.clone());
-            }
+        for (within, changes) in choices {
+            let payload = LogPayload::Changes(changes.clone());
+            project.write_entry(within.map(&scope), payload);
         }
         Ok(Merged {
             settled: self.choices.len(),

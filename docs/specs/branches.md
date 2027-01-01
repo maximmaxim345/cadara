@@ -447,7 +447,8 @@ keeps the source frozen while the review is open (section 5).
 - Items, grouped by document, with the documents that use a changed one
   further down included (an Assembly placing a changed part), and a group
   `Materials` for the project's material library once it exists
-  (`materials.md` lists which library changes show):
+  (`materials.md` lists which library changes show), before the
+  documents. Pressing an item there selects nothing:
   - A field both branches set to different inputs, neither having seen
     the other's: "Both branches changed this. The result uses 900 mm.",
     with one button per input, each with its unit. Two expressions that
@@ -455,7 +456,8 @@ keeps the source frozen while the review is open (section 5).
     both changes stay in History, and undoing one keeps the other's
     value.
   - A change of something the other branch deleted: "Fillet 2 was
-    deleted on Main, so this change has no effect."
+    deleted on Main, so this change has no effect." A new name or folder of
+    a deleted document counts as well.
   - A constraint, joint, motion link, pattern or other reference whose
     target the other branch removed (a lost anchor), skipped in the result.
   - A change the other branch built on and then undid: its edits of the
@@ -594,8 +596,11 @@ keeps the source frozen while the review is open (section 5).
   on the Projects page." The tab leaves History and shows the open branch.
   Where the merge deletes the document of the tab, the tab closes and the
   notice shows on the tab beside it, or on the Projects page after the
-  last one. The review's choices are written right after the merge, each as
-  a change of the data holding its field (section 8).
+  last one. A choice for a material is then undone in the nearest tab that
+  stays, or else in the first document, and the notice names it. The
+  review's choices are written right after the merge, each as a change of
+  the data holding its field (section 8), or of the tab's for a material
+  (section 7).
 
 ## 7. Items left to review
 
@@ -640,7 +645,11 @@ keeps the source frozen while the review is open (section 5).
   change of the open branch: one undo step that settles the item. It
   belongs to the data holding the field, so Undo in that data's tab
   takes it back, wherever the review was open (section 8). Undoing it
-  brings the item back, and Redo settles it again.
+  brings the item back, and Redo settles it again. A material belongs to
+  no document, so Undo in the tab the review is open in takes that choice
+  back, and the notice names its document. Every branch shares the
+  materials, so someone who can only edit their own branch can't choose
+  there: the item says why and stays open for somebody else.
 - An item no merge brought reads "Two changes made apart set this: 720 mm,
   900 mm. Main has 900 mm now."
 - An ordinary edit of that field changes the model and never settles the
@@ -681,8 +690,8 @@ say what a session is here and where a merge and its choices undo.
   a merge.
 - Undo of a merge takes back everything it brought, and the items it
   made go with it. What was written after the merge stays: comments, saved
-  views and materials, also a material a body got since, and a copy of a
-  document with the materials of its bodies. What somebody did since to
+  views and materials, also a material a body got since or a choice gave it,
+  and a copy of a document with the materials of its bodies. What somebody did since to
   what the merge brought goes with it: an answer to its comment, an edit
   of its view or its material. Redo brings back what it took and the
   items no choice settled, except that where a later merge took the same

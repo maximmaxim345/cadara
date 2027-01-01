@@ -450,7 +450,8 @@ Choices. A choice is one entry holding one `Resolve`: the keys of the item
 it settles and the value it keeps. It is in the scope an ordinary change of
 the field's data goes into (`ProjectView::home_of`): that data's own, and
 for a render setup, which no tab undoes, the scope of its document's primary
-data (section 14). Keep
+data (section 14). For the material library, which belongs to no document,
+it is the scope of the tab the choice is made in. Keep
 writes the current value again, taking an alternative writes its value,
 and a new value writes that value. A choice applies only to the item as
 the open branch shows it when the user confirms: the same branch, the
@@ -1107,9 +1108,11 @@ id.
   it was made from kept at the fork. A material always comes with it, in
   its own entry. A thread and a view need it once per merge that made the
   data, an entry of about 400 bytes of JSON. A body that takes a material
-  only a merge brought adds that material again too, with the values it
-  has, and so does the copy of a document for the materials its bodies
-  name, also a copy into another project. Someone who may not write the
+  only a merge brought, in the Material dialog or by a choice in a review,
+  adds that material again too, with the values it has, and so does the
+  copy of a document for the materials its bodies name, also a copy into
+  another project. A deleted one is added and deleted in one entry, except
+  in the dialog, which lists it again. Someone who may not write the
   library adds none
   (`a_guest_with_a_branch_of_their_own_keeps_all_of_it_when_main_undoes_the_merge`).
   Whatever the order of writes, merges, Undo and Redo on two devices, what

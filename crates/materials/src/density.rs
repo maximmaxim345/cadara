@@ -1,6 +1,7 @@
 //! The units a density shows in (`docs/specs/materials.md` section 1). A density is stored in kg/m³.
 
 use modeling_module::expression::LengthUnit;
+use modeling_module::number_text::format_significant;
 
 /// A unit of density.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,4 +69,21 @@ impl DensityUnit {
             Self::PoundPerCubicInch => "A density is above 0 and at most 1.806 lb/in³.",
         }
     }
+}
+
+/// A density in kg/m³ with its unit: "1.24 g/cm³".
+#[must_use]
+pub fn density_text(density: f64, unit: DensityUnit) -> String {
+    let mut text = format_significant(density / unit.factor(), 4);
+    if unit == DensityUnit::GramPerCubicCentimeter {
+        // "2.7" would look less exact than the "1.24" listed above it.
+        let point = text.find('.').unwrap_or_else(|| {
+            text.push('.');
+            text.len() - 1
+        });
+        while text.len() < point + 3 {
+            text.push('0');
+        }
+    }
+    format!("{text} {}", unit.suffix())
 }
