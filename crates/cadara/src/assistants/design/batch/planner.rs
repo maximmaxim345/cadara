@@ -11,6 +11,7 @@ use design_tools::{
     commands::{part_edit::Edit, Place},
     BranchLibrary, PlanError,
 };
+use materials::{LibraryChange, Material};
 use modeling_module::persistent_data::ModelingTransaction;
 use project::DataId;
 use serde_json::{json, Value};
@@ -37,6 +38,8 @@ struct Trial<'a> {
     edited: BTreeSet<DataId>,
     /// The steps made, per Part, each with its operation.
     made: BTreeMap<DataId, BTreeMap<Uuid, usize>>,
+    /// The materials given to bodies that were there before.
+    kept: BTreeSet<Uuid>,
     /// The last operation that changed each item.
     authors: BTreeMap<Uuid, usize>,
 }
@@ -63,6 +66,17 @@ pub fn resolve(
     aliases: &BTreeMap<String, (Place, Uuid)>,
     op: &mut Operation,
 ) -> Result<(Place, Option<String>), Error> {
+    let find = |alias: &str, place: Place| {
+        aliases
+            .get(alias)
+            .filter(|(at, _)| *at == place || *at == ANYWHERE)
+            .map(|(_, id)| *id)
+    };
+    // A part modeled in an Assembly goes by a name of that Assembly, its steps by names of the part.
+    let around = (op.place().0, None);
+    if !op.resolve_part(|alias| find(alias, around)) {
+        return Err(Error::input(design_tools::commands::PART_UNKNOWN));
+    }
     let place = op.place();
     let name = match &*op {
         Operation::PartEdit { output, .. }
@@ -77,12 +91,7 @@ pub fn resolve(
     {
         return Err(Error::input(design_tools::commands::NAME_TAKEN));
     }
-    let resolve = |alias: &str| {
-        aliases
-            .get(alias)
-            .filter(|(at, _)| *at == place || *at == ANYWHERE)
-            .map(|(_, id)| *id)
-    };
+    let resolve = |alias: &str| find(alias, place);
     let resolved = match op {
         Operation::SketchEdit { edit, .. } => edit.resolve(resolve),
         Operation::PartEdit { edit, .. } => edit.resolve(resolve),
@@ -263,6 +272,28 @@ impl Trial<'_> {
         Ok(planned)
     }
 
+    /// Adds the material the bodies get to the library again when only a merge brought it, as the
+    /// Material dialog does. One this batch put there needs no second time.
+    fn keep_material(&mut self, view: &ProjectView, op: &Operation) -> Vec<Change> {
+        let library = BranchLibrary::of(&self.project);
+        let mut cb = ChangeBuilder::from(view);
+        if let Operation::PartEdit {
+            edit: Edit::SetMaterial { material, .. },
+            ..
+        } = op
+        {
+            let before = library.read(&self.original).unwrap_or_default();
+            // One no command could write, as a damaged file can hold, is left as it is.
+            let whole = |m: &&Material| LibraryChange::Add((*m).clone()).check().is_ok();
+            let mut listed = before.listed().filter(whole).map(|m| m.id);
+            let material = material.id().filter(|id| listed.any(|other| other == *id));
+            if let Some(material) = material.filter(|id| self.kept.insert(*id)) {
+                materials::plan_keep(&self.project, view, library.id(), material, &mut cb);
+            }
+        }
+        cb.changes().cloned().collect()
+    }
+
     fn step(
         &mut self,
         mut op: Operation,
@@ -301,11 +332,11 @@ impl Trial<'_> {
                 // A setting of the Part has no item of its own.
                 let id = if id.is_nil() { doc } else { id };
                 let changed = steps_changed(&writes, id);
+                let kept = self.keep_material(&current, &op);
+                let part = writes.into_iter();
+                let part = part.map(|tx| Change::new_transaction::<ModelingModule>(data, tx));
                 Step {
-                    writes: writes
-                        .into_iter()
-                        .map(|tx| Change::new_transaction::<ModelingModule>(data, tx))
-                        .collect(),
+                    writes: kept.into_iter().chain(part).collect(),
                     id,
                     changed,
                     result,
@@ -328,9 +359,11 @@ impl Trial<'_> {
                 self.edited.insert(plan.data);
                 let own = |tx| Change::new_transaction::<AssemblyModule>(plan.data, tx);
                 let inside = |(part, tx)| Change::new_transaction::<ModelingModule>(part, tx);
+                let created = assembly_edit::creation(doc, &plan.writes).into_iter();
                 let parts = plan.parts.into_iter().map(inside);
+                let writes = created.chain(plan.writes.into_iter().map(own));
                 Step {
-                    writes: plan.writes.into_iter().map(own).chain(parts).collect(),
+                    writes: writes.chain(parts).collect(),
                     id: plan.id,
                     changed: plan.changed_ids,
                     result: plan.result,
@@ -397,6 +430,31 @@ const fn edits_part(op: &Operation) -> bool {
     )
 }
 
+/// What the project was before `groups`, with the parts they make as they start: without a step.
+/// So a new part compares like one that was there.
+fn with_new_parts(
+    project: &Project,
+    registry: &ModuleRegistry,
+    original: &Arc<ProjectView>,
+    groups: &[Vec<Change>],
+) -> Result<Arc<ProjectView>, Error> {
+    let made = |change: &&Change| matches!(change, Change::CreateData { .. });
+    let mut made = groups.iter().flatten().filter(made).peekable();
+    if made.peek().is_none() {
+        return Ok(original.clone());
+    }
+    let mut cb = ChangeBuilder::from(original.as_ref());
+    for change in made {
+        cb.push(change.clone());
+    }
+    let mut start = project.fork_replica(project.user());
+    start
+        .apply_changes(cb, registry)
+        .map_err(|_| Error::Failed)?;
+    let view = start.create_view(registry).map_err(|_| Error::Failed)?;
+    Ok(Arc::new(view))
+}
+
 pub fn plan_checked(
     project: &Project,
     registry: &ModuleRegistry,
@@ -416,6 +474,7 @@ pub fn plan_checked(
         aliases: BTreeMap::new(),
         edited: BTreeSet::new(),
         made: BTreeMap::new(),
+        kept: BTreeSet::new(),
         authors: BTreeMap::new(),
     };
     let mut changed = BTreeSet::new();
@@ -449,7 +508,8 @@ pub fn plan_checked(
         return Err(Error::Failed);
     }
     let no_effect = trial.without_effect(&after)?;
-    let (affected, diagnostics) = dependents_by(cache, &original, &after, &trial.authors)?;
+    let start = with_new_parts(project, registry, &original, &groups)?;
+    let (affected, diagnostics) = dependents_by(cache, &start, &after, &trial.authors)?;
     let library = BranchLibrary::of(project);
     if affected.is_empty() && library.read(&original) == library.read(&after) {
         return Err(problem(untranslated("The batch made no change.")));

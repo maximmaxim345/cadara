@@ -7,7 +7,9 @@ mod geometry;
 use super::super::design::{extrusion, inspection::GeometryKey};
 use super::revert;
 use super::{Error, Grant, Tool};
-use desktop_mcp::policy::{Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE};
+use desktop_mcp::policy::{
+    render::Render, Operation, Selection, SelectionKind, StepTarget, PAGE_SIZE,
+};
 pub(super) use drawing::drawing_page;
 pub(super) use geometry::Geometry;
 use modeling_module::{operation::ModelingOperation, ModelingModule};
@@ -82,6 +84,67 @@ pub(super) fn files(
         .flat_map(project::LogEntry::attachments)
         .filter(|id| ids.contains(id))
         .collect()
+}
+
+/// The reference images `request` would draw whose eye the person closed, on `branch` or on the one
+/// the window shows. The copy an assistant works on has an identity of its own, so it knows neither.
+fn hidden_images(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    request: &Render,
+) -> Result<BTreeSet<Uuid>, Error> {
+    let mut branches = vec![branch, host.current_branch()];
+    branches.dedup();
+    let mut hidden = BTreeSet::new();
+    for branch in branches {
+        let view = host
+            .create_view_at(reg, branch, u64::MAX)
+            .map_err(|_| Error::Failed)?;
+        let part = design_tools::edited(&view, request.document, request.inline_part)
+            .and_then(|data| view.open_data_by_id::<ModelingModule>(data));
+        let Some(part) = part else {
+            continue;
+        };
+        let images = part.persistent.steps().iter().filter(|step| {
+            matches!(step.operation, ModelingOperation::ReferenceImage(_))
+                && part.persistent_user.step_visibility.get(&step.id) == Some(&false)
+        });
+        hidden.extend(images.map(|step| step.id));
+    }
+    Ok(hidden)
+}
+
+/// Tells a render which reference images the person hides.
+pub(super) fn hide_images(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    tool: &mut Tool,
+) -> Result<(), Error> {
+    if let Tool::Render(request) = tool {
+        request.hidden_images = hidden_images(host, reg, branch, request)?;
+    }
+    Ok(())
+}
+
+/// Refuses the picture of `tool` when the person hid an image while it was made.
+pub(super) fn still_shown(
+    host: &Project,
+    reg: &ModuleRegistry,
+    branch: project::BranchId,
+    tool: &Tool,
+) -> Result<(), Error> {
+    let Tool::Render(request) = tool else {
+        return Ok(());
+    };
+    let hidden = hidden_images(host, reg, branch, request)?;
+    if hidden.is_subset(&request.hidden_images) {
+        return Ok(());
+    }
+    Err(Error::Outdated(
+        untranslated("The person hid a reference image meanwhile. Render again.").into(),
+    ))
 }
 
 pub(super) fn available(host: &Project, ids: &BTreeSet<AttachmentId>) -> BTreeSet<AttachmentId> {

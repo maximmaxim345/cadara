@@ -13,12 +13,13 @@ mod pins;
 use crate::words;
 use annotations::{AnnotationsChange, Comment, OtherAnswer, Pin, PinState, Target, Thread};
 use icara::text_area::{TextAreaChange, TextAreaContent};
+use joining::Name;
 use modeling_module::topo::name::{SubshapeKind, TopoRef};
 use modeling_workspace::viewport::state::ModelingViewportState;
 use project::{BranchId, DataId, UserId};
 use std::collections::HashMap;
 use uuid::Uuid;
-use workspace::{Context, Request, ViewContext};
+use workspace::{Context, Request, Typed, ViewContext};
 
 pub use panel::count_mark;
 pub use pins::Sight;
@@ -114,7 +115,7 @@ pub struct Comments {
     states: HashMap<Uuid, PinState>,
     /// The finished model the pins are looked up in is there.
     model_ready: bool,
-    names: HashMap<UserId, String>,
+    names: HashMap<UserId, Name>,
     /// The project view `names` were read from.
     named: std::sync::Weak<project::ProjectView>,
     /// The answers other branches hold to each thread that has some, with the names of the branches.
@@ -463,6 +464,36 @@ impl Comments {
         iced::Task::none()
     }
 
+    /// What was typed into the cards of the data of `cx` and is not posted yet.
+    #[must_use]
+    pub fn typed<S: SharesComments>(cx: &ViewContext<'_, S>) -> Vec<Typed> {
+        let data = cx.data;
+        let texts = cx.shared.comments().texts.iter();
+        let typed = texts.filter(|((about, _), text)| *about == data && !text.is_blank());
+        let typed = typed.filter_map(|((_, field), text)| {
+            let text = text.text();
+            match *field {
+                Field::New => Typed::of_document(&text),
+                Field::Answer(id) => {
+                    let name = words::kit_comment_number(thread(cx, id)?.0);
+                    Typed::name(name, &text, move |_, view| holds(view, data, id, None))
+                }
+                Field::Edit(id, comment) => {
+                    let (_, thread) = thread(cx, id)?;
+                    let written = thread.comments.iter().find(|c| c.id == comment)?;
+                    if written.text == text {
+                        return None;
+                    }
+                    let name = first_words(&written.text).to_owned();
+                    Typed::name(name, &text, move |_, view| {
+                        holds(view, data, id, Some(comment))
+                    })
+                }
+            }
+        });
+        typed.collect()
+    }
+
     /// What the text field of the open card writes.
     const fn field(&self) -> Option<Field> {
         match (self.card, self.editing) {
@@ -585,7 +616,11 @@ impl Comments {
         if !same || self.elsewhere_read != cx.project.log_len() {
             self.elsewhere_read = cx.project.log_len();
             self.elsewhere = answers_elsewhere(cx);
-            self.names = cx.project.user_names();
+            // A project may hold any text for one.
+            let names = cx.project.user_names().into_iter();
+            self.names = names
+                .filter_map(|(user, name)| Some((user, Name::try_from(name).ok()?)))
+                .collect();
         }
         if same {
             return;
@@ -664,7 +699,7 @@ impl Comments {
         } else {
             words::kit_comment_someone()
         };
-        self.names.get(&user).map_or(unnamed, String::as_str)
+        self.names.get(&user).map_or(unnamed, Name::as_str)
     }
 }
 
@@ -712,9 +747,23 @@ fn first_line(thread: &Thread) -> &str {
         .comments
         .iter()
         .find(|comment| !comment.deleted)
-        .and_then(|comment| comment.text.lines().find(|line| !line.trim().is_empty()))
-        .unwrap_or_default()
-        .trim()
+        .map_or("", |comment| first_words(&comment.text))
+}
+
+/// The first line of `text` that says something.
+fn first_words(text: &str) -> &str {
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|line| !line.is_empty()).unwrap_or_default()
+}
+
+/// Whether `view` still shows `thread` about `data`, and `comment` in it when one is asked for.
+fn holds(view: &project::ProjectView, data: DataId, thread: Uuid, comment: Option<Uuid>) -> bool {
+    let mut threads = annotations::threads_about(view, data).into_iter();
+    let thread = threads.find(|listed| listed.thread.id == thread);
+    thread.is_some_and(|listed| {
+        let mut comments = listed.thread.comments.iter();
+        comment.is_none_or(|id| comments.any(|c| c.id == id && !c.deleted))
+    })
 }
 
 /// Writes `change` outside the undo of every tab, `false` when it was not taken, which a notice

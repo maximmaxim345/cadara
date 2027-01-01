@@ -563,6 +563,8 @@ pub trait Workspace {
     fn leave(&mut self, cx: &mut Context<'_, Self::Shared>);
     /// The data has an open draft the recovery file keeps, for the pencil mark.
     fn has_draft(view: &ProjectView, data: DataId) -> bool;
+    /// What the user typed for things of the data and did not save yet.
+    fn typed(&self, cx: &ViewContext<'_, Self::Shared>) -> Vec<Typed>;
     /// The data's open draft as JSON for the recovery file, read without an open tab.
     fn kept_draft(view: &ProjectView, data: DataId) -> Result<Option<String>, serde_json::Error>;
     /// Reopens a kept draft while the project loads, before any tab exists.

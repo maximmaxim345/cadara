@@ -5,8 +5,8 @@ use crate::focus::{stop, Role};
 use crate::hit_area::touch_wide;
 use crate::icon::{inline_icon, Icon};
 use crate::theme::{
-    armed_style, button_style, ACCENT, ACTIVE_FILL, DANGER, DISABLED_INK, HOVER_FILL, INK, OUTLINE,
-    RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
+    armed_style, button_style, ACCENT, ACTIVE_FILL, AUTOMATIC_INK, DANGER, DIMMED_INK, HOVER_FILL,
+    INK, OUTLINE, RADIUS_MD, RADIUS_SM, TEXT_BODY, TEXT_TINY, TOOL_ICON,
 };
 use iced::widget::{container, text};
 use iced::{Background, Border, Element, Length, Padding, Shadow, Theme};
@@ -220,6 +220,7 @@ pub fn steady_pill_button<'a, Message: Clone + 'a>(
     let widths = labels.iter().map(|l| crate::text_width(l, TEXT_BODY));
     let width = widths.fold(0.0, f32::max).ceil();
     button(text(label).size(TEXT_BODY).width(width).center())
+        .name(label)
         .style(|_theme, status| button_style(status, false, 1.2, RADIUS_MD))
         .padding([density::padding(4.0, density::line(TEXT_BODY)), 10.0])
         .on_press_maybe(on_press)
@@ -282,13 +283,13 @@ pub fn joined_value<'a, Message: Clone + 'a>(
     crate::hit_area(value)
 }
 
-/// A [`pill_button`] whose label reads as a secondary value, in [`DISABLED_INK`].
+/// A [`pill_button`] whose label reads as a secondary value, in [`DIMMED_INK`].
 pub fn quiet_pill_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
     pill_button(label, on_press).style(|_theme, status| Style {
-        text_color: DISABLED_INK,
+        text_color: DIMMED_INK,
         ..button_style(status, false, 1.2, RADIUS_MD)
     })
 }
@@ -344,7 +345,7 @@ pub fn valued_link_button<'a, Message: Clone + 'a>(
             .width(Length::Fill),
         text(value)
             .size(crate::theme::TEXT_SMALL)
-            .color(crate::theme::DISABLED_INK)
+            .color(crate::theme::DIMMED_INK)
     ]
     .spacing(8)
     .align_y(iced::Alignment::Center);
@@ -550,7 +551,7 @@ impl<Message> GlyphButton<Message> {
         self
     }
 
-    /// Shows the icon in [`DISABLED_INK`].
+    /// Shows the icon paler, in `AUTOMATIC_INK`.
     #[must_use]
     pub const fn muted(mut self, muted: bool) -> Self {
         self.muted = muted;
@@ -580,7 +581,7 @@ impl<'a, Message: Clone + 'a> From<GlyphButton<Message>> for Element<'a, Message
                     text_color: if alert {
                         DANGER
                     } else if muted {
-                        DISABLED_INK
+                        AUTOMATIC_INK
                     } else {
                         INK
                     },
@@ -724,7 +725,10 @@ pub(crate) fn sized_tool_button<'a, Message: Clone + 'a>(
     }
 }
 
-/// A segment whose label is `color`, like the X, Y and Z of an axis choice.
+/// How dark the label of a [`colored_segment_button`] is beside the color it takes, which is made for the view.
+const LABEL_SHADE: f32 = 0.6;
+
+/// A segment whose label is `color` darkened to read, like the X, Y and Z of an axis choice.
 pub fn colored_segment_button<'a, Message: Clone + 'a>(
     label: impl text::IntoFragment<'a>,
     color: iced::Color,
@@ -732,8 +736,13 @@ pub fn colored_segment_button<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Button<'a, Message> {
     let label = label.into_fragment();
+    let ink = iced::Color::from_rgb(
+        color.r * LABEL_SHADE,
+        color.g * LABEL_SHADE,
+        color.b * LABEL_SHADE,
+    );
     button(touch_wide(
-        text(label.clone()).size(TEXT_BODY).color(color),
+        text(label.clone()).size(TEXT_BODY).color(ink),
         10.0,
     ))
     .name(label)

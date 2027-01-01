@@ -20,7 +20,10 @@ pub use state::State;
 
 use crate::edited::{edited, primary};
 use assembly_module::AssemblyModule;
-use design_commands::{part_edit::Edit as PartEdit, sketch_edit::Target as Named, Operation};
+use design_commands::{
+    assembly_edit::Edit as AssemblyEdit, part_edit::Edit as PartEdit, sketch_edit::Target as Named,
+    Operation,
+};
 #[cfg(not(target_arch = "wasm32"))]
 use drawing_module::DrawingModule;
 use drawing_module::{Cut, DimensionText, Finite, GivenTolerance, TitleField, Tolerance};
@@ -48,9 +51,15 @@ pub struct Effects {
     /// that a command on a Part names. An edit of an Assembly has the parts modeled in it that it
     /// reaches after it, those that live in this same document. Any other data stays as it is.
     pub data: Vec<DataEffects>,
+    /// The part a command makes in the Assembly, of the document's own data and listed there by a
+    /// write of the command. Without one, no data comes to be.
+    pub created: Option<DataId>,
     /// In the material library, which the first material a command adds also makes. Without any,
     /// the library stays as it is.
     pub library: Vec<Allowed>,
+    /// The material the bodies get, which the command may add to the library again as it is there,
+    /// so that it stays when the merge that brought it is undone. That changes nothing now.
+    pub kept: Option<Uuid>,
     /// The Parts of any document in which bodies have the material the command deletes. It takes
     /// that off them and does nothing else there.
     pub cleared: Vec<DataEffects>,
@@ -422,18 +431,15 @@ const fn id(target: &Named) -> Option<Uuid> {
 /// a batch. Nothing may be written then.
 #[must_use]
 pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effects> {
+    let mut created = None;
     let (document, data) = match operation {
-        Operation::PartEdit {
-            document,
-            inline_part,
-            edit,
-            ..
-        } => {
+        Operation::PartEdit { document, edit, .. } => {
+            let (_, inline_part) = operation.place();
             // A part modeled in an Assembly shows the units of the Assembly.
             if inline_part.is_some() && matches!(edit, PartEdit::SetUnits { .. }) {
                 return None;
             }
-            let data = edited(view, *document, *inline_part)?;
+            let data = edited(view, *document, inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             if edit.writes_library() {
                 return library::effects(view, *document, edit, seed);
@@ -444,13 +450,9 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
                 vec![DataEffects::new::<ModelingModule>(data, allowed)],
             )
         }
-        Operation::SketchEdit {
-            document,
-            inline_part,
-            edit,
-            ..
-        } => {
-            let data = edited(view, *document, *inline_part)?;
+        Operation::SketchEdit { document, edit, .. } => {
+            let (_, inline_part) = operation.place();
+            let data = edited(view, *document, inline_part)?;
             let part = view.open_data_by_id::<ModelingModule>(data)?.persistent;
             let allowed = sketch::effects(part, edit, seed)?;
             (
@@ -462,6 +464,8 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
             let data = edited(view, *document, None)?;
             let assembly = view.open_data_by_id::<AssemblyModule>(data)?.persistent;
             let allowed = assembly::effects(view, (data, assembly), edit, seed)?;
+            created =
+                matches!(edit, AssemblyEdit::CreateInline { .. }).then(|| DataId::from_uuid(seed));
             let mut all = vec![DataEffects::new::<AssemblyModule>(data, allowed)];
             // A grant covers a document, so a part that lives in another one is left out.
             let own = assembly::in_parts(view, assembly, edit)
@@ -486,10 +490,19 @@ pub fn of(view: &ProjectView, operation: &Operation, seed: Uuid) -> Option<Effec
         Operation::DrawingEdit { .. } => return None,
         Operation::ChangeExtrude { .. } => return None,
     };
+    let kept = match operation {
+        Operation::PartEdit {
+            edit: design_commands::part_edit::Edit::SetMaterial { material, .. },
+            ..
+        } => Some(id(material)?),
+        _ => None,
+    };
     Some(Effects {
         document,
         data,
+        created,
         library: Vec::new(),
+        kept,
         cleared: Vec::new(),
     })
 }

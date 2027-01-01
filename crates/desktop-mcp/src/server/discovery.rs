@@ -91,21 +91,27 @@ fn guide(name: &str, steps: &[String]) -> Value {
         }
         let shared = guide["operation_schema"]["properties"]["edit"]["oneOf"].as_array();
         let lengths = shared.into_iter().flatten().map(|v| v.to_string().len());
-        let longest = lengths.enumerate().max_by_key(|(_, length)| *length);
         let variants = schema["properties"]["edit"]["oneOf"].as_array_mut();
-        let Some(variant) = longest.and_then(|(at, _)| variants?.get_mut(at)) else {
+        // Many inputs can make a shortened action longer than a whole one.
+        let longest = variants
+            .into_iter()
+            .flatten()
+            .zip(lengths)
+            .filter_map(|(variant, length)| {
+                let short = shorten(name, variant);
+                (short.to_string().len() < length).then_some((variant, short, length))
+            })
+            .max_by_key(|(.., length)| *length);
+        let Some((variant, short, _)) = longest else {
             return guide;
         };
-        let before = variant.clone();
-        shorten(name, variant);
-        if *variant == before {
-            return guide;
-        }
+        *variant = short;
     }
 }
 
-/// Has an action of the guide `guide` only name its inputs.
-fn shorten(guide: &str, variant: &mut Value) {
+/// An action of the guide `guide` that only names its inputs.
+fn shorten(guide: &str, variant: &Value) -> Value {
+    let mut variant = variant.clone();
     let action = variant["properties"]["action"]["const"].clone();
     let action = action.as_str().unwrap_or_default();
     let ask = untranslated("Ask capabilities for the inputs with guide");
@@ -117,6 +123,7 @@ fn shorten(guide: &str, variant: &mut Value) {
             *input = json!({});
         }
     }
+    variant
 }
 
 fn relation_variants(schema: &mut Value) -> Option<&mut Vec<Value>> {

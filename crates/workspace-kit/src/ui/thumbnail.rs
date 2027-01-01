@@ -3,8 +3,12 @@
 
 use std::ops::Range;
 
+mod pictures;
 mod spans;
 mod steps;
+
+use pictures::Samples;
+pub use pictures::{Layering, Level, Picture, Pictures, Source};
 
 /// Width of a stored thumbnail in pixels.
 pub const WIDTH: u32 = 128;
@@ -155,7 +159,9 @@ pub fn render(
         indices,
         hatches: &[],
     };
-    draw::<false>(&frame, [0..width, 0..height], &mesh, base, u64::MAX, 0.0)
+    let pictures = Pictures::default();
+    let whole = [0..width, 0..height];
+    draw::<false>(&frame, whole, &mesh, base, u64::MAX, 0.0, pictures)
         .expect("an in-memory thumbnail fits the unrestricted sample budget")
 }
 
@@ -317,7 +323,8 @@ impl Frame {
             indices,
             hatches: &[],
         };
-        draw::<false>(self, tile, &mesh, base, budget, -1e-12)
+        let pictures = Pictures::default();
+        draw::<false>(self, tile, &mesh, base, budget, -1e-12, pictures).ok()
     }
 
     /// Like [`Self::render_tile`], with visible steps between parallel
@@ -335,12 +342,31 @@ impl Frame {
         hatches: &[Hatch],
         budget: u64,
     ) -> Option<Vec<u8>> {
+        let mesh = (projected, indices, hatches);
+        self.render_scene_tile(tile, mesh, base, Pictures::default(), budget)
+            .ok()
+    }
+
+    /// Like [`Self::render_model_tile`] of the points, triangles and hatches of `mesh`, with
+    /// `pictures` lying in the model.
+    ///
+    /// # Errors
+    /// Says what went over `budget`. A tile outside the frame or hatches that don't match count as
+    /// the bodies.
+    pub fn render_scene_tile(
+        &self,
+        tile: [Range<u32>; 2],
+        (projected, indices, hatches): (&[[f64; 3]], &[usize], &[Hatch]),
+        base: impl Fn(usize) -> [f32; 3],
+        pictures: Pictures<'_>,
+        budget: u64,
+    ) -> Result<Vec<u8>, OverBudget> {
         if !hatches.is_empty() && hatches.len() != indices.len() / 3 {
-            return None;
+            return Err(OverBudget::Bodies);
         }
         if tile[0].end > self.width || tile[1].end > self.height || tile.iter().any(Range::is_empty)
         {
-            return None;
+            return Err(OverBudget::Bodies);
         }
         let mesh = Triangles {
             positions: projected,
@@ -351,9 +377,17 @@ impl Frame {
         // Both triangles sharing an edge can round an on-edge weight
         // slightly negative, letting the back face show as a false cap.
         let padded = steps::pad(&tile, self);
-        let pixels = draw::<true>(self, padded.clone(), &mesh, base, budget, -1e-12)?;
-        Some(steps::trim(pixels, &padded, tile))
+        let rim = padded.clone();
+        let pixels = draw::<true>(self, rim, &mesh, base, budget, -1e-12, pictures)?;
+        Ok(steps::trim(pixels, &padded, tile))
     }
+}
+
+/// What took more work than a picture may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverBudget {
+    Bodies,
+    Pictures,
 }
 
 struct Triangles<'a> {
@@ -363,27 +397,42 @@ struct Triangles<'a> {
     hatches: &'a [Hatch],
 }
 
+fn draw<const MARK_STEPS: bool>(
+    frame: &Frame,
+    region: [Range<u32>; 2],
+    mesh: &Triangles<'_>,
+    base: impl Fn(usize) -> [f32; 3],
+    budget: u64,
+    min_weight: f64,
+    pictures: Pictures<'_>,
+) -> Result<Vec<u8>, OverBudget> {
+    let (drawn, visible, budget) =
+        rasterize::<MARK_STEPS>(frame, region, mesh, base, budget, min_weight)
+            .ok_or(OverBudget::Bodies)?;
+    finish(frame, drawn, mesh, visible, pictures, budget)
+}
+
+/// The samples of the triangles, which of them each shows, and what is left of `budget`. `None`
+/// when that isn't enough.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "pixel coordinates and color channels are small, clamped numbers"
 )]
-fn draw<const MARK_STEPS: bool>(
+fn rasterize<const MARK_STEPS: bool>(
     frame: &Frame,
     [columns, rows]: [Range<u32>; 2],
     mesh: &Triangles<'_>,
     base: impl Fn(usize) -> [f32; 3],
     mut budget: u64,
     min_weight: f64,
-) -> Option<Vec<u8>> {
+) -> Option<(Samples, Option<steps::Visible>, u64)> {
     let projected = mesh.projected;
-    let width = columns.end.checked_sub(columns.start)?;
-    let height = rows.end.checked_sub(rows.start)?;
     let right = columns.end.checked_mul(SUPERSAMPLE)?;
     let bottom = rows.end.checked_mul(SUPERSAMPLE)?;
     let (left, top) = (columns.start * SUPERSAMPLE, rows.start * SUPERSAMPLE);
-    let sw = right - left;
-    let count = sw.checked_mul(bottom - top)?;
+    let sw = right.checked_sub(left)?;
+    let count = sw.checked_mul(bottom.checked_sub(top)?)?;
     if count == 0 || u64::from(count) > budget {
         return None;
     }
@@ -471,10 +520,38 @@ fn draw<const MARK_STEPS: bool>(
             }
         }
     }
-    if let Some(visible) = visible {
-        visible.ink(&mut samples, sw as usize, mesh);
+    let drawn = Samples {
+        color: samples,
+        depth,
+        columns,
+        rows,
+    };
+    Some((drawn, visible, budget))
+}
+
+/// Inks steps, lays the pictures into the drawn triangles and makes pixels of the samples.
+fn finish(
+    frame: &Frame,
+    mut drawn: Samples,
+    mesh: &Triangles<'_>,
+    visible: Option<steps::Visible>,
+    pictures: Pictures<'_>,
+    mut budget: u64,
+) -> Result<Vec<u8>, OverBudget> {
+    let stride = drawn.stride();
+    if let Some(visible) = &visible {
+        visible.ink(&mut drawn.color, stride, mesh);
     }
-    Some(resolve(&samples, width, height))
+    pictures.draw(frame, &mut drawn, &mut budget)?;
+    if let Some(visible) = visible.filter(|_| pictures.layering == Layering::Outlines) {
+        for at in 0..drawn.color.len() {
+            if visible.edge(at, stride, mesh, &drawn.depth) {
+                drawn.color[at] = pictures::LINE;
+            }
+        }
+    }
+    let [width, height] = [&drawn.columns, &drawn.rows].map(|side| side.end - side.start);
+    Ok(resolve(&drawn.color, width, height))
 }
 
 #[allow(
@@ -496,15 +573,18 @@ fn resolve(samples: &[[f32; 4]], width: u32, height: u32) -> Vec<u8> {
                     let sample =
                         samples[((y * SUPERSAMPLE + sy) * sw + x * SUPERSAMPLE + sx) as usize];
                     if sample[3] > 0.0 {
-                        covered += 1.0;
+                        // Only a picture beside the bodies lets some of the background through.
+                        let share = sample[3] / 255.0;
+                        covered += share;
                         for (total, value) in sum.iter_mut().zip(sample) {
-                            *total += value;
+                            *total = share.mul_add(value, *total);
                         }
                     }
                 }
             }
             for total in sum {
-                pixels.push((total / covered.max(1.0)).round() as u8);
+                let shown = if covered > 0.0 { total / covered } else { 0.0 };
+                pixels.push(shown.round() as u8);
             }
             pixels.push((covered / count * 255.0).round() as u8);
         }

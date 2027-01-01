@@ -11,7 +11,10 @@ use crate::{
     layout::lines::{frame_of, Subject},
     BranchLibrary, PlanError,
 };
-use assembly_module::{build::BuiltAssembly, AssemblyModule};
+use assembly_module::{
+    build::{BuiltAssembly, SourceError},
+    AssemblyModule,
+};
 use design_commands::Limit;
 use drawing_module::{Drawing, DrawingModule};
 use model_cache::ModelCache;
@@ -103,18 +106,22 @@ pub fn assembly_issues<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
 ) -> impl Iterator<Item = Value> + 'a {
-    assembly_errors(result, failures).map(|issue| issue.summary)
+    assembly_errors(result, failures, |_| false).map(|issue| issue.summary)
 }
 
 fn assembly_errors<'a>(
     result: &'a BuiltAssembly,
     failures: &'a Failures,
+    new: impl Fn(Uuid) -> bool + 'a,
 ) -> impl Iterator<Item = Issue> + 'a {
     // Failures compares the two snaps and each nested position separately.
-    let placements = result
-        .instance_errors
-        .iter()
-        .map(|(id, reason)| Issue::item("placement", *id, json!(reason)));
+    let placements = result.instance_errors.iter().map(move |(id, reason)| {
+        if *reason == SourceError::Empty && new(*id) {
+            // A new part starts without a body, which breaks nothing.
+            return Issue::visible(json!({"severity":"note","kind":"empty_part","id":id}));
+        }
+        Issue::item("placement", *id, json!(reason))
+    });
     let joints = result
         .joint_errors
         .iter()
@@ -324,7 +331,12 @@ fn issues(
     if let Some(owner) = view.open_data_by_id::<AssemblyModule>(data) {
         let assembly = assembly_edit::build(cache, view, data)?;
         failures = Failures::collect(cache, view, owner.persistent, &assembly)?;
-        issues.extend(assembly_errors(&assembly, &failures));
+        failures = failures.without_new_parts(view, other);
+        let new = |id| {
+            let item = owner.persistent.instance(id);
+            item.is_some_and(|item| assembly_edit::is_new_part(view, other, item.source))
+        };
+        issues.extend(assembly_errors(&assembly, &failures, new));
         for failure in &assembly.failures {
             issues.push(Issue::item("source", failure.instance, json!(failure)));
         }
@@ -596,7 +608,25 @@ pub fn dependents(
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
-    compare(cache, before, after, Check::Strict)
+    compare(cache, before, after, None, Check::Strict)
+}
+
+/// Check `reverted`, which takes a change back from `current`, like [`dependents`], but against
+/// `start`, the project right before that change. What failed there already may fail again.
+///
+/// This looks only at the data that builds differently than in `current`. All else builds as it
+/// does now, also what is newer than `start` and has nothing there to compare with.
+///
+/// # Errors
+/// Rejects a missing owner, an unavailable build, a new failure, or too many diagnostics.
+pub fn reverted(
+    cache: &ModelCache,
+    start: &Arc<ProjectView>,
+    current: &ProjectView,
+    reverted: &Arc<ProjectView>,
+) -> Result<(), DependencyError> {
+    let touched = reverted.outdated_since(current);
+    compare(cache, start, reverted, Some(&touched), Check::Strict).map(|_| ())
 }
 
 /// Compare a trial view without changing either project. Unlike [`dependents`],
@@ -614,6 +644,7 @@ pub fn report(
         cache,
         before,
         after,
+        None,
         Check::Trial {
             introduced: &mut introduced,
         },
@@ -658,10 +689,12 @@ fn view_count(view: &ProjectView, data: DataId) -> usize {
         })
 }
 
+/// Compares the data that differs between the two views, or only what is `among` the given data.
 fn compare(
     cache: &ModelCache,
     before: &Arc<ProjectView>,
     after: &Arc<ProjectView>,
+    among: Option<&BTreeSet<DataId>>,
     mut check: Check<'_>,
 ) -> Result<(BTreeSet<DocumentId>, Vec<Value>), DependencyError> {
     let mut affected = BTreeSet::new();
@@ -671,6 +704,7 @@ fn compare(
     let mut layout = LayoutWarnings::new(cache, after);
     // A failure in an edited Part explains those of its readers, so it is the one to report.
     let mut outdated: Vec<_> = after.outdated_since(before).into_iter().collect();
+    outdated.retain(|data| among.is_none_or(|among| among.contains(data)));
     outdated.sort_by_key(|&data| !edits_part(after, before, data));
     for data in outdated {
         if let Some(library) = BranchLibrary::at(after, data) {

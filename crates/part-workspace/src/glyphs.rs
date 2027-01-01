@@ -16,7 +16,7 @@ use crate::sketch_fillets::{fillet_picks, FilletMessage};
 use crate::sketch_patterns::{pattern_picks, pattern_symbol, PatternMessage};
 use workspace_kit::views::open_dialog_tip;
 
-use icara::theme::{DANGER, DISABLED_INK, INK, OUTLINE};
+use icara::theme::{DANGER, DIMMED_INK, INK, OUTLINE};
 use icara::Icon;
 use modeling_module::operation::sketch::{Point2D, ResolvedFrame, Sketch, SketchConstraint};
 use modeling_module::operation::sketch_fillet::CornerShape;
@@ -630,7 +630,7 @@ impl PartWorkspace {
                     let conflicting = conflicts.contains(&id);
                     let pill: iced::Element<'_, Message> = if drawing {
                         let (ink, outline) = match (driven, conflicting) {
-                            (true, _) => (DISABLED_INK, OUTLINE),
+                            (true, _) => (DIMMED_INK, OUTLINE),
                             (false, true) => (DANGER, DANGER),
                             (false, false) => (INK, OUTLINE),
                         };

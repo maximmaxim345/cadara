@@ -1,6 +1,9 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use desktop_mcp::policy::{Call, Error, Tool};
+use desktop_mcp::policy::{
+    render::{Images, View},
+    Call, Error, Tool,
+};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -24,6 +27,42 @@ fn renders_are_bounded_reads_of_one_document() {
         let call = parse(fields).unwrap();
         assert!(!call.tool().writes());
         assert_eq!(call.edit(), None);
+    }
+}
+
+#[test]
+fn reference_images_have_a_view_and_ways_to_lie_over_the_bodies() {
+    let render = |fields: Value| {
+        let call = parse(fields).unwrap();
+        let Tool::Render(request) = call.tool() else {
+            unreachable!()
+        };
+        request.clone()
+    };
+    assert_eq!(render(json!({})).images, Images::Shown);
+    for (images, parsed) in [
+        ("shown", Images::Shown),
+        ("over", Images::Over),
+        ("outlines", Images::Outlines),
+        ("none", Images::None),
+    ] {
+        assert_eq!(render(json!({"images":images})).images, parsed);
+    }
+    let image = Uuid::new_v4();
+    assert_eq!(
+        render(json!({"view":{"image":image}})).view,
+        View::Image { image }
+    );
+    for fields in [
+        json!({"view":{"image":Uuid::nil()}}),
+        json!({"view":{"image":image,"up":[0,0,1]}}),
+        json!({"view":{"image":"photo.png"}}),
+        json!({"images":"all"}),
+        json!({"images":null}),
+        // Only the app says what the person hides.
+        json!({"hidden_images":[image]}),
+    ] {
+        assert_eq!(parse(fields.clone()), Err(Error::Invalid), "{fields}");
     }
 }
 

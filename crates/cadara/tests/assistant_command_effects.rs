@@ -35,7 +35,7 @@ use desktop_mcp::policy::{
 use model_cache::ModelCache;
 use modeling_module::topo::name::SubshapeKind;
 use module::Module;
-use project::{Change, ChangeBuilder, DataId, DocumentId, Project, ProjectView, UserId};
+use project::{Change, ChangeBuilder, DataId, DocumentId, ModuleId, Project, ProjectView, UserId};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

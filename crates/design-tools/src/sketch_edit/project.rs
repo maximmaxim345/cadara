@@ -9,6 +9,7 @@ use design_commands::SelectionKind;
 use model_cache::ModelCache;
 use modeling_module::{
     expression::Parameter,
+    inputs::ProjectInputs,
     operation::sketch::{projected_point_ids, projection_points, Sketch},
     persistent_data::BuiltModel,
     tool::sketch_projection,
@@ -70,7 +71,7 @@ pub(super) fn kept_projections(shown: &Sketch, edited: &Sketch) -> Sketch {
 /// # Errors
 /// Rejects missing, stale or repeated picks, those of another document and what the edit refuses.
 pub(super) fn plan_selected(
-    (view, outer): (&Arc<ProjectView>, &[Parameter]),
+    view: &Arc<ProjectView>,
     cache: &ModelCache,
     data: DataId,
     edit: &Edit,
@@ -105,14 +106,17 @@ pub(super) fn plan_selected(
         placed.push((kind, shape));
     }
     let model = found.inspection.model();
-    projection((found.part, outer), model, id(sketch)?, &placed, seed)
+    let inputs = part_edit::Inputs::of(view, data, model);
+    let part = (found.part, &inputs.outer[..]);
+    projection(part, model, id(sketch)?, &placed, seed, &inputs)
 }
 
 /// Plans the edges `picks` name, and those around the faces they name, as projections in `sketch`
-/// that follow the model. Each pick is from `model`, this build of the whole part.
+/// that follow the model.
 ///
-/// Reads nothing outside `part`. For one of a project use [`super::plan_in`], as a part modeled in
-/// an assembly also reads the parameters around it.
+/// Each pick is from `model`, this build of the whole part, which read `inputs` of its project.
+/// For a part modeled in an assembly use [`super::plan_in`], as its formulas also read the
+/// parameters around it.
 ///
 /// # Errors
 /// Refuses an edge that is made after the sketch, lies on it already or has no projection there.
@@ -122,8 +126,9 @@ pub fn plan_projection(
     sketch: Uuid,
     picks: &[(SubshapeKind, TopoRef)],
     seed: Uuid,
+    inputs: &dyn ProjectInputs,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
-    projection((part, &[]), model, sketch, picks, seed)
+    projection((part, &[]), model, sketch, picks, seed, inputs)
 }
 
 fn projection(
@@ -132,11 +137,12 @@ fn projection(
     sketch: Uuid,
     picks: &[(SubshapeKind, TopoRef)],
     seed: Uuid,
+    inputs: &dyn ProjectInputs,
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     if seed.is_nil() || reserved(seed) || !(1..=wire::MAX_PICKS).contains(&picks.len()) {
         return Err(Error::Invalid);
     }
-    let editor = editor((part, outer), model, sketch, seed, true)?;
+    let editor = editor((part, outer), model, sketch, seed, true, inputs)?;
     let planned = editor.projection(part, picks)?;
     editor.finish(part, None, false, planned)
 }
@@ -157,7 +163,7 @@ impl Editor<'_> {
                 suppressed: true,
             });
         }
-        let built = earlier.build();
+        let built = earlier.build_with(self.inputs);
         for (_, reference) in picks {
             let there = built.names.resolve(&reference.name).iter();
             if !there

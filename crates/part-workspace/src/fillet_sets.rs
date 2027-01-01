@@ -117,7 +117,7 @@ impl PartWorkspace {
         rows = rows.push(no_chamfer.map(|reason| {
             text(reason)
                 .size(icara::theme::TEXT_SMALL)
-                .color(icara::theme::DISABLED_INK)
+                .color(icara::theme::DIMMED_INK)
         }));
         for (place, field) in fields(fillet).into_iter().enumerate() {
             if several {

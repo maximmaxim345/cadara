@@ -10,6 +10,8 @@ x-restrictions: &restrictions
   memswap_limit: 256m
   ulimits:
     core: 0
+    # For the connections the proxy takes, two files each.
+    nofile: 8192
   logging:
     driver: none
 

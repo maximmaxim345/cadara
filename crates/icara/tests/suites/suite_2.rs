@@ -23,6 +23,8 @@ mod show_field;
 mod side_scroll;
 #[path = "../side_tooltip.rs"]
 mod side_tooltip;
+#[path = "../size_key.rs"]
+mod size_key;
 #[path = "../system_keyboard.rs"]
 mod system_keyboard;
 #[path = "../tap_outside.rs"]

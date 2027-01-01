@@ -42,6 +42,10 @@ impl App {
                 },
                 ..settings
             }),
+            "relay" if arg.is_empty() => SessionMessage::Settings(Settings {
+                relay: None,
+                ..settings
+            }),
             "relay" => {
                 // The address has a colon of its own, and one before a port.
                 let mut parts = arg.rsplitn(3, ':');

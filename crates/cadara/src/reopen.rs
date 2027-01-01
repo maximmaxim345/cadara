@@ -169,8 +169,11 @@ impl App {
         use iced::widget::{column, text};
         let next = self.next_closed().map(|_| Message::Tab(TabMessage::Reopen));
         let greyed = next.is_none();
-        let reason =
-            greyed.then(|| text(words::projects_nothing_closed()).size(icara::theme::TEXT_SMALL));
+        let reason = greyed.then(|| {
+            text(words::projects_nothing_closed())
+                .size(icara::theme::TEXT_SMALL)
+                .color(icara::theme::DIMMED_INK)
+        });
         let label =
             column![text(words::projects_reopen()).size(icara::theme::TEXT_ROW)].push(reason);
         let row = icara::button(label)
@@ -178,7 +181,7 @@ impl App {
                 let style = icara::theme::button_style(status, false, 0.0, icara::theme::RADIUS_SM);
                 if greyed {
                     iced::widget::button::Style {
-                        text_color: icara::theme::DISABLED_INK,
+                        text_color: icara::theme::ink(false),
                         ..style
                     }
                 } else {

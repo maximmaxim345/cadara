@@ -1,7 +1,7 @@
 //! The state of one connection.
 
 use crate::frame::Joined;
-use crate::keys::{Keys, KeysError};
+use crate::keys::{Keys, KeysError, MAX_RUNS};
 use crate::message::{Status, Step, Want, Welcome};
 use crate::report::Told;
 use crate::transport::Channel;
@@ -11,6 +11,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 /// The most bytes of entries, as JSON, on their way to a peer that has not said it has them.
 pub const WINDOW: usize = 4 << 20;
+
+/// The most entries and sessions of a guest a host remembers of one connection, and the most
+/// entries whose fate waits until the other peer reads. A guest who may write nothing any more
+/// sends all they did offline, which is far less.
+const MAX_REMEMBERED: usize = 1 << 18;
 
 /// One connection of a [`Peer`](crate::Peer).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -29,6 +34,21 @@ impl Theirs {
     /// Whether it would do nothing with the entry at `key`.
     pub fn has(&self, key: &LogKey) -> bool {
         self.stored.contains(key) || self.held.contains(key) || self.refused.contains(key)
+    }
+
+    /// Adds what it says it stored, holds and refused.
+    ///
+    /// # Errors
+    /// Returns [`KeysError`] when that is more than a peer keeps of another.
+    pub fn extend(&mut self, stored: Keys, held: Keys, refused: Keys) -> Result<(), KeysError> {
+        self.stored.extend(stored)?;
+        self.held.extend(held)?;
+        self.refused.extend(refused)?;
+        // An entry is held first and stored later, so what is stored counts for both.
+        if self.stored.runs().max(self.held.runs()) + self.refused.runs() > MAX_RUNS {
+            return Err(KeysError);
+        }
+        Ok(())
     }
 }
 
@@ -118,11 +138,11 @@ pub struct Link {
     pub gone: BTreeSet<LogKey>,
 
     /// Entries received and not yet handed to the project, since a file of the first is missing,
-    /// with their share of the bytes they came in.
+    /// with what each takes: its share of the bytes of JSON they came in or its size in memory.
     pub queue: VecDeque<(LogEntry, usize)>,
     pub queue_bytes: usize,
     /// Entries handed to the project the other peer has not been told of.
-    pub fresh: Vec<LogKey>,
+    pub fresh: BTreeSet<LogKey>,
     /// Entries waiting for their history the other peer was told of.
     pub told_aside: BTreeSet<LogKey>,
     pub told_refused: Keys,
@@ -130,9 +150,10 @@ pub struct Link {
     pub told_at: Option<(Option<(u64, usize)>, usize)>,
     pub status: Status,
 
+    /// What to ask the other peer for, each file once ([`Link::ask_for`]).
     pub want: VecDeque<Want>,
-    /// Files asked of the other peer that are fetched elsewhere now.
-    pub enough: Vec<AttachmentId>,
+    /// Files asked of the other peer that are not wanted from it now ([`Link::call_off`]).
+    pub enough: BTreeSet<AttachmentId>,
     /// Files the other peer said it can't give.
     pub lacks: BTreeSet<AttachmentId>,
     /// Files the other peer asked for, with how far they are sent.
@@ -185,6 +206,33 @@ impl Link {
             && self.flying.is_empty()
     }
 
+    /// Asks for a file, in place of what was to be asked of it before.
+    pub fn ask_for(&mut self, want: Want) {
+        self.want.retain(|before| before.id != want.id);
+        self.want.push_back(want);
+    }
+
+    /// Takes back the last request for `file`, which the other peer may not have got yet.
+    pub fn call_off(&mut self, file: AttachmentId) {
+        let asked = self.want.len();
+        self.want.retain(|want| want.id != file);
+        if self.want.len() == asked {
+            self.enough.insert(file);
+        }
+    }
+
+    /// Whether this peer keeps more for the other one than any app makes it keep: entries refused
+    /// and sessions met on this connection, by its host or its project, or word of entries the
+    /// other peer does not read.
+    ///
+    /// Everything else kept for a connection is bounded where it grows. A list that repeating a
+    /// message makes longer is a set, so sending something again costs this peer nothing.
+    pub fn is_overrun(&self) -> bool {
+        let unread = self.fresh.len() + self.status.denied.len() + self.status.gone.len();
+        let refused = self.judged.remembered().max(self.told_refused.runs());
+        refused.max(unread) > MAX_REMEMBERED
+    }
+
     /// Follows the log, from which entries left: `before` is the key at each position before,
     /// `now` where those left are.
     pub fn move_positions(&mut self, before: &[LogKey], now: &HashMap<LogKey, usize>) {
@@ -197,6 +245,7 @@ impl Link {
         let queued = self.to_send.iter().filter_map(|&at| now.get(&before[at]));
         self.to_send = queued.copied().collect();
         self.gone.retain(|key| now.contains_key(key));
+        self.reasons.retain(|key, _| now.contains_key(key));
         self.told_at = None;
         self.looked_at_refused = 0;
     }
@@ -223,10 +272,12 @@ impl Link {
             !landed
         });
         let progress = !stored.is_empty();
-        self.theirs.stored.extend(stored)?;
-        self.theirs.held.extend(held)?;
-        self.theirs.refused.extend(refused)?;
-        self.reasons.extend(denied);
+        self.theirs.extend(stored, held, refused)?;
+        // Only the host has a say in what this peer writes, and only in that.
+        if self.other == Other::Host {
+            self.reasons
+                .extend(denied.into_iter().filter(|(key, _)| ours(key)));
+        }
         for key in gone {
             let bytes = self.flying.remove(&key);
             self.flying_bytes -= bytes.unwrap_or(0);

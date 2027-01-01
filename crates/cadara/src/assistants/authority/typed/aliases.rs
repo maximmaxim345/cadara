@@ -75,6 +75,7 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
         | P::Reorder { step, .. }
         | P::JoinFolder { step, .. }
         | P::EditDatum { step, .. }
+        | P::EditReferenceImage { step, .. }
         | P::LeaveFolder { step } => (step.id()?, Kind::Step),
         P::Remove { step } => (step.id()?, Kind::Removed),
         P::Group { .. } => (seed, Kind::Folder),
@@ -124,7 +125,8 @@ const fn numbered(field: NumberField) -> &'static [Kind] {
 fn assembly(edit: &A, seed: Uuid) -> Option<(Uuid, Kind)> {
     Some(match edit {
         A::Insert { .. } | A::PlaceInline { .. } => (seed, Kind::Instance),
-        A::RenameInline { inline_part, .. } => (*inline_part, Kind::InlinePart),
+        A::CreateInline { .. } => (seed, Kind::InlinePart),
+        A::RenameInline { inline_part, .. } => (inline_part.id()?, Kind::InlinePart),
         A::CreateJoint { .. } => (seed, Kind::Joint),
         A::CreateLink { .. } => (seed, Kind::Link),
         A::CreateExplosion { .. } | A::DuplicateExplosion { .. } | A::SuggestExplosion { .. } => {
@@ -477,12 +479,10 @@ impl Aliases {
             | A::ResetPosition { instance, .. }
             | A::Ground { instance, .. }
             | A::RemoveInstance { instance } => placement(instance),
-            // The planner looks up a part modeled in the Assembly, which no
-            // command creates.
-            A::AddParameter { .. }
-            | A::SuggestExplosion { .. }
-            | A::PlaceInline { .. }
-            | A::RenameInline { .. } => true,
+            A::AddParameter { .. } | A::SuggestExplosion { .. } | A::CreateInline { .. } => true,
+            A::PlaceInline { inline_part, .. } | A::RenameInline { inline_part, .. } => {
+                self.id(inline_part, Kind::InlinePart).is_some()
+            }
             A::EditParameter { parameter, .. }
             | A::RenameParameter { parameter, .. }
             | A::RemoveParameter { parameter } => self.id(parameter, Kind::Parameter).is_some(),
@@ -668,7 +668,9 @@ impl Aliases {
         if requested != *op || id != actual {
             return Err(Error::Denied);
         }
-        if !self.names.is_empty() && !self.inputs(raw) {
+        let part = raw.inline_part();
+        let modeled = part.is_none_or(|part| self.id(part, Kind::InlinePart).is_some());
+        if !(self.names.is_empty() || modeled && self.inputs(raw)) {
             return Err(Error::input(untranslated("A name of an earlier output stands where another kind of thing belongs. A step takes a step, a material a material, and a point or curve one drawn in the same sketch.")));
         }
         if let Some(name) = name {

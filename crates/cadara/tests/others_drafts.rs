@@ -481,7 +481,15 @@ fn with_an_assembly(test: &str) -> (Hosted, DataId) {
     let assembly = data.find(|data| view.open_data_by_id::<AssemblyModule>(*data).is_some());
     let assembly = assembly.unwrap();
     assert_eq!(placed(&both.shell, assembly), (2, 0));
+    // Before the insert gets there Alex sees nothing either.
+    both.until("the insert", |_, _, guest| {
+        let values = values(guest);
+        let mut accepted = values.iter().filter(|value| !value["accepted"].is_null());
+        accepted.any(|value| value["draft"]["open"]["item"]["Instance"].is_object())
+    });
     both.until("nothing", |_, _, guest| values(guest).is_empty());
+    // Move says "The model is building" for a part the last model lacks.
+    both.shell.settle();
     (both, assembly)
 }
 

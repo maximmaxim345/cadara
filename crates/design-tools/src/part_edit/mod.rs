@@ -9,6 +9,7 @@ pub(crate) mod field;
 mod flat;
 mod forms;
 mod holes;
+mod image;
 mod materials;
 mod names;
 mod outcome;
@@ -23,12 +24,13 @@ mod sheets;
 mod solids;
 mod sweep;
 pub(crate) use combine_changes::missing_cutters;
+pub(crate) use image::written as image_numbers;
 pub use materials::{material_values, plan_library, LibraryPlan, MAX_MATERIALS};
 pub use names::{named, Names};
 pub use outcome::{complaint, without_effect};
 pub(crate) use parameters::{check_values, quantity};
 pub use pattern_changes::check_source_regions;
-pub(crate) use pattern_changes::missing_copies;
+pub(crate) use pattern_changes::{missing_copies, Inputs};
 pub use patterns::check_result;
 pub use placements::{
     check_budget, check_budget_with_host, check_placed_budget, check_sweep_profiles_for,
@@ -51,7 +53,7 @@ use super::wire::{
 };
 use modeling_module::{
     expression::{AngleUnit, Expression, LengthUnit, Parameter, Units},
-    inputs::NoProject,
+    inputs::{NoProject, ProjectInputs},
     number::{Input, Number, Unit},
     operation::{
         extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection},
@@ -121,12 +123,7 @@ fn draft(
         part.steps().iter().filter_map(|s| s.part_number),
     );
     let draft = StepTool::new_draft(id, name.to_owned(), operation, None, number);
-    for write in StepTool::open(draft) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    apply(&mut session, StepTool::open(draft))?;
     Ok(session)
 }
 
@@ -208,6 +205,15 @@ pub(crate) const fn shown_units(length: wire::LengthUnit, angle: wire::AngleUnit
 #[must_use]
 pub fn units_report(units: Units) -> Value {
     json!({"length":units.suffix(Unit::Millimeter),"angle":units.suffix(Unit::Degree)})
+}
+
+/// Like [`whole`], but names the step of `part` that fails and says why.
+fn whole_part(part: &PersistentData, model: &BuiltModel) -> Result<(), Error> {
+    whole(model).map_err(|error| {
+        model.errors.first().map_or(error, |failed| {
+            Error::Design(named(part, failed.step, &failed.error.to_string()))
+        })
+    })
 }
 
 const fn whole(model: &BuiltModel) -> Result<(), Error> {
@@ -415,6 +421,44 @@ fn taken_fields(operation: &ModelingOperation) -> String {
     )
 }
 
+/// The saved step `s` in its open dialog.
+fn opened(s: &Step) -> Result<SessionData, Error> {
+    let mut session = SessionData::default();
+    apply(
+        &mut session,
+        StepTool::open(StepTool::edit_draft(s.clone())),
+    )?;
+    Ok(session)
+}
+
+fn apply(session: &mut SessionData, writes: Writes) -> Result<(), Error> {
+    for write in writes {
+        let Write::Session(change) = write else {
+            return Err(Error::Failed);
+        };
+        session.apply(change);
+    }
+    Ok(())
+}
+
+/// Makes `edits` in the open dialog and accepts it.
+fn accepted(
+    part: &PersistentData,
+    session: &mut SessionData,
+    edits: Vec<Tx>,
+) -> Result<Vec<Tx>, Error> {
+    let mut dialog = StepDialog::default();
+    apply(
+        session,
+        StepTool::edit(&mut dialog.batch, None, edits, false),
+    )?;
+    let tool = StepTool::new(part, session);
+    if let Some(refusal) = tool.refusal(&dialog) {
+        return Err(Error::Input(refusal.into_owned()));
+    }
+    Ok(tool.accept().into_persistent())
+}
+
 fn numeric(
     (part, outer): (&PersistentData, &[Parameter]),
     target: &Target,
@@ -435,13 +479,7 @@ fn numeric(
     if unit(n) != expected || !Number::of(&s.operation).contains(&n) {
         return Err(Error::Input(taken_fields(&s.operation)));
     }
-    let mut session = SessionData::default();
-    for write in StepTool::open(StepTool::edit_draft(s.clone())) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
+    let mut session = opened(s)?;
     let tool = StepTool::new(part, &session).with_units(Units::default());
     let (text, expression) = match edit {
         Edit::Expression { expression, .. } => (
@@ -482,18 +520,7 @@ fn numeric(
     if expression.is_some() || s.formula(&Input::Number(n)).is_some() {
         edits.push(expressions::set(s.id, Input::Number(n), expression));
     }
-    let mut dialog = StepDialog::default();
-    for write in StepTool::edit(&mut dialog.batch, None, edits, false) {
-        let Write::Session(change) = write else {
-            return Err(Error::Failed);
-        };
-        session.apply(change);
-    }
-    let tool = StepTool::new(part, &session);
-    if let Some(refusal) = tool.refusal(&dialog) {
-        return Err(Error::Input(refusal.into_owned()));
-    }
-    let writes = tool.accept().into_persistent();
+    let writes = accepted(part, &mut session, edits)?;
     let mut next = part.clone();
     for tx in &writes {
         next.apply(tx.clone());
@@ -672,6 +699,7 @@ pub fn hidden_name(
 fn checked(
     (part, outer): (&PersistentData, &[Parameter]),
     model: &BuiltModel,
+    inputs: &dyn ProjectInputs,
     (id, writes, result): (Uuid, Vec<Tx>, Value),
 ) -> Result<(Vec<Tx>, Uuid, Value), Error> {
     let mut next = part.clone();
@@ -688,7 +716,7 @@ fn checked(
             ),
         )));
     }
-    placements::check(part, &next, outer, Some(model))?;
+    placements::check(part, &next, (outer, inputs), Some(model))?;
     if next == *part {
         return Err(input(untranslated(
             "Nothing changed, the Part already has these values.",
@@ -706,6 +734,7 @@ fn plan_with(
         part,
         model,
         id: seed,
+        inputs,
         outer,
         ..
     } = new;
@@ -759,6 +788,11 @@ fn plan_with(
             report = Some(result);
             (id, writes)
         }
+        Edit::EditReferenceImage { .. } => {
+            let (id, writes, result) = image::plan(new, Some(model), edit)?;
+            report = Some(result);
+            (id, writes)
+        }
         Edit::SetFlatPattern { .. } => {
             let (id, writes, result) = flat::edit(part, model, edit, None)?;
             report = Some(result);
@@ -792,5 +826,5 @@ fn plan_with(
         });
         result["steps"] = json!(steps.collect::<Vec<_>>());
     }
-    checked((part, outer), model, (id, writes, result))
+    checked((part, outer), model, inputs, (id, writes, result))
 }

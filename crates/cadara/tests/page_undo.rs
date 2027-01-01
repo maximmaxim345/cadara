@@ -101,6 +101,56 @@ fn a_two_finger_tap_beside_an_open_question_undoes_nothing() {
 }
 
 #[test]
+fn no_key_undoes_or_redoes_behind_an_open_question() {
+    /// Presses Ctrl/Cmd+Shift+Z.
+    fn redo(shell: &mut ShellHarness) {
+        let command = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        shell.ui_key_with("z", &[command, "shift"]);
+    }
+    let mut shell = empty_page();
+    // Two projects, so the copy asks without a name field that takes the keys.
+    shell.msg("newproject:Personal");
+    for _ in 0..3 {
+        shell.msg("newdoc");
+        shell.msg("tab:0");
+    }
+    shell.command_key("z");
+    let documents = shell.document_names();
+    assert_eq!(documents.len(), 2);
+    let step = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../occara/tests/data/frame-shared.step"
+    );
+    for ask in ["deldoc:0", "delproject:0", "copyto:0", "import"] {
+        if ask == "import" {
+            shell.import_step(step.as_ref());
+            shell.settle();
+            assert!(
+                shell.shows_text("Import frame-shared.step"),
+                "{:#?}",
+                shell.texts()
+            );
+        } else {
+            shell.msg(ask);
+        }
+        shell.command_key("z");
+        redo(&mut shell);
+        redo(&mut shell);
+        assert_eq!(shell.document_names(), documents, "behind {ask}");
+        shell.key("Escape");
+    }
+    // The answered questions leave both to undo again.
+    redo(&mut shell);
+    assert_eq!(shell.document_names().len(), 3);
+    shell.command_key("z");
+    assert_eq!(shell.document_names(), documents);
+}
+
+#[test]
 fn the_menu_of_the_page_names_each_change_undo_reaches() {
     let mut shell = empty_page();
     assert_eq!(menu_entry(&mut shell), "Undo");

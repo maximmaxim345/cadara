@@ -325,8 +325,8 @@ fn a_peer_holds_no_more_files_of_another_than_allowed() {
 
     // Two files of one change that take more than allowed together, of which the start is here.
     let mut world = connected();
-    let before = world.devices[0].keys();
     let entry = adding(&world, (0..200).map(id).collect());
+    let key = entry.key();
     let entries = message(ENTRIES, &json!([entry]));
     assert!(give(&mut world, Channel::Reliable, vec![entries]).is_none());
     let wants = world.wants(0, 0);
@@ -336,9 +336,18 @@ fn a_peer_holds_no_more_files_of_another_than_allowed() {
     };
     let end = give(&mut world, Channel::Reliable, vec![long(wants[0])]);
     assert!(end.is_none());
+    assert!(!world.devices[0].keys().contains(&key));
     let end = give(&mut world, Channel::Reliable, vec![long(wants[1])]);
-    assert!(matches!(end, Some(LinkError::Broken(_))), "{end:?}");
-    assert_unharmed(&mut world, &before);
+    assert!(end.is_none(), "{end:?}");
+    // The change goes on without them, and the second one waits for the first.
+    assert!(world.devices[0].keys().contains(&key));
+    let (file, request, _) = wants[1];
+    let end = give(
+        &mut world,
+        Channel::Reliable,
+        vec![piece(file, request, 100, 600 << 20, &[7; 100])],
+    );
+    assert!(end.is_none(), "{end:?}");
 
     // One that asks for more than it may.
     let mut world = connected();

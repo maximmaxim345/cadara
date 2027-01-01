@@ -50,7 +50,7 @@ pub fn names_line<'a, Message: 'a>(
             crate::focus::unreachable(crate::tooltip(button, words::controls_use_parameter())),
             text(unit)
                 .size(TEXT_SMALL)
-                .color(crate::theme::DISABLED_INK)
+                .color(crate::theme::DIMMED_INK)
                 .into(),
         ],
         value: crate::one_line(value).into_owned(),

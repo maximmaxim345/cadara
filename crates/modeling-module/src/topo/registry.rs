@@ -91,8 +91,9 @@ pub struct RoundedRim<'a> {
     pub face: &'a Shape,
 }
 
-/// A name with the live subshapes it resolves to.
-pub(crate) type Entry = (Arc<TopoName>, Vec<LiveSubshape>);
+/// A name with the live subshapes it resolves to. The registry after a step shares both with the
+/// one before it where the step left them alone.
+pub(crate) type Entry = (Arc<TopoName>, Arc<[LiveSubshape]>);
 
 /// What the names in `entries` say about their order, shared by its clones like the tables.
 #[derive(Debug, Clone, Default)]
@@ -111,6 +112,39 @@ impl Counted {
     }
 }
 
+/// The names after a step without their lookups, which take more room than what two steps don't
+/// share and are quickly made again.
+#[derive(Debug, Clone)]
+pub(crate) struct StoredNames(NameRegistry);
+
+impl StoredNames {
+    pub(crate) fn of(names: &NameRegistry) -> Self {
+        Self(NameRegistry {
+            entries: Arc::clone(&names.entries),
+            repairable: names.repairable.clone(),
+            lofts: names.lofts.clone(),
+            split_pieces: names.split_pieces.clone(),
+            by_name: Arc::default(),
+            by_shape: Arc::default(),
+            counted: Arc::default(),
+            gathered: OnceLock::default(),
+            repairs: Repairs::default(),
+        })
+    }
+
+    pub(crate) fn names(&self) -> NameRegistry {
+        let mut names = self.0.clone();
+        names.reindex();
+        names
+    }
+
+    /// The names without their lookups, for [`NameRegistry::apply_history`], which makes them. No
+    /// name resolves before that.
+    pub(crate) fn names_to_apply(&self) -> NameRegistry {
+        self.0.clone()
+    }
+}
+
 /// One live B-Rep subshape a semantic name currently resolves to.
 #[derive(Debug, Clone)]
 pub struct LiveSubshape {
@@ -123,7 +157,7 @@ impl NameRegistry {
     pub fn resolve(&self, name: &TopoName) -> &[LiveSubshape] {
         self.by_name
             .get(name)
-            .map_or(&[], |&index| self.entries[index].1.as_slice())
+            .map_or(&[], |&index| &*self.entries[index].1)
     }
 
     /// The first name, in registration order, holding `sub`.
@@ -258,7 +292,8 @@ impl NameRegistry {
             {
                 return;
             }
-            Arc::make_mut(&mut self.entries)[index].1.push(live);
+            let held = &mut Arc::make_mut(&mut self.entries)[index].1;
+            *held = held.iter().cloned().chain([live]).collect();
             index
         } else {
             let index = self.entries.len();
@@ -269,7 +304,7 @@ impl NameRegistry {
             counted.positions.take();
             let name = Arc::new(name);
             Arc::make_mut(&mut self.by_name).insert(Arc::clone(&name), index);
-            Arc::make_mut(&mut self.entries).push((name, vec![live]));
+            Arc::make_mut(&mut self.entries).push((name, Arc::new([live])));
             index
         };
         let holders = Arc::make_mut(&mut self.by_shape).entry(hash).or_default();
@@ -282,7 +317,7 @@ impl NameRegistry {
     pub fn named(&self) -> impl Iterator<Item = (&TopoName, &[LiveSubshape])> {
         self.entries
             .iter()
-            .map(|(name, live)| (name.as_ref(), live.as_slice()))
+            .map(|(name, live)| (name.as_ref(), &**live))
     }
 
     /// How many names it holds.
@@ -343,7 +378,7 @@ impl NameRegistry {
             if name.holds_later_twin() {
                 counted.add_later(name, index);
             }
-            for sub in live {
+            for sub in live.iter() {
                 let holders = by_shape.entry(sub.shape.identity_hash()).or_default();
                 if !holders.contains(&index) {
                     holders.push(index);
@@ -440,33 +475,38 @@ impl NameRegistry {
     /// new topology, callers claim generated subshapes after.
     pub fn apply_history(&mut self, history: &(impl ShapeHistory + ?Sized), result: &Shape) {
         let in_result = ShapeMap::of([((), result.clone())]);
-        let mut next: Vec<Entry> = Vec::new();
+        let mut next: Vec<Entry> = Vec::with_capacity(self.entries.len());
         // A face holding several names is modified once per name, so each fragment is measured once.
         let mut measured = Measured::default();
 
-        for (name, live_shapes) in Arc::unwrap_or_clone(std::mem::take(&mut self.entries)) {
-            let mut remapped: Vec<LiveSubshape> = Vec::new();
+        for (name, live_shapes) in self.entries.iter() {
+            // Holds what is left once it is no longer all of `live_shapes`.
+            let mut remapped: Option<Vec<LiveSubshape>> = None;
             let push = |remapped: &mut Vec<LiveSubshape>, live: LiveSubshape| {
                 if remapped.iter().all(|x| !x.shape.is_same(&live.shape)) {
                     remapped.push(live);
                 }
             };
-            for live in live_shapes {
+            for (index, live) in live_shapes.iter().enumerate() {
                 let modified = history.modified(&live.shape);
-                if modified.is_empty() {
-                    // Fillet and chamfer builders call untouched edges and vertices deleted.
-                    if in_result.get(&live.shape).is_some() {
-                        push(&mut remapped, live);
+                // Fillet and chamfer builders call untouched edges and vertices deleted.
+                if modified.is_empty() && in_result.get(&live.shape).is_some() {
+                    if let Some(remapped) = &mut remapped {
+                        push(remapped, live.clone());
                     }
-                } else if !history.is_deleted(&live.shape) {
+                    continue;
+                }
+                let remapped = remapped.get_or_insert_with(|| live_shapes[..index].to_vec());
+                if !modified.is_empty() && !history.is_deleted(&live.shape) {
                     // `RefSelector::Fragment` indexes into the deterministic order.
                     for frag in measured.sorted(modified) {
-                        push(&mut remapped, frag);
+                        push(remapped, frag);
                     }
                 }
             }
-            if !remapped.is_empty() {
-                next.push((name, remapped));
+            let left = remapped.map_or_else(|| Arc::clone(live_shapes), Arc::from);
+            if !left.is_empty() {
+                next.push((Arc::clone(name), left));
             }
             // Generated topology (for example fillet faces) is claimed by the
             // caller via `generated`, not here, because the correct tag depends
@@ -482,7 +522,10 @@ impl NameRegistry {
         let in_model = ShapeMap::of([((), model.clone())]);
         let entries = Arc::make_mut(&mut self.entries);
         for (_, live) in &mut *entries {
-            live.retain(|sub| in_model.get(&sub.shape).is_some());
+            let held = |sub: &&LiveSubshape| in_model.get(&sub.shape).is_some();
+            if !live.iter().all(|sub| held(&sub)) {
+                *live = live.iter().filter(held).cloned().collect();
+            }
         }
         entries.retain(|(_, live)| !live.is_empty());
         self.reindex();
@@ -557,7 +600,7 @@ impl NameRegistry {
     /// Adds the subshapes of `other`, to those of the same name where there are any.
     pub(crate) fn absorb(&mut self, other: Self) {
         for (name, live) in Arc::unwrap_or_clone(other.entries) {
-            for live in live {
+            for live in live.iter().cloned() {
                 self.insert_live(TopoName::clone(&name), live);
             }
         }
@@ -638,9 +681,9 @@ impl NameRegistry {
         let mut on_solids: HashMap<usize, Vec<usize>> = HashMap::new();
         let mut placed: Vec<Vec<(Option<usize>, LiveSubshape)>> = Vec::new();
         let entries = Arc::make_mut(&mut self.entries);
-        for ((_, live), position) in entries.iter_mut().zip(&positions) {
+        for ((_, live), position) in entries.iter().zip(&positions) {
             let on: Vec<(Option<usize>, LiveSubshape)> =
-                live.drain(..).map(|l| (solid_of(&l), l)).collect();
+                live.iter().map(|l| (solid_of(l), l.clone())).collect();
             let solids = on_solids.entry(*position).or_default();
             solids.extend(on.iter().filter_map(|(s, _)| *s));
             solids.sort_unstable();
@@ -663,10 +706,12 @@ impl NameRegistry {
                         tag: NameTag::SplitPiece { index },
                         parents: vec![name.as_ref().clone()],
                     }),
-                    split.into_iter().map(|(_, l)| l).collect::<Vec<_>>(),
+                    split.into_iter().map(|(_, l)| l).collect::<Arc<[_]>>(),
                 ));
             }
-            *live = on.into_iter().map(|(_, l)| l).collect();
+            if on.len() < live.len() {
+                *live = on.into_iter().map(|(_, l)| l).collect();
+            }
         }
         entries.extend(pieces);
         self.reindex();
@@ -698,18 +743,18 @@ impl NameRegistry {
         self.repairs = Repairs::default();
         let faces = Indexed::of(model, SubshapeKind::Face);
         let reversed = |s: &Shape| s.as_face().is_some_and(|f| f.is_reversed());
-        for live in Arc::make_mut(&mut self.entries)
-            .iter_mut()
-            .flat_map(|(_, live)| live)
-        {
-            let Some(index) = faces.find(&live.shape) else {
-                continue;
-            };
-            let in_model = &faces.shapes[index];
-            if reversed(in_model) != reversed(&live.shape) {
-                live.shape = in_model.clone();
-                if let GeometryKey::Plane { normal } = &mut live.fingerprint.geometry {
-                    *normal = normal.map(|c| -c);
+        for (_, held) in Arc::make_mut(&mut self.entries) {
+            for at in 0..held.len() {
+                let Some(index) = faces.find(&held[at].shape) else {
+                    continue;
+                };
+                let in_model = &faces.shapes[index];
+                if reversed(in_model) != reversed(&held[at].shape) {
+                    let live = &mut Arc::make_mut(held)[at];
+                    live.shape = in_model.clone();
+                    if let GeometryKey::Plane { normal } = &mut live.fingerprint.geometry {
+                        *normal = normal.map(|c| -c);
+                    }
                 }
             }
         }
@@ -961,7 +1006,7 @@ impl NameRegistry {
             .entries
             .iter()
             .filter(|(name, _)| name.alike_but_pieces(&r.name))
-            .flat_map(|(_, live)| live)
+            .flat_map(|(_, live)| live.iter())
         {
             if !live.shape.is_same(chosen) && others.iter().all(|o| !o.shape.is_same(&live.shape)) {
                 others.push(live);
@@ -1074,7 +1119,7 @@ impl NameRegistry {
             .iter()
             .filter(|(name, _)| name.kind == r.name.kind && name.holds_step_of(&self.lofts));
         let (mut own, mut next) = (f64::INFINITY, f64::INFINITY);
-        for side in sides.flat_map(|(_, live)| live) {
+        for side in sides.flat_map(|(_, live)| live.iter()) {
             let off = distance(&side.fingerprint.centroid, &r.fingerprint.centroid);
             if !side.shape.is_same(chosen) {
                 next = next.min(off);
@@ -1106,7 +1151,7 @@ impl NameRegistry {
             .entries
             .iter()
             .filter(|(other, _)| ordered && other.alike_but_order(name))
-            .flat_map(|(_, live)| live);
+            .flat_map(|(_, live)| live.iter());
         let mut found: Vec<&LiveSubshape> = Vec::new();
         for l in self
             .resolve_or_twins(name)
@@ -1213,7 +1258,7 @@ impl NameRegistry {
         let mut alike: Vec<&LiveSubshape> = Vec::new();
         let mut seen: HashMap<u64, Vec<&Shape>> = HashMap::new();
         let named = by_name.get(&name.without_order()).into_iter().flatten();
-        for live in named.flat_map(|&index| &self.entries[index].1) {
+        for live in named.flat_map(|&index| self.entries[index].1.iter()) {
             let known = seen.entry(live.shape.identity_hash()).or_default();
             if known.iter().all(|other| !other.is_same(&live.shape)) {
                 known.push(&live.shape);
@@ -1356,7 +1401,7 @@ impl NameRegistry {
         let split = self.entries.iter().filter(|(piece, _)| {
             piece.before_split().is_some() && piece.as_ref() != name && piece.is_piece_of(name)
         });
-        for piece in split.flat_map(|(_, live)| live) {
+        for piece in split.flat_map(|(_, live)| live.iter()) {
             if pieces.iter().all(|p| !p.shape.is_same(&piece.shape)) {
                 pieces.push(piece);
             }
@@ -1392,7 +1437,7 @@ impl NameRegistry {
         let whole = name.uncut();
         let mut pieces: Vec<(&TopoName, &LiveSubshape)> = Vec::new();
         for (name, live) in self.entries.iter().filter(|(n, _)| n.uncut() == whole) {
-            for live in live {
+            for live in live.iter() {
                 if pieces.iter().all(|(_, p)| !p.shape.is_same(&live.shape)) {
                     pieces.push((name.as_ref(), live));
                 }
@@ -1459,7 +1504,7 @@ impl NameRegistry {
         let bounds_flat = |edge: &Shape| beside.iter().any(|flat| is_bounded_by(&flat.shape, edge));
         let mut found: Option<(RoundedRim<'_>, [f64; 3])> = None;
         let rounding = self.entries.iter().filter(|(name, _)| name.rounds(&r.name));
-        for live in rounding.flat_map(|(_, live)| live) {
+        for live in rounding.flat_map(|(_, live)| live.iter()) {
             for edge in live.shape.edges() {
                 let Some(center) = circle_around(&live.fingerprint.geometry, &edge) else {
                     continue;
@@ -1788,7 +1833,10 @@ impl EdgeFaces {
     fn of(names: &NameRegistry) -> Self {
         let mut faces = Indexed::default();
         let live = (names.entries.iter()).filter(|(n, _)| n.kind == SubshapeKind::Face);
-        faces.extend(live.flat_map(|(_, live)| live).map(|l| l.shape.clone()));
+        faces.extend(
+            live.flat_map(|(_, live)| live.iter())
+                .map(|l| l.shape.clone()),
+        );
         let faces: Vec<Face> = faces.shapes.iter().filter_map(Shape::as_face).collect();
         let mut edges = Indexed::default();
         let mut at: Vec<Vec<usize>> = Vec::new();

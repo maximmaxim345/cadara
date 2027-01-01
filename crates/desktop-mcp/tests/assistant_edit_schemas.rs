@@ -18,9 +18,9 @@ use uuid::Uuid;
 fn editor_schemas_are_closed_and_tagged() {
     for (op, schema, actions) in [
         ("sketch_edit", schema::sketch(), 37),
-        ("part_edit", schema::part(), 56),
+        ("part_edit", schema::part(), 57),
         ("drawing_edit", schema::drawing(), 23),
-        ("assembly_edit", schema::assembly(), 58),
+        ("assembly_edit", schema::assembly(), 59),
     ] {
         assert_eq!(schema["properties"]["op"]["const"], op);
         assert_eq!(schema["additionalProperties"], false);
@@ -105,7 +105,15 @@ fn only_commands_on_a_part_name_one_modeled_in_an_assembly() {
         check_operation(&command, true);
         command["inline_part"] = json!(Uuid::new_v4());
         check_operation(&command, takes);
-        for wrong in [json!(null), json!(Uuid::nil()), json!("Leg"), json!([id])] {
+        command["inline_part"] = json!({"ref":"leg"});
+        check_operation(&command, takes);
+        for wrong in [
+            json!(null),
+            json!(Uuid::nil()),
+            json!("Leg"),
+            json!([id]),
+            json!({"ref":"no name"}),
+        ] {
             command["inline_part"] = wrong;
             check_operation(&command, false);
         }
@@ -1116,6 +1124,56 @@ fn texts_have_printable_letters_and_named_fonts() {
             ("turned", json!(true)),
         ],
     );
+}
+
+#[test]
+fn a_reference_image_takes_any_of_its_fields() {
+    let (document, step) = (Uuid::new_v4(), Uuid::new_v4());
+    let check = |more: Value, valid: bool| {
+        let mut edit = json!({"action":"edit_reference_image","step":step});
+        let more = more.as_object().unwrap().clone();
+        edit.as_object_mut().unwrap().extend(more);
+        let operation = json!({"op":"part_edit","document":document,"edit":edit});
+        check_operation(&operation, valid);
+    };
+    let points = |second: Value, distance: f64| json!({"first_px":[0,12.5],"second_px":second,"distance_mm":distance});
+    let calibrate = points(json!([4000, 3000]), 120.);
+    for more in [
+        json!({"x_mm":-3}),
+        json!({"y_mm":0}),
+        json!({"rotation_deg":-360}),
+        json!({"width_mm":0.001}),
+        json!({"opacity_percent":0}),
+        json!({"flipped":false}),
+        json!({"plane":{"kind":"origin","plane":"yz"}}),
+        json!({"plane":{"kind":"datum","step":{"ref":"back"}}}),
+        json!({"calibrate":calibrate}),
+        json!({"calibrate":calibrate,"rotation_deg":4,"flipped":true,"replace_expression":true}),
+    ] {
+        check(more, true);
+    }
+    for more in [
+        json!({}),
+        json!({"replace_expression":true}),
+        json!({"x_mm":null}),
+        json!({"x_mm":2e6}),
+        json!({"rotation_deg":361}),
+        json!({"width_mm":0}),
+        json!({"opacity_percent":100.5}),
+        json!({"flipped":1}),
+        json!({"plane":"xy"}),
+        json!({"calibrate":calibrate,"x_mm":1}),
+        json!({"calibrate":calibrate,"y_mm":1}),
+        json!({"calibrate":calibrate,"width_mm":1}),
+        json!({"calibrate":points(json!([-1, 0]), 120.)}),
+        json!({"calibrate":points(json!([1]), 120.)}),
+        json!({"calibrate":points(json!([1, 0]), 0.)}),
+        json!({"image":"photo.png"}),
+        json!({"pixels":[10,10]}),
+        json!({"path":"/photo.png"}),
+    ] {
+        check(more, false);
+    }
 }
 
 #[test]

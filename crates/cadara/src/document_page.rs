@@ -270,8 +270,8 @@ impl App {
                 Some(Message::TapUndo),
             )
         });
-        // A file asks how to import it above everything of the page but menus.
-        let importing = self.step_dialog();
+        // A file asks how to import it, and a copy where it goes, above everything of the page but menus.
+        let importing = self.step_dialog().or_else(|| self.copy_dialog());
         let import_blocker = importing
             .is_some()
             .then(|| shield(container(space()).width(Fill).height(Fill)));
@@ -548,14 +548,18 @@ impl App {
     }
 }
 
+/// Page width of a small phone or a large interface, where rows drop what they can do without.
+pub const NARROW: f32 = 360.0;
+
 /// The floating button on Phone opening the gallery of the tools History allows, in the place of
 /// Undo and Redo, taking no press under a modal dialog while `history_only`.
 fn tools_button<'a>(history_only: bool) -> iced::Element<'a, Message> {
-    let tools = shield(icara::floating_button(
+    let tools = icara::floating_button(
         iced::widget::text("Tools").size(icara::theme::TEXT_BODY),
         false,
         Some(Message::History(crate::history_mode::HistoryMessage::Tools)),
-    ));
+    );
+    let tools = shield(tools.name("Tools"));
     if history_only {
         icara::inert(tools)
     } else {
@@ -744,7 +748,8 @@ impl App {
             shield(button.name("Back to the assembly"))
         });
         // Back, `Finish`, Undo and Redo fill the width of a phone held upright.
-        let crowded = upright && (page.panels || (finishing && back.is_some()));
+        let narrow = self.window.width < NARROW;
+        let crowded = upright && (page.panels || (finishing && (narrow || back.is_some())));
         let waiting = |button| icara::waiting_button(button, live != Live::All);
         let panels = icara::panel_button(
             page.panels,

@@ -3,7 +3,12 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::ModelingOperation;
+use modeling_module::operation::{
+    reference_image::ReferenceImage,
+    sketch::{Plane, SketchPlane},
+    ModelingOperation,
+};
+use modeling_module::persistent_data::{Create, ModelingTransaction};
 use modeling_module::ModelingModule;
 
 const FIELD: &str = "calibration-distance";
@@ -139,4 +144,37 @@ fn a_finger_on_the_second_point_opens_the_system_keyboard() {
     part.ui_move(iced::Point::new(700.0, 500.0));
 
     assert!(keyboard.0.get().is_some(), "the keyboard opens");
+}
+
+#[test]
+fn an_image_with_too_many_pixels_that_is_already_there_says_so_in_its_dialog() {
+    const WARNING: &str = "The image has 22000 x 22000 pixels, too many to show";
+    let warns = |pixels| {
+        let mut part = WorkspaceHarness::part();
+        part.change_part(ModelingTransaction::Create(Create {
+            id: uuid::Uuid::from_u128(1),
+            before: None,
+            name: "Scan".into(),
+            operation: ModelingOperation::ReferenceImage(ReferenceImage {
+                image: project::AttachmentId::of(&[]),
+                pixels,
+                plane: SketchPlane::World(Plane::XY),
+                center: [0.0, 0.0],
+                rotation_deg: 0.0,
+                width: 100.0,
+                flipped: false,
+                opacity: 100.0,
+            }),
+            part_number: None,
+            joins_touching: false,
+            folder: None,
+        }));
+        part.msg("edit:0");
+        assert!(part.has_dialog());
+        part.ui_texts()
+            .iter()
+            .any(|(text, _)| text.starts_with(WARNING))
+    };
+    assert!(warns([22_000, 22_000]));
+    assert!(!warns([10_000, 14_000]));
 }

@@ -254,7 +254,13 @@ fn the_search_shows_the_key_of_a_tool_that_can_run() {
     shell.workspace_msg("add:sketch");
     shell.workspace_msg("plane:xy");
     let sketching = shell.found_tool_keys("ext");
-    let expected = [("Extend".to_owned(), Some("E")), ("Text".to_owned(), None)];
+    // "text size" finds the settings, below the tools.
+    let expected = [
+        ("Extend", Some("E")),
+        ("Text", None),
+        ("App settings", None),
+    ]
+    .map(|(name, key)| (name.to_owned(), key));
     assert_eq!(sketching, expected);
     shell.workspace_msg("finish");
     let found = shell.found_tool_keys("extr");

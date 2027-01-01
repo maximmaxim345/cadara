@@ -7,7 +7,10 @@ use std::sync::Arc;
 
 use super::Vertex;
 use crate::viewport::reference_images::{ImageDrawData, ImageQuad};
+pub use decode::decodable;
 use decode::{Decode, Levels};
+#[cfg(not(target_arch = "wasm32"))]
+pub use decode::{KeptImage, KeptImages};
 
 mod decode;
 

@@ -486,6 +486,10 @@ behind it say what goes through (`crates/model-io/src/flat.rs`):
 
 ## Assemblies
 
+For quantities, choose [Parts list](assembly.md#parts-list) in the Parts
+panel, then `Export CSV`. It counts every placed part, including hidden ones,
+independently of the selection in the geometry export dialog.
+
 - An Assembly exports its picked instances where they are placed, each
   instance's solids separate and sub-assemblies flattened in STL, 3MF
   and OBJ, nested in STEP.

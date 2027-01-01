@@ -1,7 +1,6 @@
 use super::WalkState;
 use crate::built_model::PlacedImage;
 use crate::operation::reference_image::ReferenceImage;
-use nalgebra::Point3;
 use uuid::Uuid;
 
 impl WalkState<'_> {
@@ -13,28 +12,17 @@ impl WalkState<'_> {
                 return;
             }
         };
-        let (sin, cos) = image.rotation_deg.to_radians().sin_cos();
-        let (x_axis, y_axis) = (
-            frame.x_axis * cos + frame.y_axis * sin,
-            frame.y_axis * cos - frame.x_axis * sin,
-        );
-        let center = frame.origin + frame.x_axis * image.center[0] + frame.y_axis * image.center[1];
-        let (half_w, half_h) = (image.width / 2.0, image.height() / 2.0);
-        let corner = |u: f64, v: f64| -> Point3<f64> {
-            center + x_axis * (u * half_w) + y_axis * (v * half_h)
-        };
-        let left = if image.flipped { 1.0 } else { -1.0 };
+        let [w, h] = image.pixels.map(f64::from);
+        let corners = [[0.0, h], [w, h], [w, 0.0], [0.0, 0.0]].map(|px| {
+            let [x, y] = image.at_pixel(px);
+            frame.origin + frame.x_axis * x + frame.y_axis * y
+        });
         self.images.push((
             step_id,
             PlacedImage {
                 image: image.image,
                 frame,
-                corners: [
-                    corner(left, -1.0),
-                    corner(-left, -1.0),
-                    corner(-left, 1.0),
-                    corner(left, 1.0),
-                ],
+                corners,
                 opacity: image.opacity / 100.0,
             },
         ));

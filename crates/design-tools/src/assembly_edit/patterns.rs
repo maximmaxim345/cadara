@@ -245,7 +245,7 @@ impl Patterns<'_> {
             let id = target(item)?;
             let placed = self.assembly.instances().iter().filter(|i| i.id == id);
             if placed.count() + usize::from(self.assembly.pattern(id).is_some()) != 1 {
-                return Err(Error::Stale);
+                return Err(super::no_placement(self.assembly, id));
             }
             if found.contains(&id) {
                 return Err(input(untranslated(

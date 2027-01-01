@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use super::{
     model_picks::{apply_candidate, face_edges, selected_pick},
-    picking::{face_hit, near_edges, ray_triangle, screen_ray, PickHit},
+    outbox::ViewRequest,
+    picking::{edge_beside, face_hit, near_edges, ray_triangle, screen_ray, PickHit},
     plane_pick::{plane_quads, PlaneCandidate},
     sketch_picks::{curves_near, point_hit, regions_under, VisibleSketch, CURVE_PICK_PX},
     state::{ModelingViewportState, PickMode, SelectedPick},
@@ -71,6 +72,9 @@ pub struct PickList {
     pub touch: bool,
     /// Whether the press that opened the list is still down, so its release picks the hovered entry.
     pub held: bool,
+    /// The part whose menu holds the list, as the instances from the shown assembly down to it,
+    /// `None` for the list alone.
+    pub about: Option<Vec<Uuid>>,
     bounds: iced::Rectangle,
 }
 
@@ -109,16 +113,33 @@ pub fn open(
     if candidates.len() < 2 {
         return false;
     }
+    let about = placed_under(state, &candidates);
     state.tools.pick_list = Some(PickList {
         at,
         candidates,
         hovered: None,
         touch: state.view.pointer_touch,
         held: state.view.recognizer.holding(),
+        about,
         bounds,
     });
-    clear_hover(state);
+    hover(state, None);
     true
+}
+
+/// The part among `candidates` a double tap opens and a menu is about, the one a click takes,
+/// `None` where the application takes neither.
+pub(super) fn placed_under(
+    state: &ModelingViewportState,
+    candidates: &[PickCandidate],
+) -> Option<Vec<Uuid>> {
+    if !state.inbox.placed_menu || state.inbox.pick_mode != PickMode::Normal {
+        return None;
+    }
+    candidates.iter().find_map(|candidate| match candidate {
+        PickCandidate::Placed(path) => Some(path.clone()),
+        _ => None,
+    })
 }
 
 /// Clears the hover the list showed.
@@ -137,8 +158,8 @@ fn clear_hover(state: &mut ModelingViewportState) {
 /// Everything under `at` the pick mode takes, each nearest first.
 ///
 /// Edges near it, the face in front and in plain selection and Measure its
-/// body, or the part placing it and each assembly around that, a point a loft
-/// takes, regions and curves of shown sketches, then planes (only shown datums
+/// body, or the part a click takes there, the one placing that face and each
+/// assembly around them, a point a loft takes, regions and curves of shown sketches, then planes (only shown datums
 /// in plain selection, Measure and [`PickMode::FacesOrDatums`]).
 #[must_use]
 #[allow(clippy::too_many_lines, reason = "one block per kind of candidate")]
@@ -151,6 +172,7 @@ pub fn candidates(
 ) -> Vec<PickCandidate> {
     let camera = &state.view.camera;
     let clip = state.clip(mesh);
+    let radius = state.edge_pick_radius();
     let ray = screen_ray(camera, at, bounds);
     let mode = state.inbox.pick_mode;
     let whole = |hit| state.whole_thread(mesh, hit);
@@ -164,7 +186,7 @@ pub fn candidates(
             | PickMode::Rim
             | PickMode::Measure
     ) {
-        let edges = near_edges(mesh, camera, at, bounds, clip, state.edge_pick_radius());
+        let edges = near_edges(mesh, camera, at, bounds, clip, radius);
         let hits = edges.into_iter().map(|edge| whole(edge.hit));
         let (edges, threads): (Vec<_>, Vec<_>) =
             hits.partition(|hit| hit.kind == SubshapeKind::Edge);
@@ -172,10 +194,16 @@ pub fn candidates(
         out.extend(edges.into_iter().map(PickCandidate::Pick));
     }
     // Only the face in front, which the cursor shows, after the thread it is just beside.
-    let face = face_hit(mesh, &ray, clip).map(whole);
+    let face = face_hit(mesh, &ray, clip);
+    let placed = if matches!(mode, PickMode::Normal | PickMode::Measure) {
+        let edge = edge_beside(mesh, camera, at, bounds, clip, radius, face.as_ref());
+        placed_around(edge.map(|edge| edge.hit).iter().chain(&face))
+    } else {
+        Vec::new()
+    };
+    let face = face.map(whole);
     let same = |a: &PickHit, b: &PickHit| a.name == b.name && a.fingerprint == b.fingerprint;
     let thread = thread.filter(|thread| face.as_ref().is_none_or(|face| !same(thread, face)));
-    let placed = placed_around(face.as_ref(), out.first());
     out.extend(match mode {
         PickMode::Normal | PickMode::Measure => (thread.into_iter())
             .chain(face)
@@ -269,27 +297,32 @@ pub fn candidates(
     out
 }
 
-/// The part placing `face`, else the edge `first` picks, and each assembly around it, the
-/// innermost first.
-fn placed_around(face: Option<&PickHit>, first: Option<&PickCandidate>) -> Vec<PickCandidate> {
-    let hit = face.or(match first {
-        Some(PickCandidate::Pick(edge)) => Some(edge),
-        _ => None,
-    });
-    let path: Vec<Uuid> = hit.map_or_default(|hit| hit.name.instances().collect());
-    (1..=path.len())
-        .rev()
-        .map(|depth| PickCandidate::Placed(path[..depth].to_vec()))
-        .collect()
+/// The part placing each of `hits` and the assemblies around it, the innermost first.
+fn placed_around<'a>(hits: impl Iterator<Item = &'a PickHit>) -> Vec<PickCandidate> {
+    let mut placed = Vec::new();
+    for hit in hits {
+        let path: Vec<Uuid> = hit.name.instances().collect();
+        for depth in (1..=path.len()).rev() {
+            let around = PickCandidate::Placed(path[..depth].to_vec());
+            if !placed.contains(&around) {
+                placed.push(around);
+            }
+        }
+    }
+    placed
 }
 
-/// Shows entry `index` of the open pick list in the view, `None` for none.
+/// Shows entry `index` of the open pick list in the view, `None` for none or the part whose menu
+/// holds the list.
 pub fn hover(state: &mut ModelingViewportState, index: Option<usize>) {
     let Some(list) = &mut state.tools.pick_list else {
         return;
     };
     list.hovered = index;
-    let candidate = index.and_then(|i| list.candidates.get(i)).cloned();
+    let candidate = index
+        .and_then(|i| list.candidates.get(i))
+        .cloned()
+        .or_else(|| list.about.clone().map(PickCandidate::Placed));
     clear_hover(state);
     match candidate {
         Some(PickCandidate::Pick(hit) | PickCandidate::FaceEdges(hit, _)) => {
@@ -336,15 +369,26 @@ pub fn choose(state: &mut ModelingViewportState, index: usize) {
     }
 }
 
+/// How far from where it went down a press lets go of an entry of a part's menu, which may open
+/// under a finger, in logical pixels.
+const MENU_TRAVEL_PX: f32 = 12.0;
+
 /// The press that opened the list came up: picks the entry it was released on, like Fusion.
 pub fn release(state: &mut ModelingViewportState) {
+    let at = state.view.cursor_position;
     let Some(list) = &mut state.tools.pick_list else {
         return;
     };
-    if std::mem::take(&mut list.held) {
-        if let Some(index) = list.hovered {
-            choose(state, index);
-        }
+    if !std::mem::take(&mut list.held) {
+        return;
+    }
+    if list.about.is_some() && at.distance(list.at) < MENU_TRAVEL_PX {
+        return;
+    }
+    if let Some(index) = list.hovered {
+        choose(state, index);
+    } else if list.about.is_some() {
+        state.outbox.replace(ViewRequest::PlacedMenuReleased);
     }
 }
 

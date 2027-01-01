@@ -12,18 +12,22 @@ impl AssemblyWorkspace {
     /// What fails in the parts instance `id` places. Its own values failing its part is
     /// [`Self::override_failure`], which comes first.
     pub(crate) fn failures_at(&self, cx: &ViewCx<'_>, id: Uuid) -> Vec<Failure> {
-        let overridden = Self::instances(cx)
-            .iter()
-            .find(|i| i.id == id)
-            .is_some_and(|i| self.override_failure(cx, i).is_some());
-        self.built(cx).map_or_default(|built| {
-            built
-                .failures
+        let Some(built) = self.built(cx) else {
+            return Vec::new();
+        };
+        let mut failures: Vec<_> = (built.failures.iter())
+            .filter(|f| f.instance == id)
+            .cloned()
+            .collect();
+        // The Parts panel asks for every row, and most fail nothing.
+        if !failures.is_empty() {
+            let overridden = Self::instances(cx)
                 .iter()
-                .filter(|f| f.instance == id && !(overridden && f.inside.is_none()))
-                .cloned()
-                .collect()
-        })
+                .find(|i| i.id == id)
+                .is_some_and(|i| self.override_failure(cx, i).is_some());
+            failures.retain(|f| !(overridden && f.inside.is_none()));
+        }
+        failures
     }
 
     /// Why each part failing at instance `id` fails and where to fix it, one line each, with

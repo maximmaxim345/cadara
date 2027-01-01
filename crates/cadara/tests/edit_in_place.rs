@@ -338,13 +338,14 @@ fn removing_the_instance_ends_editing_in_place() {
         ids.assembly,
         assembly_module::assembly::AssemblyTransaction::RemoveInstance(ids.second),
     );
-    shell.settle();
-    assert_eq!(shell.tab_kind(), Some("Assembly"));
-    assert_eq!(shell.in_place(), None);
+    // Read at once, as a notice stays for a moment only.
     assert_eq!(
         shell.notice().as_deref(),
         Some("Untitled 1 (2) was removed, so editing in place ended.")
     );
+    shell.settle();
+    assert_eq!(shell.tab_kind(), Some("Assembly"));
+    assert_eq!(shell.in_place(), None);
 }
 
 #[test]

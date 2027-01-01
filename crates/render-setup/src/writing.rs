@@ -27,7 +27,7 @@ pub fn setup(view: &ProjectView, document: DocumentId) -> Option<&RenderSetup> {
 /// every tab's undo, then the view itself.
 #[derive(Debug)]
 pub struct PlannedSave {
-    /// The render setup data, which `ensure` creates when the document has none.
+    /// The render setup data, which `ensure` creates when nothing the branch keeps does.
     pub data: DataId,
     /// Creates the render setup, written in an entry scoped to `data`.
     pub ensure: Option<ChangeBuilder>,
@@ -66,7 +66,8 @@ pub fn plan_save(
     }
     let existing = setup_id(view, document);
     let data = existing.unwrap_or_else(|| project.fixed_id(Some(document), RENDER_SETUP));
-    let ensure = existing.is_none().then(|| {
+    // The view needs the data also when the Undo of a merge takes back what made it.
+    let ensure = (existing.is_none() || !project.keeps_data(data)).then(|| {
         let mut cb = ChangeBuilder::from(view);
         cb.push(Change::EnsureData {
             id: data,

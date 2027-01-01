@@ -1,6 +1,7 @@
 //! One transient image of a committed model, drawing sheet or sketch.
 use super::{named, present_id, valid_distance_mm, MAX_VALUE};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub const DEFAULT_WIDTH_PX: u32 = 800;
@@ -27,7 +28,28 @@ pub enum Standard {
 #[serde(untagged, deny_unknown_fields)]
 pub enum View {
     Standard(Standard),
-    Camera { eye: [f64; 3], up: [f64; 3] },
+    Camera {
+        eye: [f64; 3],
+        up: [f64; 3],
+    },
+    /// Straight onto the reference image of this step, with the image as its file has it.
+    Image {
+        image: Uuid,
+    },
+}
+
+/// How the reference images of a Part lie in the picture.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Images {
+    /// In front of and behind the bodies, as in the app.
+    #[default]
+    Shown,
+    /// Half transparent over the bodies.
+    Over,
+    /// Over the bodies, with the edges of the bodies on top.
+    Outlines,
+    None,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -123,6 +145,11 @@ pub struct Render {
     pub tile: Option<Tile>,
     pub section: Option<Cut>,
     pub focus: Option<Focus>,
+    #[serde(default)]
+    pub images: Images,
+    /// The images the person hides in the app, which no client sends.
+    #[serde(skip)]
+    pub hidden_images: BTreeSet<Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
@@ -220,6 +247,9 @@ impl Render {
             {
                 return false;
             }
+        }
+        if matches!(self.view, View::Image { image } if image.is_nil()) {
+            return false;
         }
         self.crop
             .is_none_or(|c| bounded(c.center_mm) && valid_distance_mm(c.width_mm))

@@ -11,6 +11,19 @@ use std::fmt::Display;
 /// The most bytes a text in an entry of another peer takes.
 pub const MAX_TEXT: usize = 64 << 10;
 
+/// The most files an entry brings another peer and the most bytes in them, past which a live
+/// session ends.
+pub const MAX_ENTRY_FILES: usize = 4096;
+pub const MAX_ENTRY_FILE_BYTES: u64 = 1 << 30;
+
+/// Whether one entry can bring another peer files of these `sizes`.
+pub fn files_fit_an_entry(sizes: impl IntoIterator<Item = u64>) -> bool {
+    let (files, bytes) = (sizes.into_iter()).fold((0, 0_u64), |(files, bytes), size| {
+        (files + 1, bytes.saturating_add(size))
+    });
+    files <= MAX_ENTRY_FILES && bytes <= MAX_ENTRY_FILE_BYTES
+}
+
 /// The latest time an entry of another peer was written, the end of the year 9999 in milliseconds
 /// since the Unix epoch. A system may fail to hold a much later one.
 const MAX_WALL_CLOCK: u64 = 253_402_300_799_999;

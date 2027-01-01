@@ -169,6 +169,24 @@ fn files_folders_and_blobs_behave_alike() {
     });
 }
 
+/// How long that takes tells nobody whether another project has the file.
+#[cfg(unix)]
+#[test]
+fn a_file_a_peer_sent_is_written_also_when_it_is_there() {
+    use std::os::unix::fs::MetadataExt;
+    let root = std::env::temp_dir().join(format!("cadara-sent-{}", uuid::Uuid::new_v4()));
+    let blob = root.join("attachments").join("blob");
+    let written = || std::fs::metadata(&blob).unwrap().ino();
+    DiskStore.write_sent_blob(&blob, b"blob").unwrap();
+    let first = written();
+    DiskStore.write_blob(&blob, b"blob").unwrap();
+    assert_eq!(written(), first);
+    DiskStore.write_sent_blob(&blob, b"blob").unwrap();
+    assert_ne!(written(), first);
+    assert_eq!(std::fs::read(&blob).unwrap(), b"blob");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn a_rewrite_makes_a_file_from_what_it_holds() {
     on_every_store(|store, root| {
@@ -213,8 +231,8 @@ fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
                         let lamp = &lamp;
                         scope.spawn(move || {
                             let bytes = vec![window; 1000];
-                            let file = Some(("project.log", &bytes[..]));
-                            (store.create_folder(lamp, file).unwrap(), bytes)
+                            let file = ("project.log", &bytes[..]);
+                            (store.create_folder(lamp, &[file]).unwrap(), bytes)
                         })
                     })
                     .collect();
@@ -231,10 +249,10 @@ fn folders_created_with_one_name_at_once_all_get_a_place_with_their_file() {
         }
         let listed = store.list(lamp.parent().unwrap()).unwrap();
         assert_eq!(listed.len(), 80, "nothing half made stays");
-        let empty = store.create_folder(&lamp, None).unwrap();
+        let empty = store.create_folder(&lamp, &[]).unwrap();
         assert_eq!(empty, lamp);
         assert!(store.list(&empty).unwrap().is_empty());
-        assert_ne!(store.create_folder(&lamp, None).unwrap(), lamp);
+        assert_ne!(store.create_folder(&lamp, &[]).unwrap(), lamp);
     });
 }
 

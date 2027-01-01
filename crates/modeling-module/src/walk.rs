@@ -24,6 +24,7 @@ use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod cache;
@@ -457,7 +458,8 @@ struct WalkState<'a> {
     notes: Vec<StepNote>,
     lost_picks: Vec<LostPick>,
     next_sides: Vec<crate::built_model::NextSide>,
-    sketch_outputs: HashMap<Uuid, SketchOutput>,
+    /// Shared with the states the walk cache keeps of the steps after each sketch.
+    sketch_outputs: HashMap<Uuid, Arc<SketchOutput>>,
     /// Resolved frames of datum plane steps walked so far.
     datum_frames: HashMap<Uuid, ResolvedFrame>,
     /// What [`BuiltModel::datum_reach`] holds, for the steps walked so far.

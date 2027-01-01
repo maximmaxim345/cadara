@@ -54,7 +54,7 @@ pub const GAP: usize = 16;
 pub const RATIO: usize = 4;
 /// Snapshots kept per branch and viewer.
 pub const KEPT: usize = 64;
-/// Branch and viewer pairs that keep snapshots.
+/// Branch and viewer pairs that keep snapshots, and branches that keep a replay.
 pub const LINES: usize = 4;
 
 /// The hash of the entries a replay applied, in order.

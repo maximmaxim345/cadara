@@ -32,7 +32,9 @@ impl AssemblyWorkspace {
                 let read = cx.read();
                 let mut instances = Self::assembly(&read).instances().iter();
                 if let Some(instance) = instances.find(|i| i.source == part).map(|i| i.id) {
-                    cx.request(Request::EditInPlace { instance });
+                    cx.request(Request::EditInPlace {
+                        way: vec![instance],
+                    });
                 }
             }
             Err(e) => cx.request(Request::FileError(format!("Making the part failed. {e}"))),

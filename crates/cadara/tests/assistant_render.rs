@@ -1,11 +1,15 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+#[path = "../../modeling-workspace/tests/common/claimed_png.rs"]
+mod claimed_png;
 #[path = "assistant_render/colors.rs"]
 mod colors;
 #[path = "../../model-cache/tests/common/mod.rs"]
 mod common;
 #[path = "../src/assistants/design/mod.rs"]
 pub mod design;
+#[path = "assistant_render/photos.rs"]
+mod photos;
 
 use assembly_module::{assembly::AssemblyTransaction, AssemblyModule};
 use common::Fixture;
