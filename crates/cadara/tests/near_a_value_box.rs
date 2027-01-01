@@ -36,13 +36,17 @@ fn plate(size: (f32, f32)) -> Player {
     for msg in ["add:sketch", "plane:xy", "tool:rect"] {
         player.shell.workspace_msg(msg);
     }
+    // Let the camera face the sketch before projecting the first corner.
+    player.shell.settle_page();
     for (x, y) in [(-30.0, -15.0), (30.0, 15.0)] {
         let corner = player.shell.sketch_point(x, y);
         player.press(corner);
     }
-    for msg in ["finish", "add:extrude", "value:12"] {
-        player.shell.workspace_msg(msg);
-    }
+    player.shell.workspace_msg("finish");
+    // Extrude can pick the sketch's profile only once its build has landed.
+    player.shell.settle_builds();
+    player.shell.workspace_msg("add:extrude");
+    player.shell.workspace_msg("value:12");
     player.shell.settle_builds();
     player.shell.settle_page();
     player
