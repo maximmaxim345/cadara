@@ -319,7 +319,14 @@ fn the_card_of_the_example_changes_its_picture_once_on_the_first_launch() {
         assert_eq!(seen[0], None);
         let reg = modules::registry();
         let user = project::UserId::local();
-        let listing = scan(shell.projects_dir(), &reg, user, &Listing::default(), &[], Reads::Now);
+        let listing = scan(
+            shell.projects_dir(),
+            &reg,
+            user,
+            &Listing::default(),
+            &[],
+            Reads::Now,
+        );
         let main = listing.projects[0].main_assembly();
         let main = main.expect("the example holds an assembly");
         assert_eq!(seen[1].as_ref(), Some(&main.name));
