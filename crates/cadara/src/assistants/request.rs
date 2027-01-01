@@ -648,8 +648,11 @@ impl App {
 
     /// What the assistant may do in the project `target`, with what the chosen access means.
     fn access_choice(&self, question: &Question, target: &Target) -> Element<'_, Message> {
-        let project =
-            words::assistants_project(self.assistant_project_name(target), &target.branch_name);
+        // Edit means the main branch, whichever one is open.
+        let (main, open) = (&target.main_name, &target.branch_name);
+        let edits = question.role == Role::Main;
+        let about = if edits { main } else { open };
+        let project = words::assistants_project(self.assistant_project_name(target), about);
         let access = column![
             said(words::assistants_may(project)).size(TEXT_SMALL),
             role_choice(question),
@@ -657,12 +660,15 @@ impl App {
         let explained = match question.role {
             Role::View => words::assistants_look_explained().to_owned(),
             Role::Own => words::assistants_own_explained().to_owned(),
-            Role::Main => words::assistants_edit_explained(&target.main_name),
+            Role::Main if target.branch == BranchId::main() => {
+                words::assistants_edit_explained(main)
+            }
+            Role::Main => words::assistants_edit_explained_other(main, open),
         };
         let own = question.role == Role::Own;
         let writes = question.role != Role::View;
         let empty = own && !target.has_documents;
-        let counts = || hint(words::assistants_start_count(&target.branch_name));
+        let counts = || hint(words::assistants_start_count(open));
         column![access.spacing(2), said(explained)]
             .push(own.then(counts))
             .push(writes.then(|| hint(words::assistants_materials())))

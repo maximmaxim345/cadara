@@ -390,6 +390,41 @@ fn direct_edits_ask_a_second_time() {
     assert!(shell.shows_text("edits Cabinet directly"));
 }
 
+/// Edit means the main branch, whichever one is open.
+#[test]
+fn the_question_names_the_branch_its_answer_is_about() {
+    let (socket, mut shell) = open(844.0, 390.0);
+    shell.msg("branch:new:Variant 1");
+    let mut studio = asking(&mut shell, &socket, "Studio");
+    let asks = |branch: &str| format!("What may it do in Personal / Cabinet · {branch}?");
+    for (role, branch, other) in [
+        ("Own branch", "Variant 1", "Main"),
+        ("Edit", "Main", "Variant 1"),
+        ("Look", "Variant 1", "Main"),
+        ("Edit", "Main", "Variant 1"),
+    ] {
+        shell.click_text(role);
+        assert!(shell.shows_text(&asks(branch)), "{role}");
+        assert!(!shell.shows_text(&asks(other)), "{role}");
+    }
+    assert!(shell.shows_text(
+        "It changes “Main” directly, not the open “Variant 1”, without your review. The next step \
+         asks you once more."
+    ));
+    shell.click_text("Continue");
+    assert!(says(
+        &shell,
+        "edit “Main” in “Personal / Cabinet” directly?"
+    ));
+    shell.click_text("Allow direct edits");
+    let status = studio.status(&mut shell);
+    assert_eq!(
+        (&status["role"], &status["branch_name"]),
+        (&json!("main"), &json!("Main"))
+    );
+    assert_eq!(shell.open_branch(), "Variant 1");
+}
+
 #[test]
 fn stop_in_the_menu_names_the_one_it_ends() {
     let (socket, mut shell) = open(1440.0, 900.0);

@@ -84,7 +84,8 @@ assistants-name-hint = The name is only what the assistant calls itself. Any pro
 # Label over the list of open projects, of which the user has to choose one.
 assistants-which = Which project may it use?
 # Label over the three buttons for what the assistant may do.
-# $project: name of the project with its collection and the open branch, for example Personal / Cabinet · Main.
+# $project: name of the project with its collection and the branch the chosen answer is about, for example
+# Personal / Cabinet · Main. With Edit that is the main branch, else the open one.
 assistants-may = What may it do in { $project }?
 # Button for one of three kinds of access: the assistant looks and changes nothing. One short word.
 assistants-look = Look
@@ -96,9 +97,14 @@ assistants-edit = Edit
 assistants-look-explained = It sees the design and the comments, and changes nothing.
 # Sentence below the three buttons while Own branch is chosen. History is a tool of the app.
 assistants-own-explained = It works on copies beside yours, on up to 8 branches. You look at them in History and merge what you like.
-# Sentence below the three buttons while Edit is chosen. The next step is a question the user has to confirm.
+# Sentence below the three buttons while Edit is chosen and the main branch is open. The next step is a question
+# the user has to confirm.
 # $branch: the name of the main branch, for example Main or Production.
 assistants-edit-explained = It changes “{ $branch }” directly, without your review. The next step asks you once more.
+# The same sentence while the project has another branch open, which the assistant does not change.
+# $branch: the name of the main branch, for example Main or Production.
+# $open: the name of the open branch, for example Variant 1.
+assistants-edit-explained-other = It changes “{ $branch }” directly, not the open “{ $open }”, without your review. The next step asks you once more.
 # Notice at the end of the card.
 assistants-privacy = Every chat in that assistant app gets the same access. The app may send your design, its images and comments to the company that runs it.
 # Button that refuses the assistant and disconnects it. One short word.
@@ -164,9 +170,10 @@ assistants-unavailable = Could not turn on connections. Check whether another wi
 assistants-failed = Access could not be granted. Check the connection and choose an open local project again.
 # Hint on a pending connection when there are no eligible projects.
 assistants-empty = Open a local project first. Guest projects cannot be shared.
-# Button on a connection card. The branch is the one the project has open now.
+# Button on the card of a request that chooses a project, with the branch it has open now. Also the project in the
+# question what the assistant may do, with the branch the chosen answer is about.
 # $project: project name including the collection, for example Personal / Cabinet.
-# $branch: name of the open branch, for example Main.
+# $branch: name of that branch, for example Main.
 assistants-project = { $project } · { $branch }
 # Label for the access level of a connection that can make changes directly on the main branch.
 assistants-direct = Direct edits
