@@ -240,7 +240,7 @@ pub fn catalog() -> Vec<Tool> {
     tools.extend([
         tool(
             "request_export",
-            untranslated("Ask the designer in Assistants to approve one new file for the reviewed revision. Use STEP or a mesh in mm (STL, 3MF, OBJ) for a Part or Assembly, PDF for all sheets of a Drawing. No paths. Use the handle with export_file within five minutes."),
+            untranslated("Ask the designer to approve, in Share, one new file for the reviewed revision. Use STEP or a mesh in mm (STL, 3MF, OBJ) for a Part or Assembly, PDF for all sheets of a Drawing. No paths. Use the handle with export_file within five minutes."),
             &["document","format","revision"],
             false,
         ),
