@@ -11,6 +11,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [features]
 # Keeps the debug driver's hooks in builds without debug assertions, such as `--release`.
 debug-driver = ["viewport/debug-driver", "texts/debug-driver"]

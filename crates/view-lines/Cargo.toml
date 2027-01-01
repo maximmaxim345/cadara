@@ -10,6 +10,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [dependencies]
 occara.workspace = true
 libm.workspace = true

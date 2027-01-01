@@ -10,6 +10,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [features]
 # What only the program needs, so the app, which has the service inside, does not.
 program = ["dep:tracing-subscriber"]
@@ -17,6 +20,7 @@ program = ["dep:tracing-subscriber"]
 [[bin]]
 name = "cadara-signaling"
 path = "src/main.rs"
+test = false
 required-features = ["program"]
 
 [dependencies]

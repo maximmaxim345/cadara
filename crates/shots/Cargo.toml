@@ -10,6 +10,14 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
+[[bin]]
+name = "shots"
+path = "src/main.rs"
+test = false
+
 [dependencies]
 png.workspace = true
 thiserror.workspace = true

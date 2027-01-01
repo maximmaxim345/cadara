@@ -11,6 +11,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [dependencies]
 thiserror.workspace = true
 computegraph_macros.workspace = true

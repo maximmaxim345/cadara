@@ -4176,7 +4176,7 @@ it changes saved projects.
 and `an_add_apart_from_the_body_shows_no_warning_in_its_dialog` in
 `crates/cadara/tests/part_workspace.rs` pin a fix both ways through
 `WorkspaceHarness`:
-`cargo nextest run -p cadara an_add_apart_from_the_body_shows_`.
+`cargo nextest run --all-features -p cadara --test suite_7 an_add_apart_from_the_body_shows_`.
 
 ### 7.2 A new step kind
 
@@ -4300,7 +4300,7 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 in `crates/cadara/tests/part_workspace.rs` takes a Fillet from the selected
 edge to Accept, rebuilds it after an earlier step changes, and picks its
 round by the same name:
-`cargo nextest run -p cadara a_fillet_seeded_from_a_selected_edge`.
+`cargo nextest run --all-features -p cadara --test suite_7 a_fillet_seeded_from_a_selected_edge`.
 
 ### 7.3 A new module with its document kind
 
@@ -4364,7 +4364,7 @@ a `model_cache::Kind` (`crates/model-cache/src/kind.rs`) and a
 **Exercise.** `a_post_is_created_saved_reopened_and_thumbnailed` and
 `a_post_built_in_a_worker_replica_lands_with_what_its_kind_built` in
 `crates/cadara/tests/third_kind.rs` run a kind known only to the test
-through the app and a Web Worker replica: `cargo nextest run -p cadara a_post_`.
+through the app and a Web Worker replica: `cargo nextest run --all-features -p cadara --test suite_9 a_post_`.
 
 ### 7.4 A new workspace
 
@@ -4416,7 +4416,7 @@ needs no UI goes into its module crate and is tested there.
 **Exercise.** `two_post_tabs_share_their_state_and_keep_their_drafts` in
 `crates/cadara/tests/third_kind.rs` runs two tabs of the test kind's
 workspace through messages, a shortcut and draft recovery:
-`cargo nextest run -p cadara two_post_tabs`.
+`cargo nextest run --all-features -p cadara --test suite_9 two_post_tabs`.
 
 ### 7.5 A second renderer
 

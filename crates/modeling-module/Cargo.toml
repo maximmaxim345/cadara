@@ -11,6 +11,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [dependencies]
 log.workspace = true
 module.workspace = true

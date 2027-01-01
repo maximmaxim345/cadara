@@ -11,6 +11,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [dependencies]
 assembly-module.workspace = true
 modeling-module.workspace = true

@@ -10,6 +10,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [dependencies]
 module.workspace = true
 modeling-module.workspace = true

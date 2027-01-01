@@ -10,6 +10,9 @@ categories.workspace = true
 keywords.workspace = true
 publish = false
 
+[lib]
+test = false
+
 [dependencies]
 # Another version may space letters differently and so change saved parts, so both stay pinned.
 harfrust = "=0.3.2"

@@ -13,6 +13,9 @@ publish = false
 [features]
 test-discovery = []
 
+[lib]
+test = false
+
 [dependencies]
 connection.workspace = true
 data-encoding.workspace = true

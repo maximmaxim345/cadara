@@ -54,8 +54,9 @@ def main():
     tests = {t["name"] for p in packages for t in p["targets"] if "test" in t["kind"]}
     names = sorted(tests)
     batches = [[f"--test={name}" for name in names[i : i + BATCH]] for i in range(0, len(names), BATCH)]
-    # The programs that are no test files link once and stay.
-    batches[0] += ["--lib", "--bins", "--examples"]
+    # check-inline-tests.sh keeps tests out of src/. Explicit --lib and --bins
+    # would force Cargo to link the empty harnesses even with test = false.
+    batches[0].append("--examples")
 
     passed, told = True, []
     for number, targets in enumerate(batches, 1):
