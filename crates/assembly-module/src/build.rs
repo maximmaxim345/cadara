@@ -770,7 +770,20 @@ impl Assembly {
                 Some(DraftItem::Pattern(_) | DraftItem::Explosion(_)) | None => {}
             }
         }
-        let mut built = self.joined(&state, &mut items);
+        let mut built = self.joined(&state, &mut items, None);
+        // A joint on ordinary parts ran before those on copies, even when sorted last.
+        // In the dialog alone, try it after them if the patterns don't depend on it.
+        if let Some(DraftItem::Joint(joint)) = draft {
+            if built.can_wait_for_copies(joint.id, &items) {
+                let last = self.joined(&state, &mut items, Some(joint.id));
+                if last.others_open(joint.id) < built.others_open(joint.id)
+                    && last.joint_errors.iter().any(|(id, _)| *id == joint.id)
+                    && last.same_patterns(&built)
+                {
+                    built = last;
+                }
+            }
+        }
         if let Some((next, session)) = session.and_then(|shown| {
             let next = self.kept_beside(shown.draft?, &built)?;
             let draft = None;
@@ -786,7 +799,13 @@ impl Assembly {
 
     /// `state` with all joints of `items` applied to its parts, its patterns filled and all its
     /// motion links applied. The copies follow the parts where the links move them.
-    fn joined(&self, state: &BuildState, items: &mut Items) -> BuildState {
+    /// The joint `after_copies` and its motion links wait until all copies are placed.
+    fn joined(
+        &self,
+        state: &BuildState,
+        items: &mut Items,
+        after_copies: Option<Uuid>,
+    ) -> BuildState {
         let Items {
             instances,
             joints,
@@ -810,7 +829,7 @@ impl Assembly {
             for joint in joints {
                 let (resolved, error) = joint.resolved(&values);
                 state.input_errors.extend(error.map(|e| (joint.id, e)));
-                if patterns.is_empty() || on_instances(joint) {
+                if after_copies != Some(joint.id) && (patterns.is_empty() || on_instances(joint)) {
                     state.join(&resolved);
                 } else {
                     waiting.push(resolved);
@@ -833,7 +852,7 @@ impl Assembly {
                     }
                 }
                 waiting.retain(|joint| {
-                    let placed = state.places_both(joint);
+                    let placed = after_copies != Some(joint.id) && state.places_both(joint);
                     if placed {
                         state.join(joint);
                     }
@@ -856,6 +875,9 @@ impl Assembly {
             state
         };
         let built = joined(joints);
+        if after_copies.is_some() {
+            return built;
+        }
         // Only the state that is shown searches what its joints conflict with.
         let edited = (state.edited.iter().map(|edited| edited.joint))
             .find(|edited| joints.iter().any(|joint| joint.id == *edited));
@@ -908,7 +930,7 @@ impl Assembly {
         if !self.solves_together() {
             items.motion_links.clear();
         }
-        let mut state = self.joined(&state, &mut items);
+        let mut state = self.joined(&state, &mut items, None);
         state.moves = state.jointed().hung();
         let bodies = Bodies::of(state.jointed());
         let Some(own) = state.applied.iter().position(|j| j.id == edited.id) else {
@@ -1128,7 +1150,7 @@ impl Assembly {
         state.placements = state.poses().into_iter().collect();
         let mut items = Items::of(self);
         items.motion_links.clear();
-        self.joined(&state, &mut items)
+        self.joined(&state, &mut items, None)
     }
 
     /// The changes of the numbers of `applied` that hold its parts to each other as `shown`.
@@ -1690,6 +1712,37 @@ impl BuildState {
     fn add(&mut self, part: Occurrence) {
         self.stands.push(Stand::of(&part));
         self.occurrences.push(part);
+    }
+
+    /// Only retry a working draft against a failed joint on a copy. A pattern filling
+    /// holes needs the joint it follows before it can place any copies.
+    fn can_wait_for_copies(&self, draft: Uuid, items: &Items) -> bool {
+        if self.copies.is_empty()
+            || self.others_open(draft) == 0
+            || !self.applied.iter().any(|applied| applied.id == draft)
+            || items.patterns.iter().any(|pattern| {
+                matches!(pattern.kind, InstancePatternKind::Holes { joint: Some(id) } if id == draft)
+            })
+        {
+            return false;
+        }
+        items.joints.iter().any(|joint| {
+            self.joint_errors.iter().any(|(id, _)| *id == joint.id)
+                && [&joint.first, &joint.second]
+                    .into_iter()
+                    .flatten()
+                    .any(|snap| self.copies.iter().any(|copy| copy.id == snap.instance))
+        })
+    }
+
+    /// Whether a different joint order kept the patterns and everything they follow in place.
+    fn same_patterns(&self, before: &Self) -> bool {
+        self.pattern_errors == before.pattern_errors
+            && self.copies == before.copies
+            && before
+                .followed
+                .iter()
+                .all(|(part, _)| stays(&self.pose(*part), &before.pose(*part)))
     }
 
     /// How many joints but `edited` don't hold with the others.

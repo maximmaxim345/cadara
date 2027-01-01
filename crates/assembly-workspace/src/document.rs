@@ -36,6 +36,7 @@ use uuid::Uuid;
 #[derive(Debug)]
 pub struct KeptFields {
     numbers: BTreeMap<Number, String>,
+    joint: JointDialog,
     pattern: Option<PatternDialog>,
 }
 
@@ -461,11 +462,24 @@ impl AssemblyWorkspace {
         {
             return Some(String::new());
         }
-        match &Self::draft(cx)?.draft.item {
-            // Nothing shows a part deleted with its instances, as the status says.
-            DraftItem::Instance(instance) => (Self::tool(cx).deleted()
-                && cx.view.owner_of(instance.source).is_none())
-            .then(String::new),
+        let draft = &Self::draft(cx)?.draft;
+        match &draft.item {
+            // Another tab may have closed the loop or deleted the source since Insert opened.
+            DraftItem::Instance(instance)
+                if matches!(draft.origin, DraftOrigin::New(())) || Self::tool(cx).deleted() =>
+            {
+                let why = Self::insertable(cx, instance.source).err()?;
+                let gone = cx.view.owner_of(instance.source).is_none();
+                Some(if gone && Self::tool(cx).deleted() {
+                    // Nothing shows a part deleted with its instances, as the status says.
+                    String::new()
+                } else if cx.view.reaches(instance.source, cx.data) {
+                    format!("{why}. Cancel, or take this assembly out of it first.")
+                } else {
+                    why
+                })
+            }
+            DraftItem::Instance(_) => None,
             DraftItem::Joint(_) => self.joint_blocker(cx),
             DraftItem::Pattern(_) => Self::tool(cx)
                 .pattern_blocker(self.built(cx).as_deref())
@@ -612,6 +626,7 @@ impl AssemblyWorkspace {
         kept.before = self.explode.before;
         let fields = KeptFields {
             numbers: self.numbers.clone(),
+            joint: self.joint_dialog,
             pattern: self.pattern_dialog.clone(),
         };
         Some(Cancelled::new(cx.project, kept, fields))
@@ -640,6 +655,7 @@ impl AssemblyWorkspace {
         Self::commit(cx, |data, cb| kept.reopen(data, false, cb));
         self.reopened = Self::draft(&cx.read()).cloned();
         self.numbers = fields.numbers;
+        self.joint_dialog = fields.joint;
         self.pattern_dialog = fields.pattern;
         let empty = [SnapField::First, SnapField::Second]
             .into_iter()

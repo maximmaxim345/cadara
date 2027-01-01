@@ -88,6 +88,11 @@ on the part, see section 2. `Accept` commits the insert as one undo entry,
 `Cancel` removes it and leaves no history. Undo right after it opens the
 draft again (`steps.md`, Undo).
 
+Before adding a placement, `Accept` checks again that the source can be
+placed. If another tab has placed this assembly in the source or the source
+was deleted, the dialog stays open and says why. The same check applies
+when an edit would add a deleted placement back.
+
 ```
 ┌ Insert ───────────────────────────────────────────────────────────┐
 │ 6 cylinder inline engine                    🔍 Filter documents   │
@@ -242,6 +247,8 @@ Rules:
 - The joint that comes last in the list and can't hold with those before it
   is the one that fails. While a joint is open in its dialog it counts as
   the last, so an edit fails the joint being edited, not the one it breaks.
+  A cap fastened to a copy stays on it when a new joint would pull it
+  away without moving the pattern. The new joint fails and blocks Accept.
 - Accept of a joint or a move and the drop of a dragged part also store, in
   the same undo step, where the parts go that they take along
   (`crates/assembly-module/src/kept.rs`), so a joint that fails later leaves
@@ -306,7 +313,8 @@ Rules:
   while editing it.
 - A new second snap sets the axis to Y for edge and vertex snaps, Z
   otherwise, unless the axis was chosen. Switching the axis carries the
-  offset over to the new axis.
+  offset over to the new axis. Undo after Cancel keeps the chosen axis
+  and Flip even when the user picks a snap again.
 - A Planar joint slides a part in a plane, like Fusion's and Onshape's. The
   joint axis is the plane's normal. `Offset` is the gap along it, which
   every drag keeps, and two more fields hold the offsets along the other two
@@ -910,7 +918,9 @@ does a digit typed while Tab's ring is on the unchecked limit.
   on the way and leaves the Angle at 35.
 - A limit stays stored when the motion changes to one without it (Rigid,
   or Slider for an angle limit) and applies again when the motion comes
-  back.
+  back. Switching back to Rigid in the same dialog keeps the angle and
+  offset where the limits held them, also after Accept, and so does
+  unchecking a limit typed in the same dialog.
 
 Limits read in the joint's own direction, like Fusion's: a positive Angle
 turns the way the turn arrow on the joint axis points, a positive Offset

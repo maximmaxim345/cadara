@@ -380,6 +380,28 @@ fn a_limit_below_the_joint_moves_it_the_same() {
 }
 
 #[test]
+fn taking_a_typed_limit_off_again_keeps_where_it_held_the_joint() {
+    let mut h = hinge();
+    let id = joint(&h);
+    apply(
+        &mut h,
+        json!({"action":"drive_joint","joint":id,"field":"angle_deg","value":45.0}),
+    );
+    for msg in [
+        "editjoint:0",
+        "value:Maximum_angle=30",
+        "jlimit:Maximum_angle",
+        "accept",
+    ] {
+        h.msg(msg);
+    }
+    let assembly = assembly(&h);
+    let stored = assembly.joint(id).expect("the hinge stays");
+    assert_eq!(stored.limits.angle.max, None);
+    assert!((stored.angle_deg - 30.0).abs() < 1e-9);
+}
+
+#[test]
 fn what_a_joint_is() {
     let mut h = hinge();
     let id = joint(&h);

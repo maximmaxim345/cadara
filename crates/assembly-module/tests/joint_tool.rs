@@ -5,7 +5,7 @@
 mod common;
 use assembly_module::assembly::{Assembly, AssemblyTransaction};
 use assembly_module::build::{BuiltAssembly, JointError};
-use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, Snap};
+use assembly_module::joint::{Joint, JointAxis, JointChange, JointKind, JointLimits, Limits, Snap};
 use assembly_module::number::Number;
 use assembly_module::session::{DraftItem, SessionChange};
 use assembly_module::swing::Swing;
@@ -410,6 +410,42 @@ fn the_default_name_follows_the_type_until_the_user_renames_the_joint() {
     assy.edit(None, |tool| tool.with_kind(JointKind::Slider));
     assert_eq!(assy.joint().kind, JointKind::Slider);
     assert_eq!(assy.joint().name, "Hinge");
+}
+
+#[test]
+fn returning_to_rigid_keeps_the_angle_and_offset_held_by_the_other_motion() {
+    let mut assy = Assy::new(false);
+    assy.open_joint(&[GROUNDED, FREE]);
+    assy.edit(None, |tool| {
+        [
+            JointChange::SetLimits(JointLimits {
+                angle: Limits {
+                    min: None,
+                    max: Some(30.0),
+                },
+                offset: Limits {
+                    min: Some(-2.0),
+                    max: None,
+                },
+                ..JointLimits::default()
+            }),
+            JointChange::SetAngle(90.0),
+            JointChange::SetOffset([0.0, 0.0, -5.0]),
+        ]
+        .map(|change| edit_joint(tool.joint().unwrap(), change))
+        .into()
+    });
+    assy.act(|tool, _| tool.accept(None));
+
+    let built = assy.build();
+    assy.act(|tool, _| tool.open_joint(JOINT, Some(&built)).unwrap());
+    assy.edit(None, |tool| tool.with_kind(JointKind::Cylindrical));
+    assy.edit(None, |tool| tool.with_kind(JointKind::Rigid));
+    let preview = assy.joint();
+    assert_eq!((preview.angle_deg, preview.offset[2]), (30.0, -2.0));
+    let built = assy.build();
+    assy.act(|tool, _| tool.accept(Some(&built)));
+    assert_eq!(assy.assembly().joint(JOINT), Some(&preview));
 }
 
 #[test]
