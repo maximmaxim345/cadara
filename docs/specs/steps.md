@@ -246,8 +246,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   pick, a hole or cut that removes nothing, bodies that were not joined, a result
   that isn't a sound solid. It stays in the Part (`StepWarning::only_here`) when
   the shape is what the step asks for all the same: it adds only material that is
-  there already, moves faces by 0 mm, picks edges that are smooth already, or
-  copies a hole past the edge of the body. The same goes for surfaces an imported
+  there already, moves faces by 0 mm, picks edges that are smooth already, copies a hole past
+  the edge of the body, or is a Pattern that also copies steps between the picked
+  ones. The same goes for surfaces an imported
   file has beside its solids, and for the damaged parts of such a file, which get a
   line of their own (`export.md`). A warning of a sketch, datum or image counts only
   when a later step takes its shape from it.
