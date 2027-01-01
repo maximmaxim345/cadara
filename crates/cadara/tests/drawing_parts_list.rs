@@ -9,7 +9,7 @@ use assembly_module::assembly::{AssemblyTransaction, Instance};
 use assembly_module::AssemblyModule;
 use cadara_lib::harness::ShellHarness;
 use common::drawing::{
-    change_drawing, drawing, line, number, open, pair, serial, showing, source_of, Written,
+    change_drawing, drawing, line, number, open, pair, pick, serial, showing, source_of, Written,
 };
 use design_tools::commands::drawing_edit::Edit;
 use design_tools::drawing_edit::plan;
@@ -466,4 +466,63 @@ fn a_view_with_every_part_left_out_has_no_numbers() {
     accept(&mut shell);
     assert!(!on(&shell).contains("trouble="), "{}", on(&shell));
     assert_eq!(numbers(&shell).len(), 1, "the part that shows again");
+}
+
+#[test]
+fn a_view_that_lost_its_lines_has_no_numbers_while_another_waits_for_its_own() {
+    let _serial = serial();
+    let (mut shell, assembly) = three();
+    let name = shell.shown_document().unwrap();
+    // Only a document opened from now on has its builds held back.
+    shell.hold_builds();
+    let tab = shell.tab_names().iter().position(|tab| *tab == name);
+    shell.msg(&format!("closetab:{}", tab.unwrap() + 1));
+    shell.msg("home");
+    open_held(&mut shell, &name);
+    shell.workspace_msg("baseview");
+    shell.workspace_msg("viewfrom:top");
+    land(&mut shell);
+    accept_held(&mut shell);
+    for view in 0..2 {
+        shell.workspace_msg(&format!("selectview:{view}"));
+        shell.workspace_msg("partslist");
+        land(&mut shell);
+        accept_held(&mut shell);
+    }
+    let parts = instances(&shell, assembly);
+    let left_out = parts.iter().position(|part| part.id == THIRD).unwrap();
+    shell.workspace_msg("editview:0");
+    shell.workspace_msg(&format!("viewpart:{left_out}"));
+    accept_held(&mut shell);
+    assert_eq!(numbers(&shell), [1.0, 1.0, 2.0], "{:#?}", shell.dump());
+
+    shell.change_project(|view, cb| {
+        let assembly = view.open_data_by_id::<AssemblyModule>(assembly).unwrap();
+        for part in parts.iter().filter(|part| part.id != THIRD) {
+            assembly.apply_persistent(AssemblyTransaction::RemoveInstance(part.id), cb);
+        }
+    });
+    shell.settle_view();
+    while !line(&shell, "Front").contains("trouble=LeftOut") {
+        assert!(shell.land_next_build(), "{:#?}", shell.dump());
+    }
+    assert!(shell.builds_held() > 0, "the lines of the other view wait");
+    assert_eq!(numbers(&shell), [1.0, 2.0], "{:#?}", shell.dump());
+    land(&mut shell);
+    assert_eq!(numbers(&shell), [2.0], "{:#?}", shell.dump());
+}
+
+fn open_held(shell: &mut ShellHarness, name: &str) {
+    pick(shell, name);
+    land(shell);
+}
+
+fn accept_held(shell: &mut ShellHarness) {
+    shell.workspace_msg("accept");
+    land(shell);
+}
+
+fn land(shell: &mut ShellHarness) {
+    shell.land_builds();
+    shell.settle();
 }

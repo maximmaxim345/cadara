@@ -178,6 +178,14 @@ impl HeldWork {
         self.work.lock().expect("no held work panics").is_empty()
     }
 
+    /// Runs what was held first, `false` when nothing was.
+    fn land_next(&self) -> bool {
+        let mut held = self.work.lock().expect("no held work panics");
+        let next = (!held.is_empty()).then(|| held.remove(0));
+        drop(held);
+        next.map(|work| work()).is_some()
+    }
+
     /// Runs what is held, `false` when nothing was.
     fn land(&self) -> bool {
         let held = std::mem::take(&mut *self.work.lock().expect("no held work panics"));
@@ -3318,6 +3326,15 @@ impl ShellHarness {
         while self.held.as_ref().is_some_and(|held| held.land()) {
             self.settle_view();
         }
+    }
+
+    /// Runs the build held back the longest since [`Self::hold_builds`], then draws like
+    /// [`Self::settle_view`]. `false` when none was.
+    pub fn land_next_build(&mut self) -> bool {
+        let landed = self.held.as_ref().is_some_and(|held| held.land_next());
+        self.run(crate::Message::ModelLanded);
+        self.settle_view();
+        landed
     }
 
     /// Draws frames until the view waits for no mesh, also while [`Self::hold_builds`] holds

@@ -199,7 +199,7 @@ impl DrawingWorkspace {
                     .size(size_within(words, room)?)
                     .color(icara::theme::INK)
                     .align_x(iced::alignment::Horizontal::Center);
-                let at = state.on_screen(view.at);
+                let at = state.on_screen(state.place_of(view));
                 let note = container(words).center_x(room.width).center_y(room.height);
                 let note = pin(note)
                     .x(at.x - room.width / 2.0)

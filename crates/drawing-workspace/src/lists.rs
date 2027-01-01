@@ -274,7 +274,10 @@ impl Lists {
             arranged.around = Some(around);
         }
         for (list, balloons) in lists.iter().zip(&arranged.balloons) {
-            let Some(view) = views.iter_mut().find(|view| view.id == list.view) else {
+            let mut shown = views.iter_mut();
+            // One without lines has no numbers, also while the numbers of another view wait.
+            let Some(view) = shown.find(|view| view.id == list.view && view.picture.0.is_some())
+            else {
                 continue;
             };
             view.balloons = (balloons.iter())
