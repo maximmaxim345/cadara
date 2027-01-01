@@ -248,6 +248,8 @@ struct Edge {
 
   geom::Point centroid() const;
   double length() const;
+  // The length summed in ever shorter stretches until it settles.
+  double settled_length() const;
   // Centroid then length in `out`, from one integration.
   void centroid_and_length(double *out) const;
   void endpoints(Vertex &first, Vertex &last) const;

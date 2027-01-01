@@ -31,7 +31,7 @@ pub fn shaders() -> Vec<(&'static str, &'static str)> {
 }
 
 #[doc(hidden)]
-pub use paint::{pieces, LAYER_SIZE};
+pub use paint::LAYER_SIZE;
 
 pub use drawing_module::tool::place::Place;
 

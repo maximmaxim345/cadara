@@ -72,6 +72,7 @@ use project::ProjectView;
 use std::sync::{Arc, Mutex};
 
 mod backdrop;
+mod buffers;
 #[cfg(debug_driver)]
 pub mod frame_timing;
 pub mod gesture;
@@ -112,6 +113,7 @@ pub trait ErasedPrimitive: std::any::Any + std::fmt::Debug + Send + Sync + 'stat
 }
 
 pub use backdrop::Backdrop;
+pub use buffers::buffer_pieces;
 #[doc(inline)]
 pub use pipeline::{
     DynamicViewportPlugin, ExecuteError, PipelineAddError, ProjectState, RenderNodePorts,

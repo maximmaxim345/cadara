@@ -1291,6 +1291,10 @@ inline void Edge_length(const Edge& e, double& length) {
     length = e.length();
 }
 
+inline double Edge_settled_length(const Edge& e) {
+    return e.settled_length();
+}
+
 inline void Edge_centroid_and_length(const Edge& e, rust::Slice<double> out) {
     if (out.size() != 4) {
         throw std::invalid_argument("Edge_centroid_and_length takes four numbers");

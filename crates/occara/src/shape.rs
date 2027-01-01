@@ -2323,12 +2323,23 @@ impl Edge {
         (!point.is_null()).then(|| geom::Point(point))
     }
 
-    /// `None` when the kernel can't compute it.
+    /// The kernel's own sum, `None` when it can't compute it.
+    ///
+    /// It takes too few points along a flat ellipse or a sharp bend, a whole ellipse of 50 by 10 mm
+    /// comes out 1% too long. Saved names hold it, so it stays as it is.
+    /// [`Self::settled_length`] is the true one.
     #[must_use]
     pub fn length(&self) -> Option<f64> {
         let mut length = 0.0;
         logged(ffi::Edge_length(&self.0, &mut length))?;
         Some(length)
+    }
+
+    /// The length to show, summed in ever shorter stretches until it settles. `None` when the
+    /// kernel can't compute it.
+    #[must_use]
+    pub fn settled_length(&self) -> Option<f64> {
+        logged(ffi::Edge_settled_length(&self.0))
     }
 
     /// How far in mm this edge or a corner at its end may lie beside the faces it belongs to,

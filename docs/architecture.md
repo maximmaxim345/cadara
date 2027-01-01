@@ -2345,7 +2345,8 @@ stroke, in millimeters of paper around the middle of its view, so panning,
 zooming and dragging write only offsets. The shader leaves out the spaces of
 hidden lines by the length a line ran before each stroke, so how many strokes
 a view has doesn't grow with its scale. Strokes over the limit of one buffer go
-into several. It takes the gestures of the modeling
+into several (`viewport::buffer_pieces`, which the strokes over a model use
+too). It takes the gestures of the modeling
 view (`viewport::gesture::Recognizer`), which the shell reaches through
 `Workspace::pointer`, and hands the workspace what they ask
 as `SheetRequest`s in its state. After every message `refresh` lays out the

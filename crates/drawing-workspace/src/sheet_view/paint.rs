@@ -597,7 +597,7 @@ fn strokes_of(picture: &Picture, paper: [f64; 2]) -> impl Iterator<Item = Stroke
 
 /// `strokes` on the graphics card, in as many buffers as its limit asks for.
 fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> Uploaded {
-    pieces(strokes, device.limits().max_buffer_size)
+    viewport::buffer_pieces(strokes, device.limits().max_buffer_size)
         .map(|piece| {
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("sheet strokes"),
@@ -607,10 +607,4 @@ fn uploaded(device: &wgpu::Device, strokes: &[Stroke]) -> Uploaded {
             (buffer, u32::try_from(piece.len()).unwrap_or(u32::MAX))
         })
         .collect()
-}
-
-/// `items` in pieces that each fit a buffer of `limit` bytes, and none without any.
-pub fn pieces<T>(items: &[T], limit: u64) -> std::slice::Chunks<'_, T> {
-    let most = limit.min(u64::from(u32::MAX)) / size_of::<T>().max(1) as u64;
-    items.chunks(usize::try_from(most).unwrap_or(usize::MAX).max(1))
 }

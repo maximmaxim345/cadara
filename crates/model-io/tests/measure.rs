@@ -962,3 +962,79 @@ fn nearly_parallel_planes_agree_in_both_pick_orders() {
         }
     }
 }
+
+fn length(q: Quantity) -> Option<f64> {
+    match q {
+        Quantity::Length(l) => Some(l),
+        _ => None,
+    }
+}
+
+/// How long the curve `at` is from `from` to `to`, by chords as short as a millionth of it.
+fn chords(at: impl Fn(f64) -> [f64; 2], [from, to]: [f64; 2]) -> f64 {
+    let points = 1_000_000;
+    let place = |i: i32| at(from + (to - from) * f64::from(i) / f64::from(points));
+    (0..points)
+        .map(|i| {
+            let ([x, y], [next_x, next_y]) = (place(i), place(i + 1));
+            (next_x - x).hypot(next_y - y)
+        })
+        .sum()
+}
+
+#[test]
+fn a_whole_ellipse_and_its_arcs_measure_their_length() {
+    let whole = [0.0, 2.0 * PI];
+    for (axes, angles) in [
+        ([50.0, 10.0], whole),
+        ([50.0, 5.0], whole),
+        ([5.0, 50.0], whole),
+        ([20.0, 10.0], whole),
+        ([1000.0, 1.0], whole),
+        ([50.0, 5.0], [0.0, PI]),
+        ([50.0, 5.0], [0.3, 6.0]),
+        ([50.0, 5.0], [1.0, 1.5]),
+        ([20.0, 20.0], whole),
+        // The sharp turn at half a turn lies where the sums over a quarter of the arc miss it.
+        ([100.0, 1.0], [2.281_592_935_890_306, 6.281_592_935_890_306]),
+        ([1.0, 100.0], [0.710_796_609, 4.710_796_609]),
+        ([100.0, 1.0], [5.5, 8.5]),
+    ] {
+        let [a, b] = axes;
+        let edge = Edge::ellipse(
+            &Point::new(0.0, 0.0, 0.0),
+            &Point::new(a, 0.0, 0.0),
+            &Point::new(0.0, b, 0.0),
+            angles,
+        );
+        let measured = value(&measure(&[Target::Edge(edge.unwrap())]), length);
+        let long = chords(|t: f64| [a * t.cos(), b * t.sin()], angles);
+        assert!(
+            (measured - long).abs() < 1e-6,
+            "{axes:?} over {angles:?} measures {measured}, not {long}"
+        );
+    }
+}
+
+#[test]
+fn a_spline_measures_its_length_around_a_sharp_bend() {
+    // Runs out along X and nearly straight back, with the bend at its middle.
+    for controls in [
+        [[0.0, 0.0], [40.0, 0.0], [40.0, 1.0], [0.0, 1.0]],
+        [[0.0, 0.0], [30.0, 10.0], [0.0, 10.0], [30.0, 0.0]],
+    ] {
+        let points = controls.map(|[x, y]| Point::new(x, y, 0.0));
+        let edge = Edge::spline(&[(points, 1.0)]).unwrap();
+        let measured = value(&measure(&[Target::Edge(edge)]), length);
+        let at = |t: f64| {
+            let s = 1.0 - t;
+            let shares = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
+            [0, 1].map(|axis| (0..4).map(|i| shares[i] * controls[i][axis]).sum())
+        };
+        let long = chords(at, [0.0, 1.0]);
+        assert!(
+            (measured - long).abs() < 1e-6,
+            "{controls:?} measures {measured}, not {long}"
+        );
+    }
+}
