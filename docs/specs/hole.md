@@ -147,6 +147,9 @@ frames (sketch.md).
    Across flats in the place of Diameter. The
    list of Size opens under the field at the size the hole has, with Custom
    first and then the sizes of one group, each with the diameter it gives.
+   Where the window ends below, it opens above the field, and where neither
+   side has room for it, like on a phone held sideways, it takes the height
+   of the larger side and scrolls there to its last size.
    The tabs over the
    list choose the group: Screw, metric screws from M1.6 to M36, Insert,
    heat-set inserts from M2 to M5 named by thread and length like

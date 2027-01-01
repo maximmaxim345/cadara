@@ -25,6 +25,8 @@ mod dialog_pinned;
 mod dialog_scroll;
 #[path = "../document_tab.rs"]
 mod document_tab;
+#[path = "../drop_list.rs"]
+mod drop_list;
 #[path = "../edge_scroll.rs"]
 mod edge_scroll;
 #[path = "../find_tools.rs"]

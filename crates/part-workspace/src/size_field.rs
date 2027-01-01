@@ -321,14 +321,7 @@ impl PartWorkspace {
         let Some(list) = &self.size_list else {
             return iced::Task::none();
         };
-        let y = icara::choice_offset(
-            list.marked.unwrap_or(0),
-            list.standard.designations().len() + 1,
-        );
-        iced::widget::operation::scroll_to(
-            LIST,
-            iced::widget::scrollable::AbsoluteOffset { x: 0.0, y },
-        )
+        icara::show_choice(LIST, list.marked.unwrap_or(0))
     }
 }
 
