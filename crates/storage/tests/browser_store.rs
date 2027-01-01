@@ -1542,6 +1542,13 @@ async fn a_full_store_keeps_the_old_key_until_the_new_one_fits() {
     assert!(told().is_empty());
     assert_eq!((aside(&old), aside(&new)), (1, 0));
 
+    // It outlives another project that got the name meanwhile.
+    assert_eq!(empty_project(&old), old);
+    stored().await;
+    fs::store().remove_dir_all(&old).unwrap();
+    stored().await;
+    assert_eq!((aside(&old), aside(&new)), (1, 0));
+
     // Room for the longer key, but not for a second copy of the log.
     leave_room(200);
     fs::store().find_aside();
