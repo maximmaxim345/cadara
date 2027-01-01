@@ -475,8 +475,8 @@ keeps the source frozen while the review is open (section 5).
     deleted on Main, so the dimension added to it on Tall is gone." Any other
     change of it or of what lies on it reads "Front was deleted on Main, so the
     changes made to it on Tall have no effect." All changes one branch made on
-    one deleted view or sheet are one item. The numbers an export saves for a
-    parts list are no change.
+    one deleted view or sheet are one item, also another place for the sheet.
+    The numbers an export saves for a parts list are no change.
   - A change the other branch built on and then undid: its edits of the
     undone objects have no effect, and steps it added on them show step
     errors.

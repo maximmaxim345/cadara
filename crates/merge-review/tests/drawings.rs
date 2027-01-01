@@ -862,6 +862,28 @@ fn a_change_of_what_the_other_branch_deleted_is_listed_once_with_what_was_delete
 }
 
 #[test]
+fn another_place_for_a_sheet_the_other_branch_deleted_is_listed_once() {
+    let second = Uuid::from_u128(0x702);
+    let changes = |name: &str| {
+        let said = format!(
+            "{name} was deleted on Main, so the changes made to it on Tall have no effect."
+        );
+        row(name, &said)
+    };
+    let gone = || vec![DrawingTransaction::RemoveSheet(second)];
+    let moved = DrawingTransaction::MoveSheet {
+        id: second,
+        before: Some(SHEET),
+    };
+    assert_eq!(told(gone(), vec![moved.clone()]), [changes("Sheet 2")]);
+    let renamed = DrawingTransaction::EditSheet {
+        id: second,
+        change: SheetChange::Rename("Details".into()),
+    };
+    assert_eq!(told(gone(), vec![moved, renamed]), [changes("Details")]);
+}
+
+#[test]
 fn notes_that_read_alike_are_named_with_their_sheets() {
     let (mut shop, drawing, _) = drawn();
     let second = Uuid::from_u128(0x702);

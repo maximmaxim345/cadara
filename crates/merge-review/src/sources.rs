@@ -195,7 +195,9 @@ impl Drawn {
 
     const fn edited(args: &DrawingTransaction) -> Option<Self> {
         Some(match args {
-            DrawingTransaction::EditSheet { id, .. } => Self::Sheet(*id),
+            DrawingTransaction::EditSheet { id, .. } | DrawingTransaction::MoveSheet { id, .. } => {
+                Self::Sheet(*id)
+            }
             DrawingTransaction::EditView { id, .. } => Self::View(*id),
             DrawingTransaction::EditDimension { id, .. } => Self::Dimension(*id),
             DrawingTransaction::EditNote { id, .. } => Self::Note(*id),
