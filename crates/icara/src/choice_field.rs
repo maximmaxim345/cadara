@@ -5,8 +5,10 @@ use crate::theme::{
     button_style, ghost_button_style, panel_style, ACCENT, DIMMED_INK, HOVER_FILL, INK, OUTLINE,
     PANEL, RADIUS_MD, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL,
 };
+use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, Scrollable};
+use iced::advanced::widget::{operate, Operation};
 use iced::widget::{column, container, row, scrollable, space, text};
-use iced::{Background, Border, Element, Length};
+use iced::{Background, Border, Element, Length, Rectangle, Vector};
 
 /// Rows of the open list that show at once, the last one cut to tell that it scrolls.
 const SHOWN_ROWS: f32 = 7.5;
@@ -67,13 +69,46 @@ pub const fn choice_field<Message>(
     }
 }
 
-/// How far a list of `count` entries scrolls to show the entry `chosen` near its middle.
-#[must_use]
-#[allow(clippy::cast_precision_loss)]
-pub fn choice_offset(chosen: usize, count: usize) -> f32 {
-    let row = crate::density::height(crate::menu::ROW_HEIGHT);
-    let hidden = (count as f32 - SHOWN_ROWS).max(0.0) * row;
-    ((chosen as f32 - SHOWN_ROWS / 2.0 + 0.5) * row).clamp(0.0, hidden)
+/// Scrolls the open `list` of a [`choice_field`] to show its entry `index` near the middle of what
+/// the window leaves of the list.
+pub fn show_choice<Message: Send + 'static>(
+    list: iced::widget::Id,
+    index: usize,
+) -> iced::Task<Message> {
+    operate(ShowChoice { list, index }).discard()
+}
+
+struct ShowChoice {
+    list: iced::widget::Id,
+    index: usize,
+}
+
+impl Operation for ShowChoice {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn scrollable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _translation: Vector,
+        state: &mut dyn Scrollable,
+    ) {
+        if id != Some(&self.list) {
+            return;
+        }
+        let row = crate::density::height(crate::menu::ROW_HEIGHT);
+        let middle = (self.index as f32 + 0.5) * row;
+        let hidden = (content.height - bounds.height).max(0.0);
+        let y = (middle - bounds.height / 2.0).clamp(0.0, hidden);
+        state.scroll_to(AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        });
+    }
 }
 
 impl<Message> ChoiceField<'_, Message> {

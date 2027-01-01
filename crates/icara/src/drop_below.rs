@@ -1,5 +1,5 @@
 //! A list that drops down over what lies below its field, or opens above floating buttons, so nothing
-//! around them moves.
+//! around them moves. It stays within the window.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{tree, Operation, Tree};
@@ -16,6 +16,7 @@ const ABOVE_GAP: f32 = 8.0;
 const COVER: f32 = 9.0 - GAP;
 
 /// `field` with `list` floating under it at its width, or above it where the window ends below.
+/// Where neither side has room for all of it, it gets the height of the larger one to scroll in.
 pub fn drop_below<'a, Message: 'a>(
     field: impl Into<Element<'a, Message>>,
     list: Option<Element<'a, Message>>,
@@ -371,20 +372,26 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer>
             return layout_above(self.list, self.tree, renderer, self.anchor, bounds, margin);
         }
         let width = self.anchor.width;
-        let node = self.list.as_widget_mut().layout(
-            self.tree,
-            renderer,
-            &layout::Limits::new(
-                Size::new(width, self.anchor.height + COVER),
-                Size::new(width, bounds.height),
-            ),
-        );
+        let least = self.anchor.height + COVER;
+        let list = self.list.as_widget_mut();
+        let mut laid_out = |most: f32| {
+            let least = Size::new(width, least.min(most));
+            let limits = layout::Limits::new(least, Size::new(width, most));
+            list.layout(self.tree, renderer, &limits)
+        };
+        let top = self.anchor.y + self.anchor.height + GAP;
+        let below = bounds.height - top;
+        let above = self.anchor.y - GAP;
+        let mut node = laid_out(bounds.height);
+        if node.size().height > below.max(above) {
+            // Its edge stays as far from the window's as from the field.
+            node = laid_out((below.max(above) - GAP).max(0.0));
+        }
         let height = node.size().height;
-        let below = self.anchor.y + self.anchor.height + GAP;
-        let y = if below + height > bounds.height && self.anchor.y - GAP - height >= 0.0 {
+        let y = if height > below && height <= above {
             self.anchor.y - GAP - height
         } else {
-            below
+            top
         };
         node.move_to(Point::new(self.anchor.x, y))
     }

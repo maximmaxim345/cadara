@@ -108,7 +108,7 @@ pub use button::{
 };
 pub use card::{card, card_title, cut_heading, display_heading};
 pub use card_row::card_row;
-pub use choice_field::{choice_field, choice_offset, Choice, ChoiceTab};
+pub use choice_field::{choice_field, show_choice, Choice, ChoiceTab};
 pub use choice_row::{choice_row, menu_row, menu_row_with, RowChoice};
 pub use code_field::{code_field, CodeSigns};
 pub use color_picker::{color_picker, Hsv};

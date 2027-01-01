@@ -166,6 +166,9 @@ fields pick in `picking.md`, the Extrude dialog in `sketch.md` section 7.
   another instance or joint, so Looks right, a pick or a corrected number
   never moves its footer up under the pointer, and a Hole keeps its hint
   line while it has no hint.
+- A number's error goes with its field: where another Extent puts something
+  else in the place of Depth, as To face does, the error of Depth goes too, and
+  Depth shows the step's last good number when it comes back.
 - A number only begun, an empty field, a sign or a point, is no error while
   the caret is in its field in a step dialog or in the Insert, Move, Joint or
   Pattern dialog of an Assembly: no line comes up and `Accept` stays where it

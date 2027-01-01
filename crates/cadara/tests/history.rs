@@ -861,6 +861,42 @@ fn a_mark_names_the_numbers_its_change_set() {
     }
 }
 
+/// As its dimension in the sketch shows it.
+#[test]
+fn a_mark_names_the_diameter_of_a_circle() {
+    let _serial = serial();
+    let mut shell = ShellHarness::new();
+    shell.resize(1280.0, 800.0);
+    shell.msg("newproject:History test");
+    shell.msg("newdoc");
+    for msg in ["add:sketch", "plane:xy", "tool:circle"] {
+        shell.workspace_msg(msg);
+        shell.settle_page();
+    }
+    for x in [0.0, 30.0] {
+        let at = shell.sketch_point(x, 0.0);
+        shell.page_click(at);
+    }
+    shell.workspace_msg("constraint:dimension");
+    shell.settle_page();
+    for (x, y) in [(0.0, 30.0), (12.0, 12.0)] {
+        let at = shell.sketch_point(x, y);
+        shell.page_click(at);
+    }
+    shell.workspace_msg("dimval:60");
+    shell.workspace_msg("dimcommit");
+    shell.workspace_msg("finish");
+    shell.workspace_msg("edit:0");
+    shell.workspace_msg("dim:0");
+    shell.workspace_msg("dimval:80");
+    shell.workspace_msg("dimcommit");
+    shell.workspace_msg("finish");
+    shell.msg("history");
+    let marks = descriptions(&shell);
+    let last = marks.last().map(String::as_str);
+    assert_eq!(last, Some("Sketch 1 · Diameter 60 to 80 mm"), "{marks:?}");
+}
+
 #[test]
 fn a_mark_names_the_value_of_a_parameter_an_undo_went_back_to() {
     let _serial = serial();

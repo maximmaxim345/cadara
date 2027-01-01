@@ -147,7 +147,8 @@ pub fn menu_row_with<'a, Message: Clone + 'a>(
                 .on_press_maybe(choice.on_press)
                 .into()
         });
-        container(column(rows)).style(panel_style).padding(4).into()
+        let rows = crate::scrollable(column(rows));
+        container(rows).style(panel_style).padding(4).into()
     });
     crate::drop_below::drop_down(value_row(label, chip), label, list, on_toggle, steps)
 }

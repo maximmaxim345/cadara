@@ -158,6 +158,24 @@ fn accept_closes_the_list_for_the_next_hole() {
     assert!(part.ui_text("M7").is_none(), "the list is closed");
 }
 
+/// `To face` puts End face in the place of Depth, and Diameter stays.
+#[test]
+fn the_error_of_a_depth_goes_with_its_field() {
+    let refused = |part: &WorkspaceHarness, number: &str| {
+        let error = format!("{number}: Enter a length of at most 1 km.");
+        part.dump().iter().any(|line| line.contains(&error))
+    };
+    let mut part = plate_with_hole_dialog();
+    part.click_world([10.0, 10.0, 20.0]);
+    part.msg("hextent:distance");
+    part.msg("value:depth=5000000");
+    part.msg("value:diameter=5000000");
+    assert!(refused(&part, "Depth"));
+    part.msg("hextent:toface");
+    assert!(!refused(&part, "Depth"));
+    assert!(refused(&part, "Diameter"));
+}
+
 /// Whether the dialog shows `text`.
 fn shows(part: &mut WorkspaceHarness, text: &str) -> bool {
     part.ui_text(text).is_some()
