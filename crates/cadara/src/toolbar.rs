@@ -321,14 +321,20 @@ impl App {
             position.x.clamp(0.0, (window.width - width).max(0.0)),
             position.y.clamp(0.0, (window.height - height).max(0.0)),
         );
-        Some(icara::bounded_context_menu(
+        let menu = icara::bounded_context_menu(
             position,
             window.size(),
             &items,
             self.menu_submenu,
             Message::HoverMenu,
             Message::CloseMenu,
-        ))
+        );
+        // The first press or tap of a double one on the title already opened its menu.
+        let rename = Message::Title(crate::title::TitleMessage::StartDocRename);
+        Some(match target {
+            ShellMenu::Title => icara::second_press(menu, Some(rename)),
+            _ => menu,
+        })
     }
 }
 

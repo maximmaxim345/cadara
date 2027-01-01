@@ -3146,6 +3146,12 @@ impl ShellHarness {
         self.app.build_parts_first();
     }
 
+    /// How many times the shell asked for a render of a thumbnail so far, also of one that waits.
+    #[must_use]
+    pub const fn thumbnails_asked_for(&self) -> usize {
+        self.app.thumbnails.asked_for
+    }
+
     /// Whether a render worker that is free takes the next thumbnail, or leaves the machine to
     /// what the user waits for.
     #[must_use]

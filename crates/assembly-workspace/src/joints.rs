@@ -55,7 +55,7 @@ impl AssemblyWorkspace {
         let read = cx.read();
         let shown = self.cache.shown_landed(read.view, self.data);
         let built = self.built(&read).filter(|_| shown);
-        let Some(writes) = Self::tool(&read).open_joint(id, built.as_deref()) else {
+        let Some((writes, lost)) = Self::tool(&read).open_joint_dialog(id, built.as_deref()) else {
             return;
         };
         self.picker = None;
@@ -63,6 +63,9 @@ impl AssemblyWorkspace {
         self.open_dialog(cx, true, writes);
         self.joint_dialog.axis_chosen = true;
         self.joint_dialog.flip_chosen = true;
+        if let Some(field) = lost {
+            self.activate_field(&cx.read(), field);
+        }
     }
 
     /// Sends snap picks in the view to `field`, the draft's own snaps showing as markers. A joint
@@ -435,10 +438,16 @@ impl AssemblyWorkspace {
 
     /// The errors of the drafted joint in the last build that held it. While a field picks, the
     /// view builds without the joint, so they hold only as long as the joint stands as it did then.
+    /// A snap the joint lost says so until it is picked again.
     pub(crate) fn drafted_joint_errors(&self, cx: &ViewCx<'_>) -> Vec<JointError> {
         let (Some(joint), Some(draft)) = (Self::draft_joint(cx), Self::draft(cx)) else {
             return Vec::new();
         };
+        let built = self.built(cx);
+        let lost = built.map_or_default(|built| Self::tool(cx).lost_snap_errors(&built.model));
+        if !lost.is_empty() {
+            return lost;
+        }
         self.checked_now(cx)
             .or_else(|| self.checked_joint.clone())
             .filter(|(checked, _)| {

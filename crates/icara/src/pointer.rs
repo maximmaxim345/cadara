@@ -30,6 +30,67 @@ thread_local! {
     static PRESSED: Cell<Option<Rectangle>> = const { Cell::new(None) };
 }
 
+/// A press of the left mouse button or of a finger, where it is in the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct NotedPress {
+    kind: Kind,
+    at: Point,
+    /// When the mouse pressed, or when the finger lifted once it did.
+    when: Instant,
+}
+
+impl NotedPress {
+    pub(crate) const fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// Whether `next` makes this press the first one of a double click.
+    pub(crate) fn doubled_by(&self, next: &Self) -> bool {
+        self.kind == next.kind
+            && next.when.saturating_duration_since(self.when) <= DOUBLE_TAP
+            && self.at.distance(next.at) <= self.kind.slop()
+    }
+}
+
+thread_local! {
+    static LAST_PRESS: Cell<Option<NotedPress>> = const { Cell::new(None) };
+}
+
+/// The press `event` is, once [`note_mouse`] followed the mouse to it.
+pub(crate) fn press_of(event: &Event) -> Option<NotedPress> {
+    let (kind, at) = match *event {
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+            (Kind::Mouse, MOUSE.get())
+        }
+        Event::Touch(touch::Event::FingerPressed { position, .. }) => (Kind::Touch, position),
+        _ => return None,
+    };
+    Some(NotedPress {
+        kind,
+        at,
+        when: Instant::now(),
+    })
+}
+
+/// Follows the presses anywhere in the window for [`last_press`].
+pub(crate) fn note_press(event: &Event) {
+    if let Some(press) = press_of(event) {
+        LAST_PRESS.set(Some(press));
+    }
+    if matches!(event, Event::Touch(touch::Event::FingerLifted { .. })) {
+        let lifted = LAST_PRESS.get().map(|press| NotedPress {
+            when: Instant::now(),
+            ..press
+        });
+        LAST_PRESS.set(lifted);
+    }
+}
+
+/// The last press anywhere in the window, as [`crate::touch_hover()`] records it.
+pub(crate) fn last_press() -> Option<NotedPress> {
+    LAST_PRESS.get()
+}
+
 /// Follows the mouse over the window, which ends what [`note_press_on`] noted once it leaves.
 pub(crate) fn note_mouse(event: &Event) {
     match *event {

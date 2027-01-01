@@ -63,6 +63,7 @@ mod rows_in_view;
 pub mod scroll_lock;
 pub mod scrollable;
 pub mod search;
+mod second_press;
 mod select_on_focus;
 pub mod selection_field;
 mod share;
@@ -172,6 +173,7 @@ pub use search::{
     breadcrumb, breadcrumb_room, results_dropdown, results_list, search_field, SearchField,
     SearchResult,
 };
+pub use second_press::second_press;
 pub use select_on_focus::select_on_focus;
 pub use selection_field::{selection_field, PickMark, SelectionField};
 pub use share_column::share_column;

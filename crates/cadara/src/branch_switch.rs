@@ -592,6 +592,9 @@ impl App {
         }
         self.sync_retained_images();
         self.thumbnails.forget(|project| project == path);
+        if self.active_tab == home::ActiveTab::Projects {
+            self.refresh_forgotten_thumbnails();
+        }
         if let Some(data) = self
             .active_doc
             .map(|index| &self.tabs[index])

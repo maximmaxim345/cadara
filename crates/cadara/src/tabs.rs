@@ -543,6 +543,7 @@ impl App {
         }
         self.active_doc = None;
         self.active_tab = home::ActiveTab::Projects;
+        self.refresh_forgotten_thumbnails();
     }
 
     /// Closes the tab at `index`, showing its right neighbor, else its left
@@ -792,6 +793,7 @@ impl App {
             self.refresh_shown_thumbnail();
         }
         self.active_tab = home::ActiveTab::Projects;
+        self.refresh_forgotten_thumbnails();
         self.look_at_library();
     }
 
