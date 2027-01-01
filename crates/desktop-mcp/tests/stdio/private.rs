@@ -89,7 +89,7 @@ fn check(inline: bool) {
         .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(stderr.contains("turn on Assistants"), "{stderr}");
+    assert!(stderr.contains("turn on connections"), "{stderr}");
     assert!(!stderr.contains(dir.to_str().unwrap()), "{stderr}");
     assert!(output.stdout.is_empty());
     said.push(stderr);
