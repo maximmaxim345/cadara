@@ -779,3 +779,31 @@ fn a_long_branch_name_leaves_the_selected_rename_field_in_reach() {
     shell.page_tap(rename.center());
     assert_eq!(shell.branches(), ["Main", "High"]);
 }
+
+#[test]
+fn a_long_branch_name_leaves_the_delete_question_and_its_buttons_in_reach() {
+    let _serial = serial();
+    let mut shell = with_tall();
+    let branch = format!("{}End", "Wide ".repeat(100));
+    shell.msg(&format!("branch:rename:Tall={branch}"));
+    shell.resize(640.0, 360.0);
+    shell.msg("history");
+    shell.settle_page();
+    shell.ui_msg(&format!("branchdelete:{branch}"));
+    shell.settle_page();
+    let list = *shell.scrollers().last().expect("the question scrolls");
+    let cancel = shell.top_text_bounds("Cancel").unwrap();
+    assert!(cancel.y >= list.y + list.height && cancel.y + cancel.height <= 360.0);
+    for _ in 0..3 {
+        shell.page_swipe_up(list);
+    }
+    let effect = "Deleting this branch also deletes its drafts.";
+    let texts = shell.texts();
+    let effect = texts.iter().find(|text| text.starts_with(effect)).unwrap();
+    assert!(shell
+        .visible_text(effect)
+        .is_some_and(|text| text.height > 10.0));
+    shell.page_tap(cancel.center());
+    assert_eq!(shell.branches(), ["Main", branch.as_str()]);
+    assert!(!shell.shows_text("Cancel"));
+}

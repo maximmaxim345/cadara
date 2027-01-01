@@ -4,7 +4,7 @@
 use crate::history_mode::words;
 use crate::{App, Message};
 use icara::theme::{DIMMED_INK, TEXT_BODY, TEXT_SMALL};
-use iced::widget::{column, container, row, text};
+use iced::widget::{column, container, text};
 use iced::Length::Fill;
 use project::BranchId;
 use texts::common::{common_cancel, common_delete, common_rename};
@@ -300,19 +300,25 @@ impl App {
             ),
             Asks::New | Asks::Rename(_) => return None,
         };
-        let button =
-            |label, message| icara::pill_button(label, Some(Message::BranchDialog(message)));
-        let body = column![
-            text(explained).size(TEXT_BODY),
-            row![
-                button(common_cancel(), DialogMessage::Cancel),
-                button(action, DialogMessage::Accept),
-            ]
-            .spacing(8),
-        ]
-        .spacing(12);
+        // A heading of more than two lines could leave no room for the rest.
+        let long = icara::text_width(&question, icara::theme::TEXT_HEADING) > 1.5 * WIDTH;
+        let (heading, question) = if long {
+            (action.to_owned(), Some(question))
+        } else {
+            (question, None)
+        };
+        let body = column![]
+            .push(question.map(|question| text(question).size(TEXT_BODY)))
+            .push(text(explained).size(TEXT_BODY))
+            .spacing(12);
+        let press = |message| Some(Message::BranchDialog(message));
+        let footer = icara::dialog_footer(
+            (common_cancel(), press(DialogMessage::Cancel)),
+            (action, press(DialogMessage::Accept)),
+        );
         let panel = icara::shield(icara::dialog::modal(
-            icara::panel(question, body).max_width(WIDTH),
+            icara::footed_panel(heading, icara::scrollable(body).spacing(8.0), footer)
+                .max_width(WIDTH),
         ));
         Some(icara::shield(
             container(panel).center(Fill).padding(FLOAT_MARGIN),

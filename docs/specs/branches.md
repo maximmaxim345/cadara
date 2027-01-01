@@ -174,7 +174,8 @@ keeps the source frozen while the review is open (section 5).
   Undo. The heading takes at most two lines. The field holds the whole name.
 - `Delete` asks first: "Delete the branch Tall?", "Deleting this branch also
   deletes its drafts. Changes already merged into other branches stay there.",
-  `Cancel` and `Delete`. The drafts kept on the branch end with it, and its name is
+  `Cancel` and `Delete`. A long name moves the question from the heading
+  into the text, which scrolls above the buttons. The drafts kept on the branch end with it, and its name is
   free again. Its entries stay in the project, so a merge it took part in
   stays as it is and its mark keeps the branch's name. It is no step of
   Undo.
