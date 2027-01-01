@@ -1045,7 +1045,8 @@ const DIALOG_LEFT: f32 = workspace_kit::view_frame::COLUMN_MARGIN + SIDE_PANEL_W
 ///
 /// # Panics
 ///
-/// Panics if `iced::application::run` fails.
+/// Panics when there is no display, and on the web if `iced::application::run` fails. Any other
+/// native failure ends the process with exit code 1.
 #[cfg_attr(
     all(target_arch = "wasm32", not(feature = "web-harness")),
     wasm_bindgen::prelude::wasm_bindgen(start)
@@ -1174,7 +1175,10 @@ fn run_app() {
     let background = cfg!(debug_driver)
         && std::env::var_os("CADARA_DEBUG_DRIVER").is_some()
         && std::env::var_os("CADARA_BACKGROUND").is_some();
-    app.title("Hinagata")
+    #[cfg(target_os = "linux")]
+    workspace_kit::background::fail_without_display();
+    let ended = app
+        .title("Hinagata")
         .window(iced::window::Settings {
             visible: !background,
             #[cfg(any(target_os = "linux", windows))]
@@ -1190,6 +1194,12 @@ fn run_app() {
         .scale_factor(|app: &App| app.interface_scale)
         .subscription(App::subscription)
         .exit_on_close_request(false)
-        .run()
-        .unwrap();
+        .run();
+    // A panic would also end the process through the C `exit`, which destroys the kernel's statics while builds still run in it.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Err(error) = &ended {
+        log::error!("the window can't go on: {error}");
+        workspace_kit::background::fail();
+    }
+    ended.unwrap();
 }

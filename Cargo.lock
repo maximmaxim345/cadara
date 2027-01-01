@@ -7973,6 +7973,7 @@ dependencies = [
  "web-sys",
  "windows-sys 0.61.2",
  "workspace",
+ "x11-dl",
  "zip",
 ]
 

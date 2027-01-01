@@ -3980,8 +3980,14 @@ joins them, starts them with `background::spawn_kernel_work` and ends
 with `background::exit`, as `crates/cadara/tests/stop.rs` does, or builds in
 a child process it kills, as `crates/modules/tests/received_entries.rs` does.
 `crates/workspace-kit/tests/exit.rs` ends processes this way while they
-build. On macOS a logout, restart or shutdown still ends the app through
-`exit` (`native_quit.rs`).
+build. A process whose window can't go on ends with `background::fail`,
+which always skips the teardown: libX11 calls `exit` itself when its
+server goes away, so the app gives it a handler
+(`background::fail_without_display`), and a run of the window that ends
+with an error, as without usable graphics, doesn't panic. iced drops the
+error of a lost Wayland server, so there the run ends like that of a
+closed window, with `background::exit`. On macOS a logout, restart or
+shutdown still ends the app through `exit` (`native_quit.rs`).
 
 **Where background work may run.** Walks run only in the model cache's
 background or remote builds. Natively the asking thread may wait up to
