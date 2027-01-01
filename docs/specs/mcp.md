@@ -308,6 +308,9 @@ the new thread in `inspect.comments`.
 - `supported` covers the named action. `partial` includes a `limit`.
   For example, `change_extrude` covers eligible blind distances. A
   `part_edit` can change other numeric fields and their expressions.
+- `actions` lists the actions behind a task, as `guide` takes them with `action`.
+  One of another guide has the name of its operation before a dot. An unknown
+  `action` is refused with those its guide has.
 - `unsupported` and `human_only` have no tool. The latter reserves the
   action for a person. A `future` flag marks a gap beyond the current editor.
 - `requires` distinguishes static help, connection status, reads (including
