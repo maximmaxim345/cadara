@@ -1781,7 +1781,12 @@ impl PartWorkspace {
             let depth = if to_face {
                 self.pick_field(cx, PickField::EndFace, operation)
             } else if hole.extent == ExtrudeExtent::ThroughAll {
-                icara::value_field::<Message>(number.label(), "Through all", "").into()
+                let reach = if hole.drills_both_ways() {
+                    "Both ways"
+                } else {
+                    "Through all"
+                };
+                icara::value_field::<Message>(number.label(), reach, "").into()
             } else {
                 self.step_number_field(cx, operation, number)
             };
@@ -2052,14 +2057,20 @@ fn hole_rows<'a>(
     let seg = |label, active, message| {
         icara::segment_button(label, active, Some(Message::Draft(message)))
     };
-    let current = if to_face {
-        hole::ExtentKind::ToFace
-    } else if hole.extent == ExtrudeExtent::ThroughAll {
-        hole::ExtentKind::ThroughAll
-    } else {
-        hole::ExtentKind::Distance
+    let current = match hole.extent {
+        _ if to_face => Some(hole::ExtentKind::ToFace),
+        ExtrudeExtent::ThroughAll => Some(hole::ExtentKind::ThroughAll),
+        ExtrudeExtent::Blind { .. } => Some(hole::ExtentKind::Distance),
+        // An old hole with an extent no drill takes waits for one of these.
+        _ => None,
     };
-    let extent = |label, kind| seg(label, current == kind, DraftMessage::SetHoleExtent(kind));
+    let extent = |label, kind| {
+        seg(
+            label,
+            current == Some(kind),
+            DraftMessage::SetHoleExtent(kind),
+        )
+    };
     let kind = |label, kind: HoleType| {
         let active = matches!(
             (kind, hole.kind),

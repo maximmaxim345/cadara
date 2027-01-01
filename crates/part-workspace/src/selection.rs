@@ -596,8 +596,8 @@ impl PickField {
                 Some(points) => count(points.points.len(), "point", "points"),
                 None if h.on_cylinder().is_some() => Some("1 point on a round face".into()),
                 None if h.followed().is_some() => Some("Center of a round edge".into()),
-                None if h.drill.is_some() => {
-                    (!h.centers.is_empty()).then(|| "1 point on a face".into())
+                None if h.centers.len() == 1 && matches!(h.plane, SketchPlane::Face { .. }) => {
+                    Some("1 point on a face".into())
                 }
                 None => count(h.centers.len(), "point", "points"),
             },

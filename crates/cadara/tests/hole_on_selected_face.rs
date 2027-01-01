@@ -3,9 +3,11 @@
 #![cfg(debug_driver)]
 
 use cadara_lib::harness::WorkspaceHarness;
-use modeling_module::operation::hole::Hole;
-use modeling_module::operation::ModelingOperation;
-use modeling_module::persistent_data::BuiltModel;
+use modeling_module::operation::extrude::{ExtrudeChange, ExtrudeExtent};
+use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::sketch::{Plane, Point2D, SketchPlane};
+use modeling_module::operation::{ModelingChange, ModelingOperation};
+use modeling_module::persistent_data::{BuiltModel, Create, ModelingTransaction, Step};
 use modeling_module::ModelingModule;
 
 /// A Part with a 40 x 30 x 10 mm plate, nothing selected.
@@ -193,4 +195,88 @@ fn a_diameter_the_thread_does_not_fit_switches_it_off() {
     let hole = drafted(&part);
     assert!(hole.thread.is_some(), "one undo brings both back");
     assert!((hole.diameter() - 4.3).abs() < 1e-9);
+}
+
+/// A 60 x 40 plate that reaches `extent` from XY with an old hole of 10 mm through all from XY, as
+/// projects from older builds have it.
+fn plate_with_old_hole(extent: ExtrudeExtent) -> WorkspaceHarness {
+    let mut part = WorkspaceHarness::part();
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(60.0, 40.0);
+    part.msg("finish");
+    part.msg("add:extrude");
+    part.msg("emode:newbody");
+    part.msg("value:20");
+    part.msg("accept");
+    let extrude = steps(&part)[1].id;
+    part.change_part(ModelingTransaction::Edit {
+        step_id: extrude,
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(extent)),
+    });
+    part.change_part(ModelingTransaction::Create(Create {
+        id: uuid::Uuid::from_u128(7),
+        before: None,
+        name: "Big hole".into(),
+        operation: ModelingOperation::Hole(Hole {
+            plane: SketchPlane::World(Plane::XY),
+            centers: vec![Point2D::new(30.0, 20.0)],
+            kind: HoleKind::Simple { diameter: 10.0 },
+            extent: ExtrudeExtent::ThroughAll,
+            drill: None,
+            ..Hole::default()
+        }),
+        part_number: None,
+        folder: None,
+        joins_touching: true,
+    }));
+    part
+}
+
+fn steps(part: &WorkspaceHarness) -> Vec<Step> {
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    data.persistent.steps().to_vec()
+}
+
+#[test]
+fn an_old_hole_through_all_stays_whole_in_its_dialog() {
+    let extents = [
+        ExtrudeExtent::Blind { depth: 20.0 },
+        ExtrudeExtent::Blind { depth: -20.0 },
+        ExtrudeExtent::Symmetric { depth: 20.0 },
+    ];
+    let plate = 60.0 * 40.0 * 20.0;
+    let bore = |diameter: f64| std::f64::consts::PI * diameter * diameter / 4.0 * 20.0;
+    let volume = |part: &WorkspaceHarness| {
+        let built = build(part);
+        assert!(built.errors.is_empty(), "{:?}", built.errors);
+        assert!(built.warnings.is_empty(), "{:?}", built.warnings);
+        built.shape.volume()
+    };
+    for extent in extents {
+        let mut part = plate_with_old_hole(extent.clone());
+        let before = volume(&part);
+        assert!((before - (plate - bore(10.0))).abs() < 1e-3);
+        part.msg("edit:2");
+        assert!(part.ui_field_texts().contains(&"Both ways".to_owned()));
+        part.msg("accept");
+        assert!((volume(&part) - before).abs() < 1e-3, "{extent:?}");
+
+        part.msg("edit:2");
+        part.msg("value:diameter=12");
+        part.msg("accept");
+        let wider = plate - bore(12.0);
+        assert!((volume(&part) - wider).abs() < 1e-3, "{extent:?}");
+    }
+
+    // Flip makes it go one way, half through a plate on both sides of its plane.
+    let mut part = plate_with_old_hole(ExtrudeExtent::Symmetric { depth: 20.0 });
+    part.msg("edit:2");
+    part.msg("flip");
+    assert!(part.ui_field_texts().contains(&"Through all".to_owned()));
+    part.msg("accept");
+    assert!((volume(&part) - (plate - bore(10.0) / 2.0)).abs() < 1e-3);
 }
