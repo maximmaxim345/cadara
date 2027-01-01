@@ -1029,20 +1029,15 @@ settle these, beyond the owner's decisions:
   section 6.3).
 - An import counts for the branch it names as `into`, whichever branch
   its writer's session is on, as `MergeBranch` does today. The host
-  checks the destination of a merge (`plan-foundations.md`, decision on
-  the first sessions: "checks the payload and the destination of every
-  merge").
+  checks the payload and destination of each merge.
 - User state written as `local` is a baseline every viewer inherits,
-  with the viewer's own on top (`plan-foundations.md`, decision 19:
-  "`local` entries are a baseline for every viewer, with the viewer's own
-  changes on top field by field"). The real user state clears by removal
+  with the viewer's own changes applied on top. User state clears by removal
   (showing a part, a step back to its default, removing a section), so
   "on top" means the viewer's changes applied after the `local` ones, not
   a field of the viewer covering the same field of `local` (section 8).
 - A `taken` lies inside its writer's history (section 2), so receiving
   refuses one that does not, as it refuses a clock below the history
-  (`plan-foundations.md`, step 29: "clock bounds"; `history.md`: "Every
-  nested edge points to earlier captured inputs").
+  (see [Receiving entries](#3-receiving-entries)).
 
 ## 14. Data created on first use and the branch list
 
@@ -1092,9 +1087,9 @@ id.
   That is the id every peer derives when it first uses the copy's data
   of that purpose, so the copy holds one render setup however many peers
   save a view on it, also offline (`duplicate.md` section 6.3).
-- Copying between projects is deferred. When it comes it finds data with
-  a fixed id by its purpose and owner, not by its id, and anything that
-  holds several projects (a host, a server, a cache across the library)
+- When copying a document [into another project](copy-to-project.md#5-how-it-is-stored),
+  derive the fixed id from the destination project's root, the new owner
+  and the purpose. A host, server or cache that holds several projects
   keys data by project id and data id.
 - Creating it is a change `EnsureData { id, module, owner, purpose }`.
   When the data exists with the same module, owner and purpose, the

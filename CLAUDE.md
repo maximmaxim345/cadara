@@ -528,4 +528,4 @@ Each file in `docs/specs/` describes one area of what the user sees and does:
 - Viewport plugins: `crates/modeling-workspace/src/viewport.rs` shows scene graph construction with ComputeGraph nodes, the model → meshing → rendering pipeline and the update and render ports
 - ComputeGraph: `crates/computegraph/src/lib.rs` has extensive documentation and examples, and the crate tests show node patterns and caching behavior
 
-What works today and what is planned is in [README.md](README.md).
+See [the specs](docs/specs/) for current app behavior.

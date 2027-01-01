@@ -1,4 +1,4 @@
-# CADara architecture, as built
+# Hinagata architecture
 
 Describes what the code does, not what the specs planned. Every claim names
 the file (and the type or function) that shows it. "Unverified" marks what
@@ -26,7 +26,7 @@ Contents:
 
 ## 1. Overview
 
-CADara is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
+Hinagata is a Cargo workspace of Rust crates over OpenCASCADE, which `occara`
 reaches through hand written C++ wrappers. The app crate `cadara` and the
 workspaces it opens (`part-workspace`, `assembly-workspace` and
 `drawing-workspace`, on `workspace-kit`) are the largest. The tests of `crates/occara/tests/`, `crates/replay-check/tests/`,
@@ -4673,7 +4673,7 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
 - Its spec `docs/specs/<kind>.md` comes first and joins the list "Where
   behaviour is specified" in `CLAUDE.md`. `docs/specs/steps.md` says what
   every dialog shares, and the kind joins its lists of step kinds where
-  it belongs. `README.md` lists the steps.
+  it belongs.
 - The new variants are additive, so older projects still read ("Saved
   formats" in `CLAUDE.md`). Once a project with the step is saved, its
   build and its names are part of the compatibility promise.
@@ -5198,7 +5198,7 @@ tools.
 - A file with a newer format version is refused (`decode_with_version`
   in `crates/project/src/format.rs`), and one with a newer module version
   or an unknown module too (`ModuleRegistry::check_versions`), so a tool
-  built against an older CADara cannot open newer projects.
+  built against an older version cannot open a project that requires a newer format or module.
 - Attachments are named by the BLAKE3 hash of their bytes and stored
   deflated in `.library/attachments/` of the projects root. What
   `.library/reads/` holds is a cache a tool can leave alone.

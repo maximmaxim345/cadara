@@ -15,7 +15,7 @@ to settle. The timeline, its marks and what an earlier state allows are in
 Builds on: `history.md`, drafts and Undo (`steps.md`), per user state and
 the recovery file (`saved-format.md` sections 6 and 7), inline parts and
 loops (`document-kinds.md` section 3), picks repaired after a change
-(`naming.md`), the material library (`materials.md`, a draft), screen
+(`naming.md`), the material library (`materials.md`), screen
 sizes and touch (`ux-core.md` sections 1 and 5).
 
 The owner decided on 2026-12-18:
@@ -656,7 +656,7 @@ keeps the source frozen while the review is open (section 5).
 
 - Items also come without a merge: two people change the same field on
   one branch without either having seen the other's change, in a session
-  or with offline edits that arrive later (`sessions.md`, a draft).
+  or with offline edits that arrive later (`sessions.md`).
   Alex sets Leg's Length to 720 mm on Main while Robin, without Alex's
   change yet, sets 900 mm. Both changes stay, the one later in the log
   gives the value, and one item lists both inputs, as a merge's would

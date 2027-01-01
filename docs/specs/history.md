@@ -5,7 +5,8 @@ open points 1 to 5, 7, 8 and 11 to 17 and the named views of 9 taken.
 Not built yet:
 - Measure's line naming the model on screen while another point builds
   (section 6). The view's tag names both points meanwhile.
-- Who made a change (section 2), until the app knows users by name.
+- The author of an individual change (section 2). The branch menu can
+  already show who created a branch.
 - A long press on a mark showing its tip (section 8).
 - A pinch on the timeline with a touchpad (sections 4 and 8): a pinch
   zooms it with touch, and on macOS a touchpad pinch reaches only the
@@ -165,9 +166,7 @@ proposal: where the text below depends on one, it names the open point.
   selected one's in ink. A name that would run into another one's hides.
 - The top row names the selected change in the size of a list's row, not as a
   heading: what it did, and in small grey type below it
-  who made it, its date and time and "Change 14 of 32". Who made it shows
-  once the app knows users by name (one id and display name per install,
-  plan decision 19), and only the date and time until then. At `Present`, where
+  its date and time and "Change 14 of 32". At `Present`, where
   History opens, the row names the timeline's newest change and says below
   it how to preview a change in place of the date. On a wide screen it says
   "Select a change to preview it. Close History to edit." On a narrow screen
@@ -287,8 +286,8 @@ section 5, debt 1), so nothing waits for it:
     still counts as used: open point 4.
   - An inline part's tab and the Assembly parameters its numbers read
     (`assembly-parameters.md`): open point 6.
-  - The project's material library (`materials.md`, a draft): open point 9.
 - Not shown:
+  - Changes to the [material library](materials.md) (open point 9).
   - A change after which the document or the inline part did not exist: a
     delete that was undone later, or the Undo of its creation before a
     Redo. The Undo of the delete shows.

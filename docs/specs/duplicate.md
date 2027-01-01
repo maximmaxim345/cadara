@@ -234,7 +234,7 @@ change, takes the copy back with Undo.
 - Recovering in the project: Redo of the copy by the one who took it
   back, while their Redo still holds it, brings back `Table (2)` under the
   same ids, and Robin's change applies to it, since it names those
-  ids (`history-semantics.md` section 10). Robin can't redo another
+  ids ([History semantics, section 9](history-semantics.md#9-duplicate)). Robin can't redo another
   person's Undo, since Undo stays per session.
 - Recovering on their own: `Keep in a separate project` writes a new,
   independent project on Robin's device, "Workshop (offline copy)", as
