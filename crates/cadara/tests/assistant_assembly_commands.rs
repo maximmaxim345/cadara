@@ -524,6 +524,27 @@ fn an_override_formula_cannot_silently_turn_degrees_into_radians() {
 }
 
 #[test]
+fn a_refused_formula_says_which_numbers_and_parameters_there_are() {
+    use assembly_module::assembly::AssemblyTransaction;
+
+    let mut pair = Pair::new();
+    let gap = AssemblyTransaction::SetParameter(Parameter::new("gap", "3 mm"));
+    pair.f.change(pair.data, gap);
+    let set = |field: &str| json!({"action":"set_expression","item":ARM,"field":field,"expression":"gap"});
+    let why = pair.try_edit(set("spacing_mm")).err().unwrap().to_string();
+    assert!(why.contains("x_mm") && !why.contains("spacing_mm"), "{why}");
+
+    // A Part with a document of its own reads nothing of the Assembly.
+    let over = |to: &str| json!({"action":"set_override","instance":BASE,"parameter":pair.depth,"expression":to});
+    let other = pair.try_edit(over("gab")).err().unwrap().to_string();
+    let named = pair.try_edit(over("gap * 2")).err().unwrap().to_string();
+    assert!(
+        named.contains("Assembly") && !other.contains("Assembly"),
+        "{named} {other}"
+    );
+}
+
+#[test]
 fn inspection_preserves_the_units_of_a_saved_placement_override() {
     use assembly_module::assembly::{AssemblyTransaction, InstanceChange};
     use modeling_module::expression::{AngleUnit, LengthUnit};

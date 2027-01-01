@@ -298,6 +298,7 @@ fn an_unused_override_still_blocks_a_cycle_in_a_source_parameter() {
     assert!(matches!(
         dependents(&cache, &before, &after),
         Err(DependencyError::Plan(PlanError::Design(message))) if message.starts_with("A placement override became invalid.")
+            && message.contains(&doc.uuid().to_string())
     ));
     assert!(check(&cache, &after, &before).introduced.is_empty());
 

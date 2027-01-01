@@ -129,6 +129,25 @@ pub enum NumberField {
     SpacingMm,
 }
 
+impl NumberField {
+    pub const ALL: [Self; 14] = [
+        Self::XMm,
+        Self::YMm,
+        Self::ZMm,
+        Self::RotateXDeg,
+        Self::RotateYDeg,
+        Self::RotateZDeg,
+        Self::AngleDeg,
+        Self::OffsetMm,
+        Self::FirstAcrossMm,
+        Self::SecondAcrossMm,
+        Self::TiltDeg,
+        Self::DirectionDeg,
+        Self::Count,
+        Self::SpacingMm,
+    ];
+}
+
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

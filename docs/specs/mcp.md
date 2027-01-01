@@ -1253,6 +1253,8 @@ before the batch.
   edits may move the placements. A pick is `stale` once the source of its
   placement was edited, or an override moved what was picked.
   `set_override` and `reset_override` affect only the chosen placement.
+  A value for a Part with a document of its own cannot read the parameters of
+  the Assembly, and the refusal says so. A Part modeled in the Assembly can.
   A parameter of the Part that such a value reads can't be renamed or
   removed, in whichever document the placement is. Give the placement
   another value first.
@@ -1348,7 +1350,8 @@ together pass 16 KiB.
 New build errors or broken dimensions prevent delivery. When a step of an
 edited Part fails, the refusal is the message of that step, at the
 operation that made or changed it. For any other step the message starts
-with the name of the step. The
+with the name of the step. A failure in a document the batch only affects names
+that document by its ID, and the step when it is about one. The
 finished model and its placements must still make each swept cut and
 keep neighboring spline points distinct, including the closing pair.
 A repair can leave existing issues. Each missing joint snap counts separately.
