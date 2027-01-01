@@ -171,16 +171,12 @@ winresource.workspace = true
 [[bin]]
 name = "hinagata"
 path = "src/main.rs"
+test = false
 
 [lib]
 test = false
 crate-type = ["cdylib", "rlib"]
 name = "cadara_lib"
-
-[[bin]]
-name = "cadara"
-path = "src/main.rs"
-test = false
 
 [[bench]]
 name = "perf"
