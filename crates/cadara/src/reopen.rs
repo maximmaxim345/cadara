@@ -74,9 +74,10 @@ impl App {
             self.project_view_of(&closed.path).map_or_else(
                 || {
                     self.home_listing.project(&closed.path).is_some_and(|card| {
-                        card.documents
-                            .iter()
-                            .any(|entry| entry.id == closed.document)
+                        // One not read yet may hold it, which opening it shows.
+                        card.documents.read().is_none_or(|documents| {
+                            documents.iter().any(|entry| entry.id == closed.document)
+                        })
                     })
                 },
                 |view| view.owner_of(closed.data).is_some(),

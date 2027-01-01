@@ -29,7 +29,7 @@ impl App {
         Some(Project {
             path: path.to_owned(),
             folder: self.project_folder(path)?,
-            documents: self.home_listing.project(path)?.documents.len(),
+            documents: self.home_listing.project(path)?.documents.read()?.len(),
         })
     }
 

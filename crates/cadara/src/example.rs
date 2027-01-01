@@ -80,7 +80,7 @@ pub fn lamp_in(listing: &library::Listing) -> Option<&Path> {
     listing
         .projects
         .iter()
-        .find(|project| project.documents.iter().any(|d| d.id == LAMP))
+        .find(|project| project.documents.shown().iter().any(|d| d.id == LAMP))
         .map(|project| project.path.as_path())
 }
 
@@ -102,6 +102,8 @@ fn write(path: &Path, reg: &project::ModuleRegistry) -> Result<(), AddExampleErr
 impl crate::App {
     /// Opens the lamp of the example project, adding the project to a library without it.
     pub(crate) fn open_lamp(&mut self) {
+        // One that still waits for its card may hold it.
+        self.finish_card_reads();
         let path = if let Some(path) = lamp_in(&self.home_listing) {
             path.to_path_buf()
         } else {

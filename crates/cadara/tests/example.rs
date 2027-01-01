@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use storage::files::deserialize_project;
 use storage::layout::log_path;
-use workspace_kit::ui::library::{scan, Listing};
+use workspace_kit::ui::library::{scan, Listing, Reads};
 
 const DOCUMENTS: [&str; 33] = [
     "Axle",
@@ -110,13 +110,19 @@ fn a_fresh_library_gets_the_example_project() {
         project::UserId::local(),
         &Listing::default(),
         &[],
+        Reads::Now,
     );
     let card = listing.project(&path).unwrap();
     assert_eq!(
         (card.name.as_str(), card.collection.as_str()),
         (PROJECT, "Personal")
     );
-    let mut names: Vec<_> = card.documents.iter().map(|d| d.name.as_str()).collect();
+    let mut names: Vec<_> = card
+        .documents
+        .shown()
+        .iter()
+        .map(|d| d.name.as_str())
+        .collect();
     names.sort_unstable();
     assert_eq!(names, DOCUMENTS);
 }
@@ -150,7 +156,8 @@ fn a_deleted_example_never_comes_back() {
         &reg,
         project::UserId::local(),
         &Listing::default(),
-        &[]
+        &[],
+        Reads::Now
     )
     .projects
     .is_empty());
@@ -182,6 +189,7 @@ fn the_link_to_the_lamp_finds_it_in_every_library() {
             project::UserId::local(),
             &Listing::default(),
             &[],
+            Reads::Now,
         )
     };
     let view = deserialize_project(PROJECT_LOG, &reg)

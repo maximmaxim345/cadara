@@ -961,7 +961,7 @@ impl App {
         path: &Path,
         document: project::DocumentId,
     ) -> Option<&workspace_kit::ui::library::DocumentEntry> {
-        let documents = &self.home_listing.project(path)?.documents;
+        let documents = self.home_listing.project(path)?.documents.shown();
         documents.iter().find(|entry| entry.id == document)
     }
 
@@ -1020,6 +1020,7 @@ impl App {
     pub(crate) fn card_document<'a>(&self, card: &'a ProjectCard) -> Option<&'a DocumentEntry> {
         let handles = self.thumbnails.handles(&card.path);
         card.documents
+            .shown()
             .iter()
             .filter(|document| handles.contains_key(&document.primary))
             .max_by_key(|document| document.edited)
@@ -1047,7 +1048,7 @@ impl App {
             .projects
             .iter()
             .map(|card| {
-                let mut documents: Vec<_> = card.documents.iter().collect();
+                let mut documents: Vec<_> = card.documents.shown().iter().collect();
                 documents.sort_by_key(|document| document.edited);
                 let latest_first = documents.iter().rev().map(|d| d.primary).collect();
                 (card.path.clone(), latest_first)

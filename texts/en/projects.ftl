@@ -314,6 +314,10 @@ projects-name-taken = A project named { $project } already exists here.
 
 ## Opening, importing and exporting projects
 
+# State on a project card in place of its document count, for a moment after the app starts, until
+# the project was read.
+projects-card-reading = Reading…
+
 # Error on a project card in place of its document count.
 # $reason: what went wrong, for example "The file could not be read."
 projects-card-error = Can't open this project. { $reason }

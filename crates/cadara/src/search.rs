@@ -4,7 +4,7 @@
 use crate::home::{words, HomeMessage, HomeView, HEADER_PADDING};
 use crate::{App, Message};
 use workspace_kit::ui::library::project_name;
-use workspace_kit::ui::library::{self, ProjectCard};
+use workspace_kit::ui::library::{self, Known, ProjectCard};
 
 /// Id of the header search field.
 pub const SEARCH_ID: &str = "home-search";
@@ -79,10 +79,11 @@ impl App {
             .map(|p| {
                 let mut card = p.clone();
                 if let Some((project, view)) = self.project_of(&p.path) {
-                    (card.documents, card.folders) = library::summarize(project, view, &self.reg);
+                    let (documents, folders) = library::summarize(project, view, &self.reg);
+                    (card.documents, card.folders) = (Known::Read(documents), folders);
                     let info = project_info::info(view, project_info::info_id(project));
-                    card.tags = info.shown_tags();
-                    card.description = info.description;
+                    card.tags = Known::Read(info.shown_tags());
+                    card.description = Known::Read(info.description);
                 }
                 card
             })
@@ -103,7 +104,7 @@ impl App {
             };
             let named = card.name.to_lowercase().contains(&needle);
             if named
-                || (card.tags.iter().chain([&card.description]))
+                || (card.tags.shown().iter().chain([card.description.shown()]))
                     .any(|text| text.to_lowercase().contains(&needle))
             {
                 projects.push(Hit {
@@ -132,7 +133,7 @@ impl App {
                     });
                 }
             }
-            for document in &card.documents {
+            for document in card.documents.shown() {
                 if document.name.to_lowercase().contains(&needle) {
                     documents.push(Hit {
                         path: card.path.clone(),

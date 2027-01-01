@@ -40,7 +40,7 @@ impl App {
                 None => owner.name().into_owned(),
             });
         }
-        let documents = &self.home_listing.project(path)?.documents;
+        let documents = self.home_listing.project(path)?.documents.shown();
         let Some(data) = data else {
             return documents
                 .iter()

@@ -77,6 +77,33 @@ pub fn card_draft(
     })
 }
 
+/// Something a card says that is in the log of its project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Known<T> {
+    /// What the log says.
+    Read(T),
+    /// The log is still to be read ([`Reads::Later`]). Until then this is what an outdated
+    /// `card.cache` says, or empty.
+    Waiting(T),
+}
+
+impl<T> Known<T> {
+    /// What to draw. It can lack or misstate what the project holds.
+    pub const fn shown(&self) -> &T {
+        match self {
+            Self::Read(said) | Self::Waiting(said) => said,
+        }
+    }
+
+    /// What to decide by, `None` until the log was read.
+    pub const fn read(&self) -> Option<&T> {
+        match self {
+            Self::Read(said) => Some(said),
+            Self::Waiting(_) => None,
+        }
+    }
+}
+
 /// One project folder found on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectCard {
@@ -84,14 +111,14 @@ pub struct ProjectCard {
     pub path: PathBuf,
     pub collection: String,
     /// One paragraph saying what the project is, empty for none.
-    pub description: String,
+    pub description: Known<String>,
     /// Its tags, sorted ignoring case.
-    pub tags: Vec<String>,
+    pub tags: Known<Vec<String>>,
     /// Seconds since the epoch of the last write of its log or recovery file.
     pub modified: u64,
     /// Seconds since the epoch of the last time the project was opened.
     pub opened: Option<u64>,
-    pub documents: Vec<DocumentEntry>,
+    pub documents: Known<Vec<DocumentEntry>>,
     pub folders: Vec<project::Path>,
     /// The drafts kept in the recovery file.
     pub kept: Vec<CardDraft>,
@@ -104,10 +131,16 @@ pub struct ProjectCard {
 }
 
 impl ProjectCard {
+    /// Whether its log is still to be read.
+    #[must_use]
+    pub const fn waits(&self) -> bool {
+        matches!(self.documents, Known::Waiting(_))
+    }
+
     /// The most recently edited document.
     #[must_use]
     pub fn last_edited(&self) -> Option<&DocumentEntry> {
-        self.documents.iter().max_by_key(|d| d.edited)
+        self.documents.shown().iter().max_by_key(|d| d.edited)
     }
 }
 
@@ -134,6 +167,32 @@ impl Listing {
     pub fn project(&self, path: &Path) -> Option<&ProjectCard> {
         self.projects.iter().find(|p| p.path == path)
     }
+
+    /// Puts each card of `read`, by its path, in the place of the one that waits for it. Drops those
+    /// whose card is gone or was listed anew meanwhile.
+    pub fn take_cards(&mut self, mut read: BTreeMap<PathBuf, ProjectCard>) {
+        for card in self.projects.iter_mut().filter(|card| card.waits()) {
+            let Some(read) = read.remove(&card.path) else {
+                continue;
+            };
+            if card.modified == read.modified && card.collection == read.collection {
+                *card = ProjectCard {
+                    opened: card.opened,
+                    ..read
+                };
+            }
+        }
+    }
+}
+
+/// When a listing reads the logs no current `card.cache` holds the card of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reads {
+    /// Before it returns.
+    Now,
+    /// Not at all, so its caller gives the card of each project that waits from [`read_waiting`] to
+    /// [`Listing::take_cards`].
+    Later,
 }
 
 /// When a project was last opened, by path relative to the projects root.
@@ -1154,6 +1213,33 @@ fn cached_card(
     current.then_some(cached.contents)
 }
 
+/// What the `card.cache` of another build's layout or versions still says of the log `log`, for
+/// `user`, to show until that is read. It may differ from what this build reads.
+fn outdated_card(
+    path: &Path,
+    log: Revision,
+    key: &[u8; 32],
+    user: project::UserId,
+) -> Option<Contents> {
+    let bytes = storage::fs::store().read(&card_cache_path(path)).ok()?;
+    let mut cached: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let of_user = serde_json::from_value(cached.get_mut("user")?.take())
+        .is_ok_and(|of: project::UserId| of == user);
+    if cached["log"] != log.keyed_hex(key) || !of_user {
+        return None;
+    }
+    let info = serde_json::from_value(cached["info"].clone()).unwrap_or_default();
+    let contents = serde_json::from_value(cached).unwrap_or_else(|_| Contents {
+        info,
+        ..Contents::default()
+    });
+    Some(Contents {
+        // No thumbnail is rendered for it.
+        built_from: BuiltFrom::default(),
+        ..contents
+    })
+}
+
 /// Keeps the contents read for `user` from the log `log` in the `card.cache` of the project
 /// folder `path` of the projects root `root`. A failure is only logged, since the next listing
 /// reads the log again.
@@ -1213,17 +1299,22 @@ struct Reader<'a> {
     reg: &'a project::ModuleRegistry,
     /// The user whose open branches the cards show.
     user: project::UserId,
+    reads: Reads,
 }
 
 /// The contents of the project folder at `path` on the open branch, from its `card.cache` when
 /// that was read from the stored log and hashed with the card key, else by replaying the log,
-/// which writes the cache anew.
-fn read_contents(reader: &Reader, path: &Path) -> Result<Contents, storage::files::LoadError> {
+/// which writes the cache anew. `true` beside those that wait for that replay.
+fn read_contents(
+    reader: &Reader,
+    path: &Path,
+) -> Result<(Contents, bool), storage::files::LoadError> {
     let Reader {
         root,
         ref key,
         reg,
         user,
+        reads,
     } = *reader;
     let bytes = storage::fs::store().read(&log_path(path))?;
     let log = Revision::of(&bytes);
@@ -1231,7 +1322,11 @@ fn read_contents(reader: &Reader, path: &Path) -> Result<Contents, storage::file
         .as_ref()
         .and_then(|key| cached_card(path, log, key, reg, user))
     {
-        return Ok(cached);
+        return Ok((cached, false));
+    }
+    if reads == Reads::Later {
+        let outdated = (key.as_ref()).and_then(|key| outdated_card(path, log, key, user));
+        return Ok((outdated.unwrap_or_default(), true));
     }
     REPLAYS.set(REPLAYS.get() + 1);
     let mut project = storage::files::deserialize_project(&bytes, reg)?;
@@ -1240,7 +1335,7 @@ fn read_contents(reader: &Reader, path: &Path) -> Result<Contents, storage::file
     let view = project.create_view(reg)?;
     let contents = Contents::of(&project, &view, reg);
     write_card_cache(root, path, log, &contents, reg, user);
-    Ok(contents)
+    Ok((contents, false))
 }
 
 /// Reads one project folder into a card, noting why when it can't be read,
@@ -1255,23 +1350,24 @@ fn read_card(
     let kept = storage::recovery::read(&path, reader.reg).unwrap_or_default();
     let contents = open.map_or_else(
         || read_contents(reader, &path),
-        |(project, view)| Ok(Contents::of(project, view, reader.reg)),
+        |(project, view)| Ok((Contents::of(project, view, reader.reg), false)),
     );
-    let (contents, error) = match contents {
-        Ok(contents) => (contents, None),
-        Err(e) => (Contents::default(), Some(e.to_string())),
+    let ((contents, waiting), error) = match contents {
+        Ok(read) => (read, None),
+        Err(e) => (Default::default(), Some(e.to_string())),
     };
+    let tags = contents.info.shown_tags();
     ProjectCard {
         name: path
             .file_name()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned()),
         path,
         collection: collection.to_string(),
-        tags: contents.info.shown_tags(),
-        description: contents.info.description,
+        tags: known(waiting, tags),
+        description: known(waiting, contents.info.description),
         modified,
         opened: None,
-        documents: contents.documents,
+        documents: known(waiting, contents.documents),
         folders: contents.folders,
         kept: kept
             .iter()
@@ -1286,13 +1382,40 @@ fn read_card(
     }
 }
 
+const fn known<T>(waiting: bool, said: T) -> Known<T> {
+    if waiting {
+        Known::Waiting(said)
+    } else {
+        Known::Read(said)
+    }
+}
+
+/// The card of the project of `waiting`, read from its log as [`scan`] with [`Reads::Now`] does.
+#[must_use]
+pub fn read_waiting(
+    root: &Path,
+    reg: &project::ModuleRegistry,
+    user: project::UserId,
+    waiting: &ProjectCard,
+) -> ProjectCard {
+    let reader = Reader {
+        root,
+        key: card_key(root),
+        reg,
+        user,
+        reads: Reads::Now,
+    };
+    let path = waiting.path.clone();
+    read_card(&reader, path, &waiting.collection, waiting.modified, None)
+}
+
 /// Scans the projects root for project folders and collections.
 ///
 /// Folders holding a `project.log` in the root belong to the Personal
 /// collection, every other visible folder is a collection of the project
 /// folders inside it. Projects whose log is unchanged since `previous` are
 /// not read again, and the loaded projects in `open` are listed from memory. The others list as
-/// on the branch `user` has open.
+/// on the branch `user` has open. A card that waits in `previous` goes on waiting.
 #[must_use]
 pub fn scan(
     root: &Path,
@@ -1300,6 +1423,7 @@ pub fn scan(
     user: project::UserId,
     previous: &Listing,
     open: &[(&Path, &project::Project, &project::ProjectView)],
+    reads: Reads,
 ) -> Listing {
     let state = load_state(root);
     let reader = Reader {
@@ -1307,6 +1431,7 @@ pub fn scan(
         key: card_key(root),
         reg,
         user,
+        reads,
     };
     let mut projects: Vec<ProjectCard> = Vec::new();
     let mut collections = vec![Collection {

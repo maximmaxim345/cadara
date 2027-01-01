@@ -72,7 +72,7 @@ impl App {
     }
 
     /// Where the user left `lesson` with the number of its step, for the newest one under way
-    /// whose part is still there.
+    /// whose part is still there, also when its project is still to be read.
     fn left_at(&self, lesson: &Lesson) -> Option<(&OpenLesson, usize)> {
         let root = storage::layout::projects_root();
         self.lessons
@@ -84,10 +84,12 @@ impl App {
                 let step = open.step.as_deref()?;
                 let at = lesson.steps.iter().position(|known| known.id == step)?;
                 let project = self.home_listing.project(&root.join(&open.path))?;
-                let there = project.documents.iter().any(|document| {
-                    document.id == open.document
-                        && (document.primary == open.data
-                            || document.parts.iter().any(|part| part.data == open.data))
+                let there = project.documents.read().is_none_or(|documents| {
+                    documents.iter().any(|document| {
+                        document.id == open.document
+                            && (document.primary == open.data
+                                || document.parts.iter().any(|part| part.data == open.data))
+                    })
                 });
                 there.then_some((open, at))
             })
@@ -95,6 +97,14 @@ impl App {
 
     /// Goes on with `lesson` where it was left, or starts it in a new part of the lessons' project.
     pub(super) fn enter_lesson(&mut self, lesson: &'static Lesson) {
+        let root = storage::layout::projects_root();
+        let left = self.lessons.state.open.iter();
+        let left = left.filter(|open| open.lesson == lesson.id);
+        // The first of these whose part is there goes on, so their cards are read first.
+        let paths: Vec<PathBuf> = left.map(|open| root.join(&open.path)).collect();
+        for path in &paths {
+            self.read_listed(path);
+        }
         if let Some(open) = self.left_at(lesson).map(|(open, _)| open.clone()) {
             let path = storage::layout::projects_root().join(&open.path);
             self.open_data(&path, open.document, open.data);
@@ -159,7 +169,7 @@ impl App {
         let root = storage::layout::projects_root();
         let known = self.lessons.state.project.as_ref();
         let known = known.map(|path| root.join(path)).filter(|path| {
-            let listed = self.home_listing.project(path);
+            let listed = self.read_listed(path);
             listed.is_some_and(|project| project.error.is_none())
         });
         let path = match known {

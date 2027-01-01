@@ -2231,6 +2231,13 @@ impl GoalText {
 /// The app, whose frames wait for the changes History reads, so a test finds them however busy the
 /// machine is.
 fn app_of_a_test(offer: bool) -> crate::App {
+    let mut app = starting_app_of_a_test(offer);
+    app.finish_card_reads();
+    app
+}
+
+/// [`app_of_a_test`] whose projects without a current card are still to be read.
+fn starting_app_of_a_test(offer: bool) -> crate::App {
     let mut app = crate::App::new(offer);
     let long = std::time::Duration::from_secs(60);
     app.history_manner.open = long;
@@ -3196,6 +3203,7 @@ impl ShellHarness {
         let card = self.app.home_listing.project(&path).expect("it is listed");
         let document = card
             .documents
+            .shown()
             .iter()
             .find(|entry| entry.name == document)
             .expect("the project holds the document");
@@ -3207,9 +3215,47 @@ impl ShellHarness {
 
     /// Quits the shell and starts it again on the same projects folder.
     pub fn restart(&mut self) {
-        self.app = app_of_a_test(false);
+        self.restart_with(app_of_a_test(false));
+    }
+
+    fn restart_with(&mut self, app: crate::App) {
+        self.app = app;
         self.ui = Ui::new();
         self.drawn = iced_runtime::user_interface::Cache::default();
+    }
+
+    /// Starts the shell again up to its first frame, when the projects without a current card are
+    /// still to be read.
+    pub fn restart_unread(&mut self) {
+        self.restart_with(starting_app_of_a_test(false));
+    }
+
+    /// [`Self::restart_unread`] with one project read per frame ([`Self::card_frame`]), as in the
+    /// browser.
+    pub fn restart_unread_by_frame(&mut self) {
+        self.restart_unread();
+        self.app.card_reads.read_by_frame();
+    }
+
+    /// Draws the next frame while the projects without a current card are read by frames.
+    pub fn card_frame(&mut self) {
+        self.run(crate::Message::ReadCard);
+    }
+
+    /// The projects in the order of their list, each with how many documents its card shows and
+    /// whether it is still to be read.
+    #[must_use]
+    pub fn listed_cards(&self) -> Vec<(String, usize, bool)> {
+        let cards = self.app.home_listing.projects.iter();
+        cards
+            .map(|card| {
+                (
+                    card.name.clone(),
+                    card.documents.shown().len(),
+                    card.waits(),
+                )
+            })
+            .collect()
     }
 
     /// Starts the shell again on the same projects folder outside a debug session, as the user

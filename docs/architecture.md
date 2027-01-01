@@ -571,8 +571,8 @@ The complete list found, since it is the part most likely to matter:
   which natively is on the thread of the save like every write.
 - Keeping the card of the project a save wrote (`keep_cards`).
 - The Projects page listing, which reads and hashes every log whose card
-  changed since the last listing and replays those without a current
-  `card.cache` (`scan`, section 3.9).
+  changed since the last listing and, but for the first one, replays those
+  without a current `card.cache` (`scan`, section 3.9).
 - Opening History copies the project to its present and draws it. What the
   timeline lists is read away from it (`history_mode/reading.rs`), for which
   opening waits up to 100 ms and a frame after a change to the log up to
@@ -2726,7 +2726,13 @@ instances.
   versions of this build and the user of this install, whose open branch
   the card shows (`cached_card`). Only otherwise does it
   replay the log, counted by `replays()`, and write the cache again
-  (`write_card_cache`), never for a project it can't open. After each log
+  (`write_card_cache`), never for a project it can't open. The first
+  listing, which after an update finds no current card at all, replays
+  none (`Reads::Later`): its cards wait (`Known::Waiting`) with what
+  an outdated `card.cache` of the same log says, and `card_reads.rs` reads
+  them on a thread, on the web one per frame. Drawing takes what a card
+  says with `Known::shown`, a decision with `Known::read`, which has nothing
+  while the card waits, after `App::read_listed` read it. After each log
   write autosave reports the log it wrote (`Autosave::take_written`), and
   `project_io.rs` keeps the card of that project from memory
   (`keep_cards`), so a restart lists it with no replay, except while

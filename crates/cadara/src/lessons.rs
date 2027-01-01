@@ -559,6 +559,8 @@ impl App {
                 self.change_lessons(|state| state.offer = false);
                 None
             }
+            // A card still to be read may tell of a sketch.
+            None if self.reads_cards() => None,
             None => (part && !facts.started).then_some(Shown::Offer),
         };
         if shown == Some(Shown::Offer) {
@@ -603,7 +605,7 @@ impl App {
                 .projects
                 .iter()
                 .filter(|project| project.path != example)
-                .any(|project| project.documents.iter().any(|d| d.sketched))
+                .any(|project| project.documents.shown().iter().any(|d| d.sketched))
     }
 
     /// The step `lesson` is at in the part `data`, saving what won't show in the part later.
