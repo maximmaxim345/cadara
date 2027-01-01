@@ -304,7 +304,8 @@ point and origin axes), an armed constraint A (at most one), and its pick list P
 Tangent between two circles or arcs of different size touches from inside
 when one lies inside the other, or, when they share a point, when both
 centers lie on the same side of it. Otherwise, and always for equal circles,
-it touches from outside. The side is stored with the constraint and kept
+it touches from outside. Two equal arcs with their centers on the same side,
+one starting where the other ends, run on around one center. The side is stored with the constraint and kept
 while the geometry moves. A new Tangent uses that side even at a point
 held on both rims. Older sketches keep the side their stored positions
 chose at a shared point. A line tangent to a circle or arc at a point they

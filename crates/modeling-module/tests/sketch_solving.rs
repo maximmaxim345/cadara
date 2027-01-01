@@ -803,6 +803,52 @@ fn equal_circles_tangent_at_a_shared_point_stay_outside_each_other() {
 }
 
 #[test]
+fn a_new_tangent_lets_equal_arcs_run_on_around_one_center() {
+    use modeling_module::operation::sketch_commit::{add_constraints, solve_edit, Adding};
+    use modeling_module::operation::sketch_solve::touches_inside;
+    use modeling_module::session_data::ConstraintKind;
+
+    let id = Uuid::from_u128;
+    // The second arc starts where the first ends, its center a little off the first one's.
+    let mut sketch = Sketch {
+        points: vec![
+            at(1, 0.0, 0.0, false),
+            at(2, 5.0, 0.0, false),
+            at(3, 3.0, 4.0, false),
+            at(4, 0.7, -0.4, false),
+            at(5, -3.0, 3.0, false),
+        ],
+        entities: vec![arc(11, 1, 2, 3), arc(12, 4, 3, 5)],
+        constraints: vec![(id(21), radius(11, 5.0)), (id(22), radius(12, 5.0))],
+        ..Sketch::default()
+    };
+    for change in solve_edit(&sketch, None, vec![], true).unwrap() {
+        sketch.apply_change(change);
+    }
+    let internal = touches_inside(&sketch, id(11), id(12));
+    let added = add_constraints(
+        &sketch,
+        ConstraintKind::Tangent,
+        vec![SketchConstraint::Tangent {
+            a: id(11),
+            b: id(12),
+            internal,
+        }],
+        None,
+        false,
+    );
+    let Ok(Adding::Constrains { changes, .. }) = added else {
+        panic!("the arcs take Tangent, got {added:?}");
+    };
+    for change in solve_edit(&sketch, None, changes, true).unwrap() {
+        sketch.apply_change(change);
+    }
+    let a = sketch.point_position(id(1)).unwrap();
+    let b = sketch.point_position(id(4)).unwrap();
+    assert!(a.distance(b) < 1e-7, "{a:?} {b:?}");
+}
+
+#[test]
 fn concentric_circles_share_a_center_and_take_two_freedoms() {
     let circle = |id, center| {
         (

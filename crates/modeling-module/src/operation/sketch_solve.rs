@@ -1331,6 +1331,8 @@ pub fn line_between(sketch: &Sketch, a: Uuid, b: Uuid) -> Option<Uuid> {
 
 /// Whether two circles or arcs of different size touch from inside at a
 /// shared point, or one lies inside the other when they have no shared point.
+///
+/// Of equal size only an arc running on where the other ends does.
 #[must_use]
 pub fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
     let circle = |id| {
@@ -1348,7 +1350,7 @@ pub fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
     };
     let gap = (ra - rb).abs();
     let tolerance = 1e-6 * ra.max(rb);
-    if gap <= tolerance {
+    if gap <= tolerance && !runs_on(sketch, a, b) {
         return false;
     }
     touch_point(sketch, a, b)
@@ -1357,6 +1359,18 @@ pub fn touches_inside(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
             || ca.distance(cb) <= gap + tolerance,
             |p| math::mul_add(p.x - ca.x, p.x - cb.x, (p.y - ca.y) * (p.y - cb.y)) > 0.0,
         )
+}
+
+/// Whether one of two arcs starts at the point they touch in and the other ends there.
+fn runs_on(sketch: &Sketch, a: Uuid, b: Uuid) -> bool {
+    let ends = |id| match sketch.entity(id)? {
+        SketchEntity::Arc { start, end, .. } => Some((start, end)),
+        _ => None,
+    };
+    let (Some((a_start, a_end)), Some((b_start, b_end))) = (ends(a), ends(b)) else {
+        return false;
+    };
+    sketch.joined_points(a_end, b_start) || sketch.joined_points(b_end, a_start)
 }
 
 /// A point on both curves: an end of each, a point held on one, or points made coincident.
