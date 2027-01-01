@@ -53,7 +53,8 @@ impl Assistant {
             runtime,
             client: client.unwrap(),
         };
-        shell.poll_assistants();
+        // Its first call asks for access.
+        assert_eq!(assistant.status(shell)["approved"], false);
         assert!(shell.shows_text(assistant.client.label()));
         assistant
     }
@@ -95,12 +96,33 @@ fn answered<T: Send + 'static>(
     runtime.block_on(work).unwrap()
 }
 
-/// The projects a connection that waits for one can get.
+/// The projects a connection that waits for one can get. The card names a single one in its
+/// question.
 fn offered(shell: &ShellHarness) -> Vec<String> {
     let texts = shell.texts().into_iter();
     texts
-        .filter(|text| text.starts_with("Personal / ") && text.ends_with(" · Main"))
+        .filter_map(|text| {
+            let asked = text.strip_prefix("What may it do in ");
+            let project = asked.and_then(|asked| asked.strip_suffix('?'));
+            let project = project.unwrap_or(&text);
+            let listed = project.starts_with("Personal / ") && project.ends_with(" · Main");
+            listed.then(|| project.to_owned())
+        })
         .collect()
+}
+
+/// Has the window take connections and show who asks for access at once.
+fn listen(shell: &mut ShellHarness) {
+    shell.settle_requests_for(Duration::ZERO);
+    shell.msg("assistants");
+    shell.msg("assistants:on");
+    shell.msg("settings:close");
+}
+
+/// Lets in who asks, only to look.
+fn let_look(shell: &mut ShellHarness) {
+    shell.click_text("Look");
+    shell.click_text("Let it in");
 }
 
 const CABINET: &str = "Personal / Cabinet · Main";
@@ -124,12 +146,10 @@ fn an_assistant_only_gets_a_project_this_person_owns() {
     assert_eq!(dumped(shell, "access Edit"), 1);
 
     // Both are open, and only their own is offered.
-    shell.msg("assistants");
-    shell.msg("assistants:on");
+    listen(shell);
     let first = Assistant::connect(shell, &endpoint);
     assert_eq!(offered(shell), [CABINET]);
-    shell.click_text(CABINET);
-    shell.click_text("View only");
+    let_look(shell);
     let status = first.status(shell);
     assert_eq!(status["project_name"], "Cabinet");
     assert_eq!(status["role"], "view");
@@ -154,8 +174,7 @@ fn an_assistant_only_gets_a_project_this_person_owns() {
     assert_eq!(second.status(shell)["approved"], false);
     let refused = second.documents(shell, &grant).unwrap();
     assert_eq!(refused["code"], "denied", "{refused}");
-    shell.click_text(CABINET);
-    shell.click_text("View only");
+    let_look(shell);
     let again = second.status(shell)["grant"].clone();
     assert_ne!(again, grant);
     assert!(second.documents(shell, &again).unwrap()["result"].is_object());
@@ -165,9 +184,8 @@ fn an_assistant_only_gets_a_project_this_person_owns() {
     std::fs::copy(joined(&workshop), joined(&cabinet)).unwrap();
     assert!(second.documents(shell, &again).is_none());
     let third = Assistant::connect(shell, &endpoint);
-    if shell.shows_text(CABINET) {
-        shell.click_text(CABINET);
-        shell.click_text("View only");
+    if offered(shell) == [CABINET] {
+        let_look(shell);
     }
     assert_eq!(third.status(shell)["approved"], false);
 }
@@ -185,13 +203,13 @@ fn a_refusal_names_no_grant_handle_or_chosen_file() {
     shell.resize(1440.0, 900.0);
     shell.msg("openproject:0");
     let shell = &mut shell;
-    shell.msg("assistants");
-    shell.msg("assistants:on");
+    listen(shell);
     let assistant = Assistant::connect(shell, &endpoint);
     let label = assistant.client.label().to_owned();
-    shell.click_text("Personal / Box · Main");
-    shell.click_text("Main");
-    shell.click_text("Allow direct edits");
+    assert_eq!(offered(shell), ["Personal / Box · Main"]);
+    for answer in ["Edit", "Continue", "Allow direct edits"] {
+        shell.click_text(answer);
+    }
     let status = assistant.status(shell);
     assert_eq!(status["role"], "main");
     let grant = status["grant"].clone();
@@ -210,6 +228,7 @@ fn a_refusal_names_no_grant_handle_or_chosen_file() {
     assert_eq!(waits["result"]["result"]["state"], "pending", "{waits}");
     let chosen = shell.projects_dir().join("Quarry-chosen.step");
     let path = chosen.to_str().unwrap();
+    shell.msg("assistants");
     shell.msg(&format!("assistants:export={label}={path}"));
     // The person sees where it goes.
     assert!(shell.texts().iter().any(|text| text.contains(path)));
