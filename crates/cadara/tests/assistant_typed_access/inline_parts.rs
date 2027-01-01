@@ -850,6 +850,79 @@ fn history_takes_no_forged_edit_of_a_part_inside() {
 
 /// An earlier build saved the rename alone for a part whose kept formula it leaves as it is. A part
 /// with a formula in use that would read its own parameter gets no such rename.
+/// Makes `gap` an area of the width `w` of the Assembly, which a part inside reads by the names of
+/// its own, and gives the part a `w` of its own with the formula `own`. Takes out what reads `gap`.
+fn with_an_area(p: &mut Parameters, own: &str) -> Uuid {
+    let set = |text: &str| Expression::new(text, Units::default());
+    p.set_overrides(ParameterOverrides::default());
+    let change = InstanceChange::SetExpression(assembly_module::number::Number::Position(1), None);
+    p.around(Tx::EditInstance { id: LEG, change });
+    p.around(Tx::SetParameter(Parameter::new("w", "3 mm")));
+    let around = assembly(&p.w, p.data);
+    let gap = around.parameters().iter().find(|held| held.id == p.gap);
+    p.around(Tx::SetParameter(Parameter {
+        expression: set("w * w"),
+        ..gap.unwrap().clone()
+    }));
+    let inner = p.part().parameters().iter().next().unwrap().clone();
+    let width = Parameter::new("w", own);
+    let id = width.id;
+    let still = Part::SetExpression {
+        step_id: CUBE,
+        input: Input::Number(Number::Depth),
+        expression: None,
+        settled: None,
+    };
+    let inner = Parameter {
+        expression: set("1 mm"),
+        ..inner
+    };
+    let changes = [Part::SetParameter(inner), Part::SetParameter(width), still];
+    typed_by_hand(&mut p.w, p.inside, changes);
+    id
+}
+
+#[test]
+fn a_parameter_without_a_value_in_a_part_inside_that_reads_it_stays() {
+    let mut p = parameters();
+    with_an_area(&mut p, "gap / 1 mm");
+    let remove = json!({"action":"remove_parameter","parameter":p.gap});
+    let remove = on_assembly(&p, &remove);
+    // The part reads `gap` as `w * w`, and its own `w` reads `gap`.
+    assert_eq!(
+        refused(&mut p, std::slice::from_ref(&remove)),
+        Error::Denied
+    );
+
+    // Once the part reads something else the parameter goes, and comes back.
+    let own = (p.part().parameters().iter())
+        .find(|own| own.name == "w")
+        .unwrap()
+        .clone();
+    let expression = Expression::new("2 mm", Units::default());
+    let own = Part::SetParameter(Parameter { expression, ..own });
+    typed_by_hand(&mut p.w, p.inside, [own]);
+    let before = (assembly(&p.w, p.data), p.part());
+    let (_, key) = deliver(&mut p, &[remove]);
+    p.w.undo_batch(key).unwrap();
+    assert_eq!((assembly(&p.w, p.data), p.part()), before);
+}
+
+#[test]
+fn a_parameter_without_a_value_in_an_override_that_reads_it_stays() {
+    let mut p = parameters();
+    let width = with_an_area(&mut p, "2 mm");
+    let read = Expression::new("gap / 1 mm", Units::default());
+    p.set_overrides([(width, read)].into());
+    let remove = json!({"action":"remove_parameter","parameter":p.gap});
+    let remove = on_assembly(&p, &remove);
+    let why = refused(&mut p, &[remove]);
+    assert!(
+        matches!(&why, Error::Design(why) if why.contains("override")),
+        "{why:?}"
+    );
+}
+
 #[test]
 fn history_knows_a_rename_that_leaves_a_kept_formula() {
     let mut p = with_a_kept_formula();
