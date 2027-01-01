@@ -13,6 +13,7 @@ use assembly_module::tool::ItemTool;
 use assembly_module::AssemblyModule;
 use modeling_module::expression::LengthUnit;
 use project::{FolderPath, Path as DocPath};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use workspace_kit::kinds::Kind;
@@ -1005,7 +1006,8 @@ impl App {
         let now = storage::layout::now_secs();
         let edited = self.edit_times(path);
         let name = workspace_kit::ui::library::project_name(path);
-        let count = view.documents().count();
+        let folders = view.folders();
+        let (by_parent, count) = Children::group(view, &folders);
         let root = folder.map_or(FolderPath::Root, |f| FolderPath::Path(f.clone()));
         let info = project_info::info(view, project_info::info_id(project));
         let side: iced::Element<'_, Message> = self
@@ -1027,7 +1029,8 @@ impl App {
         let heading = self.project_heading(path, folder, name);
         let actions = self.project_actions(heading, &root, filter, reads_only.as_ref());
         let mut rows: Vec<iced::Element<'_, Message>> = Vec::new();
-        let tree = Tree {
+        let mut tree = Tree {
+            by_parent,
             app: self,
             path,
             view,
@@ -1039,11 +1042,11 @@ impl App {
         if self.home.filter.is_empty() {
             tree.children(&root, 0, &mut rows);
         } else {
-            tree.matches(&root, &self.home.filter.to_lowercase(), &mut rows);
+            tree.matches(&root, &folders, &self.home.filter.to_lowercase(), &mut rows);
         }
         let names_folder = matches!(self.home.draft, Some(Draft::NewFolder { .. }));
         let listing: iced::Element<'_, Message> =
-            if count == 0 && view.folders().is_empty() && !names_folder {
+            if count == 0 && folders.is_empty() && !names_folder {
                 iced::widget::container(icara::empty_state_with(
                     words::projects_empty(),
                     crate::workspaces::kinds().iter().map(|kind| {
@@ -1133,8 +1136,44 @@ impl App {
     }
 }
 
+/// Immediate children, sorted only when their parent is expanded.
+#[derive(Default)]
+struct Children<'a> {
+    folders: Vec<&'a DocPath>,
+    documents: Vec<project::DocumentView<'a>>,
+}
+
+impl<'a> Children<'a> {
+    /// Each folder's immediate children and the total document count for the side panel.
+    fn group(
+        view: &'a project::ProjectView,
+        folders: &'a BTreeSet<DocPath>,
+    ) -> (BTreeMap<FolderPath, Self>, usize) {
+        let mut by_parent = BTreeMap::<FolderPath, Self>::new();
+        for folder in folders {
+            by_parent
+                .entry(folder.parent())
+                .or_default()
+                .folders
+                .push(folder);
+        }
+        let mut count = 0;
+        for document in view.documents() {
+            let parent = document.path().map_or(FolderPath::Root, DocPath::parent);
+            by_parent
+                .entry(parent)
+                .or_default()
+                .documents
+                .push(document);
+            count += 1;
+        }
+        (by_parent, count)
+    }
+}
+
 /// Builds the explorer rows of one project.
 struct Tree<'a> {
+    by_parent: BTreeMap<FolderPath, Children<'a>>,
     app: &'a App,
     path: &'a Path,
     view: &'a project::ProjectView,
@@ -1146,32 +1185,10 @@ struct Tree<'a> {
 }
 
 impl Tree<'_> {
-    fn subfolders(&self, parent: &FolderPath) -> Vec<DocPath> {
-        let mut folders: Vec<_> = self
-            .view
-            .folders()
-            .into_iter()
-            .filter(|f| f.parent() == *parent)
-            .collect();
-        folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
-        folders
-    }
-
-    fn documents(&self, parent: &FolderPath) -> Vec<(project::DocumentId, String)> {
-        let mut docs: Vec<_> = self
-            .view
-            .documents()
-            .filter(|d| d.path().map_or(FolderPath::Root, DocPath::parent) == *parent)
-            .map(|d| (d.id, d.name().into_owned()))
-            .collect();
-        docs.sort_by(|a, b| name_order(&a.1, &b.1));
-        docs
-    }
-
     /// Rows of the folders and documents directly in `parent`, and of
     /// every expanded folder below it.
     fn children(
-        &self,
+        &mut self,
         parent: &FolderPath,
         depth: usize,
         rows: &mut Vec<iced::Element<'static, Message>>,
@@ -1181,18 +1198,27 @@ impl Tree<'_> {
                 rows.push(Self::draft_folder_row(name, depth));
             }
         }
-        for folder in self.subfolders(parent) {
+        let Children {
+            mut folders,
+            documents,
+        } = self.by_parent.remove(parent).unwrap_or_default();
+        folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
+        for folder in folders {
             let expanded = self
                 .app
                 .home
                 .expanded
                 .contains(&(self.path.to_path_buf(), folder.clone()));
-            rows.push(self.folder_row(&folder, depth, expanded));
+            rows.push(self.folder_row(folder, depth, expanded));
             if expanded {
-                self.children(&FolderPath::Path(folder), depth + 1, rows);
+                self.children(&FolderPath::Path(folder.clone()), depth + 1, rows);
             }
         }
-        let docs = self.documents(parent);
+        let mut docs: Vec<_> = documents
+            .into_iter()
+            .map(|d| (d.id, d.name().into_owned()))
+            .collect();
+        docs.sort_by(|a, b| name_order(&a.1, &b.1));
         let landing = self.landing_name(parent).map(|dragged| {
             docs.iter()
                 .position(|(_, name)| name_order(name, &dragged).is_gt())
@@ -1255,6 +1281,7 @@ impl Tree<'_> {
     fn matches(
         &self,
         root: &FolderPath,
+        folders: &BTreeSet<DocPath>,
         filter: &str,
         rows: &mut Vec<iced::Element<'static, Message>>,
     ) {
@@ -1262,15 +1289,13 @@ impl Tree<'_> {
             FolderPath::Root => true,
             FolderPath::Path(root) => p.is_inside(root),
         };
-        let mut folders: Vec<_> = self
-            .view
-            .folders()
-            .into_iter()
+        let mut folders: Vec<_> = folders
+            .iter()
             .filter(|f| inside(f) && f.get_name().to_lowercase().contains(filter))
             .collect();
         folders.sort_by(|a, b| name_order(&a.get_name(), &b.get_name()));
         for folder in folders {
-            rows.push(self.folder_row(&folder, 0, false));
+            rows.push(self.folder_row(folder, 0, false));
         }
         let mut docs: Vec<_> = self
             .view
@@ -1440,7 +1465,9 @@ impl Tree<'_> {
     ) -> iced::Element<'static, Message> {
         let item = Item::Folder(folder.clone());
         let as_parent = FolderPath::Path(folder.clone());
-        let count = self.subfolders(&as_parent).len() + self.documents(&as_parent).len();
+        let count = self.by_parent.get(&as_parent).map_or(0, |children| {
+            children.folders.len() + children.documents.len()
+        });
         let row = icara::file_row(icara::FileRow {
             depth,
             lead: icara::RowLead::Folder {
@@ -1790,17 +1817,14 @@ pub fn delete_confirm<'a>(
     cancel: Message,
     delete: Message,
 ) -> iced::Element<'a, Message> {
-    let body = iced::widget::column![
-        iced::widget::text(question).size(icara::theme::TEXT_BODY),
-        iced::widget::row![
-            icara::pill_button(texts::common::common_cancel(), Some(cancel)),
-            icara::pill_button(crate::home::words::projects_delete(), Some(delete)),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12);
+    let body =
+        icara::scrollable(iced::widget::text(question).size(icara::theme::TEXT_BODY)).spacing(8.0);
+    let footer = icara::dialog_footer(
+        (texts::common::common_cancel(), Some(cancel)),
+        (crate::home::words::projects_delete(), Some(delete)),
+    );
     iced::widget::container(icara::shield(icara::dialog::modal(
-        icara::panel(crate::home::words::projects_delete_heading(), body).width(420),
+        icara::footed_panel(crate::home::words::projects_delete_heading(), body, footer).width(420),
     )))
     .center(iced::Length::Fill)
     .into()

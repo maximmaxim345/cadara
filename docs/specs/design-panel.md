@@ -222,6 +222,7 @@ greyed with no tooltip needed:
 8. `Suppress`, or `Unsuppress` on a suppressed step (see Suppress)
 9. `Delete` (Delete / Backspace)
 
+The menu scrolls when the window is too short for all its rows.
 With several rows selected the menu shows items 3, 5, 7, 8 and 9. It reads
 `Hide` while one of the steps with an eye shows, and `Suppress` while one
 is not suppressed, so mixed ones end alike.
@@ -267,7 +268,7 @@ Delete:
   the safety net). One undo entry for the whole deletion, multi-selection
   included. Several steps ask once, and only when a step outside the
   selection depends on one of them: "Delete 3 steps? Extrude 4 uses them
-  and will show errors."
+  and will show errors." A long warning scrolls above the buttons.
 - A step that acts on the body without naming it (a Subtract, a Hole, a
   Shell, a Fillet of the whole body) depends on the deletion when every step
   before it that makes a body goes or depends on it.

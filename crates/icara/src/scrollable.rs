@@ -27,7 +27,22 @@ pub fn scrollable<'a, Message: 'a>(
         })),
         passed_on,
         covered_bottom: 0.0,
+        viewport: None,
     }
+}
+
+/// Keep the same fields and caret when the keyboard opens. With room, only the body
+/// scrolls. Without room for a field below the pinned rows, the outer list scrolls both.
+pub(crate) fn with_pinned<'a, Message: 'a>(
+    pinned: Element<'a, Message>,
+    body: Scrollable<'a, Message>,
+) -> Scrollable<'a, Message> {
+    let height = Rc::new(Cell::new(f32::INFINITY));
+    let mut column = crate::share_column(vec![pinned, body.into()], 1, 0.0, 0.0, 0.0);
+    column.viewport = Some(Rc::clone(&height));
+    let mut list = scrollable(column);
+    list.viewport = Some(height);
+    list
 }
 
 /// A list from [`scrollable`].
@@ -36,6 +51,7 @@ pub struct Scrollable<'a, Message> {
     /// Whether the last finger event is left to the widgets around, though the list saw it captured.
     passed_on: Rc<Cell<bool>>,
     covered_bottom: f32,
+    viewport: Option<Rc<Cell<f32>>>,
 }
 
 impl<'a, Message: 'a> Scrollable<'a, Message> {
@@ -84,6 +100,7 @@ impl<'a, Message: 'a> From<Scrollable<'a, Message>> for Element<'a, Message> {
             scrollable: list.inner.into(),
             passed_on: list.passed_on,
             covered_bottom: list.covered_bottom,
+            viewport: list.viewport,
         })
     }
 }
@@ -253,6 +270,7 @@ struct List<'a, Message> {
     scrollable: Element<'a, Message>,
     passed_on: Rc<Cell<bool>>,
     covered_bottom: f32,
+    viewport: Option<Rc<Cell<f32>>>,
 }
 
 impl<Message> List<'_, Message> {
@@ -297,6 +315,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for List<'_, Message>
         renderer: &iced::Renderer,
         limits: &layout::Limits,
     ) -> layout::Node {
+        if let Some(viewport) = &self.viewport {
+            viewport.set(limits.max().height);
+        }
         let node = self
             .scrollable
             .as_widget_mut()

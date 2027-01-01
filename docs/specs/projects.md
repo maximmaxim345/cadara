@@ -43,7 +43,9 @@ Header on every Projects page (`collection.png`):
   width depends on the window and how deep the page is, not on the names
   (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
-  Alt+Right, mouse buttons 4 and 5). Greyed at the ends.
+  Alt+Right, mouse buttons 4 and 5). Greyed at the ends. Both wait while
+  the page asks a question. Leaving the page, also for a document
+  tab, cancels a pending deletion.
 - Breadcrumb segments are clickable, the last one is the current page and is
   plain text. `Hinagata` is the wordmark: the mark in its own colors,
   then the name in serif. The name goes and the mark alone stays where the
@@ -264,7 +266,8 @@ document explorer.
 - Each tree level draws a faint guide line under its parent's chevron,
   inline parts included.
 - A finger drag on a row or card scrolls the page, a long press opens its
-  menu and moving on from there drags it.
+  menu and moving on from there drags it. Menus and submenus stay inside
+  the window and scroll when their rows do not fit.
 - Project cards drag onto the collection cards of the home page, and the
   project menu's `Move to collection` does the same. A taken name gets a
   numeric suffix, and a free one drops it. If the destination is gone
@@ -286,7 +289,8 @@ document explorer.
 - Delete: confirm dialog "Delete Crankshaft? Engine assembly uses it." (the
   second sentence only if referenced, `ProjectView::users`), `Cancel` /
   `Delete`. Deleting a folder lists how many documents it contains and
-  names the documents that use them.
+  names the documents that use them. A long warning scrolls above the
+  two buttons, which stay in view.
 - Every delete confirm of the Projects tab (a document, folder, inline
   part, project or collection) answers Enter with Delete and Esc with
   Cancel, like the Design tree's, and while it shows no key reaches the row

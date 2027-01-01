@@ -352,3 +352,17 @@ fn a_file_for_a_document_the_user_left_goes_into_it_with_a_banner() {
         Some(format!("pin.step was imported into {name}.").as_str())
     );
 }
+
+#[test]
+fn tab_reaches_the_import_choices_in_an_assembly() {
+    let mut shell = shell();
+    shell.msg("newassembly");
+    let frame = write(&shell, "frame.step", FRAME);
+    import(&mut shell, &frame);
+    shell.ui_key("Tab");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Assembly"));
+    shell.ui_key("Tab");
+    assert_eq!(shell.ui_ring().as_deref(), Some("One Part"));
+    shell.ui_key("Space");
+    assert!(shell.shows_text("Makes one Part with 6 bodies, placed here once."));
+}

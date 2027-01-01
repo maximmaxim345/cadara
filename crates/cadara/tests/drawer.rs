@@ -85,7 +85,7 @@ fn a_press_elsewhere_in_the_drawer_ends_the_selection_of_a_joint() {
     assert!(shell.shows_text("Nothing selected"));
 }
 
-fn choose_from_held_row(shell: &mut ShellHarness, row: &str, command: &str) {
+fn hold_row(shell: &mut ShellHarness, row: &str) {
     use iced::touch::{Event, Finger};
 
     let position = shell.text_bounds(row).expect("the row").center();
@@ -97,6 +97,10 @@ fn choose_from_held_row(shell: &mut ShellHarness, row: &str, command: &str) {
     )));
     shell.page_event(&iced::Event::Touch(Event::FingerLifted { id, position }));
     shell.settle_page();
+}
+
+fn choose_from_held_row(shell: &mut ShellHarness, row: &str, command: &str) {
+    hold_row(shell, row);
     let item = shell.top_text_bounds(command).expect("the row menu");
     shell.page_tap(item.center());
 }
@@ -196,4 +200,29 @@ fn renaming_another_instance_keeps_both_names() {
         rows[1].starts_with("debug dump instance: Survive grounded=false"),
         "{rows:?}"
     );
+}
+
+#[test]
+fn the_last_sketch_menu_action_scrolls_into_reach_in_landscape() {
+    let mut shell = ShellHarness::new();
+    shell.resize(640.0, 360.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    shell.workspace_msg("add:sketch");
+    shell.workspace_msg("plane:xy");
+    shell.workspace_msg("finish");
+    shell.msg("drawer");
+    shell.settle_page();
+    hold_row(&mut shell, "Sketch 1");
+    assert!(shell.shows_text("Export DXF…"));
+    let list = *shell.scrollers().last().expect("the long menu scrolls");
+    shell.page_swipe_up(list);
+    shell.page_tap(iced::Point::new(
+        list.center_x(),
+        list.y + list.height - 22.0,
+    ));
+    assert!(shell
+        .dump()
+        .iter()
+        .any(|line| line == "debug dump tree: []"));
 }

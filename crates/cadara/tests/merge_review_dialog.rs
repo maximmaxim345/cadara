@@ -799,6 +799,11 @@ fn a_long_branch_name_leaves_room_for_the_sheet_button() {
     for (width, height, button) in [(390.0, 844.0, "Fewer"), (844.0, 390.0, "Hide")] {
         shell.resize(width, height);
         assert!(shell.comes_to_rest());
+        // The long title can leave too little room to open down to the last item.
+        if !shell.shows_text(button) {
+            shell.click_text("All items");
+            assert!(shell.comes_to_rest());
+        }
         let title = shell
             .text_bounds(&format!("Merge {branch} into Main"))
             .expect("the full title");
@@ -1341,4 +1346,33 @@ fn settling_an_item_at_a_fork_shows_the_new_present() {
     assert!(has(&dump, "selected present"), "{dump:?}");
     assert!(has(&dump, "arrows follow Main"), "{dump:?}");
     assert!(steps(&shell).contains("30.0"), "{}", steps(&shell));
+}
+
+#[test]
+fn a_long_spaced_name_leaves_the_merge_choices_in_reach() {
+    let _serial = serial();
+    let mut shell = both_changed();
+    let branch = format!("{}End", "Wide ".repeat(100));
+    shell.msg(&format!("branch:rename:Tall={branch}"));
+    shell.resize(640.0, 360.0);
+    shell.msg("history");
+    shell.msg(&format!("branchpick:{branch}"));
+    shell.settle_view();
+    shell.msg("reviewmerge");
+    shell.settle_review();
+    shell.settle_page();
+
+    let footer = shell.visible_text("Merge (1 open)").expect("the footer");
+    let list = *shell.scrollers().last().expect("the review scrolls");
+    assert!(list.height > 44.0 && list.y + list.height <= footer.y);
+    for _ in 0..30 {
+        if let Some(choice) = shell.visible_text("30 mm").filter(|row| row.height > 8.0) {
+            shell.page_tap(choice.center());
+            shell.settle_review();
+            assert!(shell.shows_text("Merge"));
+            return;
+        }
+        shell.page_swipe_up(list);
+    }
+    panic!("the competing value is out of reach");
 }

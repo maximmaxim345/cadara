@@ -15,6 +15,7 @@ use module::draft::Drafted;
 use module::DataSection;
 use serde::{Deserialize, Serialize};
 use sketch_solver::SolveStatus;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -846,6 +847,16 @@ impl SessionData {
         }
     }
 
+    /// Steps on the timeline, borrowed until a draft needs to be put in place.
+    #[must_use]
+    pub fn timeline_steps<'a>(&self, steps: &'a [Step]) -> Cow<'a, [Step]> {
+        let mut shown = Cow::Borrowed(steps);
+        if let Some(draft) = self.shown().draft {
+            draft.splice_into(shown.to_mut());
+        }
+        shown
+    }
+
     /// Where the open draft's step goes: in place of its own, or back where that was once deleted.
     fn splice_of(&self, draft: &Draft) -> Splice {
         match (draft.shown().splice, &self.draft_deleted) {
@@ -914,19 +925,36 @@ impl SessionData {
         )
     }
 
+    /// The steps with closed eyes in Design, including temporary draft inputs.
+    #[must_use]
+    pub fn closed_eyes(&self, steps: &[Step]) -> BTreeSet<Uuid> {
+        let consumed: BTreeSet<_> = steps[..self.built_count(steps)]
+            .iter()
+            .filter(|step| !step.suppressed)
+            .flat_map(|step| step.operation.consumed_sketches())
+            .collect();
+        steps
+            .iter()
+            .map(|step| step.id)
+            .filter(|id| {
+                self.step_visibility
+                    .get(id)
+                    .map_or_else(|| consumed.contains(id), |shown| !shown)
+            })
+            .collect()
+    }
+
     /// The steps of `steps` the 3D view hides: closed eyes, except the
     /// sketches the open draft builds from.
     #[must_use]
     pub fn hidden_steps(&self, steps: &[Step]) -> BTreeSet<Uuid> {
-        let drafted = self
-            .draft
-            .as_ref()
-            .map_or_default(|d| d.item.operation.consumed_sketches());
-        steps
-            .iter()
-            .map(|s| s.id)
-            .filter(|id| !drafted.contains(id) && self.step_hidden(steps, *id))
-            .collect()
+        let mut hidden = self.closed_eyes(steps);
+        if let Some(draft) = &self.draft {
+            for id in draft.item.operation.consumed_sketches() {
+                hidden.remove(&id);
+            }
+        }
+        hidden
     }
 
     /// The change that closes the step's eye, or opens it for `!hide`.

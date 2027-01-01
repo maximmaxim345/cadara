@@ -70,3 +70,39 @@ fn enter_on_the_delete_confirm_of_a_project_deletes_it() {
     assert_eq!(shell.file_banner(), None);
     assert!(!folder.exists());
 }
+
+#[test]
+fn the_dependency_warning_scrolls_above_the_delete_buttons() {
+    let mut shell = ShellHarness::new();
+    shell.resize(640.0, 360.0);
+    shell.msg("newproject:Personal");
+    shell.msg("newdoc");
+    let name = format!("{}Arm", "Wide ".repeat(300));
+    shell.msg(&format!("docname:{name}"));
+    shell.msg("doccommit");
+    shell.msg("newassembly");
+    shell.msg("docname:Zed");
+    shell.msg("doccommit");
+    shell.workspace_msg("insertsrc:0");
+    shell.workspace_msg("accept");
+    shell.settle();
+    shell.msg("tab:0");
+    shell.msg("deldoc:0");
+    shell.settle_page();
+
+    let question = shell.delete_question().unwrap();
+    assert!(question.contains("Zed uses it."), "{question}");
+    let list = *shell.scrollers().last().expect("the warning scrolls");
+    let cancel = shell.top_text_bounds("Cancel").unwrap();
+    let delete = shell.top_text_bounds("Delete").unwrap();
+    for button in [cancel, delete] {
+        assert!(
+            button.y >= list.y + list.height && button.y + button.height <= 360.0,
+            "{button:?}"
+        );
+    }
+    shell.page_swipe_up(list);
+    shell.page_tap(cancel.center());
+    assert_eq!(shell.delete_question(), None);
+    assert!(shell.document_names().contains(&name));
+}

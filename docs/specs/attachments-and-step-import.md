@@ -509,7 +509,8 @@ its project asks what it becomes, before the project changes:
   `Assembly` says "412 different parts. As an Assembly this will be slow.",
   since every part becomes a document.
 - On Phone it is a bottom sheet. Enter imports, Esc cancels.
-- When the user went elsewhere while the file was read, no dialog covers what
+- When the user went elsewhere or opened a Delete or Copy to project dialog
+  while the file was read, no dialog covers what
   they do: a notice says "gearbox.step is ready to import." with `Import…`,
   which goes to the project's page and opens the dialog, and `Cancel`. A
   second file waits in such a notice until the dialog of the first is closed.

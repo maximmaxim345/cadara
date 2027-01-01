@@ -22,6 +22,7 @@ pub const fn share_column<Message>(
         floor,
         spacing,
         max_height: f32::INFINITY,
+        viewport: None,
     }
 }
 
@@ -36,6 +37,8 @@ pub struct ShareColumn<'a, Message> {
     floor: f32,
     spacing: f32,
     max_height: f32,
+    /// Available height before an enclosing list gives its content unbounded height.
+    pub(crate) viewport: Option<std::rc::Rc<std::cell::Cell<f32>>>,
 }
 
 impl<'a, Message> ShareColumn<'a, Message> {
@@ -183,7 +186,13 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for ShareColumn<'_, M
                     .height
             })
             .collect();
-        let column = max.height.min(self.max_height);
+        let mut column = max.height.min(self.max_height);
+        if let Some(viewport) = &self.viewport {
+            // Keep the first child pinned only with room for a whole input and its padding.
+            if viewport.get() >= natural[0] + crate::density::TOUCH_TARGET + 16.0 {
+                column = column.min(viewport.get());
+            }
+        }
         let shown = self.shown(&natural, column);
         let natural: Vec<f32> = shown.iter().map(|child| natural[*child]).collect();
         let heights = if column.is_finite() {

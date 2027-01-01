@@ -5343,15 +5343,47 @@ impl ShellHarness {
     /// The part of the field with the caret that shows, `None` without one or when it is
     /// scrolled out of sight.
     pub fn typed_field(&mut self) -> Option<iced::Rectangle> {
+        self.visible_bounds(None)
+    }
+
+    /// The visible part of the topmost text reading `label`, after scrolling.
+    pub fn visible_text(&mut self, label: &str) -> Option<iced::Rectangle> {
+        self.visible_bounds(Some(label))
+    }
+
+    fn visible_bounds(&mut self, label: Option<&str>) -> Option<iced::Rectangle> {
         #[derive(Default)]
-        struct Typed {
+        struct Visible<'a> {
+            label: Option<&'a str>,
             /// Only ancestors of the field clip it. An inner list may bring a field
             /// into the outer one from beyond its unscrolled content bounds.
             lists: Vec<(iced::Rectangle, iced::Vector)>,
             next: Option<(iced::Rectangle, iced::Vector)>,
             shows: Option<iced::Rectangle>,
         }
-        impl iced::advanced::widget::Operation for Typed {
+        impl Visible<'_> {
+            fn record(&mut self, bounds: iced::Rectangle) {
+                self.shows = self
+                    .lists
+                    .iter()
+                    .rev()
+                    .try_fold(bounds, |shown, (list, scrolled)| {
+                        (shown - *scrolled).intersection(list)
+                    });
+            }
+        }
+        impl iced::advanced::widget::Operation for Visible<'_> {
+            fn text(
+                &mut self,
+                _id: Option<&iced::widget::Id>,
+                bounds: iced::Rectangle,
+                text: &str,
+            ) {
+                if self.label == Some(text) {
+                    self.record(bounds);
+                }
+            }
+
             fn traverse(
                 &mut self,
                 operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
@@ -5382,21 +5414,18 @@ impl ShellHarness {
                 bounds: iced::Rectangle,
                 state: &mut dyn iced::advanced::widget::operation::Focusable,
             ) {
-                if state.is_focused() {
-                    self.shows = self
-                        .lists
-                        .iter()
-                        .rev()
-                        .try_fold(bounds, |shown, (list, scrolled)| {
-                            (shown - *scrolled).intersection(list)
-                        });
+                if self.label.is_none() && state.is_focused() {
+                    self.record(bounds);
                 }
             }
         }
-        let mut typed = Typed::default();
-        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut typed));
+        let mut visible = Visible {
+            label,
+            ..Visible::default()
+        };
+        self.with_page(|ui, renderer, _| ui.operate(renderer, &mut visible));
         let window = iced::Rectangle::with_size(self.app.window);
-        typed.shows.and_then(|shows| shows.intersection(&window))
+        visible.shows.and_then(|shows| shows.intersection(&window))
     }
 
     /// The text in the field with the caret, `None` without one.
@@ -5794,6 +5823,36 @@ impl ShellHarness {
             id,
             position: at,
         }));
+        self.settle_page();
+    }
+
+    /// Swipes up through a list, keeping its scroll position for the next press.
+    pub fn page_swipe_up(&mut self, list: iced::Rectangle) {
+        use iced::touch::{Event, Finger};
+        let id = Finger(1);
+        let at = |fraction: f32| {
+            iced::Point::new(list.center_x(), fraction.mul_add(list.height, list.y))
+        };
+        for event in [
+            Event::FingerPressed {
+                id,
+                position: at(0.9),
+            },
+            Event::FingerMoved {
+                id,
+                position: at(0.8),
+            },
+            Event::FingerMoved {
+                id,
+                position: at(0.1),
+            },
+            Event::FingerLifted {
+                id,
+                position: at(0.1),
+            },
+        ] {
+            self.page_event(&iced::Event::Touch(event));
+        }
         self.settle_page();
     }
 

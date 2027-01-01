@@ -486,3 +486,88 @@ fn a_copy_into_a_closed_project_can_be_undone_after_going_home() {
     shell.command_key("z");
     assert!(shell.document_names().is_empty());
 }
+
+#[test]
+fn tab_reaches_the_destinations_from_an_open_document() {
+    let mut shell = lamps_beside(&["Bench", "Shop"], &["Arm"]);
+    shell.msg("opendoc:0");
+    shell.ui_msg("copyto");
+    shell.ui_key("Tab");
+    assert_eq!(shell.ui_ring().as_deref(), Some("New project…"));
+    shell.ui_key_with("Tab", &["shift"]);
+    assert_eq!(shell.ui_ring().as_deref(), Some("Cancel"));
+    shell.ui_key("Tab");
+    shell.ui_key("ArrowDown");
+    assert_eq!(shell.ui_ring().as_deref(), Some("Bench"));
+    assert!(shell.copy_dialog().unwrap().contains("chosen \"Bench\""));
+    shell.ui_key("Enter");
+    assert_eq!(shell.shown_notice().as_deref(), Some("Copied Arm."));
+}
+
+#[test]
+fn the_copy_name_and_filtered_destinations_fit_above_a_sideways_keyboard() {
+    let mut shell = lamps_and_shop(&["Arm"]);
+    shell.resize(844.0, 390.0);
+    shell.ui_msg("copyto:0");
+    shell.settle_page();
+    let new = shell.visible_text("New project…").expect("the first row");
+    shell.page_tap(new.center());
+    let name = shell.typed_field().expect("the new name is selected");
+    shell.resize_above_keyboard(844.0, 390.0, 200.0);
+    shell.settle_page();
+    let shown = shell.typed_field().expect("the new name stays in view");
+    assert!((shown.height - name.height).abs() < 1.0, "{shown:?}");
+    shell.page_type("Bench");
+    assert!(shell.copy_dialog().unwrap().contains("New project: Bench"));
+
+    let boxes = [
+        "Box 1", "Box 2", "Box 3", "Box 4", "Box 5", "Box 6", "Box 7", "Shop",
+    ];
+    let mut shell = lamps_beside(&boxes, &["Arm"]);
+    shell.resize(844.0, 390.0);
+    shell.ui_msg("copyto:0");
+    shell.settle_page();
+    let filter = shell.field_bounds("copy-filter").unwrap();
+    shell.page_tap(filter.center());
+    shell.resize_above_keyboard(844.0, 390.0, 200.0);
+    shell.settle_page();
+    shell.page_type("box");
+    assert!(shell.typed_field().is_some());
+    let list = *shell.scrollers().last().expect("the filtered list scrolls");
+    for _ in 0..5 {
+        if let Some(row) = shell.visible_text("Box 1").filter(|row| row.height > 10.0) {
+            shell.page_tap(row.center());
+            assert!(shell.copy_dialog().unwrap().contains("chosen \"Box 1\""));
+            return;
+        }
+        shell.page_swipe_up(list);
+    }
+    panic!("the first match is out of reach");
+}
+
+#[test]
+fn a_long_collection_leaves_room_to_replace_the_offered_name() {
+    let collection = "W".repeat(60);
+    for width in [360.0, 430.0] {
+        let mut shell = no_projects();
+        shell.resize(width, 844.0);
+        shell.msg(&format!("newproject:{collection}"));
+        shell.msg("newdoc");
+        shell.msg("tab:0");
+        shell.ui_msg("copyto:0");
+        shell.settle_page();
+        let name = shell.field_bounds("copy-new-project").unwrap();
+        assert!(name.width > 140.0, "{name:?}");
+        shell.page_tap(name.center());
+        let command = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        shell.ui_key_with("a", &[command]);
+        shell.page_type("Bench");
+        assert_eq!(shell.typed_text().as_deref(), Some("Bench"));
+        shell.msg("copydialog:accept");
+        assert_eq!(projects_in(&shell, &collection), ["Bench", "New project"]);
+    }
+}

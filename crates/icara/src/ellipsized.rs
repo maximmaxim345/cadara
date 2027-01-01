@@ -41,6 +41,17 @@ pub fn ellipsized_lines<'a, Message: 'a>(
     })
 }
 
+/// A dialog heading with room for two lines before an ellipsis.
+pub fn heading<'a, Message: 'a>(title: String) -> Element<'a, Message> {
+    Element::new(Ellipsized {
+        content: title,
+        size: crate::theme::TEXT_HEADING,
+        font: Some(crate::fonts::SERIF_SEMIBOLD),
+        lines: 2,
+        ..Ellipsized::default()
+    })
+}
+
 /// `content` on one line at `size`, its middle cut and replaced by an ellipsis where it doesn't fit, so both ends stay readable.
 pub fn ellipsized_middle<'a, Message: 'a>(
     content: impl Into<String>,

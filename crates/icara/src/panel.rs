@@ -60,7 +60,7 @@ pub fn footed_panel<'a, Message: 'a>(
         bottom: CONTENT_BOTTOM,
         left: CONTENT_INSET,
     });
-    footed_panel_edge_to_edge(title, content, footer)
+    footed_panel_edge_to_edge(heading(title), content, footer)
 }
 
 /// A [`footed_panel`] whose `content` shows its title, where a window is too low for a line of its
@@ -80,7 +80,7 @@ pub fn untitled_footed_panel<'a, Message: 'a>(
 
 /// A [`footed_panel`] whose `content` brings its own space to the outline.
 pub(crate) fn footed_panel_edge_to_edge<'a, Message: 'a>(
-    title: impl text::IntoFragment<'a>,
+    title: impl Into<Element<'a, Message>>,
     content: impl Into<Element<'a, Message>>,
     footer: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
@@ -99,7 +99,7 @@ pub fn folding_footed_panel<'a, Message: Clone + 'a>(
 ) -> container::Container<'a, Message> {
     let title = title.into_fragment();
     let chevron = crate::button::fold_button(folded, on_toggle.clone()).name(title.clone());
-    let title = footed_title(title).width(iced::Length::Fill);
+    let title = footed_title(heading(title)).width(iced::Length::Fill);
     // Its own background stays clear of the rounded corner.
     let chevron = container::Container::new(chevron).padding(4.0 - PANEL_OUTLINE);
     let line = iced::widget::row![title, chevron].align_y(iced::Alignment::Center);
@@ -120,9 +120,9 @@ pub fn folding_footed_panel<'a, Message: Clone + 'a>(
 }
 
 fn footed_title<'a, Message: 'a>(
-    title: impl text::IntoFragment<'a>,
+    title: impl Into<Element<'a, Message>>,
 ) -> container::Container<'a, Message> {
-    container::Container::new(heading(title)).padding(Padding {
+    container::Container::new(title).padding(Padding {
         top: 4.0 - PANEL_OUTLINE + 2.0,
         right: CONTENT_INSET,
         bottom: 2.0,

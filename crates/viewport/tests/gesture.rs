@@ -402,6 +402,20 @@ fn a_larger_page_pans_with_the_fingers_and_zooms_as_far_as_the_usual_one() {
 }
 
 #[test]
+fn the_first_wheel_zoom_back_in_a_view_uses_the_current_cursor() {
+    let now = Instant::now();
+    let mut r = Recognizer::default();
+    feed(&mut r, now, &[moved(100.0, 200.0)]);
+    let at = Point::new(700.0, 200.0);
+    let wheel = iced::Event::Mouse(mouse::Event::WheelScrolled {
+        delta: mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 },
+    });
+    let gestures = r.feed(&wheel, mouse::Cursor::Available(at), now);
+    assert!(matches!(gestures[0].kind, GestureKind::Zoom { .. }));
+    assert_eq!(gestures[0].position, at);
+}
+
+#[test]
 fn the_pointer_rests_where_it_was_on_the_screen_when_the_page_grows() {
     let now = Instant::now();
     let mut r = Recognizer::default();
@@ -463,21 +477,24 @@ fn two_fingers_lifting_soon_without_orbit_or_zoom_tap() {
     let two_down = [finger(1, 100.0, 100.0, down), finger(2, 200.0, 100.0, down)];
     let mut r = Recognizer::default();
     feed(&mut r, now, &two_down);
-    let lifted = feed(
+    let first = [finger(1, 100.0, 100.0, up)];
+    let last = [finger(2, 200.0, 100.0, up)];
+    assert!(feed(&mut r, soon, &first).is_empty());
+    assert_eq!(feed(&mut r, soon, &last), [GestureKind::TwoFingerTap]);
+
+    feed(&mut r, now, &two_down);
+    assert!(feed(&mut r, soon, &first).is_empty());
+    assert!(feed(&mut r, now + Duration::from_millis(600), &last).is_empty());
+
+    feed(&mut r, now, &two_down);
+    feed(&mut r, soon, &first);
+    assert!(feed(
         &mut r,
         soon,
-        &[finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)],
-    );
-    assert_eq!(lifted, vec![GestureKind::TwoFingerTap]);
-
-    let mut r = Recognizer::default();
-    feed(&mut r, now, &two_down);
-    let held = feed(
-        &mut r,
-        now + Duration::from_millis(600),
-        &[finger(1, 100.0, 100.0, up), finger(2, 200.0, 100.0, up)],
-    );
-    assert!(!held.contains(&GestureKind::TwoFingerTap));
+        &[finger(3, 100.0, 100.0, down), finger(3, 100.0, 100.0, up)]
+    )
+    .is_empty());
+    assert!(feed(&mut r, soon, &last).is_empty());
 
     let mut r = Recognizer::default();
     feed(&mut r, now, &two_down);

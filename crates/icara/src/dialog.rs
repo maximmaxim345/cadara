@@ -56,6 +56,7 @@ pub fn key_of(key: &impl std::hash::Hash) -> u64 {
 /// A dialog's title, inputs and footer, laid out by whoever places it.
 pub struct Dialog<'a, Message> {
     pub title: text::Fragment<'a>,
+    limit_title: bool,
     /// Inputs over the body, which stay in view in a sheet.
     pinned: Option<Element<'a, Message>>,
     /// The status block and the inputs.
@@ -78,6 +79,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     pub fn new(title: impl text::IntoFragment<'a>, body: impl Into<Element<'a, Message>>) -> Self {
         Self {
             title: title.into_fragment(),
+            limit_title: false,
             pinned: None,
             body: body.into(),
             footer: None,
@@ -87,6 +89,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             list: false,
             opens_short: false,
         }
+    }
+
+    /// Limits a heading that repeats names in the body to two lines.
+    #[must_use]
+    pub const fn limit_title(mut self) -> Self {
+        self.limit_title = true;
+        self
     }
 
     /// The body is a list of items in place of inputs, which scrolls where the window has no room
@@ -169,6 +178,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
     pub fn map<B: 'a>(self, f: impl Fn(Message) -> B + Clone + 'a) -> Dialog<'a, B> {
         Dialog {
             title: self.title,
+            limit_title: self.limit_title,
             pinned: self.pinned.map(|pinned| pinned.map(f.clone())),
             body: self.body.map(f.clone()),
             footer: self.footer.map(|footer| match footer {
@@ -321,9 +331,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             .footer
             .map(|footer| footer.render(FOOTER_CORNER, FOOTER_CORNER));
         dialog_area(
-            footed_panel_edge_to_edge(self.title, content, column![].push(footer))
-                .style(panel_translucent_style)
-                .width(width),
+            footed_panel_edge_to_edge(
+                dialog_heading(self.title, self.limit_title),
+                content,
+                column![].push(footer),
+            )
+            .style(panel_translucent_style)
+            .width(width),
             accepts,
         )
     }
@@ -344,7 +358,13 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         Message: Clone,
     {
         let accepts = self.accepts();
-        let above = self.take_above().map(sheet_pinned);
+        // A list that opens whole can scroll its explanation with the rows in a
+        // short window. A short review keeps its state buttons over the measured part.
+        let above = if height.collapsed || self.opens_short {
+            self.take_above().map(sheet_pinned)
+        } else {
+            None
+        };
         let short = self.opens_short && height.more && !height.full;
         let whole = height.full || self.list && !short;
         let (label, chevron) = if whole && !height.collapsed {
@@ -359,11 +379,11 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let toggle = sheet_button(label, chevron, height.on_toggle.clone());
         let toggles = height.more || height.collapsed || self.list;
         let title: Element<'a, Message> = if toggles {
-            mouse_area(titled(self.title))
+            mouse_area(titled(self.title, self.limit_title))
                 .on_press(height.on_toggle)
                 .into()
         } else {
-            titled(self.title).into()
+            titled(self.title, self.limit_title).into()
         };
         // Measure the toggle first so a long title wraps in the space it leaves.
         let head = row![container(title).width(Length::Fill)]
@@ -394,9 +414,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 body.into()
             },
         );
-        let inputs = column![]
-            .push(self.pinned.map(pinned_row))
-            .push(sheet_scroll(body));
+        let inputs = sheet_inputs(self.pinned, body);
         let inputs = container(crate::first_input::measure(inputs, key, 4.0, on_measure))
             .max_height(height.inputs);
         dialog_area(
@@ -423,16 +441,19 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
         let accepts = self.accepts();
         dialog_area(
             container(
-                column![titled(self.title).padding([10, 12]), hairline(OUTLINE),]
-                    .push(self.pinned.map(pinned_row))
-                    .push(
-                        container(sheet_scroll(
-                            container(self.body).padding([8, 12]).width(Length::Fill),
-                        ))
-                        .height(height),
-                    )
-                    .push(self.hint.map(sheet_hint))
-                    .push(self.footer.map(|f| f.in_sheet(0.0))),
+                column![
+                    titled(self.title, self.limit_title).padding([10, 12]),
+                    hairline(OUTLINE),
+                ]
+                .push(self.pinned.map(pinned_row))
+                .push(
+                    container(sheet_scroll(
+                        container(self.body).padding([8, 12]).width(Length::Fill),
+                    ))
+                    .height(height),
+                )
+                .push(self.hint.map(sheet_hint))
+                .push(self.footer.map(|f| f.in_sheet(0.0))),
             )
             .style(bottom_sheet_style)
             .width(Length::Fill),
@@ -464,7 +485,7 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
             (words::controls_sheet_hide(), Icon::ChevronUp)
         };
         let head = row![
-            titled(self.title).width(Length::Fill),
+            titled(self.title, self.limit_title).width(Length::Fill),
             crate::hit_area(sheet_button(label, chevron, on_toggle)),
         ]
         .spacing(6)
@@ -488,10 +509,12 @@ impl<'a, Message: 'a> Dialog<'a, Message> {
                 column![head]
                     .push(above)
                     .push(hairline(OUTLINE))
-                    .push(self.pinned.map(pinned_row))
                     .push(
-                        sheet_scroll(container(self.body).padding([8, 12]).width(Length::Fill))
-                            .height(Length::Fill),
+                        sheet_inputs(
+                            self.pinned,
+                            container(self.body).padding([8, 12]).width(Length::Fill),
+                        )
+                        .height(Length::Fill),
                     )
                     .push(self.hint.map(sheet_hint))
                     .push(self.footer.map(|f| f.in_sheet(FOOTER_CORNER))),
@@ -511,6 +534,18 @@ fn sheet_scroll<'a, Message: 'a>(
     body: impl Into<Element<'a, Message>>,
 ) -> crate::Scrollable<'a, Message> {
     crate::scrollable(body).id(SHEET_INPUTS).width(Length::Fill)
+}
+
+/// A sheet keeps its pinned rows in view as long as a field fits below them.
+fn sheet_inputs<'a, Message: 'a>(
+    pinned: Option<Element<'a, Message>>,
+    body: impl Into<Element<'a, Message>>,
+) -> crate::Scrollable<'a, Message> {
+    let list = sheet_scroll(body);
+    match pinned {
+        Some(rows) => crate::scrollable::with_pinned(pinned_row(rows).into(), list),
+        None => list,
+    }
 }
 
 /// The inputs a sheet keeps in view, over those it scrolls.
@@ -575,8 +610,22 @@ fn dialog_area<'a, Message: 'a>(
 }
 
 /// The title of a sheet, which no ring lies around: a control on the page may be called the same.
-fn titled<'a, Message: 'a>(title: text::Fragment<'a>) -> container::Container<'a, Message> {
-    container(heading(title)).id(crate::NO_CONTROL)
+fn titled<'a, Message: 'a>(
+    title: text::Fragment<'a>,
+    limited: bool,
+) -> container::Container<'a, Message> {
+    container(dialog_heading(title, limited)).id(crate::NO_CONTROL)
+}
+
+fn dialog_heading<'a, Message: 'a>(
+    title: text::Fragment<'a>,
+    limited: bool,
+) -> Element<'a, Message> {
+    if limited {
+        crate::ellipsized::heading(title.into_owned())
+    } else {
+        heading(title).into()
+    }
 }
 
 /// A small button of a sheet's title row, `label` beside `chevron`.

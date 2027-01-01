@@ -565,6 +565,7 @@ impl App {
                 return;
             }
         }
+        self.cancel_deletions();
         self.home_view = view;
         self.forget_rows_in_view();
         self.refresh_missing_thumbnails();
@@ -583,7 +584,7 @@ impl App {
     }
 
     fn step_history(&mut self, forward: bool) {
-        if self.active_tab != ActiveTab::Projects {
+        if self.active_tab != ActiveTab::Projects || self.page_asks() {
             return;
         }
         let target = if forward {
@@ -1073,6 +1074,12 @@ impl App {
     fn home_key(&mut self, key: Key) -> iced::Task<Message> {
         use crate::explorer::ExplorerMessage as E;
 
+        if self.active_tab == ActiveTab::Projects && self.shown_step_import().is_some() {
+            if matches!(key, Key::Enter) {
+                self.update_step_import(crate::step_dialog::StepImportMessage::Accept);
+            }
+            return iced::Task::none();
+        }
         // Also over a document. Were Enter taken there, it would then open the copy this page
         // selects.
         if self.copy_dialog.is_some() {
@@ -1108,12 +1115,6 @@ impl App {
             }
         }
         if self.home.draft.is_some() || self.home.menu.is_some() {
-            return iced::Task::none();
-        }
-        if self.shown_step_import().is_some() {
-            if matches!(key, Key::Enter) {
-                self.update_step_import(crate::step_dialog::StepImportMessage::Accept);
-            }
             return iced::Task::none();
         }
         let Some(item) = self.home.selected.clone() else {
@@ -1333,6 +1334,13 @@ impl App {
             from: from.to_owned(),
             to,
         }
+    }
+
+    /// Ends the questions before a deletion, whose page goes.
+    pub(crate) fn cancel_deletions(&mut self) {
+        self.home.confirm_delete = None;
+        self.home.confirm_delete_project = None;
+        self.home.confirm_delete_collection = None;
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.
@@ -2440,9 +2448,22 @@ impl App {
             (Some(error), _) => words::projects_card_error(error),
             (None, n) => words::projects_documents(n),
         };
+        let open_view = self.project_view_of(&p.path);
         let aside = self.card_document(p).map_or_else(
             || icara::thumbnail(None, icara::Icon::Part, 72.0, 48.0),
-            |d| self.document_preview(&p.path, d.id, 72.0, 48.0),
+            |entry| {
+                let live = open_view.and_then(|view| view.open_document(entry.id));
+                let (primary, kind) = live.map_or((entry.primary, entry.kind), |doc| {
+                    (doc.primary(), doc.kind())
+                });
+                self.preview(
+                    &p.path,
+                    Some(primary),
+                    kind.and_then(crate::workspaces::kind_of),
+                    72.0,
+                    48.0,
+                )
+            },
         );
         // The ones the page is filtered by come first, so the card shows why it is there.
         let mut tags: Vec<&String> = p.tags.iter().collect();
@@ -2482,13 +2503,12 @@ impl App {
                 None,
             )
         } else {
+            let live = open_view.map(|_| self.card_drafts(&p.path));
+            let drafts = live.as_deref().unwrap_or(&p.kept);
             icara::card(
                 described_title(
                     iced::widget::row![]
-                        .push(crate::explorer::kept_mark(
-                            &self.card_drafts(&p.path),
-                            |_| true,
-                        ))
+                        .push(crate::explorer::kept_mark(drafts, |_| true))
                         .push(icara::card_title(p.name.clone()))
                         .spacing(8)
                         .align_y(iced::Alignment::Center),
@@ -2843,18 +2863,20 @@ impl App {
             items = items.into_iter().map(|item| item.map(&choose)).collect();
         }
         let height = icara::menu::menu_height(&items);
-        let window = self.home.window;
-        let position = iced::Point::new(
-            menu.position.x.clamp(
-                0.0,
-                (window.width - icara::menu::MENU_WIDTH - icara::menu::MENU_WIDTH).max(0.0),
-            ),
-            menu.position
-                .y
-                .clamp(0.0, (window.height - height).max(0.0)),
-        );
-        Some(icara::context_menu(
+        // Before the first frame the page sensor has not reported its size yet.
+        let window = if self.home.window == iced::Size::ZERO {
+            self.window
+        } else {
+            self.home.window
+        };
+        let right = (window.width - icara::menu::MENU_WIDTH - icara::menu::MENU_WIDTH).max(0.0);
+        let bottom = (window.height - height - icara::menu::EDGE).max(0.0);
+        let position = menu.position;
+        let position =
+            iced::Point::new(position.x.clamp(0.0, right), position.y.clamp(0.0, bottom));
+        Some(icara::bounded_context_menu(
             position,
+            window,
             &items,
             menu.submenu,
             |index| Message::Home(HomeMessage::HoverMenu(index)),

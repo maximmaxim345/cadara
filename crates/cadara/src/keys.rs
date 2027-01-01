@@ -77,18 +77,18 @@ impl App {
                 _ => return iced::Task::none(),
             }
         }
-        if self.active_tab == home::ActiveTab::Document && self.shown_step_import().is_some() {
+        if self.active_tab == home::ActiveTab::Document
+            && (self.shown_step_import().is_some() || self.copy_dialog.is_some())
+        {
+            // For Copy, Enter is up to `home_key`, which hears of every key too.
             return match key {
-                Key::Named(Named::Enter) => {
+                Key::Named(Named::Enter) if self.shown_step_import().is_some() => {
                     self.handle(Message::StepImport(StepImportMessage::Accept))
                 }
-                Key::Named(Named::Escape) => self.escape_key(),
-                _ => iced::Task::none(),
-            };
-        }
-        if self.active_tab == home::ActiveTab::Document && self.copy_dialog.is_some() {
-            // Enter is up to `home_key`, which hears of every key too.
-            return match key {
+                Key::Named(Named::Tab) => icara::modifiers::tab_direction(modifiers)
+                    .map_or_else(iced::Task::none, |to| {
+                        icara::focus::step(to, None, true).discard()
+                    }),
                 Key::Named(Named::Escape) => self.escape_key(),
                 _ => iced::Task::none(),
             };
@@ -154,6 +154,9 @@ pub fn app_event(event: &iced::Event, status: iced::event::Status) -> Option<Mes
             ),
             *modifiers,
         )),
+        iced::Event::Keyboard(iced::keyboard::Event::ModifiersChanged(held)) => {
+            Some(Message::ModifiersChanged(*held))
+        }
         iced::Event::Window(iced::window::Event::Rescaled(scale_factor)) => {
             Some(Message::ScaleFactor(*scale_factor))
         }

@@ -109,6 +109,15 @@ impl App {
         }
     }
 
+    /// Tells every tab the keys held now, as one left with Ctrl down never hears of its release.
+    pub(crate) fn hold_modifiers(&self, held: iced::keyboard::Modifiers) {
+        for tab in &self.tabs {
+            tab.workspace.pointer(&tab.viewport, |pointer| {
+                pointer.recognizer.set_modifiers(held);
+            });
+        }
+    }
+
     /// Applies the Scroll input setting, the touchpad guess and the scale factor to the tab on
     /// screen.
     fn sync_scroll_input(&mut self) {

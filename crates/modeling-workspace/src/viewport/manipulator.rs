@@ -256,6 +256,23 @@ impl Drag {
         }
     }
 
+    /// Withdraws the pending move without ending the pinch that took over the drag.
+    pub(super) fn drop_instance_move(&self, state: &mut ModelingViewportState) {
+        let pending = state.outbox.take(|request| match request {
+            ViewRequest::ManipulatorMoved(moved) => Some(moved.first),
+            _ => None,
+        });
+        // Until the workspace has read a move, there is no draft edit to undo.
+        if !self.moved || pending.contains(&true) {
+            return;
+        }
+        if let Some(handle) = state.inbox.manipulator {
+            state
+                .outbox
+                .replace(ViewRequest::ManipulatorDropped(handle.step));
+        }
+    }
+
     /// The placement for `cursor`, snapped unless `fine`, `None` where the view gives no answer.
     pub fn update(
         &mut self,

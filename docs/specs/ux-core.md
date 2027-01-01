@@ -130,6 +130,8 @@ every wheel in some browsers). `Scroll input: Automatic, Mouse wheel,
 Touchpad` in the settings of the app (`settings.md`) overrides it. Automatic reads pixel deltas as a wheel
 and switches to Touchpad on the first one without modifiers that moves
 along both axes at once, which a shifted or tilted wheel never sends.
+After switching tabs, a swipe uses the keys held now, including keys
+pressed or released in another tab.
 
 | Input | Gesture |
 |---|---|
@@ -254,7 +256,8 @@ only navigate once a pen was seen".
   and edges count only where the view shows them (a depth grid of the view
   taken when the box starts), and what the box takes draws hovered while
   it drags. With sections shown, a face or edge counts by the part the
-  sections keep. Edges behind a cap still count as shown.
+  sections keep. Edges behind a cap still count as shown. A box inside
+  a hole misses the surrounding sketch region unless it touches the rim.
 - The release selects what the box takes and replaces the selection. With
   Shift held it adds.
 - A box needs travel. A mouse press released within the slop is a click
@@ -449,7 +452,7 @@ suggestion bar can never disagree with the toolbar.
   open list of a Hole's or Thread's Size takes them itself (`hole.md`).
 - While the question before deleting a step, a part or a parameter shows,
   the letters of the tools, S and Space for the tool search, F2, H,
-  Delete, the arrow keys and Undo do nothing either. Enter deletes, unless the
+  Delete, the arrow keys, Undo and Redo do nothing either. Enter deletes, unless the
   ring is on `Cancel`, and Esc cancels.
 - In sketch mode a digit nothing takes shows what to do
   (`PartWorkspace::drop_sketch_typing`): "Press D to dimension the selection"
@@ -924,9 +927,9 @@ switcher next to the panel button, on the Projects page too (5.6).
 - A bottom sheet has two heights: short (title, the inputs down to the
   first number field, else the first pick field or checkbox, the status
   block and the footer, `icara::first_input`, `icara::short_end`) and full
-  (every input). Both take at most 60 %
-  of the window. It opens short, so the preview stays visible. A labelled
-  button in its header
+  (every input). Both take at most 60 % of the window unless the sheet
+  needs more room for one input row above the keyboard. It opens short,
+  so the preview stays visible. A labelled button in its header
   (`All inputs ⌃`, `Fewer ⌄`) switches, and so does a tap on the title.
   A grab bar above the title drags between the two heights and snaps to
   the nearer one, a tap on it switches. A drag down past half the short
@@ -936,7 +939,8 @@ switcher next to the panel button, on the Projects page too (5.6).
   Accept.
 - Inputs a dialog pins (`icara::Dialog::pinned`, the Material dialog's Bodies,
   search field and buttons) stay under the title of a sheet while the rest
-  scrolls. Such a bottom sheet has only its full height.
+  scrolls. If less than one field fits below them, they scroll with the
+  other inputs. Such a bottom sheet has only its full height.
 - A side sheet runs from under the header (the window's top on Phone) to
   the bottom and is at most 320 px or 42 % of the width wide. It shows
   every input and scrolls, so it needs no heights. It collapses from

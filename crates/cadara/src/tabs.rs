@@ -430,6 +430,7 @@ impl App {
         let from_projects = self.active_tab == home::ActiveTab::Projects;
         self.active_tab = home::ActiveTab::Document;
         self.home.menu = None;
+        self.cancel_deletions();
         if self.active_doc == Some(index) {
             if from_projects {
                 self.with_workspace(WorkspaceState::enter);

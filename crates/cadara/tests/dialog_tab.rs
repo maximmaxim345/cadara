@@ -1178,3 +1178,29 @@ fn choosing_with_arrows_and_space_moves_nothing_until_space() {
     part.ui_key("Space");
     assert_ne!(drafted(&part), before, "Space chooses");
 }
+
+#[test]
+fn assembly_history_waits_for_the_parameter_delete_question() {
+    for draft in [false, true] {
+        let mut assembly = joint("slider");
+        assembly.msg("addparam:gap=5");
+        assembly.msg("value:gap");
+        assembly.msg("accept");
+        if draft {
+            assembly.ui_msg("editjoint:0");
+            assembly.ui_msg("value:12");
+        } else {
+            assembly.msg("addparam:spare=12");
+        }
+        for redo in [false, true] {
+            assembly.ui_msg("delparam:gap");
+            assert!(asks_to_delete(&mut assembly));
+            let before = assembly.dump();
+            assert_eq!(assembly.undo_notice(redo), None);
+            assert_eq!(assembly.dump(), before);
+            assembly.ui_key("Escape");
+            assert!(!asks_to_delete(&mut assembly));
+            assert!(assembly.undo_notice(redo).is_some());
+        }
+    }
+}

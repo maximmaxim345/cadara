@@ -58,15 +58,31 @@ impl App {
         let [into, from] = &review.names;
         let merge = review.can_merge().then_some(press(ReviewMessage::Merge));
         let cancel = Some(press(ReviewMessage::Cancel));
-        let content = if review.of_left() {
-            icara::Dialog::new(words::merge_review(into), review.body(width, phone))
-                .action((common_close(), cancel))
+        let title = if review.of_left() {
+            words::merge_review(into)
         } else {
-            icara::Dialog::new(words::merge_title(from, into), review.body(width, phone))
+            words::merge_title(from, into)
+        };
+        // Keep the full direction of the merge available even when both names are cut.
+        let long = icara::text_width(&title, icara::theme::TEXT_HEADING) > width;
+        let body = column![review.body(width, phone)]
+            .push(long.then(|| {
+                text(title.clone())
+                    .size(TEXT_BODY)
+                    .wrapping(Wrapping::WordOrGlyph)
+            }))
+            .spacing(10);
+        let content = icara::Dialog::new(title, body)
+            .limit_title()
+            .list()
+            .hint(hint);
+        let content = if review.of_left() {
+            content.action((common_close(), cancel))
+        } else {
+            content
                 .pinned(review.states())
                 .actions((common_cancel(), cancel), (&review.action, merge))
         };
-        let content = content.list().hint(hint);
         let content = if phone {
             content.opens_short()
         } else {

@@ -227,6 +227,7 @@ pub fn pointer(viewport: &viewport::Viewport, read: &mut dyn FnMut(Pointer<'_>))
                 free_at: s.view.pointer_free.then_some(s.view.cursor_position),
                 recognizer: &mut s.view.recognizer,
             });
+            s.view.modifiers = s.view.recognizer.modifiers();
         });
 }
 

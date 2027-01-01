@@ -687,10 +687,18 @@ fn new_project_row(dialog: &CopyDialog) -> iced::Element<'_, Message> {
         text(words::copying_new_project()).size(TEXT_ROW).into()
     };
     let place = crate::home::words::projects_in_collection(&dialog.collection);
+    // Leave at least half the row for typing even on a 320 px screen.
+    let place =
+        container(icara::cut_line(&place, TEXT_SMALL, icara::TEXT_FONT, 120.0)).style(|_| {
+            container::Style {
+                text_color: Some(DIMMED_INK),
+                ..container::Style::default()
+            }
+        });
     let content = row![
         icara::icon(icara::Icon::Folder, 20.0, INK),
         container(name).width(Fill),
-        text(place).size(TEXT_SMALL).color(DIMMED_INK),
+        place,
     ];
     let body = row_body(content, selected);
     if selected {

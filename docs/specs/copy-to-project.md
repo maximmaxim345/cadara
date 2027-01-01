@@ -20,14 +20,16 @@ reaches the other.
   name. On Phone it is a sheet at the bottom edge. From 8 projects on, a
   field filters them by name and has the caret. A project that is the only one
   left is chosen, so Enter copies there, and one the filter hides is not chosen
-  any more, nor is a new project.
+  any more, nor is a new project. Above the keyboard the sheet keeps room
+  for a row. Its explanation and filter scroll with the rows when needed.
 - It says what comes along: "This copies Lamp and the 3 documents it uses."
   or "This copies Lamp.", then "A STEP file of 3 MB comes along with all its
   parts." when a STEP file of any size does, "An imported file of 98 MB comes
   along." when another file of 10 MB or more does, and "Comments stay here."
   when one of the documents has any. For several files in either group,
   it gives the count and total size of that group.
-- A click chooses a project, a double click or Enter on its row copies.
+- Tab reaches the list and the arrow keys move between rows. A click
+  chooses a project, a double click or Enter on its row copies.
   Enter presses `Copy`, Esc presses `Cancel`. The only other project is
   chosen from the start. If another window put another project in place of
   the chosen one, the dialog shows the whole list again and asks for a new
@@ -37,8 +39,10 @@ reaches the other.
   name offered is that of the document, cut where it is too long for a folder,
   with the next free number when a project there has it, as in `Lamp (2)`. The
   new project goes into the collection of the document's own, which the row
-  names. A name no project can have says why above the buttons and `Copy`
-  stays grey. With no other project this row is chosen from the start.
+  names. A long collection name ends in an ellipsis to leave room for
+  typing. Its tip shows the whole name. A name no project can have says
+  why above the buttons and `Copy` stays grey. With no other project this
+  row is chosen from the start.
 - A project that can't be read, or that takes no change from this user, has
   a grey name. Choosing it says why above the buttons and `Copy` stays grey.
 

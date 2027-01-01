@@ -642,15 +642,19 @@ pub fn run(
                 _ => None,
             })
     });
-    let sketches = visible_sketches(
-        session,
-        persistent.steps(),
-        &model.0,
-        &sketch.regions,
-        picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
-        &mut state.view.sketch_profiles,
-        &**project,
-    );
+    let sketches = if in_sketch_mode {
+        Vec::new()
+    } else {
+        visible_sketches(
+            &hidden,
+            persistent.steps(),
+            &model.0,
+            &sketch.regions,
+            picks_now(&event.event) || state.inbox.pick_list_at.is_some(),
+            &mut state.view.sketch_profiles,
+            &**project,
+        )
+    };
     state.tools.sketch_files = active_sketch
         .as_ref()
         .map_or_default(|(_, sketch, _)| HeldFiles::of(sketch, &**project));
@@ -1047,8 +1051,18 @@ pub fn run(
                     state.view.cursor_position = at;
                 }
             }
-            GestureKind::Pan { delta } => pan(&mut state, delta, event.bounds),
-            GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
+            GestureKind::Pan { delta } => {
+                pan(&mut state, delta, event.bounds);
+                if !touch {
+                    state.view.cursor_position = at;
+                }
+            }
+            GestureKind::Zoom { factor } => {
+                zoom(&mut state, factor, at, mesh, event.bounds);
+                if !touch {
+                    state.view.cursor_position = at;
+                }
+            }
             GestureKind::Roll { angle } => roll(&mut state, angle, at, mesh, event.bounds),
             // The first tap picked what lies there, the second opens what made it.
             GestureKind::DoubleTap { first } => {
@@ -1073,10 +1087,10 @@ pub fn run(
                 if let Some(camera) = state.view.gesture_start.take() {
                     state.view.camera = camera;
                 }
-                drop_drag(&mut state);
+                drop_drag(&mut state, part.is_none());
                 state.tools.tool_state = ToolState::default();
             }
-            GestureKind::DragCancel => drop_drag(&mut state),
+            GestureKind::DragCancel => drop_drag(&mut state, part.is_none()),
             GestureKind::TwoFingerTap => state.outbox.replace(ViewRequest::Undo),
         }
         if touch
@@ -1356,7 +1370,7 @@ fn empty_at(
 
 /// Drops the drag in progress without committing it: the first click of a drawn shape, the
 /// moves of a point or curve drag, a grabbed handle or dimension.
-fn drop_drag(state: &mut ModelingViewportState) {
+fn drop_drag(state: &mut ModelingViewportState, assembly: bool) {
     if std::mem::take(&mut state.tools.tool_drag) {
         state.tools.tool_state = ToolState::default();
     }
@@ -1366,7 +1380,9 @@ fn drop_drag(state: &mut ModelingViewportState) {
     }
     state.view.dragging = false;
     state.view.press_position = None;
-    state.tools.manipulator_drag = None;
+    if let Some(drag) = state.tools.manipulator_drag.take().filter(|_| assembly) {
+        drag.drop_instance_move(state);
+    }
     if state.tools.value_drag.take().is_some() {
         state.outbox.replace(ViewRequest::ValueDragDropped);
     }

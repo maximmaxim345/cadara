@@ -263,6 +263,8 @@ impl Default for App {
 enum Message {
     /// The window has this many physical pixels per logical pixel.
     ScaleFactor(f32),
+    /// Other keys are held, which only the view on screen hears by itself.
+    ModifiersChanged(iced::keyboard::Modifiers),
     /// A touchpad pinch on macOS changed the magnification by this much.
     #[cfg(target_os = "macos")]
     Pinch(f32),
@@ -435,6 +437,7 @@ impl Message {
         matches!(
             self,
             Self::Poll
+                | Self::ModifiersChanged(_)
                 | Self::WindowResized(_)
                 | Self::WindowMeasured(_)
                 | Self::HeaderResized(_)
@@ -669,6 +672,9 @@ impl App {
 
     #[allow(clippy::too_many_lines)]
     fn handle(&mut self, message: Message) -> iced::Task<Message> {
+        if self.asks_closing() && matches!(message, Message::Home(home::HomeMessage::Escape)) {
+            return self.answer_closing(false);
+        }
         if let Some(task) = self.session_box_takes(&message) {
             return task;
         }
@@ -762,6 +768,7 @@ impl App {
             }
             #[cfg(debug_driver)]
             Message::OpenLamp => self.open_lamp(),
+            Message::ModifiersChanged(held) => self.hold_modifiers(held),
             Message::ScaleFactor(scale_factor) => {
                 self.scale_factor = Some(scale_factor);
                 #[cfg(target_os = "linux")]
@@ -808,9 +815,6 @@ impl App {
             Message::Title(message) => return self.update_title(message),
             Message::History(message) => self.update_history(message),
             Message::Review(message) => self.update_review(message),
-            Message::Home(home::HomeMessage::Escape) if self.asks_closing() => {
-                return self.answer_closing(false);
-            }
             Message::Home(message) if self.asks_closing() && message.is_input() => {}
             Message::Home(message) => return self.update_home(message),
             Message::Tab(

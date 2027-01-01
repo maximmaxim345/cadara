@@ -61,6 +61,40 @@ fn shown(shell: &ShellHarness, setting: &str) -> bool {
 }
 
 #[test]
+fn a_swipe_back_in_a_tab_zooms_only_while_ctrl_is_still_down() {
+    use iced::keyboard::{Event::ModifiersChanged, Modifiers};
+    use iced::mouse::{Event::WheelScrolled, ScrollDelta};
+
+    let _serial = serial();
+    let mut shell = part(1440.0, 900.0);
+    shell.msg("scrollinput:touchpad");
+    shell.msg("tab:0");
+    shell.msg("newdoc");
+    for release in [true, false] {
+        shell.msg("tab:1");
+        shell.page_event(&iced::Event::Keyboard(ModifiersChanged(Modifiers::CTRL)));
+        shell.msg("tab:2");
+        if release {
+            shell.page_event(&iced::Event::Keyboard(ModifiersChanged(Modifiers::empty())));
+        }
+        shell.msg("tab:1");
+        let before = shell.camera().unwrap();
+        shell.view_pointer(
+            WheelScrolled {
+                delta: ScrollDelta::Pixels { x: 0.0, y: 40.0 },
+            },
+            iced::Point::new(720.0, 450.0),
+        );
+        let after = shell.camera().unwrap();
+        assert_ne!(before, after);
+        assert_eq!(
+            (before.view_height() - after.view_height()).abs() < 0.001,
+            release
+        );
+    }
+}
+
+#[test]
 fn the_projects_page_opens_the_settings_with_one_press() {
     let _serial = serial();
     for (width, height) in WINDOWS {
@@ -168,10 +202,10 @@ fn esc_closes_an_open_list_before_the_box() {
     shell.msg("settings");
     shell.msg("printsizes");
     assert!(shell.shows_text("Creality K1 Max"));
-    shell.key("Escape");
+    shell.window_key("Escape", None);
     assert!(!shell.shows_text("Creality K1 Max"));
     assert!(shell.shows_text(BOX));
-    shell.key("Escape");
+    shell.window_key("Escape", None);
     assert!(!shell.shows_text(BOX));
 }
 
@@ -208,11 +242,18 @@ fn the_search_field_of_a_tablet_keeps_its_room_beside_the_settings() {
 fn keys_do_not_reach_the_document_behind_the_settings() {
     let _serial = serial();
     let mut shell = part(1440.0, 900.0);
+    shell.msg("tab:0");
+    shell.msg("newdoc");
+    shell.msg("closetab:2");
     shell.msg("settings");
+    shell.tab_bar_key("t");
     shell.key("s");
     shell.command_key("w");
     assert!(shell.shows_text(BOX));
     assert_eq!(shell.tab_names().len(), 1);
+    shell.window_key("Escape", None);
+    shell.tab_bar_key("t");
+    assert_eq!(shell.tab_names().len(), 2);
 }
 
 #[test]

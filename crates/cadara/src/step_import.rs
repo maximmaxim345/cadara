@@ -342,7 +342,10 @@ impl App {
             return;
         };
         let stayed = self.active_tab == ActiveTab::Projects
-            && self.home_view.project_path() == Some(target.project.as_path());
+            && self.home_view.project_path() == Some(target.project.as_path())
+            // Opening the tab would end a question with what was typed for it.
+            && self.copy_dialog.is_none()
+            && self.delete_answer().is_none();
         if stayed {
             self.open_tab(&target.project, document);
         } else {

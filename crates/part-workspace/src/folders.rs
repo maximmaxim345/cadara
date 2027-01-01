@@ -50,8 +50,12 @@ impl PartWorkspace {
         if let Some(draft) = draft {
             draft.splice_into(steps.to_mut());
         }
-        let drafted = draft.and_then(|d| steps.iter().position(|s| s.id == d.item.id));
-        let cursor = Self::cursor(cx, &steps);
+        self.tree_rows_for(cx, &steps)
+    }
+
+    pub(crate) fn tree_rows_for(&self, cx: &ViewCx<'_>, steps: &[Step]) -> TreeRows {
+        let drafted = Self::draft(cx).and_then(|d| steps.iter().position(|s| s.id == d.item.id));
+        let cursor = Self::cursor(cx, steps);
         let picked: Vec<usize> = cx
             .viewport
             .state
@@ -66,7 +70,7 @@ impl PartWorkspace {
         };
         let collapsed = &Self::user(cx).collapsed_folders;
         TreeRows::new(
-            &steps,
+            steps,
             Self::persistent(cx).folders(),
             |id| collapsed.contains(&id),
             |id, places| {
