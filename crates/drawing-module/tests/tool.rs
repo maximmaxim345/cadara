@@ -877,7 +877,7 @@ fn a_tolerance_has_no_digits_that_no_drawing_writes() {
 #[test]
 fn the_unit_of_another_sheet_cannot_hide_a_difference_between_limits() {
     let mut inches = edited(&drawn(), |tool| {
-        let other = tool.new_sheet(OTHER, None, None)?;
+        let other = tool.new_sheet(OTHER, None, Some([80.0, 8.0, 50.0]))?;
         tool.add_sheet(other, front(98, data_id(1)))
     });
     inches.apply(DrawingTransaction::SetLength(LengthUnit::Inches));
