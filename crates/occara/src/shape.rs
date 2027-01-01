@@ -343,11 +343,13 @@ impl Shape {
     /// the shape then counts as meshed at `deflection`. A shape that stays below the bounds gets the
     /// triangles of [`Self::triangulate`].
     ///
+    /// Returns whether the shape holds other triangles than those, also from an earlier call or on
+    /// a face it shares with another shape.
+    ///
     /// # Errors
     /// Returns [`MeshError`] when the kernel can't triangulate the shape.
-    pub fn triangulate_bounded(&self, deflection: f64) -> Result<(), MeshError> {
-        ffi::Shape_triangulate_bounded(&self.0, deflection).map_err(KernelError::from)?;
-        Ok(())
+    pub fn triangulate_bounded(&self, deflection: f64) -> Result<bool, MeshError> {
+        Ok(ffi::Shape_triangulate_bounded(&self.0, deflection).map_err(KernelError::from)?)
     }
 
     /// [`Self::triangulate`] for a file, which stays within `deflection` whatever that takes. Returns

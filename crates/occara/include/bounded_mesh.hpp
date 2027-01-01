@@ -23,3 +23,6 @@ struct PlannedMesh {
 // Makes no triangles when they are more than `most`. A shape with so many points around a flat face that
 // they alone take gigabytes counts as more than any number.
 PlannedMesh mesh_exact(const TopoDS_Shape &shape, const IMeshTools_Parameters &parameters, double most);
+
+// Whether `mesh_bounded` meshed a face that `shape` holds other than the kernel does, in any run.
+bool holds_bounded(const TopoDS_Shape &shape);

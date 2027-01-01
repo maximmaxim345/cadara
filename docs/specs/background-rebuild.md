@@ -113,7 +113,7 @@ Nothing new is saved. Both caches live in memory for the session:
   keeps them and still counts, so a part built step by step can show others
   than the same part after opening it. Nothing saved names a triangle:
   - An edge with more than 5,000 points gets a deflection that grows with the
-    square of their number. A full circle reaches it at a radius of 6.3 m.
+    square of their number. A full circle reaches it at a radius of 25 m.
   - Where the kernel would make more than about 300,000 triangles for all faces
     of a shape that curve both ways or along a spline, the faces that need the
     most get rows of points instead, as far apart each way as the face curves

@@ -174,7 +174,7 @@ impl GhostMesh {
         for shape in shapes {
             let mapped = shape
                 .triangulate_bounded(VIEW_DEFLECTION)
-                .and_then(|()| shape.mesh_mapped(VIEW_DEFLECTION));
+                .and_then(|_| shape.mesh_mapped(VIEW_DEFLECTION));
             let Ok(mapped) = mapped else {
                 continue;
             };

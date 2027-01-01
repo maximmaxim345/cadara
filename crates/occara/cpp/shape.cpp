@@ -637,11 +637,12 @@ void Shape::triangulate(double deflection) const {
   }
 }
 
-void Shape::triangulate_bounded(double deflection) const {
+bool Shape::triangulate_bounded(double deflection) const {
   if (!holds_triangulation(shape, deflection)) {
     mesh_bounded(shape, mapped_parameters(deflection));
     mark_left_out(shape, deflection);
   }
+  return holds_bounded(shape);
 }
 
 PlannedMesh Shape::triangulate_exact(double deflection, double most) const {

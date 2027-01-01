@@ -6,7 +6,8 @@ use modeling_module::inputs::NoProject;
 use modeling_module::operation::chamfer::{Chamfer, ChamferTarget};
 use modeling_module::operation::extrude::{Extrude, ExtrudeExtent, ExtrudeMode, RegionSelection};
 use modeling_module::operation::fillet::{Fillet, FilletTarget};
-use modeling_module::operation::hole::{Hole, HoleKind};
+use modeling_module::operation::hole::{Drill, Hole, HoleKind, HoleTip};
+use modeling_module::operation::move_body::MoveBody;
 use modeling_module::operation::pattern::{
     Axis, Pattern, PatternSource, SecondDirection, WorldAxis,
 };
@@ -17,7 +18,9 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_spline::SplinePoint;
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::{BuiltModel, PersistentData, WalkCache};
+use modeling_module::placement::Placement;
 use modeling_module::topo::name::{NameTag, TopoName};
+use occara::geom::Point;
 use occara::shape::Shape;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
@@ -76,17 +79,10 @@ fn extrude(sketch: u128, extent: ExtrudeExtent, mode: ExtrudeMode) -> ModelingOp
     })
 }
 
-/// A plate 10 high whose outline is one closed spline.
-fn curved_plate() -> PersistentData {
-    let at = [
-        (-25.0, 0.0),
-        (-8.0, 14.0),
-        (12.0, 11.0),
-        (25.0, -2.0),
-        (5.0, -14.0),
-    ];
-    let outline = Sketch {
-        plane: SketchPlane::World(Plane::XY),
+/// A closed spline through the points `at`.
+fn closed_spline(plane: Plane, at: [(f64, f64); 5]) -> ModelingOperation {
+    ModelingOperation::Sketch(Sketch {
+        plane: SketchPlane::World(plane),
         points: points(100, &at).into_iter().collect(),
         entities: [(
             id(150),
@@ -98,9 +94,20 @@ fn curved_plate() -> PersistentData {
         .into_iter()
         .collect(),
         ..Sketch::default()
-    };
+    })
+}
+
+/// A plate 10 high whose outline is one closed spline.
+fn curved_plate() -> PersistentData {
+    let at = [
+        (-25.0, 0.0),
+        (-8.0, 14.0),
+        (12.0, 11.0),
+        (25.0, -2.0),
+        (5.0, -14.0),
+    ];
     let mut pd = PersistentData::default();
-    add(&mut pd, OUTLINE, ModelingOperation::Sketch(outline));
+    add(&mut pd, OUTLINE, closed_spline(Plane::XY, at));
     add(
         &mut pd,
         BODY,
@@ -762,6 +769,145 @@ fn only_copies_that_end_in_the_body_cut_with_the_whole_tool() {
         .filter(|name| name.tag == NameTag::PatternInstance { index: 1 });
     let of_rim = |name: &&TopoName| matches!(name.parents[0].tag, NameTag::EdgeBetween { .. });
     assert_eq!(rims.filter(of_rim).count(), 2);
+}
+
+#[test]
+fn a_part_cut_through_by_a_patterned_slot_still_joins_its_mirror_image() {
+    let mut pd = PersistentData::default();
+    let tube = [
+        (41.6, 0.0),
+        (36.9, 4.7),
+        (29.0, 4.7),
+        (29.6, -4.2),
+        (37.3, -5.8),
+    ];
+    add(&mut pd, OUTLINE, closed_spline(Plane::XZ, tube));
+    add(&mut pd, BODY, revolved(OUTLINE, ExtrudeMode::Add));
+    let ring = pd.build().bodies[0].id.clone();
+    let round = circles(Plane::XY, 25.6, &[(25.6, 0.0)]);
+    add(&mut pd, CIRCLES, ModelingOperation::Sketch(round));
+    let depth = ExtrudeExtent::Blind { depth: 23.7 };
+    add(&mut pd, 10, extrude(CIRCLES, depth, ExtrudeMode::NewBody));
+    let slot = rect_sketch(SketchPlane::World(Plane::XZ), 400, (-8.1, 5.9), (9.5, 7.3));
+    add(&mut pd, 11, ModelingOperation::Sketch(slot));
+    let through = extrude(11, ExtrudeExtent::ThroughAll, ExtrudeMode::Subtract);
+    add(&mut pd, CUT, through);
+    let mirrored = Pattern::Mirror {
+        source: PatternSource::Bodies {
+            bodies: vec![ring],
+            new_body: false,
+        },
+        plane: SketchPlane::World(Plane::XZ),
+    };
+    add(&mut pd, 12, ModelingOperation::Pattern(mirrored));
+    add(&mut pd, PATTERN, row(&[CUT], 2, 33.2));
+
+    let built = pd.build();
+
+    // The kernel finds where the ring and its image meet only when the cut left triangles on them.
+    assert_eq!(built.errors, []);
+    assert_eq!(built.bodies.len(), 1);
+    let of_image = |name: &TopoName| {
+        name.step == id(12) && matches!(name.tag, NameTag::PatternInstance { .. })
+    };
+    assert!(built.names.named().any(|(name, _)| of_image(name)));
+}
+
+/// How far the top of the wheel in [`plate_beside_a_wheel`] lies above the bottom of the plate.
+const TOP: f64 = 30_100.0;
+
+/// A plate 10 high beside a wheel so large that the view shows it with fewer points around it than the kernel takes, and
+/// how far the points of the view stay below its top. The wheel is turned so that they stay far below.
+fn plate_beside_a_wheel() -> (PersistentData, f64) {
+    let mut pd = PersistentData::default();
+    let plate = rect_sketch(SketchPlane::World(Plane::XY), 100, (0.0, 0.0), (40.0, 20.0));
+    add(&mut pd, OUTLINE, ModelingOperation::Sketch(plate));
+    let depth = ExtrudeExtent::Blind { depth: 10.0 };
+    add(&mut pd, BODY, extrude(OUTLINE, depth, ExtrudeMode::Add));
+    let radius = TOP - 100.0;
+    let rim = circles(Plane::XZ, radius, &[(0.0, 100.0)]);
+    add(&mut pd, 10, ModelingOperation::Sketch(rim));
+    let aside = ExtrudeExtent::TwoSides {
+        start: 110.0,
+        end: -100.0,
+    };
+    add(&mut pd, 11, extrude(10, aside, ExtrudeMode::NewBody));
+    let bodies = pd.build().bodies;
+    let wheel = bodies.iter().find(|body| body.shape.volume() > 1e9);
+    let wheel = wheel.expect("the wheel is a body").id.clone();
+    let turned = (0..8).map(|eighth| {
+        let turn = MoveBody {
+            body: Some(wheel.clone()),
+            pivot: [0.0, 0.0, 100.0],
+            placement: Placement {
+                translation: [0.0; 3],
+                rotation_deg: [0.0, 360.0 / 5_000.0 / 8.0 * f64::from(eighth), 0.0],
+            },
+            align: None,
+        };
+        let mut pd = pd.clone();
+        add(&mut pd, 12, ModelingOperation::Move(turn));
+        let shown = pd.build().shape.deep_copy().expect("the kernel copies it");
+        shown.triangulate_bounded(0.01).expect("it has triangles");
+        let points = shown.mesh().expect("it has triangles").vertices();
+        let highest = points.iter().map(Point::z).fold(0.0, f64::max);
+        (pd, TOP - highest)
+    });
+    let (mut pd, below) = turned
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+        .expect("eight turns");
+    let circle = circles(Plane::XY, 2.0, &[(5.0, 10.0)]);
+    add(&mut pd, CIRCLES, ModelingOperation::Sketch(circle));
+    (pd, below)
+}
+
+#[test]
+fn a_copy_cuts_as_far_through_a_later_post_beside_a_very_large_body() {
+    let sketched = extrude(CIRCLES, ExtrudeExtent::ThroughAll, ExtrudeMode::Subtract);
+    let drilled = ModelingOperation::Hole(Hole {
+        plane: SketchPlane::World(Plane::XY),
+        centers: vec![Point2D::new(5.0, 10.0)],
+        extent: ExtrudeExtent::ThroughAll,
+        drill: Some(Drill {
+            tip: HoleTip::Flat,
+            flipped: true,
+            oriented: false,
+        }),
+        ..Hole::new(4.0)
+    });
+    let (wheel, below) = plate_beside_a_wheel();
+    // The kernel's own points stay at most 0.00125 mm below.
+    assert!(below > 0.004, "{below}");
+    // The tool is twice as long as the points it is measured by are high. One made for the view ends below the top of the
+    // post.
+    let end = 2.0 * (TOP - below) + 0.003;
+    for (cut, opens) in [(sketched, true), (drilled, false)] {
+        let mut pd = wheel.clone();
+        add(&mut pd, CUT, cut);
+        let foot = rect_sketch(
+            SketchPlane::World(Plane::XY),
+            400,
+            (20.0, 5.0),
+            (30.0, 15.0),
+        );
+        add(&mut pd, 13, ModelingOperation::Sketch(foot));
+        let depth = ExtrudeExtent::Blind { depth: end };
+        add(&mut pd, 14, extrude(13, depth, ExtrudeMode::Add));
+        let cache = WalkCache::default();
+        let before = pd.build_cached(&NoProject, &cache.walk());
+        assert_eq!(before.errors, []);
+        add(&mut pd, PATTERN, row(&[CUT], 2, 20.0));
+        // A walk that takes the steps before the pattern from the one without it, and one as when the part opens.
+        let added = pd.build_cached(&NoProject, &cache.walk());
+        for built in std::iter::once(added).chain(opens.then(|| pd.build())) {
+            assert_eq!(built.errors, []);
+            let volumes = built.bodies.iter().map(|body| body.shape.volume());
+            let plate = volumes.fold(f64::INFINITY, f64::min);
+            let hole = 4.0 * std::f64::consts::PI;
+            let wanted = 8_000.0 + 100.0 * (end - 10.0) - hole * (10.0 + end);
+            assert!((plate - wanted).abs() < 1.0, "{plate}, not {wanted}");
+        }
+    }
 }
 
 /// A grip revolved about Z whose wall is a spline, 18 mm high at a `scale` of 1.

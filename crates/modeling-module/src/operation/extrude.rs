@@ -33,6 +33,14 @@ impl ExtrudeExtent {
         matches!(self, Self::UpToFace(_) | Self::UpToDatum(_))
     }
 
+    /// Whether the length of the tool may come from the triangles of the body.
+    pub(crate) const fn measures_body(&self) -> bool {
+        matches!(
+            self,
+            Self::ThroughAll | Self::UpToFace(_) | Self::UpToNext | Self::UpToNextBackward
+        )
+    }
+
     /// To next, looking for the body against the sketch normal first for `backward`.
     #[must_use]
     pub const fn to_next(backward: bool) -> Self {
