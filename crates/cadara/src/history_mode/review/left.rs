@@ -36,9 +36,24 @@ impl MergeReview {
         groups.find(|group| group.items.iter().any(is_item))
     }
 
+    /// What tells of each choice of the merge that Undo of `data` takes back, though its field is
+    /// that of something no document of `result` holds.
+    pub(super) fn undone_elsewhere(&self, result: &ProjectView, data: DataId) -> Vec<String> {
+        let Some(place) = undone_place(result, data) else {
+            return Vec::new();
+        };
+        let chosen = self.fields().filter(|(item, field)| {
+            field.chosen.is_some() && item.data.is_some_and(|of| result.owner_of(of).is_none())
+        });
+        chosen
+            .filter_map(|(_, field)| self.settled_text(&field.item, &place))
+            .collect()
+    }
+
     /// What settled `item`, and where Undo takes it back.
-    fn settled_text(&self, item: &ReviewItem, (document, inline): UndonePlace) -> Option<String> {
+    pub(super) fn settled_text(&self, item: &ReviewItem, place: &UndonePlace) -> Option<String> {
         let name = self.field_name(item)?;
+        let (document, inline) = place;
         Some(match inline {
             Some(part) => words::merge_settled_inline(name, part, document),
             None => words::merge_settled(name, document),
@@ -47,9 +62,9 @@ impl MergeReview {
 }
 
 /// The name of a document, and that of the inline part of it whose Undo it is.
-type UndonePlace = (String, Option<String>);
+pub(super) type UndonePlace = (String, Option<String>);
 
-fn undone_place(view: &ProjectView, data: DataId) -> Option<UndonePlace> {
+pub(super) fn undone_place(view: &ProjectView, data: DataId) -> Option<UndonePlace> {
     let document = view.open_document(view.owner_of(data)?)?;
     Some((document.name().into_owned(), inline_part_name(data, view)))
 }
@@ -101,7 +116,7 @@ impl App {
         };
         match written {
             Ok(()) => {
-                let text = undone.and_then(|place| review.settled_text(&item, place));
+                let text = undone.and_then(|place| review.settled_text(&item, &place));
                 review.settled = text.map(|text| (item.clone(), text));
                 review.choices.push_back((item, Some(value)));
             }

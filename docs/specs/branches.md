@@ -574,9 +574,11 @@ keeps the source frozen while the review is open (section 5).
   on the Projects page." The tab leaves History and shows the open branch.
   Where the merge deletes the document of the tab, the tab closes and the
   notice shows on the tab beside it, or on the Projects page after the
-  last one. The review's choices are written right after the merge, each as
-  a change of the data holding its field (section 8), or of the tab's for
-  a material (section 7).
+  last one. A choice for a material is then undone in the nearest tab that
+  stays, or else in the first document, and the notice names it. The
+  review's choices are written right after the merge, each as a change of
+  the data holding its field (section 8), or of the tab's for a material
+  (section 7).
 
 ## 7. Items left to review
 
