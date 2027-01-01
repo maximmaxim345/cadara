@@ -128,29 +128,32 @@ printer and opening them in a slicer is `3D print`, `print.md`.
 - The files hold the model as it was when Export was pressed, whatever is
   edited, undone or deleted meanwhile.
 - A 3MF, STL or OBJ file follows the surface within 0.1 mm at `Low`, 0.01 mm
-  at `Medium` and 0.002 mm at `High`, on strongly curved splines up to a few
-  times that. An export never gets coarser than the chosen quality. Where the
-  round faces of a body would take more than a million triangles, or one of
-  them more than 300,000, the largest get rows of points instead, further
-  apart where the surface curves less, which takes fewer triangles and far
-  less memory (`Shape::triangulate_exact`,
-  `crates/occara/cpp/bounded_mesh.cpp`). So does a cone that would take more
-  than 100,000. A body below that keeps the triangles it had.
-- Before any triangle is made the export counts about how many it takes. The
-  memory goes to large round faces while they are made, and the kernel makes
-  several at the same time. More than 1.5 million triangles inside the 16
-  largest round faces of a body, or 10 million in one file, would take more
-  memory than many computers have. A part of many small round faces may have
-  more than 1.5 million. An export above either makes no file and says so in the
+  at `Medium` and 0.002 mm at `High`. The kernel keeps to that loosely: on
+  round faces of two arcs, like a ring, some triangles lie a third further
+  away, on a cone cut by planes half as far again, and on strongly curved
+  splines a few times as far. An export never gets coarser than the chosen
+  quality. Where the kernel would take more than about a gigabyte for the round
+  faces of a body it meshes at the same time, like a ball with more than
+  280,000 triangles, the largest get rows of points instead, further apart where the
+  surface curves less, which takes fewer triangles and far less memory
+  (`Shape::triangulate_exact`, `crates/occara/cpp/bounded_mesh.cpp`). A body
+  below that keeps the triangles it had.
+- Before any triangle is made the export counts about how many it takes and
+  how much memory. The memory goes to large faces while they are made, and the
+  kernel makes several at the same time. More than about 1.3 GB for the 16
+  largest faces of a body, or 10 million triangles in one file, would take
+  more memory than many computers have. A part of many small round faces may
+  have more than 2 million. An export above either makes no file and says so in the
   dialog, with every choice kept: "Export failed. High quality would take
   about 3.1 million triangles, too many to export. Choose Medium quality in
-  Export, where it takes about 0.6 million." Where the outline of a flat face
-  alone takes gigabytes, as on a disc wider than 400 m at `High`, it says "High
-  quality is too fine for a part this large." It also says that, and names no
-  number, when most triangles lie on narrow strips of a round surface, like a
-  thin hoop cut from a ball, where the count is a guess. When no lower quality
-  helps it says "Export fewer parts at once or choose STEP.", for a single part
-  "Choose STEP." (`size.rs`).
+  Export, where it takes about 0.6 million." Where the outlines of the faces
+  alone count as too much, as on a disc wider than 58 m at `High`, it says
+  "High quality is too fine for a part this large." It also says that, and
+  names no number, when the outline of a narrow curved strip takes the
+  memory, like of a slice cut across a large tube at an angle, and when most
+  triangles lie on such strips, like a thin hoop cut from a ball, where the
+  count is a guess. When no lower quality helps it says "Export fewer parts
+  at once or choose STEP.", for a single part "Choose STEP." (`size.rs`).
 - `Stop` ends the export and says "The export of Lamp.stl stopped. No file
   was written." ("Nothing was downloaded." on the web). On the desktop the
   body being meshed or the STEP file being written ends in the background,
@@ -283,6 +286,9 @@ On the web:
   with 3 STL files"). A page starting several downloads makes the browser
   ask for permission, some keep only the first without a word, and phones
   open a zip in their file app.
+- The browser holds the whole zip in memory. Once it is larger than 750 MB
+  the export ends with "All files together are too large for the browser.
+  Export fewer parts at once or choose a lower quality."
 
 ## What a 3MF keeps together
 

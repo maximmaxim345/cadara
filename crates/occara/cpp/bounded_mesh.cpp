@@ -1,6 +1,7 @@
 #include "bounded_mesh.hpp"
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepMesh_Context.hxx>
+#include <BRepMesh_CylinderRangeSplitter.hxx>
 #include <BRepMesh_DefaultRangeSplitter.hxx>
 #include <BRepMesh_Deflection.hxx>
 #include <BRepMesh_DelaunayBaseMeshAlgo.hxx>
@@ -42,20 +43,18 @@ constexpr double MOST_TRIANGLES = 300'000;
 // with the square of the points around it.
 constexpr double MOST_EDGE_POINTS = 5'000;
 
-// A file keeps the triangles of the kernel until all curved faces together take more, or one of them takes
-// more than the second number. Meshing one takes memory with the square of its triangles, about 1.2 GB for so
-// many, and over 6 GB for a million.
-constexpr double UNEVEN_EXACT = 1'000'000;
-constexpr double MOST_IN_KERNEL = 300'000;
-// The kernel looks up triangles of a flat face in a few hundred cells. Of a face with so many points around it
-// each takes gigabytes, so it gets fewer cells.
-constexpr double MANY_AROUND = 5'000;
-// Even so its memory grows with the square of the points of each outline, about 3 GB for so many squares.
-constexpr double MOST_SQUARED_EXACT = 2e9;
-// The kernel lays a grid on a cone, which needs none. One with so many triangles takes over half a gigabyte.
-constexpr double LARGE_CONE = 100'000;
+// A file keeps the triangles of the kernel until the curved faces it meshes at the same time take about so
+// many gigabytes, a quarter more than the greediest saved example. Then the greediest get rows.
+constexpr double KERNEL_EXACT = 1.0;
+// The kernel looks up triangles of a flat face or a cylinder in a few hundred cells. Of a face with so many
+// points around it each takes gigabytes, so it gets fewer cells. So does a narrow strip with fewer points.
+constexpr double MANY_AROUND = 5'000, MANY_AROUND_STRIP = 2'000;
+// Even so the outlines of flat faces alone take too much above so many gigabytes.
+constexpr double FLAT_EXACT = 1.5;
 // Where the outline covers less of the box around it, the number of triangles inside is a guess.
 constexpr double SMALL_PART = 0.1;
+// Where it covers less, the face is a strip or can be one.
+constexpr double STRIP_PART = 0.5;
 
 using Range = std::array<double, 2>;
 
@@ -159,6 +158,38 @@ public:
   // About how many triangles the rows make.
   double row_triangles(double deflection) const {
     return 2.0 * steps(rows(0, deflection)) * steps(rows(1, deflection));
+  }
+
+  // About how many triangles the kernel adds to those of the rows, since they lie too far from `surface`.
+  double split_triangles(const BRepAdaptor_Surface &surface, double deflection) const {
+    constexpr int SAMPLES = 20;
+    const std::array<std::vector<double>, 2> inner = {places(0, deflection), places(1, deflection)};
+    const auto at = [&](int k, int i) {
+      return i < 0 ? low[k] : i < static_cast<int>(inner[k].size()) ? inner[k][i] : low[k] + count[k] * cell[k];
+    };
+    // How many times as far as it may the middle of a line lies.
+    const auto over = [&](double u0, double v0, double u1, double v1) {
+      const gp_Pnt from = surface.Value(u0, v0), to = surface.Value(u1, v1);
+      const gp_Pnt middle = surface.Value((u0 + u1) / 2.0, (v0 + v1) / 2.0);
+      const gp_Vec way(from, to);
+      const double length = way.Magnitude();
+      return length > 0.0 ? way.Crossed(gp_Vec(from, middle)).Magnitude() / length / deflection : 0.0;
+    };
+    double added = 0.0;
+    for (int i = 0; i < SAMPLES; ++i) {
+      for (int j = 0; j < SAMPLES; ++j) {
+        const int u = static_cast<int>((inner[0].size() + 1) * (i + 0.5) / SAMPLES) - 1;
+        const int v = static_cast<int>((inner[1].size() + 1) * (j + 0.5) / SAMPLES) - 1;
+        const double u0 = at(0, u), u1 = at(0, u + 1), v0 = at(1, v), v1 = at(1, v + 1);
+        const std::array<double, 4> lines = {over(u0, v0, u1, v0), over(u0, v0, u0, v1), over(u0, v0, u1, v1), over(u0, v1, u1, v0)};
+        // A cell of two triangles has two sides of its own and one of the diagonals. A point on one of them
+        // makes two more triangles, and very far ones get several.
+        const auto split = [](double line) { return line > 1.0 ? 1.0 : 0.0; };
+        const double points = split(lines[0]) + split(lines[1]) + (split(lines[2]) + split(lines[3])) / 2.0;
+        added += std::max(points, *std::max_element(lines.begin(), lines.end()) - 1.0);
+      }
+    }
+    return row_triangles(deflection) * added / (SAMPLES * SAMPLES);
   }
 
   // The deflection from `finest` on at which the rows make about `most` triangles or fewer.
@@ -379,8 +410,9 @@ protected:
   }
 };
 
-// Meshes a flat face like the kernel with the fewest cells.
-class FlatAlgo : public BRepMesh_DelaunayNodeInsertionMeshAlgo<BRepMesh_DefaultRangeSplitter, BRepMesh_DelaunayBaseMeshAlgo> {
+// Meshes a flat face or a cylinder like the kernel with the fewest cells.
+template <typename Splitter>
+class FewCells : public BRepMesh_DelaunayNodeInsertionMeshAlgo<Splitter, BRepMesh_DelaunayBaseMeshAlgo> {
 protected:
   std::pair<int, int> getCellsCount(const int) override { return {1, 1}; }
 };
@@ -403,7 +435,11 @@ public:
     if (in_rows.count(face.get()) != 0) {
       RowAlgo(exact).Perform(face, parameters, range);
     } else if (in_few_cells.count(face.get()) != 0) {
-      FlatAlgo().Perform(face, parameters, range);
+      if (face->GetSurface()->GetType() == GeomAbs_Cylinder) {
+        FewCells<BRepMesh_CylinderRangeSplitter>().Perform(face, parameters, range);
+      } else {
+        FewCells<BRepMesh_DefaultRangeSplitter>().Perform(face, parameters, range);
+      }
     } else {
       kernel->Perform(face, parameters, range);
     }
@@ -435,24 +471,40 @@ double fair_share(std::vector<double> amounts, double most) {
   return RealLast();
 }
 
-// The sum of the largest of `amounts` that a computer with many cores works on at the same time. A fixed
-// number, so that every computer takes the same shapes.
-double largest(std::vector<double> amounts) {
+// The largest of `amounts` that a computer with many cores works on at the same time. A fixed number, so that
+// every computer takes the same shapes.
+std::vector<double> at_once(std::vector<double> amounts) {
   std::sort(amounts.begin(), amounts.end(), std::greater<>());
   amounts.resize(std::min<size_t>(amounts.size(), 16));
-  return std::accumulate(amounts.begin(), amounts.end(), 0.0);
+  return amounts;
 }
 
+double sum(const std::vector<double> &amounts) { return std::accumulate(amounts.begin(), amounts.end(), 0.0); }
+
+// About how many gigabytes the kernel takes at most to mesh a curved face into so many triangles, all measured.
+double kernel_gigabytes(GeomAbs_SurfaceType type, double triangles) {
+  // The kernel splits the triangles of a spline until there are about twice as many.
+  const double each = type == GeomAbs_Cone ? 0.6 : knows_rows(type) ? 0.13 : 0.45;
+  return each * std::pow(triangles / 1e5, 2);
+}
+
+// The same for rows, for those it splits afterwards and for the outlines of a flat face.
+double row_gigabytes(double triangles) { return 0.66 * triangles / 1e6; }
+double split_gigabytes(double triangles) { return 1.5 * triangles / 1e6; }
+double flat_gigabytes(double squared_points) { return 1.5 * squared_points / 1e9; }
+// The triangles along the outline of a narrow strip reach far along it, so each point changes most of them.
+double strip_gigabytes(double points) { return 1.1 * std::pow(points / 1e4, 2); }
+
 struct Limits {
-  // From how many triangles of all curved faces together the greediest get rows.
+  // From how many triangles of all curved faces together the greediest get rows, or from how many gigabytes
+  // of those meshed at the same time for a file.
   double uneven_from;
   // From how many of the rows they get a larger deflection.
   double coarser_from;
   // Above how many for the whole shape it gets none.
   double most;
-  // The most points of an outline squared, summed over the flat faces meshed at the same time, above which no
-  // number of triangles tells what it takes.
-  double squared;
+  // Above how many gigabytes of flat faces meshed at the same time no number of triangles tells what it takes.
+  double flat;
 };
 
 class BoundedFaces : public BRepMesh_FaceDiscret {
@@ -472,65 +524,82 @@ public:
 protected:
   bool performInternal(const occ::handle<IMeshData_Model> &model, const IMeshTools_Parameters &parameters,
                        const Message_ProgressRange &range) override {
-    // The triangles the kernel makes of each face that takes points inside, and those of its cones, which it
-    // meshes in the same way until one takes a lot of memory.
-    std::vector<double> kernel(model->FacesNb()), cones(kernel.size());
+    // The triangles the kernel makes of each face that takes points inside, and the gigabytes it takes for them.
+    std::vector<double> kernel(model->FacesNb()), gigabytes(kernel.size());
     std::vector<double> parts(kernel.size(), 1.0);
     OSD_Parallel::For(
         0, model->FacesNb(),
         [&](int i) {
           const IMeshData::IFaceHandle &face = model->GetFace(i);
           const GeomAbs_SurfaceType type = face->GetSurface()->GetType();
-          if (face->IsSet(IMeshData_Failure) || type == GeomAbs_Plane || type == GeomAbs_Cylinder) {
+          if (face->IsSet(IMeshData_Failure) || type == GeomAbs_Plane) {
             return;
           }
           try {
+            parts[i] = Outline(face).part;
+            if (type == GeomAbs_Cylinder) {
+              return;
+            }
             if (type != GeomAbs_Cone) {
               kernel[i] = kernel_triangles(face, parameters);
             } else if (algos->exact) {
-              cones[i] = cone_triangles(face, parameters);
+              kernel[i] = cone_triangles(face, parameters);
             }
-            parts[i] = Outline(face).part;
+            gigabytes[i] = kernel_gigabytes(type, kernel[i]);
           } catch (const Standard_Failure &) {
             // A surface without curvature somewhere stays with the kernel.
           }
         },
         !parameters.InParallel);
-    const double kernel_share = std::min(fair_share(kernel, limits.uneven_from), MOST_IN_KERNEL);
-    std::vector<double> rows(kernel.size());
+    const std::vector<double> &takes = algos->exact ? gigabytes : kernel;
+    const double kernel_share = fair_share(algos->exact ? at_once(takes) : takes, limits.uneven_from);
+    std::vector<double> rows(kernel.size()), splits(kernel.size());
     for (size_t i = 0; i < kernel.size(); ++i) {
-      if (kernel[i] > kernel_share || cones[i] > LARGE_CONE) {
+      if (takes[i] > kernel_share) {
         const IMeshData::IFaceHandle &face = model->GetFace(static_cast<int>(i));
         algos->in_rows.insert(face.get());
-        rows[i] = bends_of(face, parameters.Angle).row_triangles(parameters.Deflection);
+        const Bends bends = bends_of(face, parameters.Angle);
+        rows[i] = bends.row_triangles(parameters.Deflection);
+        if (algos->exact && !knows_rows(face->GetSurface()->GetType())) {
+          splits[i] = bends.split_triangles(*face->GetSurface(), parameters.Deflection);
+        }
       }
     }
-    std::vector<double> inside(kernel.size()), squares(kernel.size());
+    std::vector<double> flat_ones(kernel.size());
     double guessed = 0.0;
     for (size_t i = 0; i < kernel.size(); ++i) {
       const IMeshData::IFaceHandle &face = model->GetFace(static_cast<int>(i));
       const bool flat = face->GetSurface()->GetType() == GeomAbs_Plane;
-      inside[i] = parts[i] * (rows[i] > 0.0 ? rows[i] : kernel[i] + cones[i]);
-      guessed += parts[i] < SMALL_PART ? inside[i] : 0.0;
-      double around = 0.0;
+      const double inside = parts[i] * (rows[i] > 0.0 ? rows[i] + splits[i] : kernel[i]);
+      guessed += parts[i] < SMALL_PART ? inside : 0.0;
+      double around = 0.0, squares = 0.0;
       for (int j = 0; j < face->WiresNb(); ++j) {
         double points = 0.0;
         for (int k = 0; k < face->GetWire(j)->EdgesNb(); ++k) {
           points += face->GetWire(j)->GetEdge(k)->GetPCurve(face.get(), face->GetWire(j)->GetEdgeOrientation(k))->ParametersNb() - 1.0;
         }
         around += points;
-        squares[i] += flat ? points * points : 0.0;
+        squares += points * points;
       }
       // Flat faces take about a triangle per point around them.
-      planned.all += inside[i] + around;
-      if (algos->exact && flat && around > MANY_AROUND) {
+      planned.all += inside + around;
+      if (flat) {
+        gigabytes[i] = flat_ones[i] = flat_gigabytes(squares);
+      } else {
+        if (rows[i] > 0.0) {
+          gigabytes[i] = parts[i] * (row_gigabytes(rows[i]) + split_gigabytes(splits[i]));
+        }
+        gigabytes[i] += parts[i] < STRIP_PART ? strip_gigabytes(around) : flat_gigabytes(squares);
+      }
+      const bool grid = flat || face->GetSurface()->GetType() == GeomAbs_Cylinder;
+      if (algos->exact && grid && around > (parts[i] < STRIP_PART ? MANY_AROUND_STRIP : MANY_AROUND)) {
         algos->in_few_cells.insert(face.get());
       }
     }
-    planned.at_once = largest(inside);
+    planned.gigabytes = sum(at_once(gigabytes));
     planned.guessed = guessed > planned.all / 2.0;
-    if (largest(squares) > limits.squared) {
-      planned.all = planned.at_once = RealLast();
+    if (sum(at_once(flat_ones)) > limits.flat) {
+      planned.all = planned.gigabytes = RealLast();
       return false;
     }
     if (planned.all > limits.most) {
@@ -629,7 +698,7 @@ void mesh_bounded(const TopoDS_Shape &shape, const IMeshTools_Parameters &parame
 
 PlannedMesh mesh_exact(const TopoDS_Shape &shape, const IMeshTools_Parameters &parameters, double most) {
   const occ::handle<BRepMesh_Context> context = new BRepMesh_Context(parameters.MeshAlgo);
-  const occ::handle<BoundedFaces> faces = new BoundedFaces({UNEVEN_EXACT, RealLast(), most, MOST_SQUARED_EXACT});
+  const occ::handle<BoundedFaces> faces = new BoundedFaces({KERNEL_EXACT, RealLast(), most, FLAT_EXACT});
   context->SetFaceDiscret(faces);
   mesh_in(context, shape, parameters);
   return faces->planned;

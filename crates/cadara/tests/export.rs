@@ -1343,7 +1343,7 @@ fn an_export_with_too_many_triangles_says_what_to_choose_and_writes_no_file() {
     }
     let fine = "Medium quality is too fine for a part this large. \
                 Choose Low quality in Export, where it takes about 0.1 million.";
-    let refused = exported(&disc(4e6, false), Refinement::Medium, Format::Stl);
+    let refused = exported(&disc(1e6, false), Refinement::Medium, Format::Stl);
     assert_eq!(refused, Err(fine.into()));
     let hopeless = "Low quality is too fine for a part this large. \
                     Choose STEP.";

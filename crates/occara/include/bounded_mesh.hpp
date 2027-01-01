@@ -13,8 +13,8 @@ void mesh_bounded(const TopoDS_Shape &shape, const IMeshTools_Parameters &parame
 // About how many triangles a shape takes.
 struct PlannedMesh {
   double all = 0.0;
-  // Those inside the largest curved faces, which are meshed at the same time and take most of the memory.
-  double at_once = 0.0;
+  // The memory the largest faces take, which are meshed at the same time.
+  double gigabytes = 0.0;
   // Whether most of them lie on faces that cover little of the box around them, so that `all` can be far off.
   bool guessed = false;
 };

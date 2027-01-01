@@ -1784,10 +1784,10 @@ inline void Shape_triangulate_bounded(const Shape& s, double deflection) {
     s.triangulate_bounded(deflection);
 }
 
-inline bool Shape_triangulate_exact(const Shape& s, double deflection, double most, double& all, double& at_once) {
+inline bool Shape_triangulate_exact(const Shape& s, double deflection, double most, double& all, double& gigabytes) {
     const PlannedMesh planned = s.triangulate_exact(deflection, most);
     all = planned.all;
-    at_once = planned.at_once;
+    gigabytes = planned.gigabytes;
     return planned.guessed;
 }
 

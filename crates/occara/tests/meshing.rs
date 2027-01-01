@@ -235,7 +235,7 @@ fn a_shape_with_too_many_triangles_or_points_tells_so_and_gets_none() {
     }
     let grille = holes.build().triangulate_exact(0.0001, 0.0).unwrap();
     assert!(
-        grille.is_some_and(|planned| planned.all > 1e6 && planned.at_once == 0.0),
+        grille.is_some_and(|planned| planned.all > 1e6 && planned.gigabytes < 0.1),
         "{grille:?}"
     );
 }
@@ -337,7 +337,7 @@ fn a_large_ball_or_ring_stays_within_the_deflection_where_it_is_widest() {
 fn a_ball_counts_as_one_large_face_and_a_narrow_strip_of_it_as_a_guess() {
     wasm_libc::init();
     let whole = ball(1000.0).triangulate_exact(0.01, 0.0).unwrap().unwrap();
-    assert!(whole.at_once > 9e5 && !whole.guessed, "{whole:?}");
+    assert!(whole.gigabytes > 0.6 && !whole.guessed, "{whole:?}");
 
     // A hoop at an angle, which lies in a box as large as the ball.
     let shell = ball(1000.0).subtract(&ball(990.0)).unwrap();
@@ -347,8 +347,91 @@ fn a_ball_counts_as_one_large_face_and_a_narrow_strip_of_it_as_a_guess() {
         20.0,
     );
     let hoop = shell.intersect(&slab.unwrap()).unwrap();
+    let fine = hoop.triangulate_exact(0.001, 0.0).unwrap().unwrap();
     let hoop = hoop.triangulate_exact(0.01, 0.0).unwrap().unwrap();
     assert!(hoop.guessed && hoop.all < 1e5, "{hoop:?}");
+    // Its outline takes far more than its few triangles.
+    assert!(fine.all < 3e5 && fine.gigabytes > 1.5, "{fine:?}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn faces_the_kernel_meshes_at_the_same_time_share_the_memory() {
+    wasm_libc::init();
+    let cones = |count: u32| {
+        let mut all = Compound::builder();
+        for i in 0..count {
+            let at = Point::new(f64::from(i) * 1000.0, 0.0, 0.0);
+            let base = at.plane_axis_with(&Direction::z());
+            all.add(&Shape::cone(&base, 290.0, 0.0, 580.0).unwrap());
+        }
+        let all = all.build();
+        all.triangulate_exact(0.002, 0.0).unwrap().unwrap()
+    };
+    let (one, many) = (cones(1), cones(15));
+    assert!(one.all > 50_000.0, "the kernel meshes one: {one:?}");
+    assert!(many.all < 15.0 * one.all / 5.0, "rows mesh many: {many:?}");
+    assert!(many.gigabytes < 1.0, "{many:?}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_slice_across_a_tube_keeps_the_triangles_of_the_kernel_and_counts_its_outline() {
+    wasm_libc::init();
+    let slice = |radius: f64| {
+        let tube = |radius: f64| {
+            let base = Point::new(0.0, 0.0, -2.0 * radius).plane_axis_with(&Direction::z());
+            Shape::cylinder(&base, radius, 4.0 * radius).unwrap()
+        };
+        let slab = Shape::cylinder(
+            &Point::new(0.0, -0.008 * radius, -0.006 * radius)
+                .plane_axis_with(&Direction::new(0.0, 0.8, 0.6).unwrap()),
+            4.0 * radius,
+            0.02 * radius,
+        );
+        let wall = tube(radius).subtract(&tube(0.99 * radius)).unwrap();
+        wall.intersect(&slab.unwrap()).unwrap()
+    };
+    let shape = slice(300.0);
+    let free = shape.deep_copy().unwrap().mesh_mapped(0.002).unwrap();
+    shape.triangulate_exact(0.002, f64::INFINITY).unwrap();
+    let exact = shape.mesh_mapped(0.002).unwrap();
+    assert!(free.indices().len() > 3 * 4_000);
+    assert_eq!(free.vertices(), exact.vertices());
+    assert_eq!(free.indices(), exact.indices());
+
+    let large = slice(10_000.0)
+        .triangulate_exact(0.002, 0.0)
+        .unwrap()
+        .unwrap();
+    assert!(large.all < 3e5 && large.gigabytes > 1.5, "{large:?}");
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_twisted_square_pipe_counts_the_triangles_the_kernel_splits() {
+    wasm_libc::init();
+    let corner = |turn: f64| Point::new(140.0 * turn.cos(), 140.0 * turn.sin(), 0.0);
+    let corners = [0, 1, 2, 3].map(|i| corner(1.0 + FRAC_PI_2 * f64::from(i)));
+    let sides = [0, 1, 2, 3].map(|i| Edge::line(&corners[i], &corners[(i + 1) % 4]).unwrap());
+    let square = Wire::new(&sides.each_ref().map(|side| side as &dyn AddableToWire)).unwrap();
+    let at = |x: f64, y: f64, z: f64| Point::new(1000.0 * x, 1000.0 * y, 1000.0 * z);
+    let bow = [
+        at(0.0, 0.0, 0.0),
+        at(0.0, 0.0, 0.4),
+        at(0.3, 0.1, 0.7),
+        at(0.6, 0.3, 0.8),
+    ];
+    let on = [
+        at(0.6, 0.3, 0.8),
+        at(0.9, 0.5, 0.9),
+        at(1.2, 0.2, 1.2),
+        at(1.2, -0.2, 1.6),
+    ];
+    let path = Wire::new(&[&Edge::spline(&[(bow, 1.0), (on, 1.0)]).unwrap()]).unwrap();
+    let pipe = square.face().unwrap().pipe_op(&path).shape().unwrap();
+    let planned = pipe.triangulate_exact(0.002, f64::INFINITY).unwrap();
+    let planned = planned.unwrap().all;
+    let made = (pipe.mesh_mapped(0.002).unwrap().indices().len() / 3) as f64;
+    // The rows alone count a fifth of them.
+    assert!((0.7..1.5).contains(&(planned / made)), "{planned}, {made}");
 }
 
 #[wasm_bindgen_test(unsupported = test)]

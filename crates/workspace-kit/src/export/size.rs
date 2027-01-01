@@ -6,10 +6,9 @@ use crate::words;
 use model_io::mesh_export::{Refinement, Triangles};
 use occara::step::Product;
 
-/// The most triangles inside the largest curved faces of a body, which are meshed at the same time and
-/// take most of the memory. So many take up to 1.5 GB on large faces, which get rows. Several faces just too
-/// small for that take up to 3.5 GB together.
-const MOST_AT_ONCE: f64 = 1.5e6;
+/// About the most gigabytes the largest faces of a body may take, which are meshed at the same time. With
+/// the finished triangles an export stays below about two.
+const MOST_GIGABYTES: f64 = 1.3;
 /// The most triangles of one file, which make it up to a gigabyte large.
 const MOST_IN_FILE: f64 = 1e7;
 
@@ -90,7 +89,7 @@ fn planned(
     progress: &Progress,
 ) -> Result<Planned, ExportError> {
     let (mut all, mut guessed) = (0.0, 0.0);
-    let mut at_once: f64 = 0.0;
+    let mut gigabytes: f64 = 0.0;
     let mut bodies = 0;
     for (_, _, shape, _) in product.parts() {
         progress.go_on()?;
@@ -102,12 +101,15 @@ fn planned(
         } else {
             0.0
         };
-        at_once = at_once.max(body.map_or(0.0, |body| body.at_once));
+        gigabytes = gigabytes.max(body.map_or(0.0, |body| body.gigabytes));
         bodies += 1;
     }
+    let fits = all <= MOST_IN_FILE && gigabytes <= MOST_GIGABYTES;
+    // Few triangles that still do not fit are not what takes the memory, the outline of a strip is.
+    let telling = all.is_finite() && guessed <= all / 2.0 && (fits || all > 1e6);
     Ok(Planned {
-        triangles: (all.is_finite() && guessed <= all / 2.0).then_some(all),
-        fits: all <= MOST_IN_FILE && at_once <= MOST_AT_ONCE,
+        triangles: telling.then_some(all),
+        fits,
         bodies,
     })
 }

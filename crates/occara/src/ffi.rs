@@ -1165,7 +1165,7 @@ pub mod ffi {
             deflection: f64,
             most: f64,
             all: &mut f64,
-            at_once: &mut f64,
+            gigabytes: &mut f64,
         ) -> Result<bool>;
         #[namespace = "occara::shape"]
         fn Shape_triangulated(shape: &Shape, deflection: f64) -> bool;
