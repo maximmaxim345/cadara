@@ -10,9 +10,11 @@ loca = "loca"
 metalness = "metalness"
 flate = "flate"
 smove = "smove"
+fpr = "fpr"
 
 [files]
 extend-exclude = [
+    "packaging/flatpak/*.asc",
     "crates/cadara/tests/data/baselines/*-mesh.json",
     "crates/replay-check/tests/data/free-curves.json",
     "crates/replay-check/tests/data/gear*-outlines.txt",
