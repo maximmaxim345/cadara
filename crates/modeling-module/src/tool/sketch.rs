@@ -4,7 +4,7 @@
 use super::{expressions, StepTool, Writes};
 use crate::expression::Expression;
 use crate::number::Input;
-use crate::operation::sketch::{SketchChange, SketchPlane};
+use crate::operation::sketch::{Sketch, SketchChange, SketchPlane};
 use crate::operation::ModelingChange;
 use crate::persistent_data::{ModelingTransaction, Step};
 use crate::session_data::SessionChange;
@@ -39,6 +39,25 @@ const fn edit(step_id: Uuid, change: SketchChange) -> ModelingTransaction {
         step_id,
         change: ModelingChange::Sketch(change),
     }
+}
+
+/// Lays a sketch on the base plane `plane`.
+#[must_use]
+pub const fn lay_on(plane: SketchPlane) -> SketchChange {
+    SketchChange::SetBase(plane)
+}
+
+/// Moves a sketch on `plane` to `distance` along the normal of its base. `None` when it lies there.
+#[must_use]
+pub fn offset(plane: &SketchPlane, distance: f64) -> Option<SketchChange> {
+    (plane.with_offset(distance) != *plane).then_some(SketchChange::SetOffset(distance))
+}
+
+/// Makes the automatic constraint `id` a user one. `None` for one that is none.
+#[must_use]
+pub fn keep(sketch: &Sketch, id: Uuid) -> Option<SketchChange> {
+    let kept = SketchChange::SetAutomatic { id, snapped: None };
+    sketch.is_automatic(id).then_some(kept)
 }
 
 impl StepTool<'_> {

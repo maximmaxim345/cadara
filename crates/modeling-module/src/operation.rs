@@ -49,6 +49,7 @@ pub mod sketch_polygon;
 mod sketch_projection;
 pub mod sketch_rectangle;
 pub mod sketch_scale;
+pub mod sketch_slot;
 pub mod sketch_solve;
 pub mod sketch_spline;
 pub mod sketch_text;
@@ -221,7 +222,41 @@ impl ModelingChange {
             (Self::Scale(a), Self::Scale(b)) => kind(a) == kind(b),
             (Self::Gear(a), Self::Gear(b)) => kind(a) == kind(b),
             (Self::Thread(a), Self::Thread(b)) => kind(a) == kind(b),
-            _ => false,
+            (
+                Self::Sketch(_)
+                | Self::Extrude(_)
+                | Self::Fillet(_)
+                | Self::Chamfer(_)
+                | Self::Datum(_)
+                | Self::Hole(_)
+                | Self::Shell(_)
+                | Self::Revolve(_)
+                | Self::Sweep(_)
+                | Self::Loft(_)
+                | Self::Pattern(_)
+                | Self::Move(_)
+                | Self::ReferenceImage(_)
+                | Self::Import(_)
+                | Self::Combine(_)
+                | Self::Coil(_)
+                | Self::Split(_)
+                | Self::Gear(_)
+                | Self::Rib(_)
+                | Self::Draft(_)
+                | Self::DeleteFace(_)
+                | Self::OffsetFace(_)
+                | Self::MoveFace(_)
+                | Self::Thicken(_)
+                | Self::Lid(_)
+                | Self::ContourFlange(_)
+                | Self::Flange(_)
+                | Self::ConvertToSheet(_)
+                | Self::Scale(_)
+                | Self::Thread(_)
+                | Self::ToChamfer
+                | Self::ToFillet,
+                _,
+            ) => false,
         }
     }
 }
@@ -234,7 +269,33 @@ impl ModelingOperation {
             Self::Extrude(e) => (e.mode(), e.owns_faces),
             Self::Revolve(r) => (r.mode, r.owns_faces),
             Self::Loft(l) => (l.mode, l.owns_faces),
-            _ => return None,
+            Self::Sketch(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Sweep(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_)
+            | Self::Thread(_) => return None,
         };
         (mode == extrude::ExtrudeMode::NewBody).then_some(owns_faces)
     }
@@ -287,7 +348,40 @@ impl Operation for ModelingOperation {
                     *operation = Self::Fillet(chamfer.to_fillet());
                 }
             }
-            _ => {}
+            // A change of another kind. A new kind of step needs its arm above.
+            (
+                Self::Sketch(_)
+                | Self::Extrude(_)
+                | Self::Fillet(_)
+                | Self::Chamfer(_)
+                | Self::Datum(_)
+                | Self::Hole(_)
+                | Self::Shell(_)
+                | Self::Revolve(_)
+                | Self::Sweep(_)
+                | Self::Loft(_)
+                | Self::Pattern(_)
+                | Self::Move(_)
+                | Self::ReferenceImage(_)
+                | Self::Import(_)
+                | Self::Combine(_)
+                | Self::Coil(_)
+                | Self::Split(_)
+                | Self::Gear(_)
+                | Self::Rib(_)
+                | Self::Draft(_)
+                | Self::DeleteFace(_)
+                | Self::OffsetFace(_)
+                | Self::MoveFace(_)
+                | Self::Thicken(_)
+                | Self::Lid(_)
+                | Self::ContourFlange(_)
+                | Self::Flange(_)
+                | Self::ConvertToSheet(_)
+                | Self::Scale(_)
+                | Self::Thread(_),
+                _,
+            ) => {}
         }
     }
 
@@ -347,7 +441,40 @@ impl Operation for ModelingOperation {
             (Self::Chamfer(a), Self::Fillet(b)) => std::iter::once(ModelingChange::ToFillet)
                 .chain(wrap(a.to_fillet().changes_to(b), ModelingChange::Fillet))
                 .collect(),
-            _ => vec![],
+            // The kinds differ. A new kind of step needs its arm above.
+            (
+                Self::Sketch(_)
+                | Self::Extrude(_)
+                | Self::Fillet(_)
+                | Self::Chamfer(_)
+                | Self::Datum(_)
+                | Self::Hole(_)
+                | Self::Shell(_)
+                | Self::Revolve(_)
+                | Self::Sweep(_)
+                | Self::Loft(_)
+                | Self::Pattern(_)
+                | Self::Move(_)
+                | Self::ReferenceImage(_)
+                | Self::Import(_)
+                | Self::Combine(_)
+                | Self::Coil(_)
+                | Self::Split(_)
+                | Self::Gear(_)
+                | Self::Rib(_)
+                | Self::Draft(_)
+                | Self::DeleteFace(_)
+                | Self::OffsetFace(_)
+                | Self::MoveFace(_)
+                | Self::Thicken(_)
+                | Self::Lid(_)
+                | Self::ContourFlange(_)
+                | Self::Flange(_)
+                | Self::ConvertToSheet(_)
+                | Self::Scale(_)
+                | Self::Thread(_),
+                _,
+            ) => vec![],
         }
     }
 }
@@ -357,15 +484,9 @@ impl ModelingOperation {
     #[must_use]
     pub const fn mode(&self) -> Option<extrude::ExtrudeMode> {
         match self {
-            Self::Extrude(e) => Some(e.mode()),
-            Self::Revolve(r) => Some(r.mode),
-            Self::Sweep(s) => Some(s.mode),
-            Self::Loft(l) => Some(l.mode),
-            Self::Coil(c) => Some(c.mode),
-            Self::Gear(g) => Some(g.mode()),
-            Self::Thicken(t) => Some(t.mode),
-            Self::ContourFlange(f) => Some(f.mode),
-            _ => None,
+            // A lid is always a body of its own.
+            Self::Lid(_) => None,
+            operation => operation.material_mode(),
         }
     }
 
@@ -375,7 +496,33 @@ impl ModelingOperation {
             Self::Extrude(e) => Some(&mut e.regions),
             Self::Revolve(r) => Some(&mut r.regions),
             Self::Sweep(s) => Some(&mut s.regions),
-            _ => None,
+            Self::Sketch(_)
+            | Self::Fillet(_)
+            | Self::Chamfer(_)
+            | Self::Datum(_)
+            | Self::Hole(_)
+            | Self::Shell(_)
+            | Self::Loft(_)
+            | Self::Pattern(_)
+            | Self::Move(_)
+            | Self::ReferenceImage(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Gear(_)
+            | Self::Rib(_)
+            | Self::Draft(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Lid(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::Scale(_)
+            | Self::Thread(_) => None,
         }
     }
 }

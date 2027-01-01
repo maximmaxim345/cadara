@@ -10,11 +10,12 @@ use crate::params::DraftMessage;
 use crate::sketch::SketchMessage;
 use crate::sketch_plane::PlanePick;
 
-use modeling_module::operation::sketch::{Point2D, Sketch, SketchChange, SketchPlane};
+use modeling_module::operation::sketch::{Point2D, Sketch, SketchPlane};
 use modeling_module::operation::sketch_solve::{sketch_definition, solve_sketch};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::step_error::{SketchError, WalkError};
+use modeling_module::tool::sketch::offset;
 use modeling_workspace::viewport::ruler;
 use modeling_workspace::viewport::sketch_mode::entity_strokes;
 use modeling_workspace::viewport::sketch_overlay::FREEDOM_MARK_REACH;
@@ -298,13 +299,13 @@ impl PartWorkspace {
         let ModelingOperation::Sketch(sketch) = &step.operation else {
             return;
         };
-        let plane = sketch.plane.with_offset(distance);
+        let moved = offset(&sketch.plane, distance);
         let expression = Self::typed_expression(&cx.read(), &self.offset_input);
-        if plane == sketch.plane {
-            self.type_draft_expression(cx, None, step.id, Input::SketchOffset, expression);
-        } else {
-            Self::edit_sketch(cx, step.id, vec![SketchChange::SetOffset(distance)]);
+        if let Some(change) = moved {
+            Self::edit_sketch(cx, step.id, vec![change]);
             Self::set_step_expression(cx, step.id, Input::SketchOffset, expression);
+        } else {
+            self.type_draft_expression(cx, None, step.id, Input::SketchOffset, expression);
         }
         self.sync_offset_input(&cx.read());
     }

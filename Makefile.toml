@@ -220,7 +220,7 @@ args = ["deny", "check", "bans", "licenses", "sources"]
 install_crate = "cargo-deny"
 
 [tasks.check-layers]
-description = "Fail when a crate outside the UI crates depends on iced, wgpu or a UI crate, or the overlay layer and the surface renderer name each other"
+description = "Fail when a crate outside the UI crates depends on iced, wgpu or a UI crate, the overlay layer and the surface renderer name each other, or the dependency diagram is behind"
 workspace = false
 command = "bash"
 args = ["ci/check-layers.sh"]

@@ -2,8 +2,9 @@
 # Fails when a crate outside the UI crates depends on a UI crate, iced, wgpu or their windowing
 # and shader crates, or a crate the scene description reads from depends on `scene`, counting
 # dev, build and web only dependencies, or the overlay layer of the modeling viewport and the
-# surface renderer under it name each other. docs/architecture.md section 4 "Layers" describes the
-# layers, section 7.5 the overlay layer.
+# surface renderer under it name each other, or the dependency diagram of docs/architecture.md
+# section 1 is behind the manifests. Section 4 "Layers" there describes the layers, section 7.5 the
+# overlay layer.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -56,6 +57,21 @@ for crate in $below; do
     fi
 done
 
+# The dependency diagram of docs/architecture.md section 1 draws what the manifests say, without
+# the dependencies on `texts`, which nearly every crate has. Solid or dashed is not compared.
+wanted=$(cargo tree --quiet --all-features --target all --edges normal,build --workspace --depth 1 --no-dedupe --prefix depth --format ' {p}' |
+    awk -v members=" $(tr '\n' ' ' <<<"$members")" '
+        $1 == 0 { crate = $2 }
+        $1 == 1 && $2 != "texts" && index(members, " " $2 " ") { print crate, $2 }' | sort -u)
+drawn=$(awk '/^```$/ { on = 0 } on && NF > 2 { print $1, $NF } /^flowchart TD$/ && !seen { on = seen = 1 }' docs/architecture.md | sort)
+if ! difference=$(diff <(echo "$drawn") <(echo "$wanted")); then
+    echo "error: the dependency diagram in docs/architecture.md section 1 is behind the manifests."
+    echo "Remove the lines marked < from it and add those marked >, each as \`from --> to\`:"
+    grep '^[<>]' <<<"$difference"
+    echo
+    failed=1
+fi
+
 # The overlay layer reads of the surface only the view, the clip planes and the depth, and the
 # surface renderer knows nothing of the overlays. Rust privacy keeps the overlay layer from the
 # renderer's items; this also covers comments, shaders, the code both share and the other way.
@@ -91,4 +107,5 @@ if [ "$failed" = 1 ]; then
 fi
 echo "No crate outside the UI crates (${ui_crates[*]}) depends on iced, wgpu or a UI crate,"
 echo "no crate below the scene description depends on \`scene\`, and the overlay layer and the"
-echo "surface renderer of the modeling viewport do not name each other."
+echo "surface renderer of the modeling viewport do not name each other. The dependency diagram in"
+echo "docs/architecture.md is up to date."

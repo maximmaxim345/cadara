@@ -809,8 +809,9 @@ Decided as recommended below.
    them into their own crates also needs the shared UI helpers (number
    fields, pick fields, dialog layout) out of `cadara` first, which fits
    better with the tool layer after 0.1, or phase 8 for build times.
-   Since then they are crates of their own, `crates/part-workspace` and
-   `crates/assembly-workspace`.
+   Since then they are crates of their own, `crates/part-workspace`,
+   `crates/assembly-workspace` and `crates/drawing-workspace`, and what they
+   share is in `crates/workspace-kit`.
 2. Parameters in assemblies: today an insert placement or a joint offset can
    use the document's parameters. Recommendation: plain values with units in
    0.1, assembly parameters later (they need the parameter table outside the

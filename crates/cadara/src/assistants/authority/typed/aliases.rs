@@ -95,6 +95,63 @@ fn part(edit: &P, document: Uuid, seed: Uuid) -> Option<(Uuid, Kind)> {
     })
 }
 
+/// The kind of thing the names in `edit` stand for, for a command that names one kind only.
+const fn taken(edit: &P) -> Kind {
+    match edit {
+        P::RenameFolder { .. } | P::Ungroup { .. } => Kind::Folder,
+        P::EditParameter { .. } | P::RenameParameter { .. } | P::RemoveParameter { .. } => {
+            Kind::Parameter
+        }
+        P::Extrude { .. }
+        | P::Revolve { .. }
+        | P::LinearPattern { .. }
+        | P::CircularPattern { .. }
+        | P::Mirror { .. }
+        | P::Loft { .. }
+        | P::Sweep { .. }
+        | P::Combine { .. }
+        | P::Move { .. }
+        | P::Scale { .. }
+        | P::ThroughHole { .. }
+        | P::Fillet { .. }
+        | P::Chamfer { .. }
+        | P::Shell { .. }
+        | P::Datum { .. }
+        | P::EditDatum { .. }
+        | P::Number { .. }
+        | P::Expression { .. }
+        | P::Rename { .. }
+        | P::Suppress { .. }
+        | P::Remove { .. }
+        | P::Reorder { .. }
+        | P::Group { .. }
+        | P::JoinFolder { .. }
+        | P::LeaveFolder { .. }
+        | P::MoveFolder { .. }
+        | P::AddParameter { .. }
+        | P::SetUnits { .. }
+        | P::SetFlatPattern { .. }
+        | P::RenameBody { .. }
+        | P::SetMaterial { .. }
+        | P::RemoveMaterial { .. }
+        | P::Hole { .. }
+        | P::DeleteFace { .. }
+        | P::OffsetFace { .. }
+        | P::MoveFace { .. }
+        | P::Draft { .. }
+        | P::Thicken { .. }
+        | P::Split { .. }
+        | P::Rib { .. }
+        | P::Coil { .. }
+        | P::Thread { .. }
+        | P::Gear { .. }
+        | P::Lid { .. }
+        | P::ContourFlange { .. }
+        | P::Flange { .. }
+        | P::ConvertToSheet { .. } => Kind::Step,
+    }
+}
+
 /// What a number belongs to, the first when nothing else tells.
 const fn numbered(field: NumberField) -> &'static [Kind] {
     match field {
@@ -610,14 +667,7 @@ impl Aliases {
                 edit.clone().resolve(input)
             }
             Operation::PartEdit { edit, .. } => {
-                let kind = match edit {
-                    P::RenameFolder { .. } | P::Ungroup { .. } => Kind::Folder,
-                    P::EditParameter { .. }
-                    | P::RenameParameter { .. }
-                    | P::RemoveParameter { .. } => Kind::Parameter,
-                    _ => Kind::Step,
-                };
-                edit.clone().resolve(|alias| self.named(alias, kind))
+                edit.clone().resolve(|alias| self.named(alias, taken(edit)))
             }
             Operation::SketchEdit { edit, .. } => self.sketch_inputs(edit),
             Operation::AssemblyEdit { edit, .. } => self.assembly_inputs(edit),

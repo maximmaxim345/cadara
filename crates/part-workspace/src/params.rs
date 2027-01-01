@@ -29,7 +29,7 @@ use modeling_module::operation::{
     move_face::MoveFaceKind,
     rib::RibSide,
     scale::{Scale, ScaleCenter},
-    sketch::{Sketch, SketchChange, SketchPlane},
+    sketch::{Sketch, SketchPlane},
     split::Split,
     sweep::{PathEnd, SweepOrientation},
     thread_step::{ThreadKind, ThreadStep},
@@ -49,6 +49,7 @@ use modeling_module::tool::move_face;
 use modeling_module::tool::pattern::{self, PatternKind, PatternObjects};
 use modeling_module::tool::revolve;
 use modeling_module::tool::scale;
+use modeling_module::tool::sketch::lay_on;
 use modeling_module::tool::sweep::{self, BuiltPath, SweepSwitch};
 use modeling_module::topo::name::{CapSide, NameTag, TopoRef};
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -406,7 +407,7 @@ impl PartWorkspace {
                     return;
                 }
                 let plane = crate::sketch_plane::for_sketch(plane.clone());
-                Self::edit_sketch(cx, step_id, vec![SketchChange::SetBase(plane)]);
+                Self::edit_sketch(cx, step_id, vec![lay_on(plane)]);
                 self.sync_offset_input(&cx.read());
             }
         }

@@ -22,7 +22,7 @@ use modeling_module::{
         ModelingOperation,
     },
     persistent_data::{BuiltModel, ModelingTransaction as Tx, PersistentData, Step},
-    tool::{self, sketch_curves::set_construction},
+    tool::{self, sketch::keep, sketch_curves::set_construction},
     topo::name::{SubshapeKind, TopoRef},
 };
 use module::DataSection;
@@ -260,10 +260,8 @@ impl Editor<'_> {
             Edit::Keep { constraint, .. } => {
                 let id = id(constraint)?;
                 unique(&stored.constraints, id)?;
-                if !stored.is_automatic(id) {
-                    return Err(Error::Invalid);
-                }
-                Ok((id, vec![Change::SetAutomatic { id, snapped: None }]))
+                let change = keep(stored, id).ok_or(Error::Invalid)?;
+                Ok((id, vec![change]))
             }
             Edit::RemoveConstraint { constraint, .. } => {
                 let id = id(constraint)?;

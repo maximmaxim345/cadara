@@ -81,25 +81,33 @@ Node, those of `crates/web-check/tests/` in a browser.
 | `connection` | Connects the devices of a session: to signaling services, natively also to hosts on the local network, and directly to each other over `WebRTC`, without a UI. Natively on a thread of its own, on the web through the browser |
 | `session` | The live session of one project as its host or a guest runs it, over `connection` and `sync`, and the file each keeps of it in the project folder, without a UI |
 
-Dependencies, read from every `Cargo.toml` (normal dependencies only, build
-and target dependencies dashed):
+Dependencies, read from every `Cargo.toml` (build dependencies and those of
+one platform only dashed, dev dependencies left out). Nearly every crate also
+depends on `texts`, which the diagram leaves out. `ci/check-layers.sh` fails
+when an arrow is missing or left over:
 
 ```mermaid
 flowchart TD
     cadara --> part-workspace
     cadara --> assembly-workspace
     cadara --> drawing-workspace
-    cadara --> design-tools
-    cadara --> desktop-mcp
-    desktop-mcp --> design-commands
+    cadara -. native only .-> design-tools
+    cadara -. native only .-> desktop-mcp
+    desktop-mcp -. native only .-> design-commands
     design-tools --> design-commands
     design-tools --> model-cache
     design-tools --> drawing-module
     design-tools --> assembly-module
     design-tools --> modeling-module
+    design-tools --> materials
+    design-tools --> model-io
+    design-tools --> view-lines
+    design-tools --> project
+    design-tools --> module
+    design-tools --> occara
+    design-tools --> sketch-solver
     drawing-workspace --> design-tools
     cadara --> workspace-kit
-    cadara --> texts
     cadara --> modeling-workspace
     cadara --> workspace
     cadara --> merge-review
@@ -124,6 +132,9 @@ flowchart TD
     cadara --> occara
     cadara -. wasm only .-> wasm-libc
     cadara -. native only .-> shots
+    cadara -. native only .-> drawing-module
+    cadara -. native only .-> render-setup
+    cadara -. native only .-> sketch-solver
     icara --> sketch-text
     part-workspace --> workspace-kit
     part-workspace --> modeling-workspace
@@ -171,7 +182,6 @@ flowchart TD
     drawing-workspace --> computegraph
     drawing-workspace --> project
     drawing-workspace --> module
-    workspace-kit --> texts
     workspace-kit --> modeling-workspace
     workspace-kit --> workspace
     workspace-kit --> model-cache
@@ -189,6 +199,7 @@ flowchart TD
     workspace-kit --> project
     workspace-kit --> project-info
     workspace-kit --> storage
+    workspace-kit --> joining
     workspace-kit --> module
     workspace-kit --> occara
     workspace-kit --> view-lines
@@ -201,7 +212,6 @@ flowchart TD
     modeling-workspace --> materials
     modeling-workspace --> viewport
     modeling-workspace --> computegraph
-    modeling-workspace --> sketch-solver
     modeling-workspace --> occara
     modeling-workspace --> project
     workspace --> viewport
@@ -233,7 +243,6 @@ flowchart TD
     storage --> project
     sync --> project
     joining --> signaling
-    joining --> texts
     connection --> joining
     connection --> signaling
     connection --> sync
@@ -259,7 +268,6 @@ flowchart TD
     assembly-module --> module
     assembly-module --> occara
     materials --> project
-    materials --> texts
     materials --> module
     materials --> modeling-module
     assembly-module --> sketch-solver
@@ -283,10 +291,10 @@ flowchart TD
     render-setup --> project
     render-setup --> module
     project --> module
-    project --> texts
     project-info --> project
     project-info --> module
-    texts -. build .-> text-catalog
+    texts --> texts_macros
+    texts_macros --> text-catalog
     occara -. build .-> opencascade-sys
 ```
 
@@ -1295,7 +1303,8 @@ check. Tests: `tests/part_tools.rs`,
 `crates/cadara/tests/part_commands.rs`, which makes each edit both ways and
 compares the transactions, and
 `crates/part-workspace/tests/transactions.rs`, which fails when the
-workspace builds one itself or writes the open draft without a tool.
+workspace builds one itself, or a change of a sketch, or writes the open
+draft without a tool.
 
 **The tools of a sketch.** What the tools that modify a sketch decide
 without the view are functions over a `Sketch`, one file per tool beside the
@@ -1310,6 +1319,12 @@ with a delete and how an edit names its losses). `sketch_names.rs` gives
 them the names of curves, patterns and constraints and holds the texts of
 `texts/en/sketch.ftl`. They read and change the values of the sub drafts and
 return `SketchChange`s, which `sketch_commit::solve_edit` solves. The
+drawing tools and drags of the view build theirs from the pointer
+(`crates/modeling-workspace/src/viewport/sketch_mode.rs`, `point_drag.rs`,
+`curve_drag.rs`), and `crates/modeling-workspace/tests/transactions.rs`
+names each file that does and why. What a command draws too lies in
+`src/operation/`: the outline of a slot in `sketch_slot.rs`, the sizes of a
+rectangle in `sketch_rectangle.rs`, a polygon in `sketch_polygon.rs`. The
 dialogs of the Part workspace add the picks of the view, the handles and the
 preview in the draft. The planners of `design-tools`
 (`src/sketch_edit/pattern.rs`, `corner.rs`, `modify.rs`, `text.rs` and
@@ -2662,7 +2677,7 @@ instances.
 - **Lessons.** `lessons.rs` holds the guided lessons, their steps and the
   one of the tab on screen, `lessons/card.rs` draws its card,
   `lessons/list.rs` the Learning Center on the Projects page,
-  `lessons/leaf.rs` makes the part the hinge lesson places, and
+  `lessons/parts.rs` makes the parts the hinge lesson places, and
   `lessons/text.rs` reads the texts. `App::sync_lesson` runs in every
   refresh while the offer or a lesson shows. It asks the workspace for
   `workspace::Facts` (`Workspace::facts`, for a Part in
@@ -4170,10 +4185,8 @@ Ranked by how likely they bite a user and what they cost a maintainer.
     snapshot), each `Line` would add up the data a snapshot does not share
     with the one before it, and `Line::thin` would drop the farthest
     snapshots past the budget.
-14. **Dead or interface only code.** (cosmetic) `merge_branch` and
-    `Project::merge_behind` in `project`, `links_of` in `assembly-module`
-    and `bends_freely` in `modeling-module`.
-    Placeholder docs in `crates/viewport/src/lib.rs`.
+14. **Dead or interface only code.** (cosmetic) `Project::merge_branch`,
+    which only tests call.
 15. **Global state.** (cosmetic) `SELECTED` in `assembly-module` (an
     identity memo, section 3.4), the bound of the builds of visited points
     (`Copies::of_all_projects`), `transfer::label`'s
@@ -4321,26 +4334,26 @@ and `an_add_apart_from_the_body_shows_no_warning_in_its_dialog` in
 **Extension point.** A variant of `ModelingOperation` and of
 `ModelingChange` (`crates/modeling-module/src/operation.rs`), backed by a
 module `src/operation/<kind>.rs` that implements `Operation`
-(`apply_change`, `changes_to`). The compiler finds the exhaustive matches
-on the kinds, such as `ModelingChange::undo_name`, `WalkState::apply`,
-`step_kind`, `step_icon` and `takes`. Many others end in a catch-all arm
-and compile without the new kind, doing nothing for it:
-`Operation::apply_change`, `changes_to`, `ModelingChange::sets_same_field`
-and `ModelingOperation::mode` in `operation.rs`, `consumed_sketches`,
-`read_sketches`, `pick_again`, `material_mode` and `creates_body` in
-`dependencies.rs`, and `judge_with` and `missing` in
-`crates/part-workspace/src/tool_fit.rs`. So do `body_fields` and
-`replace_bodies` in `dependencies.rs` for a step that holds bodies, which
-keep it on its piece of a cut body, `picks_mut` there and
-`PickField::bodies` in `crates/part-workspace/src/selection.rs`, and
-`WalkError::lost_reference` in `step_error.rs` for a pick that is gone. The Coil step
-(`operation/coil.rs`, `walk/coil.rs`) is the latest complete example.
+(`apply_change`, `changes_to`). The compiler finds the matches on the
+kinds, which name every kind instead of ending in a catch-all arm, so a new
+kind is decided on in each of them: among others `ModelingChange::undo_name`,
+`WalkState::apply`, `Operation::apply_change` and `changes_to` of
+`ModelingOperation`, the questions in `dependencies.rs`, `WalkError::text`
+and `lost_reference` in `step_error.rs`, `step_kind`, `step_icon` and
+`takes`. The matches on a field or number together with a kind still end in a
+catch-all arm: `Number::get` and `set`, `lost_picks.rs`, and
+`PickField::label` and others in `selection.rs` and `selection/failed.rs` of
+`crates/part-workspace/src`. The lists below mark what else the compiler does
+not ask for. The Coil step (`operation/coil.rs`, `walk/coil.rs`) is the latest
+complete example.
 
 **Files in `crates/modeling-module/src`:**
 
 - `operation.rs`: the variants, `ModelingChange::undo_name`,
   `ModelingChange::sets_same_field` (which folds repeated edits of one
-  field into one change), the `Operation` impl and `mode`.
+  field into one change) and the `Operation` impl. Without the pair of the
+  new kind in `apply_change` and `changes_to` no edit reaches the log, and
+  `crates/cadara/tests/step_kinds.rs` fails.
 - `operation/<kind>.rs`: the stored step, its change type and the undo
   names of its changes.
 - `walk.rs` (`WalkState::apply` dispatches by kind) and `walk/<kind>.rs`:
@@ -4351,9 +4364,13 @@ keep it on its piece of a cut body, `picks_mut` there and
   Both take every body they touch. A step that keeps to one body, like Flange
   or Convert to sheet, names it to `fuse_into_solids` and `subtract_from_solids`.
 - `dependencies.rs`: the steps and picks it references, and the error of
-  a missing input.
+  a missing input. Not asked for: `every_piece` in `operation/numbered.rs`,
+  for a step that numbers its edges like a Flange. Without it Looks right
+  keeps one piece of a cut edge.
 - `step_error.rs`: its errors.
-- `number.rs` (`Input`): its numbers that take expressions.
+- `number.rs` (`Input`): its numbers that take expressions (`fixed`). Not
+  asked for: `get` and `set` of a new number. Without them its field shows no
+  value and drops what is typed, and `crates/cadara/tests/step_kinds.rs` fails.
 - `topo/name.rs` (`NameTag`): the names of the faces and edges it makes
   (`docs/specs/naming.md`).
 - `fields.rs` (`each_number`: the numbers each change sets) and
@@ -4362,8 +4379,8 @@ keep it on its piece of a cut body, `picks_mut` there and
   two branches set apart.
 - `persistent_data.rs` (`Step::apply_edit`), only when a change must
   also adjust expressions or picks.
-- `tool.rs` (`StepTool::part_number`: which kinds get a part number,
-  `StepTool::seed_only_region`).
+- `tool.rs`, not asked for: `StepTool::part_number`, without which a new body
+  gets no number and `step_kinds.rs` fails, and `StepTool::seed_only_region`.
 - `tool/<kind>.rs`: its `impl Kind` (section 3.3), with an enum of its
   inputs, or `Only` for one, and an enum of its switches, or `NoSwitch`.
   The compiler asks for `inputs`, `missing`, `hint`, `takes`, `clear` and
@@ -4386,8 +4403,9 @@ keep it on its piece of a cut body, `picks_mut` there and
   `draft.rs` (`add_draft_step`), `dialogs.rs` (`param_dialog`).
 - `selection.rs`: the pick field of each input (`PickField::of`, which the
   compiler asks for) and how the view's picks become its references
-  (`selection/read.rs`), and `lost_picks.rs` for a field that holds a list of picks
-  (section 3.8).
+  (`selection/read.rs`). Not asked for: `lost_picks.rs`, for a field that holds
+  a list of picks (section 3.8). Without it a lost pick can't be picked again
+  or removed on its own.
 - `debug.rs` (`debug_part_message`), with its messages in
   `docs/debug-driver.md`.
 - An icon in `crates/icara/icons/` and `Icon` (`crates/icara/src/icon.rs`).
@@ -4395,6 +4413,38 @@ keep it on its piece of a cut body, `picks_mut` there and
   `tool_help.rs` (`step_help`). The tools of a sketch have theirs in
   `sketch_help.rs`, those of the Assembly, the Drawing and the tools several
   workspaces share in the `tool_help.rs` of their crate.
+
+**Files on the side of the assistants**, so a command makes the step too
+(section 3.15). The compiler asks for most of them. What it does not ask for
+is marked, and there a forgotten kind or command is refused:
+
+- `crates/design-commands/src/part_edit.rs`: the command as a variant of
+  `Edit`, its picks (`selections`) and whether it is open
+  (`Action::exposure`). Not asked for: the check of its inputs beside the
+  others of its group (`check_faces`, `check_form`, `check_sheet`, called
+  from `check_step`). A number of its own that can be edited later joins
+  `Field` there.
+- `crates/design-tools/src/part_edit/`: not asked for, the planner that
+  fills the step through `NewDraft` and its `impl Kind`, in the file of its
+  group (`faces.rs`, `forms.rs`, `sheets.rs`, `solids.rs`), called from
+  `plan_with` in `mod.rs`. Asked for: `shapes_bodies` in `outcome.rs`, whether
+  the step is there to change bodies, and `needs_placement_check` in
+  `placements.rs`, whether an edit has to check it again in each placement.
+- `crates/design-tools/src/effects/part.rs`: its `StepKind`, and what the
+  command may write (`effects`).
+- `crates/cadara/src/assistants/authority/typed/`: `permissions.rs`
+  (`proven`, how the window checks the command again), `steps.rs` (`added`,
+  which forms of the step a command could have made, for History after a
+  reopen) and `aliases.rs` (the kind of its output and of the names it
+  takes). Not asked for: a kind that gets a part number joins the list in
+  `modeling.rs` (`solid`).
+- `crates/cadara/src/assistants/design/inspect.rs`: the name of its kind in
+  what an assistant reads.
+- `crates/desktop-mcp/catalog/part.json`: its row in the inventory and its
+  line in the guide, and `docs/specs/mcp.md`.
+
+Revert needs nothing for a new kind. `typed/later.rs` reads the steps a
+later change names from how the log saves it.
 
 **Files in `crates/occara`**, when the step needs a kernel call `occara`
 lacks: the C++ wrapper in `cpp/` and `include/`, its declaration in
@@ -4417,6 +4467,11 @@ a test in `crates/occara/tests/`, under "Working with OpenCASCADE" in
   listed in `crates/cadara/tests/baselines.rs`, with its replay record in
   `crates/replay-check/tests/data/replay/`, listed in
   `crates/replay-check/tests/replay.rs`.
+- For its command: `crates/cadara/tests/steps_by_command/` compares it with
+  the dialog, `crates/cadara/tests/assistant_command_effects/part.rs` runs it
+  and smuggles other writes into its plan,
+  `crates/desktop-mcp/tests/assistant_edit_schemas.rs` reads its schema, and
+  `crates/desktop-mcp/tests/catalog_commands.rs` fails until it has a row.
 - A test too slow for a debug build goes into the default filter of
   `.config/nextest.toml`.
 
@@ -4797,8 +4852,18 @@ its own scheduling and cancellation behavior.
 For a client of the open desktop app see section 3.15. Extend the MCP
 tool schema and the window's typed request together. A new editor command
 does not compile before it states its exposure in `design-commands`, its
-effects in `design-tools/src/effects` and, in `proven` of
-`typed/permissions.rs`, what the window has to compute again.
+effects in `design-tools/src/effects`, in `proven` of
+`typed/permissions.rs` what the window has to compute again, and in
+`typed/aliases.rs` which kind of thing it makes and which its names stand
+for. A transaction no command wrote before also has to pass `permitted` in
+`typed/permissions.rs`, or in `typed/explosions.rs` or `typed/views.rs`.
+Revert has to take it back (`typed/restore.rs`, for a drawing
+`typed/drawing.rs`), tell which later changes do not depend on it
+(`part`, `assembly` and `drawing` in `typed/later.rs`, with `picks.rs`,
+`links.rs` and `parameters.rs` for picks, placements and formulas) and check
+what formulas read afterwards (`typed/reads.rs`). A later change that
+`typed/later.rs` does not know counts as depending on the batch, so Revert is
+refused.
 `cadara/tests/assistant_command_effects.rs` runs each command once and
 smuggles undeclared writes into its plan, and
 `assistant_typed_access/undeclared.rs` sends one through the window.

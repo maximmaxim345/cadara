@@ -27,6 +27,8 @@ mod explosions;
 mod forged;
 #[path = "assistant_typed_access/geometry.rs"]
 mod geometry;
+#[path = "assistant_typed_access/later_picks.rs"]
+mod later_picks;
 #[path = "assistant_typed_access/part_tree.rs"]
 mod part_tree;
 #[path = "assistant_typed_access/patterns.rs"]

@@ -8,6 +8,7 @@ use modeling_module::operation::sketch::{
 use modeling_module::operation::sketch_polygon::{
     polygon_part, polygon_with_center, PolygonFit, PolygonPart, SketchPolygon,
 };
+use modeling_module::operation::sketch_slot::Slot;
 use modeling_module::profile::circle_crossings;
 use modeling_module::session_data::SketchTool;
 use uuid::Uuid;
@@ -620,63 +621,8 @@ fn slot(
     }
     proposal.pending = vec![];
     let (mut changes, inferred) = placed_changes([first, second]);
-    let corners = [
-        along(c1, normal, radius),
-        along(c2, normal, radius),
-        along(c2, normal, -radius),
-        along(c1, normal, -radius),
-    ];
-    let [a, b, c, d] = corners.map(|pos| {
-        let id = ids.take();
-        changes.push(add_point(id, pos));
-        id
-    });
-    let (top, bottom, arc1, arc2) = (ids.take(), ids.take(), ids.take(), ids.take());
-    changes.extend([
-        line(top, a, b),
-        line(bottom, c, d),
-        SketchChange::AddEntity {
-            id: arc1,
-            entity: SketchEntity::Arc {
-                center: first.point,
-                start: a,
-                end: d,
-            },
-        },
-        SketchChange::AddEntity {
-            id: arc2,
-            entity: SketchEntity::Arc {
-                center: second.point,
-                start: c,
-                end: b,
-            },
-        },
-    ]);
-    for constraint in [
-        SketchConstraint::Tangent {
-            a: top,
-            b: arc1,
-            internal: false,
-        },
-        SketchConstraint::Tangent {
-            a: top,
-            b: arc2,
-            internal: false,
-        },
-        SketchConstraint::Tangent {
-            a: bottom,
-            b: arc1,
-            internal: false,
-        },
-        SketchConstraint::Tangent {
-            a: bottom,
-            b: arc2,
-            internal: false,
-        },
-        SketchConstraint::EqualRadius { a: arc1, b: arc2 },
-    ] {
-        changes.push(constrain(ids, constraint));
-    }
+    let centers = [(first.point, c1), (second.point, c2)];
+    Slot::around(centers, axis, radius, &mut changes, || ids.take());
     proposal.output = committed(changes, inferred);
 }
 

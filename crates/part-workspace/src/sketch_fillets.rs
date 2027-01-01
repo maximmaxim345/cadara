@@ -7,7 +7,7 @@ use modeling_module::tool::sketch_names::{element_name, fillet_name};
 use workspace::Read;
 
 use crate::numbers::{Field, Input, NumberMessage, Unit};
-use modeling_module::operation::sketch::{Sketch, SketchChange};
+use modeling_module::operation::sketch::Sketch;
 use modeling_module::operation::sketch_fillet::{ChamferKind, CornerShape, FilletValue};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{FilletDialog, FilletDraft, SessionChange};
@@ -150,7 +150,7 @@ impl PartWorkspace {
                     );
                     return;
                 }
-                let changes = vec![SketchChange::ReleaseFillet { id }];
+                let changes = vec![tool::release(id)];
                 let what = format!("Taking control of {}", fillet_name(&sketch, id, shape));
                 let after = changed(&sketch, &changes);
                 self.name_losses(cx, step, [&sketch, &after], &[id], &what);

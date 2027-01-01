@@ -40,12 +40,9 @@ impl StepError {
     /// millimeters.
     #[must_use]
     pub fn text(&self, units: Units) -> String {
-        match (&self.suppressed, &self.error) {
-            (None, WalkError::Fillet(error)) => error.text(units.length),
-            (None, WalkError::Chamfer(error)) => error.text(units.length),
-            (None, WalkError::ContourFlange(error)) => error.text(units.length),
-            (None, WalkError::Flange(error)) => error.text(units.length),
-            _ => self.to_string(),
+        match &self.suppressed {
+            Some(_) => self.to_string(),
+            None => self.error.text(units.length),
         }
     }
 }
@@ -179,7 +176,7 @@ pub enum WalkError {
     #[error(transparent)]
     Fillet(#[from] FilletError),
     /// A fillet of several sets failing at one of them, by its place among them.
-    #[error("In set {}, {}", .set + 1, lowercased(&.error.to_string()))]
+    #[error("{}", in_set(*.set, &.error.to_string()))]
     FilletSet { set: usize, error: FilletError },
     #[error(transparent)]
     Chamfer(#[from] ChamferError),
@@ -295,12 +292,104 @@ impl ProfileError {
             Self::Extent(extent) => extent.lost_reference(),
             Self::Axis(axis) => axis.lost_reference(),
             Self::Point(point) => point.lost_reference(),
-            _ => false,
+            Self::NothingPicked(_)
+            | Self::NoRegions(_)
+            | Self::ZeroAngle
+            | Self::AxisAcrossPlane
+            | Self::CrossesAxis
+            | Self::NoVolume(_)
+            | Self::Path(_)
+            | Self::PathWire
+            | Self::GuideWire
+            | Self::GuideFailed
+            | Self::TaperVanishes
+            | Self::ClosedPath
+            | Self::TurningPath
+            | Self::ZeroPart
+            | Self::ZeroShare
+            | Self::PartMissesProfile
+            | Self::ZeroDiameter
+            | Self::ZeroWall
+            | Self::WallFillsTube
+            | Self::CornerTooTight
+            | Self::CornerNearPath
+            | Self::ParallelInPlane
+            | Self::CornerOptions
+            | Self::SweepFlat
+            | Self::SweepPathCorner
+            | Self::SweepSelfIntersects
+            | Self::LoftSection
+            | Self::LoftSections
+            | Self::LoftPointBetween
+            | Self::LoftPointsOnly
+            | Self::LoftClosedPoint
+            | Self::LoftClosedCenterlineOpen
+            | Self::LoftClosedBroken
+            | Self::LoftClosedUnchecked
+            | Self::LoftNoFace(_)
+            | Self::LoftFlatFace(_)
+            | Self::LoftTangentPoint(_)
+            | Self::LoftFolds(_)
+            | Self::LoftFoldsAlways
+            | Self::LoftTangentBroken
+            | Self::LoftTangentUnchecked
+            | Self::CenterlineWire
+            | Self::LoftPointRegions
+            | Self::LoftPastPoint
+            | Self::LoftCenterline
+            | Self::LoftClosedCenterline
+            | Self::Kernel(_)
+            | Self::Boolean(_)
+            | Self::LineContact
+            | Self::NoBody(_)
+            | Self::RemovesBody
+            | Self::TaperTooFar { .. }
+            | Self::Taper
+            | Self::TaperCurved => false,
         }
     }
 }
 
 impl WalkError {
+    /// The message with its sizes in `unit`.
+    fn text(&self, unit: LengthUnit) -> String {
+        match self {
+            Self::Fillet(error) => error.text(unit),
+            Self::FilletSet { set, error } => in_set(*set, &error.text(unit)),
+            Self::Chamfer(error) => error.text(unit),
+            Self::Combine(error) => error.text(unit),
+            Self::Thicken(error) => error.text(unit),
+            Self::ContourFlange(error) => error.text(unit),
+            Self::Flange(error) => error.text(unit),
+            Self::ConvertToSheet(error) => error.text(unit),
+            // None of these holds a [`Length`].
+            Self::Input(_)
+            | Self::Sketch(_)
+            | Self::Plane(_)
+            | Self::Profile(_)
+            | Self::Shell(_)
+            | Self::Lid(_)
+            | Self::Hole(_)
+            | Self::Pattern(_)
+            | Self::Datum(_)
+            | Self::Move(_)
+            | Self::Import(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Scale(_)
+            | Self::Gear(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thread(_)
+            | Self::Halted(_)
+            | Self::Rib(_)
+            | Self::InputFailed { .. }
+            | Self::FeatureFailed { .. }
+            | Self::Draft(_) => self.to_string(),
+        }
+    }
+
     /// Whether the step fails because something it was picked on is gone from the model.
     #[must_use]
     pub const fn lost_reference(&self) -> bool {
@@ -415,30 +504,55 @@ impl WalkError {
     pub const fn named_edge(&self) -> Option<usize> {
         match self {
             Self::Fillet(error) | Self::FilletSet { error, .. } => error.named_edge(),
-            Self::Chamfer(
-                ChamferError::TooLarge { edge, .. }
-                | ChamferError::Meets { edge, .. }
-                | ChamferError::NarrowFace { edge, .. }
-                | ChamferError::LooseCorner { edge }
-                | ChamferError::MissingSide { edge }
-                | ChamferError::AngleTooWide { edge, .. }
-                | ChamferError::Corner(Corner { edge, .. })
-                | ChamferError::Touched(Corner { edge, .. }),
-            )
-            | Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. })
+            Self::Chamfer(error) => error.named_edge(),
+            Self::Flange(FlangeError::Edge { edge, .. } | FlangeError::Meet { edge, .. })
             | Self::ConvertToSheet(ConvertError::Edge { edge, .. }) => edge.0,
-            _ => None,
+            Self::Input(_)
+            | Self::Sketch(_)
+            | Self::Plane(_)
+            | Self::Profile(_)
+            | Self::Shell(_)
+            | Self::Lid(_)
+            | Self::Hole(_)
+            | Self::Pattern(_)
+            | Self::Datum(_)
+            | Self::Move(_)
+            | Self::Import(_)
+            | Self::Combine(_)
+            | Self::Coil(_)
+            | Self::Split(_)
+            | Self::Scale(_)
+            | Self::Gear(_)
+            | Self::DeleteFace(_)
+            | Self::OffsetFace(_)
+            | Self::MoveFace(_)
+            | Self::Thicken(_)
+            | Self::Thread(_)
+            | Self::Halted(_)
+            | Self::Rib(_)
+            | Self::ContourFlange(_)
+            | Self::Flange(_)
+            | Self::ConvertToSheet(_)
+            | Self::InputFailed { .. }
+            | Self::FeatureFailed { .. }
+            | Self::Draft(_) => None,
         }
     }
 
     /// The place among a fillet's sets of the one the error names.
     #[must_use]
     pub const fn fillet_set(&self) -> Option<usize> {
-        match self {
-            Self::FilletSet { set, .. } => Some(*set),
-            _ => None,
+        if let Self::FilletSet { set, .. } = self {
+            Some(*set)
+        } else {
+            None
         }
     }
+}
+
+/// The text of an error of the fillet's set at `set`.
+fn in_set(set: usize, error: &str) -> String {
+    format!("In set {}, {}", set + 1, lowercased(error))
 }
 
 /// `sentence` to go on after a comma.
@@ -1175,7 +1289,15 @@ impl FilletError {
             | Self::LooseCorner { edge }
             | Self::Corner(Corner { edge, .. })
             | Self::Touched(Corner { edge, .. }) => edge.0,
-            _ => None,
+            Self::MissingTarget
+            | Self::OnThread
+            | Self::SmoothEdge
+            | Self::Smaller { .. }
+            | Self::SeveralChains
+            | Self::ClosedChain
+            | Self::UnclearStart
+            | Self::Kernel
+            | Self::KernelOnEdge => None,
         }
     }
 }
@@ -1300,6 +1422,26 @@ impl ChamferError {
             Self::Corner(corner) => corner.describe("chamfer", unit),
             Self::Smaller { lower, builds } => lower.smaller(builds, unit),
             error => error.to_string(),
+        }
+    }
+
+    /// The place among the picked edges of the edge the error names.
+    const fn named_edge(&self) -> Option<usize> {
+        match self {
+            Self::TooLarge { edge, .. }
+            | Self::Meets { edge, .. }
+            | Self::NarrowFace { edge, .. }
+            | Self::LooseCorner { edge }
+            | Self::MissingSide { edge }
+            | Self::AngleTooWide { edge, .. }
+            | Self::Corner(Corner { edge, .. })
+            | Self::Touched(Corner { edge, .. }) => edge.0,
+            Self::MissingTarget
+            | Self::OnThread
+            | Self::SmoothEdge
+            | Self::Smaller { .. }
+            | Self::Kernel
+            | Self::KernelOnEdge => None,
         }
     }
 }
@@ -1650,6 +1792,11 @@ pub enum ThreadError {
     Kernel,
 }
 
+fn gap_too_large(works: Length, unit: LengthUnit) -> String {
+    let works = works.text(unit);
+    format!("This gap is too large for this body. A gap of {works} works.")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum CombineError {
     #[error("The body to keep is no longer in the model. Pick it again.")]
@@ -1671,7 +1818,7 @@ pub enum CombineError {
     )]
     NoCommonPart,
     /// `works` is a smaller gap `tool` was seen to grow by.
-    #[error("This gap is too large for this body. A gap of {works} works.")]
+    #[error("{}", gap_too_large(*.works, LengthUnit::Millimeter))]
     GapTooLarge { tool: Box<BodyId>, works: Length },
     #[error("The app can't grow this body. Set Gap to 0, or cut with a simpler body.")]
     GapKernel { tool: Box<BodyId> },
@@ -1688,6 +1835,14 @@ pub enum CombineError {
 }
 
 impl CombineError {
+    /// The message with its size in `unit`.
+    fn text(&self, unit: LengthUnit) -> String {
+        match self {
+            Self::GapTooLarge { works, .. } => gap_too_large(*works, unit),
+            error => error.to_string(),
+        }
+    }
+
     /// The tool that can't grow by the gap.
     #[must_use]
     pub const fn ungrown(&self) -> Option<&BodyId> {
@@ -1696,7 +1851,13 @@ impl CombineError {
             | Self::GapKernel { tool }
             | Self::GapUntried { tool }
             | Self::GapClock { tool } => Some(tool),
-            _ => None,
+            Self::MissingTarget
+            | Self::MissingTool
+            | Self::RemovesTarget
+            | Self::NothingLeft
+            | Self::Boolean
+            | Self::LineContact
+            | Self::NoCommonPart => None,
         }
     }
 }
@@ -1909,6 +2070,13 @@ pub enum FaceLook {
     Curved,
 }
 
+fn face_too_tight(radius: Length, unit: LengthUnit) -> String {
+    let radius = radius.about(unit);
+    format!(
+        "A picked face curves with a radius of {radius} on that side. Enter a smaller thickness."
+    )
+}
+
 /// Why picked faces could not be thickened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ThickenError {
@@ -1918,7 +2086,7 @@ pub enum ThickenError {
     MissingFace,
     #[error("A picked cone ends in a point and can't be thickened. Pick faces without a point.")]
     Tip,
-    #[error("A picked face curves with a radius of {0} on that side. Enter a smaller thickness.")]
+    #[error("{}", face_too_tight(*.0, LengthUnit::Millimeter))]
     TooTight(Length),
     #[error("The thickness is too small to build. Enter at least 0.001 mm.")]
     TooThin,
@@ -1926,6 +2094,16 @@ pub enum ThickenError {
     TooThick,
     #[error("These faces can't be thickened together. Pick fewer faces, or round the sharp edges between them first.")]
     Kernel,
+}
+
+impl ThickenError {
+    /// The message with its size in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::TooTight(radius) => face_too_tight(radius, unit),
+            error => error.to_string(),
+        }
+    }
 }
 
 /// Why a rim could not get a lid.
@@ -2260,6 +2438,21 @@ impl MeetRefusal {
     }
 }
 
+fn wall_too_thick(thickness: Length, unit: LengthUnit) -> String {
+    let thickness = thickness.about(unit);
+    format!("The part is {thickness} thick behind the picked face, too thick for a sheet. Hollow it with Shell first, or pick a face of a thin wall.")
+}
+
+fn other_thickness(wall: Length, sheet: Length, unit: LengthUnit) -> String {
+    let [wall, sheet] = [wall, sheet].map(|size| size.about(unit));
+    format!("One wall is {wall} thick, the picked one {sheet}. A sheet has one thickness. Make them equal first.")
+}
+
+fn thinner(left: Length, sheet: Length, unit: LengthUnit) -> String {
+    let [left, sheet] = [left, sheet].map(|size| size.about(unit));
+    format!("A wall is only {left} thick in one place, {sheet} in the rest. A sheet has one thickness. Suppress the step that thins it.")
+}
+
 /// Why a body could not be made into a sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 pub enum ConvertError {
@@ -2269,13 +2462,13 @@ pub enum ConvertError {
     CurvedFace,
     #[error("The picked edges are no longer in the model. Pick the edges again.")]
     MissingEdge,
-    #[error("The part is {0} thick behind the picked face, too thick for a sheet. Hollow it with Shell first, or pick a face of a thin wall.")]
+    #[error("{}", wall_too_thick(*.0, LengthUnit::Millimeter))]
     TooThick(Length),
     #[error("No other wall meets the picked one, so there is nothing to bend. Bend walls up with Flange instead.")]
     OneWall,
-    #[error("One wall is {wall} thick, the picked one {sheet}. A sheet has one thickness. Make them equal first.")]
+    #[error("{}", other_thickness(*wall, *sheet, LengthUnit::Millimeter))]
     OtherThickness { wall: Length, sheet: Length },
-    #[error("A wall is only {left} thick in one place, {sheet} in the rest. A sheet has one thickness. Suppress the step that thins it.")]
+    #[error("{}", thinner(*left, *sheet, LengthUnit::Millimeter))]
     Thinner { left: Length, sheet: Length },
     #[error("Three walls meet in one line, and a sheet can't branch. Make the divider a part of its own.")]
     Branches,
@@ -2295,6 +2488,18 @@ pub enum ConvertError {
     Edge { edge: PickedEdge, why: BendRefusal },
     #[error("The bends could not be joined to the walls. Try a slightly different size.")]
     Kernel,
+}
+
+impl ConvertError {
+    /// The message with its sizes in `unit`.
+    fn text(self, unit: LengthUnit) -> String {
+        match self {
+            Self::TooThick(thickness) => wall_too_thick(thickness, unit),
+            Self::OtherThickness { wall, sheet } => other_thickness(wall, sheet, unit),
+            Self::Thinner { left, sheet } => thinner(left, sheet, unit),
+            error => error.to_string(),
+        }
+    }
 }
 
 /// Why no bend can be made at one picked edge of a hollow body.

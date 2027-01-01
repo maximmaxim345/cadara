@@ -7,9 +7,10 @@ use crate::selection::PickField;
 use crate::sketch_transforms::TransformField;
 use crate::{Cx, Message, PartWorkspace, ViewCx};
 use modeling_module::body::PartId;
-use modeling_module::operation::sketch::{OwnedShape, SketchChange, SketchEntity};
+use modeling_module::operation::sketch::{OwnedShape, SketchChange};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::session_data::{SessionChange, SketchTool};
+use modeling_module::tool::sketch_curves::{drawn, drawn_as_construction};
 use modeling_module::tool::sketch_delete::{changed, deleted_curves};
 use modeling_module::tool::sketch_pattern::PatternField;
 use modeling_workspace::viewport::outbox::ViewRequest;
@@ -177,7 +178,7 @@ impl PartWorkspace {
                 )
             })
             .unwrap_or_default();
-        let placed = drained.iter().any(|(_, c)| drawn_curve(c).is_some());
+        let placed = drained.iter().any(|(_, c)| drawn(c).is_some());
         let mut touched: Vec<Uuid> = drained.iter().map(|(id, _)| *id).collect();
         touched.dedup();
         for sketch_id in touched {
@@ -186,13 +187,10 @@ impl PartWorkspace {
                 .filter(|(id, _)| *id == sketch_id)
                 .map(|(_, change)| change.clone())
                 .collect();
-            let added: Vec<Uuid> = changes.iter().filter_map(drawn_curve).collect();
-            if self.construction_armed && !added.is_empty() {
-                self.construction_armed = false;
-                changes.extend(added.into_iter().map(|id| SketchChange::SetConstruction {
-                    id,
-                    construction: true,
-                }));
+            if self.construction_armed {
+                let construction = drawn_as_construction(&changes);
+                self.construction_armed = construction.is_empty();
+                changes.extend(construction);
             }
             self.name_trimmed(cx, sketch_id, &changes);
             Self::edit_sketch(cx, sketch_id, changes);
@@ -378,17 +376,5 @@ impl PartWorkspace {
             let rounding = Self::rounding(&cx.read());
             cx.shared.last_sizes.remember(&operation, rounding);
         }
-    }
-}
-
-/// The curve `change` draws, `None` for changes adding none and for projections.
-const fn drawn_curve(change: &SketchChange) -> Option<Uuid> {
-    match change {
-        SketchChange::AddEntity {
-            entity: SketchEntity::Projected { .. } | SketchEntity::Text(_),
-            ..
-        } => None,
-        SketchChange::AddEntity { id, .. } => Some(*id),
-        _ => None,
     }
 }

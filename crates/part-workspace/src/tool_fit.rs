@@ -266,7 +266,36 @@ impl PartWorkspace {
             {
                 Some(words::tools_needs_body())
             }
-            _ => None,
+            StepKind::Sketch
+            | StepKind::Extrude
+            | StepKind::Fillet
+            | StepKind::Chamfer
+            | StepKind::Datum
+            | StepKind::Hole
+            | StepKind::Thread
+            | StepKind::Shell
+            | StepKind::Lid
+            | StepKind::Combine
+            | StepKind::Revolve
+            | StepKind::Sweep
+            | StepKind::Loft
+            | StepKind::Coil
+            | StepKind::Gear
+            | StepKind::Pattern
+            | StepKind::Move
+            | StepKind::Image
+            | StepKind::Import
+            | StepKind::Rib
+            | StepKind::Draft
+            | StepKind::DeleteFace
+            | StepKind::OffsetFace
+            | StepKind::MoveFace
+            | StepKind::Thicken
+            | StepKind::ContourFlange
+            | StepKind::Flange
+            | StepKind::ConvertToSheet
+            | StepKind::Split
+            | StepKind::Scale => None,
         }
     }
 }

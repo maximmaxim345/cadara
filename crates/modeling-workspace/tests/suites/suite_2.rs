@@ -39,6 +39,8 @@ mod stroke_depth;
 mod thread_safety;
 #[path = "../tool_variants.rs"]
 mod tool_variants;
+#[path = "../transactions.rs"]
+mod transactions;
 #[path = "../twin_selection.rs"]
 mod twin_selection;
 #[path = "../value_floor.rs"]

@@ -27,6 +27,7 @@ use effects::Declared;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+#[allow(clippy::too_many_lines, reason = "one arm per kind of write")]
 fn permitted(change: &Change) -> bool {
     if !matches!(change, Change::Transaction { .. }) {
         return false;
@@ -97,32 +98,42 @@ fn permitted(change: &Change) -> bool {
             | Part::RenameBody(_)
             | Part::SetBodyMaterial(_)
             | Part::MarkPieces { .. } => true,
-            _ => false,
+            // The other inputs of a formula, and what no command writes.
+            Part::SetExpression { .. } | Part::ReplaceReferences { .. } | Part::ClearBody(_) => {
+                false
+            }
         };
     }
     if let Some((_, tx)) = change.transaction::<AssemblyModule>() {
-        return explosions::permitted(tx)
-            || matches!(
-                tx,
-                // Inputs a new placement comes with are those of one it was
-                // a copy of, as the receipts check.
-                Assembly::AddInstance(_)
-                    | Assembly::EditInstance { .. }
-                    | Assembly::RemoveInstance(_)
-                    | Assembly::AddJoint(_)
-                    | Assembly::EditJoint { .. }
-                    | Assembly::RemoveJoint(_)
-                    | Assembly::AddMotionLink(_)
-                    | Assembly::EditMotionLink { .. }
-                    | Assembly::RemoveMotionLink(_)
-                    | Assembly::SetParameter(_)
-                    | Assembly::RenameParameter { .. }
-                    | Assembly::DeleteParameter { .. }
-                    | Assembly::AddPattern(_)
-                    | Assembly::EditPattern { .. }
-                    | Assembly::RemovePattern(_)
-                    | Assembly::RenameInlinePart { .. }
-            );
+        return match tx {
+            Assembly::AddExplosion(_) | Assembly::EditExplosion { .. } => explosions::permitted(tx),
+            // Inputs a new placement comes with are those of one it was
+            // a copy of, as the receipts check.
+            Assembly::AddInstance(_)
+            | Assembly::EditInstance { .. }
+            | Assembly::RemoveInstance(_)
+            | Assembly::AddJoint(_)
+            | Assembly::EditJoint { .. }
+            | Assembly::RemoveJoint(_)
+            | Assembly::AddMotionLink(_)
+            | Assembly::EditMotionLink { .. }
+            | Assembly::RemoveMotionLink(_)
+            | Assembly::SetParameter(_)
+            | Assembly::RenameParameter { .. }
+            | Assembly::DeleteParameter { .. }
+            | Assembly::AddPattern(_)
+            | Assembly::EditPattern { .. }
+            | Assembly::RemovePattern(_)
+            | Assembly::RenameInlinePart { .. } => true,
+            // No command writes these.
+            Assembly::RemoveExplosion(_)
+            | Assembly::AddInlinePart(_)
+            | Assembly::RemoveInlinePart(_)
+            | Assembly::SetLengthUnit(_)
+            | Assembly::SetAngleUnit(_)
+            | Assembly::AddFile(_)
+            | Assembly::ReplaceFile(_) => false,
+        };
     }
     change
         .transaction::<DrawingModule>()

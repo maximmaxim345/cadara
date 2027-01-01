@@ -43,3 +43,5 @@ mod export_left_out;
 mod export_written_parts;
 #[path = "../history_reading.rs"]
 mod history_reading;
+#[path = "../step_kinds.rs"]
+mod step_kinds;

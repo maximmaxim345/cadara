@@ -492,7 +492,12 @@ impl PickField {
             ModelingOperation::Rib(_) | ModelingOperation::ContourFlange(_) => Some(Self::Curve),
             ModelingOperation::ConvertToSheet(_) => Some(Self::Face),
             ModelingOperation::Split(_) | ModelingOperation::Scale(_) => Some(Self::Bodies),
-            _ => None,
+            ModelingOperation::Sketch(_)
+            | ModelingOperation::Datum(_)
+            | ModelingOperation::ReferenceImage(_)
+            | ModelingOperation::Import(_)
+            | ModelingOperation::Coil(_)
+            | ModelingOperation::Gear(_) => None,
         }
     }
 
@@ -1478,7 +1483,33 @@ pub const fn plane_of(operation: &ModelingOperation) -> Option<&SketchPlane> {
         ModelingOperation::Pattern(Pattern::Mirror { plane, .. }) => Some(plane),
         ModelingOperation::ReferenceImage(i) => Some(&i.plane),
         ModelingOperation::Draft(d) => d.neutral.as_ref(),
-        _ => None,
+        ModelingOperation::Pattern(Pattern::Linear { .. } | Pattern::Circular { .. })
+        | ModelingOperation::Sketch(_)
+        | ModelingOperation::Extrude(_)
+        | ModelingOperation::Fillet(_)
+        | ModelingOperation::Chamfer(_)
+        | ModelingOperation::Hole(_)
+        | ModelingOperation::Shell(_)
+        | ModelingOperation::Revolve(_)
+        | ModelingOperation::Sweep(_)
+        | ModelingOperation::Loft(_)
+        | ModelingOperation::Move(_)
+        | ModelingOperation::Import(_)
+        | ModelingOperation::Combine(_)
+        | ModelingOperation::Coil(_)
+        | ModelingOperation::Split(_)
+        | ModelingOperation::Gear(_)
+        | ModelingOperation::Rib(_)
+        | ModelingOperation::DeleteFace(_)
+        | ModelingOperation::OffsetFace(_)
+        | ModelingOperation::MoveFace(_)
+        | ModelingOperation::Thicken(_)
+        | ModelingOperation::Lid(_)
+        | ModelingOperation::ContourFlange(_)
+        | ModelingOperation::Flange(_)
+        | ModelingOperation::ConvertToSheet(_)
+        | ModelingOperation::Scale(_)
+        | ModelingOperation::Thread(_) => None,
     }
 }
 
@@ -1568,7 +1599,32 @@ pub const fn axis_of(operation: &ModelingOperation) -> Option<&Axis> {
             }
             | Pattern::Circular { axis, .. },
         ) => Some(axis),
-        _ => None,
+        ModelingOperation::Pattern(Pattern::Mirror { .. })
+        | ModelingOperation::Sketch(_)
+        | ModelingOperation::Extrude(_)
+        | ModelingOperation::Fillet(_)
+        | ModelingOperation::Chamfer(_)
+        | ModelingOperation::Hole(_)
+        | ModelingOperation::Shell(_)
+        | ModelingOperation::Sweep(_)
+        | ModelingOperation::Loft(_)
+        | ModelingOperation::Move(_)
+        | ModelingOperation::ReferenceImage(_)
+        | ModelingOperation::Import(_)
+        | ModelingOperation::Combine(_)
+        | ModelingOperation::Split(_)
+        | ModelingOperation::Gear(_)
+        | ModelingOperation::Rib(_)
+        | ModelingOperation::Draft(_)
+        | ModelingOperation::DeleteFace(_)
+        | ModelingOperation::OffsetFace(_)
+        | ModelingOperation::Thicken(_)
+        | ModelingOperation::Lid(_)
+        | ModelingOperation::ContourFlange(_)
+        | ModelingOperation::Flange(_)
+        | ModelingOperation::ConvertToSheet(_)
+        | ModelingOperation::Scale(_)
+        | ModelingOperation::Thread(_) => None,
     }
 }
 
@@ -2182,7 +2238,34 @@ impl PartWorkspace {
                 // The thread in the view has cut up the wall its field holds.
                 ModelingOperation::Thread(_) => true,
                 ModelingOperation::Scale(_) => field.picks_bodies(),
-                _ => false,
+                ModelingOperation::Sketch(_)
+                | ModelingOperation::Extrude(_)
+                | ModelingOperation::Fillet(_)
+                | ModelingOperation::Chamfer(_)
+                | ModelingOperation::Datum(_)
+                | ModelingOperation::Hole(_)
+                | ModelingOperation::Shell(_)
+                | ModelingOperation::Revolve(_)
+                | ModelingOperation::Sweep(_)
+                | ModelingOperation::Loft(_)
+                | ModelingOperation::Pattern(_)
+                | ModelingOperation::Move(_)
+                | ModelingOperation::ReferenceImage(_)
+                | ModelingOperation::Import(_)
+                | ModelingOperation::Combine(_)
+                | ModelingOperation::Coil(_)
+                | ModelingOperation::Split(_)
+                | ModelingOperation::Gear(_)
+                | ModelingOperation::Rib(_)
+                | ModelingOperation::Draft(_)
+                | ModelingOperation::DeleteFace(_)
+                | ModelingOperation::OffsetFace(_)
+                | ModelingOperation::MoveFace(_)
+                | ModelingOperation::Thicken(_)
+                | ModelingOperation::Lid(_)
+                | ModelingOperation::ContourFlange(_)
+                | ModelingOperation::Flange(_)
+                | ModelingOperation::ConvertToSheet(_) => false,
             })
         };
         let before = (matches!(field, PickField::Centers | PickField::References)

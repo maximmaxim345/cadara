@@ -27,6 +27,12 @@ pub const fn becomes(from: CornerShape, to: CornerShape, stored: bool) -> bool {
     !stored || is_fillet(from) == is_fillet(to)
 }
 
+/// Lets go of the fillet or chamfer `id`, whose curves stay as ordinary ones.
+#[must_use]
+pub const fn release(id: Uuid) -> SketchChange {
+    SketchChange::ReleaseFillet { id }
+}
+
 /// A new fillet or chamfer as its dialog opens over what was selected: its corner points and the
 /// corners between its curves, in a size of `rounding`.
 #[must_use]
