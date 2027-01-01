@@ -2091,8 +2091,9 @@ impl ShellBuilder {
         self
     }
 
-    /// The order in which the kernel crosses the offset faces, 0 that of the solid and any other number a shuffled one.
-    /// Each gives the same result every time, but on some solids the kernel finds the walls in one and not in another.
+    /// The order in which the kernel crosses the offset faces, 0 that of the solid, 1 its reverse and any other number a
+    /// shuffled one. Each gives the same result every time, but on some solids the kernel finds the walls in one and not
+    /// in another.
     pub fn order(&mut self, order: u32) -> &mut Self {
         ffi::ShellBuilder_set_order(self.0.pin_mut(), order);
         self

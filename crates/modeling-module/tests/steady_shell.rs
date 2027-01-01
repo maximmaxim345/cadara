@@ -102,6 +102,14 @@ fn a_part_with_a_lid_hollows_in_the_same_order_every_time() {
     assert_all_alike(&answers(|| named_faces(&pd.build())));
 }
 
+#[test]
+fn a_cup_hollowed_again_from_its_floor_builds_every_time() {
+    let mut pd = rod(10.0, 12.0);
+    shell(&mut pd, 300, 0.0, 2.0);
+    shell(&mut pd, 400, 10.0, 0.4);
+    assert_all_alike(&answers(|| named_faces(&pd.build())));
+}
+
 /// A rod with the thread of a jar lid on its round side.
 fn jar() -> PersistentData {
     let mut pd = rod(30.0, 20.0);

@@ -13,9 +13,9 @@ const LEAST_WALL: f64 = 0.99;
 /// How far behind a rounded edge or chamfer the inner walls beside it may meet, in thicknesses. Two walls at a right
 /// angle meet within 1.42, three within 1.74 and two at 40 degrees within 2.93.
 const SWALLOWED: f64 = 3.0;
-/// In how many orders the kernel crosses all walls of a body it does not hollow otherwise. Of the threaded rods that
-/// hollow in any of 8 orders, all but one do in the first 4, and a try can take seconds.
-const ORDERS: u32 = 4;
+/// In how many orders the kernel crosses all walls of a body it does not hollow otherwise. Of 14 threaded rods that
+/// hollow in any of 8 orders, 13 do in the first 3, and a try can take seconds.
+const ORDERS: u32 = 3;
 
 impl WalkState<'_> {
     #[allow(clippy::too_many_lines)]
@@ -55,9 +55,9 @@ impl WalkState<'_> {
         let mut hollowed = Vec::new();
         for (solid, faces) in &groups {
             let built = hollow(solid, faces, shell.thickness, retry).or_else(|| {
-                (1..ORDERS)
-                    .filter(|_| retry)
-                    .find_map(|order| crossed(solid, faces, shell.thickness, order))
+                retry
+                    .then(|| reordered(solid, faces, shell.thickness))
+                    .flatten()
             });
             let Some((builder, result)) = built else {
                 let error = if self.has_thread(solid) {
@@ -167,21 +167,31 @@ fn hollow(
     thickness: f64,
     retry: bool,
 ) -> Option<(ShellBuilder, Shape)> {
-    joined(solid, faces, thickness, false).or_else(|| rejoined(solid, faces, thickness, retry))
+    joined(solid, faces, thickness, false, 0).or_else(|| rejoined(solid, faces, thickness, retry))
 }
 
-/// `solid` hollowed with `faces` opened by the kernel with the given joins.
+/// `solid` hollowed with `faces` opened by the default joins in the reverse order, or else by crossing all walls in the
+/// first of the other [`ORDERS`] that builds. The default depends on which of two walls comes first, which the reverse
+/// swaps.
+fn reordered(solid: &Shape, faces: &[&Face], thickness: f64) -> Option<(ShellBuilder, Shape)> {
+    joined(solid, faces, thickness, false, 1)
+        .or_else(|| (1..ORDERS).find_map(|order| crossed(solid, faces, thickness, order)))
+}
+
+/// `solid` hollowed with `faces` opened by the kernel with the given joins, taking its walls in the given `order`.
 fn joined(
     solid: &Shape,
     faces: &[&Face],
     thickness: f64,
     sharp_joins: bool,
+    order: u32,
 ) -> Option<(ShellBuilder, Shape)> {
     let mut builder = solid.shell();
     builder
         .faces_to_remove(faces)
         .offset(thickness)
-        .sharp_joins(sharp_joins);
+        .sharp_joins(sharp_joins)
+        .order(order);
     hollowed(builder, solid, thickness)
 }
 
@@ -229,7 +239,7 @@ fn rejoined(
     if !retry || solid.faces().any(|face| face.is_spline()) {
         return None;
     }
-    joined(solid, faces, thickness, true)
+    joined(solid, faces, thickness, true, 0)
         .filter(|(builder, _)| left_out(builder, solid, faces).is_empty())
 }
 

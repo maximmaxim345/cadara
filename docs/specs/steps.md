@@ -598,11 +598,12 @@ what is inside, like "More options: edges, bottom".
   this threaded body. Put the Thread after the Shell." It says so after the
   tries at the set thickness and tries no thinner wall, since each try takes
   seconds on a thread. Some threaded bodies do hollow.
-- Whether the kernel finds the walls of such a body can depend on the order in
-  which it crosses them. So when all else failed, a Shell crosses them in three
-  more orders, which are the same every time and on every machine, and takes
-  the first that gives a sound hollow. A Thickness handle drag leaves these out
-  until its release too.
+- Whether the kernel finds the walls can depend on the order in which it takes
+  them, as on a threaded body, or on a round cup that is hollowed again with its
+  inner floor opened. So when all else failed, a Shell tries the default in the
+  reverse order and then every face intersected in two more orders. These are
+  the same every time and on every machine, and the first sound hollow is taken.
+  A Thickness handle drag leaves them out until its release too.
 - Known limits: a thickness of exactly the radius of a rounded edge fails as
   too thick, a little more or less builds. On a loft with rounded edges the
   kernel can run for many minutes at single thicknesses above the radius,

@@ -77,12 +77,15 @@ size_t bucket_count(const ShapeSet &shapes) {
   return map.NbBuckets();
 }
 
-// The place of each of `count` shapes in the given order, their own in order 0 and shuffled in the others. Written out,
-// as `std::shuffle` differs between standard libraries and every platform has to build the same.
+// The place of each of `count` shapes in the given order, their own in order 0, the reverse in order 1, so that any two
+// swap, and shuffled in the others. Written out, as `std::shuffle` differs between standard libraries and every platform
+// has to build the same.
 std::vector<size_t> ranks(size_t count, unsigned order) {
   std::vector<size_t> rank(count);
   std::iota(rank.begin(), rank.end(), 0);
-  if (order > 0) {
+  if (order == 1) {
+    std::reverse(rank.begin(), rank.end());
+  } else if (order > 1) {
     std::mt19937 random(order);
     for (size_t left = count; left > 1; --left) {
       std::swap(rank[left - 1], rank[random() % left]);
