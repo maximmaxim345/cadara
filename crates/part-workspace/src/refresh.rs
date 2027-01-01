@@ -145,9 +145,9 @@ impl PartWorkspace {
         self.drop_stale_rename(&cx.read());
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.keep_more_open(&cx.read());
-        let renamed = self.follow_parameters(cx);
+        let parameters = self.follow_parameters(cx);
         self.follow_edited_step(cx);
-        if renamed {
+        if parameters {
             self.apply_typed_numbers(cx);
         }
         let row = self.follow_edited_parameter(cx);

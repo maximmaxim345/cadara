@@ -226,6 +226,7 @@ impl PartWorkspace {
 
     /// Puts the new name of a parameter renamed since the last call, or the value of one deleted,
     /// into the open dialog and the text typed into number fields, by whomever it was changed.
+    /// Whether any parameter changed, so what is typed may stand for another value.
     pub(crate) fn follow_parameters(&mut self, cx: &mut Cx<'_>) -> bool {
         if cx.read_only.is_some() {
             return false;
@@ -235,8 +236,7 @@ impl PartWorkspace {
             return false;
         }
         let was = std::mem::replace(&mut self.params.seen, now);
-        let replaced = Self::stand_ins(&was, &self.params.seen);
-        for (from, to) in &replaced {
+        for (from, to) in &Self::stand_ins(&was, &self.params.seen) {
             self.replace_in_typed(from, to);
             if let Some((edited, _)) = &mut self.edited {
                 edited.replace_parameter(from, to);
@@ -246,7 +246,7 @@ impl PartWorkspace {
                 Self::commit_session(cx, SessionChange::ReplaceParameter { from, to });
             }
         }
-        !replaced.is_empty()
+        true
     }
 
     /// Has a dialog left open by a tab that closed or went to the background follow from the
@@ -299,6 +299,26 @@ impl PartWorkspace {
     /// Puts `to` in place of parameter `from` in the text typed into number fields.
     fn replace_in_typed(&mut self, from: &str, to: &str) {
         for text in self.numbers.values_mut() {
+            *text = expression::replace_name(text, from, to);
+        }
+        // Esc restores the fields as they were when typing or dragging started.
+        for edit in self
+            .pattern_edit
+            .iter_mut()
+            .chain(&mut self.pattern_drag_start)
+        {
+            if let Some(text) = &mut edit.text {
+                *text = expression::replace_name(text, from, to);
+            }
+        }
+        modeling_module::session_data::replace_in_sketch_dialogs(
+            None,
+            self.fillet_typing.as_mut().map(|(_, edit)| edit),
+            self.transform_typing.as_mut().map(|(_, edit)| edit),
+            from,
+            to,
+        );
+        if let Some((_, Some(text))) = &mut self.text_typing {
             *text = expression::replace_name(text, from, to);
         }
         if let Some(edit) = &mut self.dimension_edit {

@@ -370,6 +370,17 @@ impl Fixture {
         self.project.apply_changes(cb, &self.reg).unwrap();
     }
 
+    /// Applies `changes` as one undo step of `data`.
+    pub fn apply_in(&mut self, changes: ChangeBuilder, data: DataId) {
+        self.project
+            .apply_changes_in(changes, data, &self.reg)
+            .unwrap();
+    }
+
+    pub fn undo_in(&mut self, data: DataId) {
+        self.project.undo_in(data);
+    }
+
     pub fn part_change(&mut self, part: DataId, change: ModelingTransaction) {
         let view = self.view();
         let data = view.open_data_by_id::<ModelingModule>(part).unwrap();

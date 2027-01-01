@@ -143,13 +143,28 @@ pub fn replaced(
     now: &[Parameter],
     scope: &[Parameter],
 ) -> Vec<(String, String)> {
+    replacements(was, now, scope, true)
+}
+
+/// A recovered draft reads the saved parameter by id even if a different row took its name.
+#[must_use]
+pub fn recovered_replacements(was: &[Parameter], now: &[Parameter]) -> Vec<(String, String)> {
+    replacements(was, now, was, false)
+}
+
+fn replacements(
+    was: &[Parameter],
+    now: &[Parameter],
+    scope: &[Parameter],
+    keep_reused_names: bool,
+) -> Vec<(String, String)> {
     let mut left: Vec<(String, String)> = was
         .iter()
         .filter_map(|p| {
             let to = match now.iter().find(|n| n.id == p.id) {
                 Some(same) if same.name == p.name => return None,
                 Some(renamed) => renamed.name.clone(),
-                None if now.iter().any(|n| n.name == p.name) => return None,
+                None if keep_reused_names && now.iter().any(|n| n.name == p.name) => return None,
                 None => expression::parameter_literal(&p.name, scope)?,
             };
             Some((p.name.clone(), to))

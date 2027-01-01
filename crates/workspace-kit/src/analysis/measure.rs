@@ -15,6 +15,7 @@ use model_mesh::snap::SnapPoint;
 use modeling_module::body::BodyId;
 use modeling_module::expression::{AngleUnit, Units};
 use modeling_module::number::Unit;
+use modeling_module::occurrence::moved_between;
 use modeling_module::persistent_data::BuiltModel;
 use modeling_module::topo::cut_thread::CutThread;
 use modeling_module::topo::name::{NameTag, SubshapeKind, TopoName, NOISE};
@@ -166,7 +167,7 @@ impl MeasureTool {
         };
         let mut moved = Vec::new();
         for pick in &mut self.picks {
-            if let Some(new) = pick.moved(&before.0, model) {
+            if let Some(new) = pick.moved(&before.0, model).filter(|new| new != pick) {
                 moved.push((std::mem::replace(pick, new.clone()), new));
             }
         }
@@ -216,12 +217,12 @@ impl Pick {
 
     /// The pick in `after` when its part shows elsewhere there than in `before`.
     fn moved(&self, before: &BuiltModel, after: &BuiltModel) -> Option<Self> {
-        let part = self.part()?;
-        let (from, to) = (placement(before, part)?, placement(after, part)?);
-        if from == to {
-            return None;
-        }
-        let by = to * from.inverse();
+        let name = match self {
+            Self::Entity(entity) => &entity.name,
+            Self::Point(snap) => &snap.pick.name,
+            Self::Part(_) | Self::Body(_) | Self::Datum(_) => return None,
+        };
+        let by = moved_between(name, before, after)?;
         match self {
             Self::Entity(entity) => Some(Self::Entity(Box::new(moved_entity(entity, &by, after)?))),
             Self::Point(snap) => {
@@ -535,7 +536,17 @@ fn target(built: &BuiltModel, pick: &Pick) -> Option<Target> {
         built.names.beside(&pick.name).live_of(sub) == Some((&pick.name, pick.fingerprint))
     };
     match pick {
-        Pick::Point(snap) => Some(Target::Point(snap.point.at.as_dvec3().into())),
+        Pick::Point(snap) => {
+            // A rigid move has already updated both the point and its source fingerprint.
+            let source = &snap.pick;
+            built
+                .names
+                .beside(&source.name)
+                .resolve(&source.name)
+                .iter()
+                .any(|live| live.fingerprint == source.fingerprint)
+                .then(|| Target::Point(snap.point.at.as_dvec3().into()))
+        }
         Pick::Part(path) => built
             .placed_at(path)
             .filter(|p| p.shown)?

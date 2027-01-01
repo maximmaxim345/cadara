@@ -591,10 +591,7 @@ impl PartWorkspace {
             }
             MaterialMessage::SetUnit(unit) => {
                 dialog.unit = unit;
-                if dialog.fields.error(MaterialField::Density).is_some() {
-                    let text = dialog.fields.text(MaterialField::Density).to_string();
-                    dialog.type_into(stored, MaterialField::Density, text);
-                } else if let Some(material) = dialog.edited().cloned() {
+                if let Some(material) = dialog.edited().cloned() {
                     dialog.fields.show(MaterialField::Density, &material, unit);
                 }
             }

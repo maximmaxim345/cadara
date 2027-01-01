@@ -2173,7 +2173,7 @@ impl Workspace for AssemblyWorkspace {
         let (was, now) = (&kept.parameters, data.persistent.parameters());
         let tool = ParameterTool::new(view, data.persistent, None);
         // Before the draft is put on the item as it is now, which reads the new names already.
-        for (from, to) in workspace_kit::parameters::replaced(was, now, was) {
+        for (from, to) in workspace_kit::parameters::recovered_replacements(was, now) {
             let overrides = source.is_some_and(|part| tool.overrides_read(part, &from));
             kept.draft.replace_parameter(&from, &to, overrides);
         }

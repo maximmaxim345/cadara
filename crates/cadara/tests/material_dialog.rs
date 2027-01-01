@@ -299,6 +299,8 @@ fn a_density_typed_in_another_unit_is_the_same_density() {
     part.msg("part:0");
     part.msg("material");
     part.msg("materialduplicate:Steel");
+    part.msg("value:density=60");
+    assert!(dialog(&part).contains("accept=false"));
     part.msg("densityunit:kg/m3");
     assert!(field(&part, "Density").starts_with("Density=\"7850\""));
     part.msg("densityunit:lb/in3");

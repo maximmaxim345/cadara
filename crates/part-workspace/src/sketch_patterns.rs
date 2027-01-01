@@ -1099,7 +1099,7 @@ impl PartWorkspace {
 pub struct PatternEdit {
     pub(crate) value: PatternValue,
     kind: PatternKind,
-    text: Option<String>,
+    pub(crate) text: Option<String>,
     /// Whether the text goes into the offset box rather than the dialog field.
     pub(crate) in_box: bool,
 }

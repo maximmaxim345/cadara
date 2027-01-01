@@ -1450,6 +1450,38 @@ fn a_new_section_cuts_at_the_selected_datum() {
 }
 
 #[test]
+fn replacing_a_missing_section_plane_clears_the_warning_until_cancel() {
+    use modeling_module::persistent_data::{Delete, ModelingTransaction};
+
+    let mut part = WorkspaceHarness::part();
+    box_under_a_datum(&mut part);
+    part.click_world(ON_THE_DATUM);
+    part.msg("section");
+    part.msg("section:ok");
+    part.change_part(ModelingTransaction::Delete(Delete {
+        id: datum_id(&part),
+        name: "Datum 1".into(),
+    }));
+
+    let warning = "This plane is no longer in the model.";
+    for finish in ["section:cancel", "section:ok"] {
+        part.msg("section:edit:0");
+        assert!(part.ui_text(warning).is_some());
+        part.msg("section:xy");
+        assert!(part.ui_text(warning).is_none());
+        part.msg(finish);
+    }
+    part.msg("section:edit:0");
+    assert!(part.ui_text(warning).is_none());
+    let view = part.view();
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    assert_eq!(
+        data.persistent_user.sections[0].plane,
+        SectionPlane::World(Plane::XY)
+    );
+}
+
+#[test]
 fn section_at_it_cuts_on_the_datum_not_through_the_middle_of_the_model() {
     use modeling_workspace::viewport::scene_nodes::rich_mesh;
     use scene::clip::section_clip;

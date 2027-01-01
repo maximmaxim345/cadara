@@ -13,7 +13,7 @@ use assembly_module::pattern::InstancePatternKind;
 use model_cache::ModelCache;
 use modeling_module::expression::{parameter_value, Expression, Parameter, Units};
 use modeling_module::number::{Input, Number as PartNumber};
-use modeling_module::operation::extrude::ExtrudeMode;
+use modeling_module::operation::extrude::{ExtrudeExtent, ExtrudeMode};
 use modeling_module::operation::sketch::{DistanceAxis, SketchChange, SketchConstraint};
 use modeling_module::operation::{ModelingChange, ModelingOperation};
 use modeling_module::persistent_data::PersistentData;
@@ -425,6 +425,33 @@ fn the_parameters_of_an_assembly_and_their_readers_come_back() {
     let clear = json!({"action":"clear_expression","item":LEG,"field":"y_mm"});
     let (made, _) = p.reverted(&[clear]);
     assert!(made.instance(LEG).unwrap().expressions.is_empty());
+}
+
+#[test]
+fn a_removed_parameter_leaves_a_part_the_digits_it_built_with() {
+    let mut p = parameters();
+    let edit = json!({"action":"edit_parameter","parameter":p.gap,"expression":"10 mm / 7"});
+    deliver(&mut p.w, p.document, &[edit]);
+    let remove = json!({"action":"remove_parameter","parameter":p.gap});
+    let (made, part) = p.reverted(std::slice::from_ref(&remove));
+    let twice = made.parameters().iter().find(|p| p.name == "twice");
+    let exact = "(1.4285714285714286 mm) * 2";
+    assert_eq!(twice.unwrap().expression.text, exact);
+    // A number reading no name any more keeps its value alone.
+    assert_eq!(texts(&part), ["(1.428571429 mm) / 4"]);
+    let ModelingOperation::Extrude(cube) = &(part.steps().iter())
+        .find(|step| step.id == CUBE)
+        .unwrap()
+        .operation
+    else {
+        panic!("the cube is an Extrude");
+    };
+    let half = 1.428_571_429 / 2.;
+    assert_eq!(cube.extent, ExtrudeExtent::Blind { depth: half });
+    let overrides = &made.instance(LEG).unwrap().overrides;
+    assert!(overrides
+        .values()
+        .all(|e| e.text == "(1.428571429 mm) + 2 mm"));
 }
 
 #[test]

@@ -61,8 +61,10 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - Parts selected in an Assembly count as picks, and two of them measure
   their minimum distance.
 - Picks on a placed part go along when the part moves, by a joint, a drag
-  or an exploded view. While an exploded view shows two picks apart from
+  or an exploded view, also when it moves inside a placed assembly. While an exploded view shows two picks apart from
   each other nothing is measured between them (`assembly.md` section 12).
+- Measure drops a snap point when its source edge or face changes shape,
+  moves within the part or disappears.
 - A pick after two starts a new measurement, like Fusion.
 - Esc drops Measure's picks, the next Esc closes it.
 
@@ -144,7 +146,9 @@ in `saved-format.md` section 6, how edges behind a cap pick in
 - The panel edits a draft: Accept saves it and shows it, Cancel drops the
   changes, Esc stops picking a plane or closes an unchanged panel.
 - Its Plane field has the origin planes as XY, XZ and YZ buttons under it
-  like Datum's, so a plane inside the body picks too.
+  like Datum's, so a plane inside the body picks too. Picking a valid
+  replacement clears the missing plane warning at once. Cancel restores
+  the saved plane and its warning.
 - Picking a plane sets the offset through the middle of the box around the
   model built to its end, along the plane's normal (into the body for a
   face), and hides the side toward the camera, so the cut shows its cap

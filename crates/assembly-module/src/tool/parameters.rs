@@ -8,9 +8,11 @@ use crate::names::source_name;
 use crate::number::Expressions;
 use crate::session::DraftItem;
 use crate::tool::host::HostWrites;
+use crate::tool::part_parameters::{may_take, rewritten};
 use crate::tool::Writes;
 use crate::AssemblyModule;
 use modeling_module::expression::{self, Expression, Parameter};
+use modeling_module::parameters::Parameters;
 use modeling_module::persistent_data::{Fitted, Formulas, InnerFormulas};
 use modeling_module::session_data::SessionChange as PartSessionChange;
 use modeling_module::ModelingModule;
@@ -103,6 +105,30 @@ pub fn formulas<'a>(
     formulas
 }
 
+/// The text standing for what an inline part with the parameters `own` reads for `name`, a
+/// parameter of the assembly with `outer`.
+///
+/// The rounded value the part builds with, and one like an area by the names of the part.
+#[must_use]
+pub fn value_inside(outer: &Parameters, own: &Parameters, name: &str) -> Option<String> {
+    expression::parameter_literal(name, &own.scoped(&outer.as_outer()))
+}
+
+/// What takes the place of a parameter where it is read.
+#[derive(Debug, Clone, Copy)]
+enum StandIn<'a> {
+    Name(&'a str),
+    /// The value the assembly reads.
+    Value(&'a str),
+}
+
+impl<'a> StandIn<'a> {
+    const fn text(self) -> &'a str {
+        let (Self::Name(text) | Self::Value(text)) = self;
+        text
+    }
+}
+
 /// The parameters of an assembly, with the parts made in it that read them.
 #[derive(Debug, Clone, Copy)]
 pub struct ParameterTool<'a> {
@@ -178,31 +204,60 @@ impl<'a> ParameterTool<'a> {
         reading_parts(self.view, self.assembly, name)
     }
 
+    /// What an inline part with the parameters `own` takes for `to` in place of the parameter
+    /// `from`, `None` where `from` has no value.
+    fn inside<'t>(&self, from: &str, to: StandIn<'t>, own: &Parameters) -> Option<Cow<'t, str>> {
+        match to {
+            StandIn::Name(name) => Some(Cow::Borrowed(name)),
+            StandIn::Value(_) => {
+                value_inside(self.assembly.parameters(), own, from).map(Cow::Owned)
+            }
+        }
+    }
+
+    /// Like [`Self::inside`], for the overrides of `instance`.
+    fn inside_overrides<'t>(
+        &self,
+        from: &str,
+        to: StandIn<'t>,
+        instance: &Instance,
+    ) -> Option<Cow<'t, str>> {
+        let part = (self.view).open_data_by_id::<ModelingModule>(instance.source)?;
+        let mut own = part.persistent.parameters().clone();
+        own.apply_overrides(&instance.overrides);
+        self.inside(from, to, &own)
+    }
+
     /// Whether the assembly, its overrides and the inline parts reading the parameter `from` may
     /// take `to` in its place, open dialogs included, none of their expressions getting too long.
-    #[must_use]
-    pub fn may_replace(&self, from: &str, to: &str) -> bool {
+    fn may_replace(&self, from: &str, to: StandIn<'_>) -> bool {
         let (drafted, numbers) = match self.draft {
             Some(DraftItem::Instance(instance)) => (Some(instance), Some(&instance.expressions)),
             Some(DraftItem::Joint(joint)) => (None, Some(&joint.expressions)),
             Some(DraftItem::Pattern(pattern)) => (None, Some(&pattern.expressions)),
             Some(DraftItem::Explosion(_) | DraftItem::MotionLink(_)) | None => (None, None),
         };
-        let overrides = (self.assembly.instances().iter().chain(drafted))
-            .filter(|instance| self.override_reads(instance, from))
-            .flat_map(|instance| instance.overrides.values());
+        let mut overridden = (self.assembly.instances().iter().chain(drafted))
+            .filter(|instance| self.override_reads(instance, from));
         let numbers = numbers.into_iter().flat_map(Expressions::iter);
-        let written = overrides.chain(numbers.map(|(_, expression)| expression));
-        self.assembly.may_replace_parameter(from, to)
-            && expression::may_replace(written.map(|e| e.text.as_str()), from, to)
+        let numbers = numbers.map(|(_, expression)| expression.text.as_str());
+        self.assembly.may_replace_parameter(from, to.text())
+            && expression::may_replace(numbers, from, to.text())
+            && overridden.all(|instance| {
+                let to = self.inside_overrides(from, to, instance);
+                to.is_none_or(|to| may_take(instance, from, &to))
+            })
             && self
                 .reading_parts(from)
                 .into_iter()
                 .filter_map(|part| self.view.open_data_by_id::<ModelingModule>(part))
                 .all(|part| {
+                    let Some(to) = self.inside(from, to, part.persistent.parameters()) else {
+                        return true;
+                    };
                     let draft = part.session_data.draft.as_ref();
-                    part.persistent.may_replace_parameter(from, to)
-                        && draft.is_none_or(|draft| draft.item.may_replace_parameter(from, to))
+                    part.persistent.may_replace_parameter(from, &to)
+                        && draft.is_none_or(|draft| draft.item.may_replace_parameter(from, &to))
                 })
     }
 
@@ -212,7 +267,7 @@ impl<'a> ParameterTool<'a> {
         if from == to {
             return None;
         }
-        if !self.may_replace(from, to) {
+        if !self.may_replace(from, StandIn::Name(to)) {
             return Some(RenameRefusal::TooLong(from.to_owned()));
         }
         let overridden = self.assembly.instances().iter();
@@ -262,7 +317,7 @@ impl<'a> ParameterTool<'a> {
             to: to.clone(),
         };
         self.settle(&mut writes, set.into_iter().chain([rename]).collect());
-        self.rewrite_uses(&mut writes, &from, &to);
+        self.rewrite_uses(&mut writes, &from, StandIn::Name(&to));
         Ok(writes)
     }
 
@@ -279,15 +334,17 @@ impl<'a> ParameterTool<'a> {
         writes
     }
 
-    /// The value [`Self::delete`] puts where the parameter `name` was used, `None` for one
-    /// without a value.
+    /// The value [`Self::delete`] puts where the assembly used the parameter `name`, `None` for
+    /// one without a value. Its parts take [`value_inside`].
     ///
     /// # Errors
     /// When an expression would get too long with the value in it, or a sketch reading it has no
     /// solution.
     pub fn stand_in(&self, name: &str) -> Result<Option<String>, Stays> {
         let value = expression::parameter_literal(name, self.assembly.parameters());
-        let stays = |value: &String| !self.may_replace(name, value);
+        let stays = |value: &String| {
+            expression::check_name(value).is_err() || !self.may_replace(name, StandIn::Value(value))
+        };
         if value.as_ref().is_some_and(stays) {
             return Err(Stays::TooLong(name.to_owned()));
         }
@@ -295,7 +352,11 @@ impl<'a> ParameterTool<'a> {
             let mut parts = self.assembly.parts().iter().map(|part| part.data);
             parts.find(|part| {
                 let part = self.view.open_data_by_id::<ModelingModule>(*part);
-                part.is_some_and(|part| part.persistent.unsolved_without_outer(name, value))
+                part.is_some_and(|part| {
+                    let own = part.persistent.parameters();
+                    let value = self.inside(name, StandIn::Value(value), own);
+                    value.is_some_and(|value| part.persistent.unsolved_without_outer(name, &value))
+                })
             })
         };
         if let Some(part) = value.as_ref().and_then(unsolved) {
@@ -330,7 +391,7 @@ impl<'a> ParameterTool<'a> {
                     }));
                 }
             }
-            self.rewrite_uses(&mut writes, name, &value);
+            self.rewrite_uses(&mut writes, name, StandIn::Value(&value));
         }
         Ok(writes)
     }
@@ -362,16 +423,13 @@ impl<'a> ParameterTool<'a> {
     /// Writes `to` in place of the parameter `from` into the overrides reading it and into the
     /// inline parts that do, with their open drafts. Also into the formula a sketch keeps of a
     /// deleted dimension, as undoing the deletion brings back a dimension reading it.
-    fn rewrite_uses(&self, writes: &mut HostWrites, from: &str, to: &str) {
+    fn rewrite_uses(&self, writes: &mut HostWrites, from: &str, to: StandIn<'_>) {
         for instance in self.assembly.instances() {
             if !self.override_reads(instance, from) {
                 continue;
             }
-            let mut overrides = instance.overrides.clone();
-            for expression in overrides.values_mut() {
-                expression.text = expression::replace_name(&expression.text, from, to);
-            }
-            if let Some(edit) = instance.change_overrides(overrides) {
+            let to = self.inside_overrides(from, to, instance);
+            if let Some(edit) = to.and_then(|to| rewritten(instance, from, &to)) {
                 writes.assembly(edit);
             }
         }
@@ -380,18 +438,22 @@ impl<'a> ParameterTool<'a> {
             let Some(part) = self.view.open_data_by_id::<ModelingModule>(data) else {
                 continue;
             };
+            let own = part.persistent.parameters();
+            let Some(to) = self.inside(from, to, own) else {
+                continue;
+            };
             let reads = reading.contains(&data);
             // Only a kept formula is left to read it, which must not find another parameter.
-            if !reads && part.persistent.parameters().iter().any(|p| p.name == to) {
+            if !reads && own.iter().any(|p| p.name == to) {
                 continue;
             }
-            for change in part.persistent.outer_replaced(from, to) {
+            for change in part.persistent.outer_replaced(from, &to) {
                 writes.part(data, change);
             }
             if reads && part.session_data.draft.is_some() {
                 let change = PartSessionChange::ReplaceParameter {
                     from: from.to_owned(),
-                    to: to.to_owned(),
+                    to: to.into_owned(),
                 };
                 writes.part_session(data, change);
             }

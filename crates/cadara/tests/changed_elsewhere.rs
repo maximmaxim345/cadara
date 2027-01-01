@@ -634,6 +634,25 @@ fn a_step_dialog_reads_a_parameter_renamed_elsewhere_by_its_new_name() {
 }
 
 #[test]
+fn sketch_text_height_follows_a_parameter_renamed_elsewhere() {
+    let mut part = WorkspaceHarness::part();
+    part.msg("addparam:width=10");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part.msg("tool:text");
+    part.wait(600);
+    part.click_sketch(12.0, 9.0);
+    part.msg("text:A");
+    part.msg("value:height=width");
+
+    rename_width(&mut part);
+    assert!(part.ui_field_texts().contains(&"breadth".to_owned()));
+    part.msg("accept");
+    part.msg("finish");
+    assert_eq!(steps(&part)[0].expressions[0].1.text, "breadth");
+}
+
+#[test]
 fn a_step_dialog_holds_the_value_of_a_parameter_deleted_elsewhere() {
     let mut part = typed_with_width();
 

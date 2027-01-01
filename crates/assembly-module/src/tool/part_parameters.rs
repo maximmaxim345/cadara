@@ -195,13 +195,13 @@ impl<'a> PartParameterTool<'a> {
 }
 
 /// Whether the values set for `instance` may take `to` in place of the parameter `from`.
-fn may_take(instance: &Instance, from: &str, to: &str) -> bool {
+pub(super) fn may_take(instance: &Instance, from: &str, to: &str) -> bool {
     let values = instance.overrides.values().map(|value| value.text.as_str());
     expression::may_replace(values, from, to)
 }
 
 /// Writes `to` in place of the parameter `from` into the values set for `instance`.
-fn rewritten(instance: &Instance, from: &str, to: &str) -> Option<AssemblyTransaction> {
+pub(super) fn rewritten(instance: &Instance, from: &str, to: &str) -> Option<AssemblyTransaction> {
     let mut overrides = instance.overrides.clone();
     for value in overrides.values_mut() {
         value.text = expression::replace_name(&value.text, from, to);

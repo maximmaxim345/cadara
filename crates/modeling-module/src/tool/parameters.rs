@@ -108,19 +108,19 @@ fn saved_table(own: &[Parameter], row: TypedRow<'_>) -> Vec<Parameter> {
         .iter()
         .filter(|p| Some(p.name.as_str()) != row.original)
         .cloned()
-        .map(|mut p| {
-            if let Some(original) = row.original {
-                p.expression.text =
-                    expression::replace_name(&p.expression.text, original, row.name);
-            }
-            p
-        })
         .collect();
     parameters.push(Parameter {
         id: Uuid::nil(),
         name: row.name.to_owned(),
         expression: Expression::new(row.expression, row.units),
     });
+    // Save sets the value under the old name before renaming every reference, including its own.
+    if let Some(original) = row.original.filter(|name| *name != row.name) {
+        for parameter in &mut parameters {
+            let text = &mut parameter.expression.text;
+            *text = expression::replace_name(text, original, row.name);
+        }
+    }
     parameters
 }
 
@@ -234,10 +234,9 @@ impl<'a> ParameterTool<'a> {
     pub fn stand_in(&self, name: &str) -> Result<Option<String>, Stays> {
         let scope = self.data.parameters().scoped(self.outer);
         let value = expression::parameter_literal(name, &scope);
-        if value
-            .as_ref()
-            .is_some_and(|value| !self.may_replace(name, value))
-        {
+        if value.as_ref().is_some_and(|value| {
+            expression::check_name(value).is_err() || !self.may_replace(name, value)
+        }) {
             return Err(Stays(name.to_owned()));
         }
         Ok(value)

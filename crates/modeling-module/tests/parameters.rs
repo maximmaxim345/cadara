@@ -213,6 +213,32 @@ fn a_name_that_is_gone_tells_so_and_stays_while_other_names_change() {
 }
 
 #[test]
+fn renaming_a_local_parameter_cannot_turn_its_new_value_into_a_cycle() {
+    use modeling_module::tool::parameters::{value_refusal, TypedRow, ValueRefusal};
+
+    let mut pd = PersistentData::default();
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "gap", "4 mm",
+    )));
+    let outer = [Parameter::new("gap", "10 mm")];
+    let reads = pd.parameter_reads(&outer, None);
+    let refusal = |expression| {
+        let row = TypedRow {
+            original: Some("gap"),
+            name: "depth",
+            expression,
+            units: Units::default(),
+        };
+        value_refusal(pd.parameters(), &outer, row, &reads)
+    };
+    assert_eq!(
+        refusal("gap * 2"),
+        Some(ValueRefusal::Fails(ExpressionError::Cycle("depth".into())))
+    );
+    assert_eq!(refusal("8 mm"), None);
+}
+
+#[test]
 fn a_parameter_cycle_fails_the_step_using_it() {
     let mut pd = PersistentData::default();
     cube(&mut pd, 0.0, 1);
@@ -249,6 +275,51 @@ fn deleting_a_used_parameter_keeps_its_value_where_it_was_used() {
     assert!(pd.steps().iter().all(|s| s.expressions.is_empty()));
     assert!(pd.build().errors.is_empty());
     assert!((height(&pd) - 1.3).abs() < 1e-6);
+}
+
+#[test]
+fn deleting_an_area_keeps_the_length_reading_it() {
+    let mut pd = PersistentData::default();
+    cube(&mut pd, 0.0, 1);
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "area",
+        "10 mm * 5 mm",
+    )));
+    with_depth(&mut pd, "area / 5 mm");
+    let tool = modeling_module::tool::parameters::ParameterTool::new(&pd, &[], None);
+    for write in tool.delete("area").unwrap() {
+        if let module::tool::Write::Persistent(change) = write {
+            pd.apply(change);
+        }
+    }
+    assert!(pd.parameters().is_empty());
+    assert!(pd.build().errors.is_empty());
+    assert!((height(&pd) - 10.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_replacement_keeps_negative_and_mixed_unit_powers() {
+    for formula in ["1 / (2 mm)", "3 deg / 2 mm", "2 mm * 4 deg", "1 / (2 deg)"] {
+        let table = [Parameter::new("q", formula)];
+        let literal = expression::parameter_literal("q", &table).unwrap();
+        let replacement = [Parameter::new("q", literal)];
+        assert_eq!(
+            expression::parameter_value("q", &replacement).unwrap(),
+            expression::parameter_value("q", &table).unwrap()
+        );
+    }
+}
+
+#[test]
+fn a_replacement_too_long_for_a_deletion_is_refused() {
+    let mut pd = PersistentData::default();
+    let formula = format!("1{}", " / (1 mm)".repeat(128));
+    pd.apply(ModelingTransaction::SetParameter(Parameter::new(
+        "q", formula,
+    )));
+    assert!(expression::parameter_value("q", pd.parameters()).is_ok());
+    let tool = modeling_module::tool::parameters::ParameterTool::new(&pd, &[], None);
+    assert!(tool.stand_in("q").is_err());
 }
 
 #[test]

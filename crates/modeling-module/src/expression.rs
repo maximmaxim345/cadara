@@ -346,8 +346,9 @@ impl Quantity {
         }
     }
 
-    /// Text reading back as this quantity whatever the document units, for inlining it.
-    fn literal(self) -> Option<String> {
+    /// The value a part made in an assembly reads for a parameter of it, `None` for one like an
+    /// area, whose formula it reads. Saved parts build with exactly this value.
+    fn read_inside(self) -> Option<String> {
         // Drops float noise, like 0.30000000000000004 from 0.1 + 0.2.
         let value = (self.value * 1e9).round() / 1e9;
         match (self.length, self.angle) {
@@ -355,6 +356,33 @@ impl Quantity {
             (1, 0) => Some(format!("({value} {})", LengthUnit::Millimeter.suffix())),
             (0, 1) => Some(format!("({value} {})", "deg")),
             _ => None,
+        }
+    }
+
+    /// Text reading back as this quantity whatever the document units, for inlining it.
+    fn literal(self) -> String {
+        // Drops float noise, like 0.30000000000000004 from 0.1 + 0.2, but no digit of 1/3.
+        let rounded = (self.value * 1e9).round() / 1e9;
+        let noise = (rounded - self.value).abs() <= self.value.abs() * 4.0 * f64::EPSILON;
+        let value = if noise { rounded } else { self.value };
+        let (length, angle) = (LengthUnit::Millimeter.suffix(), "deg");
+        match (self.length, self.angle) {
+            (0, 0) => format!("({value})"),
+            (1, 0) => format!("({value} {length})"),
+            (0, 1) => format!("({value} {angle})"),
+            // An area is written as (50 * 1 mm * 1 mm).
+            powers => {
+                let factor = |power: i8, unit: &str| {
+                    let one = if power < 0 {
+                        format!(" / (1 {unit})")
+                    } else {
+                        format!(" * 1 {unit}")
+                    };
+                    one.repeat(power.unsigned_abs().into())
+                };
+                let (lengths, angles) = (factor(powers.0, length), factor(powers.1, angle));
+                format!("({value}{lengths}{angles})")
+            }
         }
     }
 }
@@ -925,7 +953,7 @@ pub fn parameter_value(name: &str, parameters: &[Parameter]) -> Result<Quantity,
 /// Text standing for the current value of parameter `name`, to inline it where it is used.
 #[must_use]
 pub fn parameter_literal(name: &str, parameters: &[Parameter]) -> Option<String> {
-    Values::new(parameters).literal(name)
+    Some(parameter_value(name, parameters).ok()?.literal())
 }
 
 impl Expression {
@@ -1053,13 +1081,22 @@ impl Expression {
         if self.units == units {
             return self.text.clone();
         }
-        self.written_out(units, unit, parameters)
+        self.written_out(Some(units), unit, parameters)
             .unwrap_or_else(|| self.text.clone())
     }
 
+    /// The text with the unit its plain numbers stand for written after them, for a field of `unit`,
+    /// so it means the same whatever the units of its document become.
+    #[must_use]
+    pub fn with_units(&self, unit: Unit, parameters: &[Parameter]) -> String {
+        self.written_out(None, Some(unit), parameters)
+            .unwrap_or_else(|| self.text.clone())
+    }
+
+    /// The text with each unit written out that plain numbers have here but not in `units`.
     fn written_out(
         &self,
-        units: Units,
+        units: Option<Units>,
         unit: Option<Unit>,
         parameters: &[Parameter],
     ) -> Option<String> {
@@ -1070,7 +1107,9 @@ impl Expression {
         if let Some(unit @ (Unit::Millimeter | Unit::Degree)) = unit.filter(|_| value.is_plain()) {
             adopted.push((0..tokens.len(), unit));
         }
-        adopted.retain(|(_, unit)| self.units.suffix(*unit) != units.suffix(*unit));
+        adopted.retain(|(_, unit)| {
+            units.is_none_or(|units| self.units.suffix(*unit) != units.suffix(*unit))
+        });
         let mut inserts = vec![];
         for (k, (span, unit)) in adopted.into_iter().enumerate() {
             let suffix = self.units.suffix(unit);
@@ -1097,7 +1136,8 @@ impl Expression {
 }
 
 /// `text` without the unit of `suffix` written after its whole value, `None` when it ends otherwise.
-pub(crate) fn without_suffix(text: &str, suffix: &str) -> Option<String> {
+#[must_use]
+pub fn without_suffix(text: &str, suffix: &str) -> Option<String> {
     let tokens = tokens(text).ok()?;
     let ((last, at), rest) = tokens.split_last()?;
     if unit_suffix(last) != Some(suffix) || !one_primary(rest) {

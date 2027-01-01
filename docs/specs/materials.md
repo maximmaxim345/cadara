@@ -193,7 +193,8 @@ nothing is selected, once the part has a body.
   - Density is a number with its three units as segments (plan decision
     35): g/cm³, kg/m³ and lb/in³. It opens on g/cm³ in a document in mm
     or cm, kg/m³ in m and lb/in³ in in (open question 4). Switching the
-    unit converts the shown number, the stored value stays. 1 g/cm³ is 1,000 kg/m³,
+    unit shows the last valid density in the new unit, replacing any
+    refused text and leaving the stored value alone. 1 g/cm³ is 1,000 kg/m³,
     and 1 lb/in³ is 0.45359237 / 0.0254³ = 27,679.904710... kg/m³, the
     factor conversions use exactly. An empty field means no density. A
     density must be above 0 and at most 50,000 kg/m³, else the field says

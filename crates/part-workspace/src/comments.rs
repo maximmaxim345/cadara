@@ -24,6 +24,7 @@ pub struct LookedUp {
     /// The project view the pins were read from.
     view: Weak<project::ProjectView>,
     pins: Vec<(Uuid, Pin)>,
+    unposted: Option<Pin>,
     model: LookedAt,
 }
 
@@ -35,8 +36,8 @@ struct LookedAt {
     rollback: Rollback,
     draft: Option<(Uuid, Splice)>,
     hidden: BTreeSet<modeling_module::body::PartId>,
-    /// The model at the placement edited in place and the comment being written there.
-    placed: Option<(Weak<BuiltModel>, Option<Pin>)>,
+    /// The model at the placement edited in place.
+    placed: Option<Weak<BuiltModel>>,
 }
 
 impl PartialEq for LookedAt {
@@ -47,9 +48,7 @@ impl PartialEq for LookedAt {
             && self.draft == other.draft
             && self.hidden == other.hidden
             && match (&self.placed, &other.placed) {
-                (Some((built, new)), Some((other, other_new))) => {
-                    built.ptr_eq(other) && new == other_new
-                }
+                (Some(built), Some(other)) => built.ptr_eq(other),
                 (None, None) => true,
                 _ => false,
             }
@@ -246,8 +245,7 @@ impl PartWorkspace {
     /// Looks the pins up in the finished model once it landed. Until then they stay where the last
     /// one had them.
     fn look_up_pins(&mut self, cx: &ViewCx<'_>) {
-        // In place a comment being written shows where this placement has its face.
-        let new = cx.in_place.and_then(|_| self.comments.unposted(cx));
+        let new = self.comments.unposted(cx);
         if new.is_none() && Comments::pins(cx).next().is_none() {
             return;
         }
@@ -272,12 +270,15 @@ impl PartWorkspace {
             rollback: shown.rollback,
             draft: shown.draft.map(|draft| (draft.step.id, draft.splice)),
             hidden: shown.hidden_parts.clone(),
-            placed: placed
-                .as_ref()
-                .map(|p| (Arc::downgrade(p.model()), new.map(|(_, pin)| pin.clone()))),
+            placed: placed.as_ref().map(|p| Arc::downgrade(p.model())),
         };
         let view = Arc::downgrade(cx.view);
-        if let Some(last) = self.pins_looked_up.as_mut().filter(|l| l.model == model) {
+        let unposted = new.map(|(_, pin)| pin);
+        if let Some(last) = self
+            .pins_looked_up
+            .as_mut()
+            .filter(|l| l.model == model && l.unposted.as_ref() == unposted)
+        {
             // Pins can hold the places of many holes, so they are compared once per project view.
             let same = last.view.ptr_eq(&view)
                 || Comments::pins(cx).eq(last.pins.iter().map(|(thread, pin)| (*thread, pin)));
@@ -303,6 +304,7 @@ impl PartWorkspace {
         self.comments.found(states);
         self.pins_looked_up = Some(LookedUp {
             view,
+            unposted: unposted.cloned(),
             pins: Comments::pins(cx)
                 .map(|(thread, pin)| (thread, pin.clone()))
                 .collect(),

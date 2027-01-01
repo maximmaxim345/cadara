@@ -178,6 +178,21 @@ fn a_double_click_on_a_letter_opens_the_dialog_again() {
 }
 
 #[test]
+fn changing_units_before_height_loses_focus_keeps_the_size() {
+    let mut part = start();
+    write(&mut part, "A");
+    let height = part.ui_field("sketch-text-height").unwrap();
+    part.ui_click(height.center());
+    part.msg("value:height=8");
+    part.msg("units:in");
+    let content = part.ui_field("sketch-text").unwrap();
+    part.ui_click(content.center());
+    assert!(part.ui_field_texts().contains(&"8 mm".to_owned()));
+    accept(&mut part);
+    assert!((text(&part).1.height - 8.0).abs() < 1e-9);
+}
+
+#[test]
 fn a_height_of_zero_and_an_empty_text_wait() {
     let mut part = start();
     write(&mut part, "A");

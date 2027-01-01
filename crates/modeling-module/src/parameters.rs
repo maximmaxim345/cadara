@@ -128,7 +128,7 @@ impl Parameters {
             .iter()
             .filter(|p| keep(&p.name))
             .map(|p| {
-                values.literal(&p.name).map_or_else(
+                values.read_inside(&p.name).map_or_else(
                     || p.clone(),
                     |value| Parameter {
                         id: p.id,

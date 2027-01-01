@@ -57,10 +57,10 @@ impl<'a> Values<'a> {
         self.known_value(name)
     }
 
-    /// Text standing for the value of parameter `name`, to inline it where it is used.
-    #[must_use]
-    pub fn literal(&self, name: &str) -> Option<String> {
-        self.value(name).ok()?.literal()
+    /// The value a part made in an assembly with these parameters reads for the one called `name`,
+    /// as text, see [`Quantity::read_inside`].
+    pub(crate) fn read_inside(&self, name: &str) -> Option<String> {
+        self.value(name).ok()?.read_inside()
     }
 
     /// Works out the parameters `tokens` read, up to the first without a value.

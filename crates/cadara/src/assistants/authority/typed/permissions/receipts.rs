@@ -6,6 +6,7 @@ use super::{
 };
 use assembly_module::assembly::{Assembly, Instance, InstanceChange};
 use assembly_module::pattern::InstancePatternChange;
+use assembly_module::tool::parameters::value_inside;
 use design_tools::assembly_edit::{check_inline_budget, inline_part};
 use modeling_module::{
     expression::{replace_name, Expression, Parameter, ParameterOverrides, Units},
@@ -13,10 +14,12 @@ use modeling_module::{
     operation::{
         sketch::SketchChange, sweep::SweepChange, ModelingChange, ModelingOperation, Operation,
     },
+    parameters::Parameters,
     persistent_data::{PersistentData, Step},
 };
 use module::DataSection;
 use project::{BranchId, DataId, LogEntry, Project};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 use texts::untranslated;
 use uuid::Uuid;
@@ -269,12 +272,20 @@ pub(in super::super) fn is_inline(view: &ProjectView, host: DataId, data: DataId
 /// What the last edit of a parameter in an Assembly wrote for the readers in its parts.
 enum Followed {
     Value,
-    Name { from: String, to: String },
-    Literal { name: String, value: String },
+    Name {
+        from: String,
+        to: String,
+    },
+    Literal {
+        name: String,
+        value: String,
+        /// The parameters of the Assembly before.
+        outer: Parameters,
+    },
 }
 
 impl Followed {
-    fn of(tx: &A) -> Option<Self> {
+    fn of(tx: &A, parameters: &Parameters) -> Option<Self> {
         Some(match tx {
             A::SetParameter(_) => Self::Value,
             A::RenameParameter { from, to } => Self::Name {
@@ -287,6 +298,7 @@ impl Followed {
             } => Self::Literal {
                 name: name.clone(),
                 value: value.clone(),
+                outer: parameters.clone(),
             },
             _ => return None,
         })
@@ -296,12 +308,19 @@ impl Followed {
     fn rewrites(&self, part: &PersistentData, item: &Instance, next: &ParameterOverrides) -> bool {
         let (from, to) = match self {
             Self::Value => return false,
-            Self::Name { from, to } => (from, to),
-            Self::Literal { name, value } => (name, value),
+            Self::Name { from, to } => (from, Some(Cow::Borrowed(to))),
+            Self::Literal { name, outer, .. } => {
+                let own = part.overridden(&item.overrides);
+                let value = value_inside(outer, own.parameters(), name);
+                (name, value.map(Cow::Owned))
+            }
+        };
+        let Some(to) = to else {
+            return false;
         };
         let mut expected = item.overrides.clone();
         for value in expected.values_mut() {
-            value.text = replace_name(&value.text, from, to);
+            value.text = replace_name(&value.text, from, &to);
         }
         expected != item.overrides
             && expected == *next
@@ -311,7 +330,7 @@ impl Followed {
     /// Whether `next` holds one of the `parameters` with the value of the deleted one in its
     /// place, and nothing else.
     fn leaves(&self, parameters: &[Parameter], next: &Parameter) -> bool {
-        let Self::Literal { name, value } = self else {
+        let Self::Literal { name, value, .. } = self else {
             return false;
         };
         let old = parameters.iter().find(|p| p.id == next.id);
@@ -326,7 +345,11 @@ impl Followed {
         match self {
             Self::Value => VecDeque::new(),
             Self::Name { from, to } => part.outer_replaced(from, to).into(),
-            Self::Literal { name, value } => part.outer_replaced(name, value).into(),
+            Self::Literal { name, outer, .. } => {
+                let value = value_inside(outer, part.parameters(), name);
+                let texts = value.map(|value| part.outer_replaced(name, &value));
+                texts.unwrap_or_default().into()
+            }
         }
     }
 }
@@ -486,7 +509,7 @@ fn replacements(view: &ProjectView, changes: &[Change], left: &mut Option<usize>
                 if !new.overrides.is_empty() && !known_inputs(assembly, new, data, rest) {
                     return None;
                 }
-            } else if let Some(edit) = Followed::of(tx)
+            } else if let Some(edit) = Followed::of(tx, assembly.parameters())
                 // The texts a deletion leaves are part of it.
                 .filter(|_| !leaves_value(followed.get(&data), assembly, tx))
             {
@@ -528,7 +551,7 @@ fn needs_replay(changes: &[Change]) -> bool {
                 || profiles::checks(tx, &changes[i..])
         }) || c.transaction::<AssemblyModule>().is_some_and(|(_, tx)| {
             override_edit(tx).is_some()
-                || Followed::of(tx).is_some()
+                || Followed::of(tx, &Parameters::default()).is_some()
                 || matches!(tx, A::AddInstance(new) if !new.overrides.is_empty())
         })
     })

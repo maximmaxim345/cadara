@@ -1,6 +1,6 @@
 use assembly_module::AssemblyModule;
 use cadara_lib::workspaces::kinds;
-use modeling_module::operation::sketch::Sketch;
+use modeling_module::operation::sketch::{Sketch, SketchEntity};
 use modeling_module::operation::ModelingOperation;
 use modeling_module::persistent_data::Step;
 use modeling_module::session_data::{Draft, DraftOrigin, SessionChange};
@@ -89,6 +89,200 @@ fn an_open_draft_is_kept_reopened_and_dropped_on_close() {
     autosave.flush(&project, &view, &reg).unwrap();
     assert!(!recovery_path(&dir).exists());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[cfg(debug_driver)]
+fn sketch_with_pitch() -> cadara_lib::harness::WorkspaceHarness {
+    let mut part = cadara_lib::harness::WorkspaceHarness::part();
+    part.msg("addparam:pitch=3 mm");
+    part.msg("add:sketch");
+    part.msg("plane:xy");
+    part
+}
+
+#[cfg(debug_driver)]
+fn check_sketch_rename(mut part: cadara_lib::harness::WorkspaceHarness, expected: &str) {
+    use modeling_module::persistent_data::ModelingTransaction;
+    use part_workspace::PartWorkspace;
+    use workspace::Workspace;
+
+    let data = part.data();
+    let kept = PartWorkspace::kept_draft(part.view(), data)
+        .unwrap()
+        .unwrap();
+    part.change_elsewhere::<ModelingModule>(
+        data,
+        [ModelingTransaction::RenameParameter {
+            from: "pitch".into(),
+            to: "spacing".into(),
+        }],
+    );
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == expected), "{fields:?}");
+
+    let mut cb = project::ChangeBuilder::from(part.view().as_ref());
+    part.view()
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .apply_session(SessionChange::CloseDraft, &mut cb);
+    PartWorkspace::restore_draft(
+        part.view(),
+        data,
+        serde_json::from_str(&kept).unwrap(),
+        false,
+        &mut cb,
+    )
+    .unwrap();
+    part.apply_elsewhere(cb);
+    part.reopen();
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == expected), "{fields:?}");
+    part.msg("accept");
+    let session = part
+        .view()
+        .open_data_by_id::<ModelingModule>(data)
+        .unwrap()
+        .session_data;
+    assert!(session.active_sketch.is_some());
+    assert!(session.sketch_pattern.is_none());
+    assert!(session.sketch_fillet.is_none());
+    assert!(session.sketch_transform.is_none());
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn sketch_move_recovers_a_name_used_only_in_its_typed_distance() {
+    let mut part = sketch_with_pitch();
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(20.0, 10.0);
+    part.msg("tool:select");
+    part.msg("smove");
+    part.msg("smcurve:0");
+    part.msg("smvalue:x=pitch");
+    check_sketch_rename(part, "spacing");
+}
+
+/// A circle at x 10 mm whose open Move dialog holds `typed` as its X distance, quit and opened
+/// again after another window ran `meanwhile` on the saved project.
+#[cfg(debug_driver)]
+fn recovered_move(
+    typed: &str,
+    meanwhile: impl FnOnce(&mut cadara_lib::harness::WorkspaceHarness),
+) -> cadara_lib::harness::WorkspaceHarness {
+    use cadara_lib::harness::WorkspaceHarness;
+    let mut part = sketch_with_pitch();
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(20.0, 10.0);
+    part.msg("tool:select");
+    part.msg("smove");
+    part.msg("smcurve:0");
+    part.msg(&format!("smvalue:x={typed}"));
+    let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    part.save(&dir);
+    let kept = std::fs::read(recovery_path(&dir)).unwrap();
+    let mut other = WorkspaceHarness::load(&dir, part.data());
+    meanwhile(&mut other);
+    other.save(&dir);
+    std::fs::write(recovery_path(&dir), kept).unwrap();
+    let recovered = WorkspaceHarness::recover(&dir, part.data());
+    std::fs::remove_dir_all(&dir).unwrap();
+    recovered
+}
+
+/// Where the open sketch has the center of its circle along x once the Move dialog is accepted.
+#[cfg(debug_driver)]
+fn accepted_center(part: &mut cadara_lib::harness::WorkspaceHarness) -> f64 {
+    part.msg("accept");
+    let view = std::sync::Arc::clone(part.view());
+    let data = view.open_data_by_id::<ModelingModule>(part.data()).unwrap();
+    assert!(data.session_data.sketch_transform.is_none());
+    let draft = data.session_data.draft.as_ref().unwrap();
+    let ModelingOperation::Sketch(sketch) = &draft.item.operation else {
+        panic!("the draft is a sketch");
+    };
+    let center = sketch.entities.iter().find_map(|(_, entity)| match entity {
+        SketchEntity::Circle { center, .. } => Some(*center),
+        _ => None,
+    });
+    sketch
+        .point_position(center.expect("the circle is there"))
+        .unwrap()
+        .x
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn a_recovered_move_takes_the_value_its_renamed_parameter_has_by_now() {
+    use modeling_module::persistent_data::ModelingTransaction;
+    let mut part = recovered_move("pitch", |other| {
+        let data = other.data();
+        let view = std::sync::Arc::clone(other.view());
+        let part = view.open_data_by_id::<ModelingModule>(data).unwrap();
+        let mut pitch = part.persistent.parameters()[0].clone();
+        pitch.expression.text = "9 mm".into();
+        other.change_elsewhere::<ModelingModule>(
+            data,
+            [
+                ModelingTransaction::SetParameter(pitch),
+                ModelingTransaction::RenameParameter {
+                    from: "pitch".into(),
+                    to: "spacing".into(),
+                },
+            ],
+        );
+    });
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == "spacing"), "{fields:?}");
+    assert!((accepted_center(&mut part) - 19.0).abs() < 1e-6);
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn a_recovered_move_keeps_its_distance_when_the_units_changed_meanwhile() {
+    let mut part = recovered_move("5", |other| other.msg("units:in"));
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == "5 mm"), "{fields:?}");
+    assert!((accepted_center(&mut part) - 15.0).abs() < 1e-6);
+
+    let mut part = recovered_move("5", |_| ());
+    let fields = part.ui_field_texts();
+    assert!(fields.iter().any(|text| text == "5"), "{fields:?}");
+    assert!((accepted_center(&mut part) - 15.0).abs() < 1e-6);
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn sketch_fillet_recovers_a_renamed_radius() {
+    let mut part = sketch_with_pitch();
+    part.msg("tool:rect");
+    part.click_sketch(0.0, 0.0);
+    part.click_sketch(40.0, 25.0);
+    part.msg("tool:select");
+    part.msg("sfillet:fillet");
+    part.msg("sfcorner:1");
+    part.msg("sfvalue:radius=pitch");
+    check_sketch_rename(part, "spacing");
+}
+
+#[cfg(debug_driver)]
+#[test]
+fn sketch_pattern_recovers_a_renamed_spacing() {
+    let mut part = sketch_with_pitch();
+    part.msg("tool:circle");
+    part.click_sketch(10.0, 10.0);
+    part.click_sketch(13.0, 10.0);
+    part.msg("tool:select");
+    part.msg("spattern:linear");
+    part.wait(600);
+    part.click_sketch(13.0, 10.0);
+    part.msg("spfield:direction");
+    part.click_sketch(-20.0, 0.0);
+    part.msg("value:count=2");
+    part.msg("value:spacing=pitch * 5");
+    check_sketch_rename(part, "spacing * 5");
 }
 
 #[test]
@@ -859,6 +1053,28 @@ fn assert_kept_and_reopened(operation: ModelingOperation) {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[cfg(debug_driver)]
+fn checkpoint_dialogs(
+    a: &mut cadara_lib::harness::WorkspaceHarness,
+    table: project::DataId,
+    part: project::DataId,
+) {
+    // Keep both formulas in an undo step as well as in the dialog.
+    let mut cb = project::ChangeBuilder::from(a.view().as_ref());
+    a.view()
+        .open_data_by_id::<ModelingModule>(part)
+        .unwrap()
+        .apply_session(SessionChange::CheckpointDraft, &mut cb);
+    a.view()
+        .open_data_by_id::<AssemblyModule>(table)
+        .unwrap()
+        .apply_session(
+            assembly_module::session::SessionChange::CheckpointDraft,
+            &mut cb,
+        );
+    a.apply_elsewhere(cb);
+}
+
 /// The expressions of the open dialog of the Part `part`, and of the one of the Assembly `table`.
 #[cfg(debug_driver)]
 fn dialog_texts(
@@ -869,12 +1085,16 @@ fn dialog_texts(
     let part = view.open_data_by_id::<ModelingModule>(part).unwrap();
     let draft = part.session_data.draft.as_ref().expect("the part's dialog");
     let expressions = draft.item.expressions.iter();
-    let in_part = expressions.map(|(_, e)| e.text.clone()).collect();
+    let in_part: Vec<_> = expressions.map(|(_, e)| e.text.clone()).collect();
+    let previous = &draft.history.last().unwrap().snapshot.expressions;
+    assert!(previous.iter().map(|(_, e)| &e.text).eq(&in_part));
     let table = view
         .open_data_by_id::<assembly_module::AssemblyModule>(table)
         .unwrap();
     let draft = table.session_data.draft.as_ref().expect("the Move dialog");
-    let in_table = draft.draft.item.texts().map(str::to_owned).collect();
+    let in_table: Vec<_> = draft.draft.item.texts().map(str::to_owned).collect();
+    let previous = &draft.draft.history.last().unwrap().snapshot;
+    assert!(previous.texts().eq(in_table.iter().map(String::as_str)));
     [in_part, in_table]
 }
 
@@ -914,6 +1134,7 @@ fn kept_dialogs_of_an_assembly_and_its_part_follow_parameters_changed_since() {
     a.msg("accept");
     a.msg("move:0");
     a.msg("value:x=gap + depth * 2 + old");
+    checkpoint_dialogs(&mut a, table, part);
     let dir = std::env::temp_dir().join(format!("cadara-recovery-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
     a.save(&dir);
@@ -961,6 +1182,21 @@ fn kept_dialogs_of_an_assembly_and_its_part_follow_parameters_changed_since() {
         [
             vec!["gap * 3 + (5)"],
             vec!["depth", "depth + gap * 2 + (5)"]
+        ]
+    );
+    assert_eq!(
+        reopened(vec![
+            AssemblyTransaction::DeleteParameter {
+                name: "old".into(),
+                value: None
+            },
+            AssemblyTransaction::SetParameter(modeling_module::expression::Parameter::new(
+                "old", "40"
+            )),
+        ]),
+        [
+            vec!["depth * 3 + (5)"],
+            vec!["gap", "gap + depth * 2 + (5)"]
         ]
     );
     std::fs::remove_dir_all(&dir).unwrap();
