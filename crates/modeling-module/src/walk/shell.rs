@@ -315,7 +315,7 @@ fn hollowed(
         && (thickness > 0.0 || volume < solid.volume());
     let open = || {
         let mut faces = faces.iter();
-        faces.all(|face| is_open(&builder, face, thickness))
+        faces.all(|face| is_open(&builder, &result, face, thickness))
     };
     // The kernel's checks can crash on a solid without volume, so they run only on one that passed the others.
     (offset
@@ -329,7 +329,7 @@ fn hollowed(
 
 /// Whether `builder` left an opening in the opened `face`. Where the face runs smoothly into another the kernel builds no
 /// rim and can hand out the hollow with the face still over it, and walls too thick for the part behind it fill it.
-fn is_open(builder: &ShellBuilder, face: &Face, thickness: f64) -> bool {
+fn is_open(builder: &ShellBuilder, result: &Shape, face: &Face, thickness: f64) -> bool {
     // The walls that cover a part of the face face its way inside the solid and against it outside. A rim that stands
     // beside the face, as where it meets a wall in an inward corner, faces the other way.
     let covers = |rim: &Face| {
@@ -340,9 +340,12 @@ fn is_open(builder: &ShellBuilder, face: &Face, thickness: f64) -> bool {
         });
         facing.is_none_or(|facing| (facing > 0.0) == (thickness < 0.0))
     };
+    // The history can give a rim turned around, so its side is read from the result.
     let rims = builder.modified(&Shape::from_face(face));
-    let rims = rims.iter().filter_map(Shape::as_face).filter(covers);
-    let covered: f64 = rims.filter_map(|rim| rim.area()).sum();
+    let is_rim = |face: &Face| rims.iter().any(|rim| rim.is_same(&Shape::from_face(face)));
+    let covered: f64 = (result.faces().filter(is_rim).filter(covers))
+        .filter_map(|rim| rim.area())
+        .sum();
     face.area()
         .is_none_or(|area| area - covered > area * LEAST_OPENING)
 }

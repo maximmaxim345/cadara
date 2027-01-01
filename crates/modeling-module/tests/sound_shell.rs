@@ -170,6 +170,43 @@ fn a_rounded_ellipse_opened_at_its_smooth_top_says_so() {
 }
 
 #[test]
+fn walls_around_a_channel_leave_the_end_of_its_leg_open() {
+    // The kernel's history gives the rim around the picked end turned around.
+    let channel = [
+        (0.0, 0.0),
+        (37.0, 0.0),
+        (37.0, 26.0),
+        (28.0, 26.0),
+        (28.0, 8.0),
+        (11.0, 8.0),
+        (11.0, 26.0),
+        (0.0, 26.0),
+    ];
+    let pd = hollow::solid(Plane::XZ, &channel, 30.0);
+    let built = pd.build();
+    let ends = built.shape.faces().filter(|face| {
+        let middle = face.centroid().expect("a face has a middle");
+        (middle.z() - 26.0).abs() < 1e-6
+    });
+    let ends: Vec<Shape> = ends.map(|end| Shape::from_face(&end)).collect();
+    assert_eq!(ends.len(), 2);
+    for end in ends {
+        let mut pd = pd.clone();
+        let shell = Shell {
+            thickness: 3.5,
+            faces: vec![reference(&built, &end)],
+        };
+        add(&mut pd, 950, ModelingOperation::Shell(shell));
+        let walls = pd.build();
+        assert_eq!(errors(&walls), []);
+        let mesh = walls.shape.mesh_mapped(VIEW_DEFLECTION).unwrap();
+        assert_eq!(open_sides(&mesh), 0);
+        // A box closed all around would hold the channel as a hollow.
+        assert_eq!(walls.shape.hollows(), 0);
+    }
+}
+
+#[test]
 fn a_picked_face_the_hollow_does_not_reach_asks_for_a_smaller_thickness() {
     // A block of 20 with a tongue of 3 beside it, whose end is opened too.
     let block = [(0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (0.0, 30.0)];
