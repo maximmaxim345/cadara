@@ -894,7 +894,8 @@ impl ModelCache {
         let value = match value {
             Ok(value) => value,
             Err(panic) => {
-                self.note_failed(key, background::Failed::new(view, recorder.freeze()));
+                let failure = background::Failed::record(&self.kinds, key, &tracked, &recorder);
+                self.note_failed(key, failure);
                 std::panic::resume_unwind(panic);
             }
         };

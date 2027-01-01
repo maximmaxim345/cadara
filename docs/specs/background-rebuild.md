@@ -52,7 +52,9 @@ Worker and stopping a build.
 - A background build that fails unexpectedly keeps the model on screen and
   shows a notice at the bottom: "Building this change failed, so the view
   shows the model from before it." The same state never builds again, and
-  the next change builds as usual.
+  the next change builds as usual. After a failure or a stop outside a step,
+  changing a part an assembly places lets it build again, even when it places
+  that part through another assembly.
 - On the web a worker that dies while it builds, or that the kernel leaves
   without memory (`web.md`, "Out of memory"), is replaced, and the new one
   runs the build again (`pending-nodes.md`, "Stopping a build"). When it

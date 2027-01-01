@@ -271,6 +271,95 @@ fn a_panicking_build_keeps_the_last_model_and_builds_the_next_change() {
 }
 
 #[test]
+fn a_stopped_assembly_retries_after_only_a_nested_part_changes() {
+    assembly_retries(false);
+}
+
+#[test]
+fn a_panicking_assembly_retries_after_only_a_nested_part_changes() {
+    assembly_retries(true);
+}
+
+fn assembly_retries(panic: bool) {
+    use modeling_module::operation::extrude::ExtrudeChange;
+    use modeling_module::operation::ModelingChange;
+    use modeling_module::persistent_data::ModelingTransaction;
+
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let other = f.part(0.0).1;
+    let (inner, outer) = (f.assembly(), f.assembly());
+    f.place(inner, 1, part, 0.0);
+    f.place(outer, 1, inner, 0.0);
+    let resize = |depth| ModelingTransaction::Edit {
+        step_id: uuid::Uuid::from_u128(2),
+        change: ModelingChange::Extrude(ExtrudeChange::SetExtent(ExtrudeExtent::Blind { depth })),
+    };
+    let (queue, cache) = queued();
+    let first = cache.shown_ready(&f.view(), outer).unwrap();
+    f.part_change(part, resize(2.0));
+    let second = f.view();
+    // Only the outer assembly still needs building. No step is walking when it stops.
+    cache.built(&second, inner).unwrap();
+    let _ = cache.shown_ready(&second, outer);
+    assert!(cache.building(outer));
+    if panic {
+        queue.panics.store(true, Ordering::SeqCst);
+        queue.run();
+        queue.panics.store(false, Ordering::SeqCst);
+    } else {
+        cache.stop(outer);
+    }
+
+    f.part_change(other, resize(4.0));
+    let unchanged = f.view();
+    let shown = cache.shown_ready(&unchanged, outer).unwrap();
+    assert!(Arc::ptr_eq(first.model(), shown.model()));
+    assert!(!cache.building(outer));
+    assert!(!cache.shown_landed(&unchanged, outer));
+
+    f.part_change(part, resize(3.0));
+    let third = f.view();
+    let _ = cache.shown_ready(&third, outer);
+    assert!(cache.building(outer));
+    queue.run();
+    assert!(cache.shown_landed(&third, outer));
+    let built = cache.shown_ready(&third, outer).unwrap();
+    assert!((common::max_z(&built.model().shape) - 3.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_stopped_insert_preview_retries_when_its_uncommitted_source_changes() {
+    use assembly_module::session::DraftItem;
+    use assembly_module::tool::ItemTool;
+    use assembly_module::AssemblyModule;
+
+    let mut f = Fixture::new();
+    let part = f.part(0.0).1;
+    let host = f.assembly();
+    let item = DraftItem::Instance(common::instance(1, part, 0.0));
+    for write in ItemTool::open(item, true, false) {
+        let module::tool::Write::Session(change) = write else {
+            panic!("opening an insert only changes the session");
+        };
+        f.session::<AssemblyModule>(host, change);
+    }
+    let (queue, cache) = queued();
+    let _ = cache.shown_ready(&f.view(), host);
+    f.cube(part, 3.0, 3);
+    let _ = cache.shown_ready(&f.view(), host);
+    assert!(cache.building(host));
+    cache.stop(host);
+
+    f.cube(part, 6.0, 5);
+    let third = f.view();
+    let _ = cache.shown_ready(&third, host);
+    assert!(cache.building(host));
+    queue.run();
+    assert!(cache.shown_landed(&third, host));
+}
+
+#[test]
 fn a_stand_in_for_a_stopped_or_failed_build_never_counts_as_landed() {
     let mut f = Fixture::new();
     let part = f.part(0.0).1;
