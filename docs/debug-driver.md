@@ -1545,7 +1545,9 @@ and requests count from 0 as `dump` lists them.
   boxtype:<field>:<text>` fills a field of the open box: `code`,
   `hostservice`, `name`, `service`, `relay`, `relayuser` or `relaypassword`.
   A `code` is read like a pasted one. Its buttons take `ui*` clicks, and `key Escape` closes it. After `msg browserboxes` the boxes say
-  what they say in a browser.
+  what they say in a browser. `msg noway:<host>` shows in the Join box what it
+  says when the devices could not reach each other, without a name before the
+  host's is known.
 - `msg invite:<name>` hosts a session of the project under this name of the
   user, `msg replacecode` gives it a new code and `msg endsession` ends it.
   `msg sessioncode:<path>` writes its code to a file. A code lets people in,

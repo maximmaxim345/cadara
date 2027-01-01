@@ -36,7 +36,7 @@ const SETTINGS: [texts::Text; 17] = [
 const CONNECTION: [texts::Text; 9] = [
     sessions::sessions_connection,
     sessions::sessions_service,
-    sessions::sessions_service_hint,
+    sessions::sessions_server_notice,
     sessions::sessions_relay,
     sessions::sessions_relay_hint,
     sessions::sessions_relay_user,

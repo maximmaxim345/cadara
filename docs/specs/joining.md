@@ -115,29 +115,38 @@ project's files.
   including when the guest returns. Local discovery works as usual.
   The hint reads "This address applies only to this session. Your saved
   settings won't change."
-- Only `wss://signal.hinagata.app` has a notice about Hinagata and Cloudflare.
-  The comparison ignores a URL fragment such as `#example`. A different
-  port, path or query identifies a different address.
-  Connection settings shows it while that address is in the field.
-  Invite and Join show it before connecting through that service.
-  An address the guest types or pastes with the code takes precedence over the saved setting. Showing
-  the notice contacts neither service.
-  When connecting, both services see the device's IP address. Cloudflare
-  may log connection details.
-  Hinagata's signaling server sees the first half of the code, keeps no
-  connection history and never receives the project. Both the notice and
-  the hint for other services explain that after removal the service can
-  carry encrypted edit IDs and receipts.
-- For the same address, and only while no relay is set, a second notice says
-  what a free service can't do: the project goes from device to device, never
-  through the server, and "Devices on different networks usually can't connect
-  without a relay." It names what helps, the same network or a relay. Join
-  leaves it out while it shows an error, and Connection settings shows it while
-  the field for the relay is empty. The reason is that Hinagata's service tells
-  no device its public address (STUN,
+- Invite and Join say in sight who sees the user's IP address, before
+  connecting. Over `wss://signal.hinagata.app` Join says "Hinagata's server and
+  Cloudflare see your IP address, and the host may too once you're admitted.",
+  over another service "The session server sees your IP address, and the host
+  may too once you're admitted.", and without one only that the host may.
+  Invite says the same of the guests the host admits.
+- What the service learns shows in Connection settings below its address, and
+  in Invite and Join below `What others can see` (`sessions.md` sections 1 and
+  2). For Hinagata's own that is "Hinagata's server runs behind Cloudflare to
+  help your devices connect, so both see your IP address and Cloudflare may log
+  connection details. Our server sees the first half of the session code,
+  doesn't keep connection history, and never receives your project. After a
+  guest is removed, the server can still carry encrypted edit IDs and delivery
+  receipts." For another it is "The session server sees your IP address and the
+  first half of the session code. After a guest is removed, it can still carry
+  encrypted edit IDs and delivery receipts."
+- The comparison with Hinagata's address ignores a URL fragment such as
+  `#example`. A different port, path or query identifies a different address.
+  An address the guest types or pastes with the code takes precedence over the
+  saved setting. Showing a notice contacts no service.
+- Over Hinagata's service, and only while no relay is set, the boxes also say
+  what a free service can't do. Join says "Usually only works when both devices
+  are on the same network.", or in its place the error after a try, and Invite
+  "Guests usually need to be on the same network as you." Connection settings
+  says while the field for the relay is empty: "To stay free, Hinagata's server
+  only helps your devices find each other while the project goes straight
+  between them. Devices on different networks usually can't connect directly,
+  so use the same network or enter your own relay (a server that forwards
+  encrypted data) below. Hinagata doesn't offer one." The reason is that
+  Hinagata's service tells no device its public address (STUN,
   [signaling-tunnel.md](../signaling-tunnel.md#where-traffic-goes)). That fails
-  between two home networks too, and in browsers nearly always. The sentence
-  stands once in `texts/en/sessions.ftl` (`sessions-other-networks`).
+  between two home networks too, and in browsers nearly always.
 - `Relay address`, `Relay username` and `Relay password`: a relay (TURN)
   of the user's own, empty by default. Some networks let no direct
   connection through, and then the project passes through the relay. One
@@ -189,12 +198,13 @@ A desktop guest can still use the host's address for one session, also
 when returning to it. In a browser unreadable settings pause connections
 even for that guest. The browser removes old passwords on open (`web.md`).
 
-If a direct connection fails, the guest sees "Couldn't connect directly to
-the host. Try another network or add a relay in Connection settings."
-When both found each other over Hinagata's own service and not on the local
-network, the error gives the reason and the help of the notice above instead.
-With a relay set, the message is "Can't connect to the host, even through the
-relay. Check the relay address in Connection settings." Once the app knows the host's name it
+If the devices can't connect, the guest sees "Couldn't connect to the host.
+Try another network, or set up a relay in Connection settings." When both found
+each other over Hinagata's own service and not on the local network, it is
+"Couldn't connect to the host. Your devices are probably on different networks.
+Use the same network, or set up a relay in Connection settings." With a relay
+set, it is "Couldn't connect to the host, even through the relay. Check the
+relay address in Connection settings." Once the app knows the host's name it
 stands in place of "the host".
 
 ## 4. Who sees what

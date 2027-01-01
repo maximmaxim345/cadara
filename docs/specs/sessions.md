@@ -51,11 +51,13 @@ word.
 - The project's menu (on its card, its page title and its breadcrumb
   segment, `projects.md`) and the title menu of its documents have
   `Invite…`, which opens the Invite box (open point 3).
-- Before showing a code, the Invite box says "Anyone who asks to join
-  sees your display name. Everyone you admit receives the whole project,
-  including every branch, past change and attachment. They can also see
-  your open drafts. Even viewers can keep a copy after you remove them
-  or end the session."
+- Before showing a code, the Invite box says "Everyone you admit gets a
+  full copy of the project and can keep it, even viewers. Anyone who asks to
+  join sees your name." Below the name it says who sees the host's IP
+  address (`joining.md` section 3). `What others can see` below that shows
+  the rest in place: "Everyone you admit gets every branch, full history, and
+  all attachments, and sees your open drafts. Even viewers can keep their copy
+  after you remove them or end the session.", and what the server learns.
 - It has a `Your display name` field, which guests see in every message
   about the host (open point 5). The settings of the app show the same name
   (`settings.md`).
@@ -126,11 +128,21 @@ word.
   (both under `Recent projects` on Phone,
   `ux-core.md` section 5.6) (open point 3). It opens the Join box with
   two fields: `Session code` and `Your display name` (open point 5).
-- The Join box says: "When you ask to join, the host gets your display name and
-  user ID. You see the host's name. Once you join, you get every branch, the full
-  history and all attachments. The host chooses what you can edit. Everyone sees
-  your name and open drafts. History keeps your name with your changes."
-  `Request to join` sends the request and is grey until the code has all
+- The Join box says: "You'll get a full copy of the project. The host sees
+  your name and chooses what you can edit." Below the name it says who sees
+  the guest's IP address (`joining.md` section 3), so name and address are in
+  sight before asking.
+- The link `What others can see` below that opens the rest in place and closes
+  it again, by mouse, touch and keyboard. Nobody has to open it to join, and it
+  is closed each time the box opens. It says "Asking to join shares your
+  display name and user ID with the host and shows you their name. Once you
+  join, you'll get every branch, full history, and all attachments, while the
+  host chooses what you can edit. Everyone sees your name and open drafts, and
+  history keeps your name on your changes.", then what the server learns
+  (`joining.md` section 3) and "Once admitted, you and the host may see each
+  other's IP addresses." On a phone neither box scrolls while the link is
+  closed.
+- `Request to join` sends the request and is grey until the code has all
   its 8 signs and there is a name. The code only finds the session, it
   grants nothing.
 - `Session code` has a box for each of the 8 signs, in two groups of four
@@ -144,11 +156,11 @@ word.
     one.
   - A whole code that is pasted replaces what was typed before, also with
     the address of a signaling service after it (`joining.md` section 3).
-- Before sending and while waiting, the guest sees "Once admitted, you
-  and the host may see each other's IP addresses." The request tells the
-  host "If you admit this guest, you may see each other's IP addresses."
-  With desktop discovery on, the Join form and the request also say
-  "Local discovery can reveal local addresses before admission."
+- While waiting, the guest sees "Once admitted, you and the host may see each
+  other's IP addresses." The request tells the host "If you admit this guest,
+  you may see each other's IP addresses." With desktop discovery on, the
+  Invite and Join boxes and the request add "On your local network, IP
+  addresses may be visible before that."
 - The guest waits with "Waiting for Robin to let you in", the request
   code of their request ("Request code 7KP-W2M", below) with "Robin sees
   this code beside your request.", and `Cancel`. `Wait in the background` or
@@ -244,12 +256,15 @@ word.
 - Hinagata's own service is free since it only brings devices together. The
   project goes from device to device, and Hinagata runs no relay to carry it.
   Devices on different networks usually can't connect that way. With that
-  service and no relay of their own, users read so in the Invite box, the
-  Join box and Connection settings before they need it, and in the error when
-  it fails (`joining.md` section 3). Devices on one network are not affected.
-- If a direct connection fails and no relay is set, the guest sees
-  "Couldn't connect directly to Robin. Try another network or add a relay
-  in Connection settings.", or over Hinagata's own service the error above,
+  service and no relay of their own, users read in the Invite and Join boxes
+  that both usually have to be on one network, in Connection settings why, and
+  in the error what helps (`joining.md` section 3). Devices on one network are not
+  affected.
+- If the devices can't connect and no relay is set, the guest sees over
+  Hinagata's own service "Couldn't connect to Robin. Your devices are probably
+  on different networks. Use the same network, or set up a relay in Connection
+  settings.", else "Couldn't connect to Robin. Try another network, or set up a
+  relay in Connection settings.",
   with `Connection settings…` in the box (open point 9). It has the
   `Session server`, `Relay address`, `Relay username`, `Relay password` and,
   but in a browser, `Find people on the local network`. The relay is empty by

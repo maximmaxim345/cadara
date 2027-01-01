@@ -18,9 +18,30 @@ sessions-open = Session…
 sessions-invite = Invite to { $project }
 
 # Sentence at the top of the box that starts a session. It has to say clearly what the user gives
-# away. To admit somebody is to let them into the session. A branch is another line of changes in
-# the project, a draft is a dialog that is open and not accepted yet.
-sessions-invite-explained = Anyone who asks to join sees your display name. Everyone you admit receives the whole project, including every branch, past change and attachment. They can also see your open drafts. Even viewers can keep a copy after you remove them or end the session.
+# away. To admit somebody is to let them into the session. A viewer is a guest who may not edit.
+sessions-invite-explained = Everyone you admit gets a full copy of the project and can keep it, even viewers. Anyone who asks to join sees your name.
+
+# Hint below the field for the name in the box that starts a session, only for Hinagata's server and
+# while the user has no relay. "Usually" matters: some networks allow more.
+sessions-same-network-guests = Guests usually need to be on the same network as you.
+
+# Hint below that one: who sees the IP address of the host, over Hinagata's server. Hinagata and
+# Cloudflare are names.
+sessions-invite-address-hinagata = Hinagata's server and Cloudflare see your IP address, and guests may too once you admit them.
+
+# Hint in the place of the one above, over the server of somebody else.
+sessions-invite-address-server = The session server sees your IP address, and guests may too once you admit them.
+
+# Hint in the place of the one above, while no server is set.
+sessions-invite-address = Guests may see your IP address once you admit them.
+
+# Link in the boxes that start and join a session, below the hint about the IP address. It shows the
+# rest of what others learn about the user below it, and hides it again.
+sessions-others-see = What others can see
+
+# Sentence that shows below that link in the box that starts a session. A branch is another line of
+# changes in the project, a draft is a dialog that is open and not accepted yet.
+sessions-invite-shares = Everyone you admit gets every branch, full history, and all attachments, and sees your open drafts. Even viewers can keep their copy after you remove them or end the session.
 
 # Sentence below that one and in the box of the host, only in a browser. "You" is the host. The page
 # is the tab of the browser with Hinagata in it.
@@ -200,9 +221,28 @@ sessions-access-shared-branches = You can edit every shared branch of { $project
 # Heading of the box in which the user joins the session of somebody else.
 sessions-join = Join a session
 
-# Sentence at the top of the box in which the user joins. "Drafts" are dialogs that are open and not
-# accepted yet.
-sessions-join-explained = When you ask to join, the host gets your display name and user ID. You see the host's name. Once you join, you get every branch, the full history and all attachments. The host chooses what you can edit. Everyone sees your name and open drafts. History keeps your name with your changes.
+# Sentence at the top of the box in which the user joins.
+sessions-join-explained = You'll get a full copy of the project. The host sees your name and chooses what you can edit.
+
+# Hint below the field for the name in the box in which the user joins, only for Hinagata's server
+# and while the user has no relay. The two devices are the ones of the user and the host. "Usually"
+# matters: some networks allow more.
+sessions-same-network = Usually only works when both devices are on the same network.
+
+# Hint below that one: who sees the IP address of the guest, over Hinagata's server. Hinagata and
+# Cloudflare are names.
+sessions-join-address-hinagata = Hinagata's server and Cloudflare see your IP address, and the host may too once you're admitted.
+
+# Hint in the place of the one above, over the server of somebody else.
+sessions-join-address-server = The session server sees your IP address, and the host may too once you're admitted.
+
+# Hint in the place of the one above, while no server is set.
+sessions-join-address = The host may see your IP address once you're admitted.
+
+# Sentence that shows below the link "What others can see" in the box in which the user joins. A
+# branch is another line of changes in the project, a draft is a dialog that is open and not accepted
+# yet.
+sessions-join-shares = Asking to join shares your display name and user ID with the host and shows you their name. Once you join, you'll get every branch, full history, and all attachments, while the host chooses what you can edit. Everyone sees your name and open drafts, and history keeps your name on your changes.
 
 # Label over the field for the code the host tells the user, which has a box for each of its signs.
 sessions-code = Session code
@@ -366,29 +406,29 @@ sessions-no-host-service-unnamed = Can't reach the host's server ({ $address }).
 # Error: the two devices can't reach each other. A relay is a server that passes data on between
 # devices which can't connect directly.
 # $host: the host, for example "Robin".
-sessions-no-way-over-relay = Can't connect to { $host }, even through the relay. Check the relay address in { sessions-connection }.
+sessions-no-way-over-relay = Couldn't connect to { $host }, even through the relay. Check the relay address in { sessions-connection }.
 
 # Error: the two devices can't reach each other, and the name of the host is not known. A relay is a
 # server that passes data on between devices which can't connect directly.
-sessions-no-way-over-relay-unnamed = Can't connect to the host, even through the relay. Check the relay address in { sessions-connection }.
+sessions-no-way-over-relay-unnamed = Couldn't connect to the host, even through the relay. Check the relay address in { sessions-connection }.
 
 # Error: the two devices can't connect directly. A relay is a server that passes data on between
 # them.
 # $host: the host, for example "Robin".
-sessions-no-way = Couldn't connect directly to { $host }. Try another network or add a relay in { sessions-connection }.
+sessions-no-way = Couldn't connect to { $host }. Try another network, or set up a relay in { sessions-connection }.
 
 # Error: the two devices can't connect directly, and the name of the host is not known. A relay is a
 # server that passes data on between them.
-sessions-no-way-unnamed = Couldn't connect directly to the host. Try another network or add a relay in { sessions-connection }.
+sessions-no-way-unnamed = Couldn't connect to the host. Try another network, or set up a relay in { sessions-connection }.
 
-# Error: the two devices can't connect directly after they found each other through Hinagata's own
-# server, which passes no project data on. A relay is a server of the user's that does. "The same
-# network" is the one the other device is in, such as one Wi-Fi.
+# Error in the box in which the user joins: the two devices found each other through Hinagata's own
+# server, but can't connect. That server passes no project on, a relay is a server of the user's that
+# does. "The same network" is for example one Wi-Fi.
 # $host: the host, for example "Robin".
-sessions-no-way-free = Couldn't connect directly to { $host }. The project never goes through Hinagata's free server. { sessions-other-networks } Use the same network or add a relay in { sessions-connection }.
+sessions-no-way-free = Couldn't connect to { $host }. Your devices are probably on different networks. Use the same network, or set up a relay in { sessions-connection }.
 
 # Error, the same as the one above, where the name of the host is not known.
-sessions-no-way-free-unnamed = Couldn't connect directly to the host. The project never goes through Hinagata's free server. { sessions-other-networks } Use the same network or add a relay in { sessions-connection }.
+sessions-no-way-free-unnamed = Couldn't connect to the host. Your devices are probably on different networks. Use the same network, or set up a relay in { sessions-connection }.
 
 # Error after the user pressed Enter before the code had all its signs. A code is written in two
 # groups of four with a dash between, as in the example.
@@ -466,31 +506,24 @@ sessions-open-connection = { sessions-connection }…
 # through which the devices of a session find each other.
 sessions-service = Session server
 
-# Hint below the address of the signaling service.
-sessions-service-hint = Sees network addresses and the first half of the session code. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
+# Notice about Hinagata's server, below its address in Connection settings and below the link "What
+# others can see". "Our server" is Hinagata's. Cloudflare may keep separate logs. An edit ID is the
+# number of a change, a delivery receipt says that it arrived.
+sessions-hinagata-notice = Hinagata's server runs behind Cloudflare to help your devices connect, so both see your IP address and Cloudflare may log connection details. Our server sees the first half of the session code, doesn't keep connection history, and never receives your project. After a guest is removed, the server can still carry encrypted edit IDs and delivery receipts.
 
-# Notice in Connection settings, Invite and Join only for Hinagata's signaling service.
-# "Our server" is Hinagata's. Cloudflare may keep separate logs.
-sessions-hinagata-notice = Hinagata uses Cloudflare to help your devices connect. Both services see your IP address. Cloudflare may log connection details. Our server sees the first half of the session code, keeps no connection history and never receives your project. After a guest is removed, the server can still carry encrypted edit IDs and receipts.
+# Notice in the place of the one above, about the server of somebody else.
+sessions-server-notice = The session server sees your IP address and the first half of the session code. After a guest is removed, it can still carry encrypted edit IDs and delivery receipts.
 
-# Sentence inside the three notices and errors that name Hinagata's free server. A relay is a server
-# of a user's own that passes the data on. "Usually" matters: some networks allow it.
-sessions-other-networks = Devices on different networks usually can't connect without a relay.
-
-# Notice in Invite and Join, below the one above, only for Hinagata's signaling service and while the
-# user has no relay. It should inform, not scare.
-sessions-direct = The project goes from device to device, never through Hinagata's free server. { sessions-other-networks } Use the same network or a relay of your own.
-
-# Notice in Connection settings, the same as the one above but longer. It shows below the hint of the
-# session server and above the field for the relay.
-sessions-direct-explained = Hinagata's server only brings your devices together. The project goes from device to device, never through the server, which keeps it free. { sessions-other-networks } Use the same network or enter a relay of your own below.
+# Notice in Connection settings above the field for the relay, only for Hinagata's server and while
+# that field is empty.
+sessions-direct-explained = To stay free, Hinagata's server only helps your devices find each other while the project goes straight between them. Devices on different networks usually can't connect directly, so use the same network or enter your own relay (a server that forwards encrypted data) below. Hinagata doesn't offer one.
 
 # Label over the text field for the address of the relay, a server that passes data on between
 # devices which can't connect directly.
 sessions-relay = Relay address
 
 # Hint below the address of the relay. "It" is the relay.
-sessions-relay-hint = Only needed when devices can't connect directly. Session traffic then passes through it, encrypted.
+sessions-relay-hint = Only needed when devices can't connect directly. It forwards all session data, encrypted.
 
 # Label over the text field for the user name the relay asks for.
 sessions-relay-user = Relay username
@@ -588,14 +621,15 @@ sessions-request-place = { $at } of { $count }
 # Link that shows the request of the next person. Two short words.
 sessions-next-request = Next request
 
-# Notice in Join, before the guest sends a request. Only the two devices connect directly.
+# Notice in Join, below the link "What others can see" and while the guest waits for the answer.
 sessions-guest-ip = Once admitted, you and the host may see each other's IP addresses.
 
 # Notice on a request, before the host decides whether to admit the guest.
 sessions-host-ip = If you admit this guest, you may see each other's IP addresses.
 
-# Notice on desktop when local network discovery is enabled, below the IP address notice.
-sessions-nearby-ip = Local discovery can reveal local addresses before admission.
+# Notice on desktop while people on the local network find each other, below each notice that says
+# when a guest and the host see each other's IP addresses. "That" is the admission.
+sessions-nearby-ip = On your local network, IP addresses may be visible before that.
 
 ## What a host hears while the session runs
 
