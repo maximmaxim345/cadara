@@ -75,7 +75,7 @@ pub enum Error {
     /// [`Error::Invalid`] that names the field and what it takes.
     #[error("{0}")]
     Input(String),
-    /// [`Error::Invalid`] for an edit that asks for what the design already is.
+    /// An edit that asks for what the design already is.
     #[error("{0}")]
     Unchanged(&'static str),
     #[error(
@@ -839,7 +839,8 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
-            Self::Invalid | Self::Input(_) | Self::Unchanged(_) => "invalid",
+            Self::Invalid | Self::Input(_) => "invalid",
+            Self::Unchanged(_) => "unchanged",
             Self::Denied => "denied",
             Self::ReadOnly => "read_only",
             Self::Stale | Self::Outdated(_) => "stale",
