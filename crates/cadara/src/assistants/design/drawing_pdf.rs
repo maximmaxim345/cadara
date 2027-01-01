@@ -14,7 +14,10 @@ use uuid::Uuid;
 texts::area!(drawing_words, "drawing");
 
 const MAX_VIEWS: usize = 128;
-pub(super) const MAX_SEGMENTS: usize = 262_144;
+/// Straight pieces of line in all views. An assembly with threads has tens of thousands per view.
+pub(super) const MAX_SEGMENTS: usize = 1_048_576;
+/// How many of the views a refusal lists with their lines.
+const LISTED_VIEWS: usize = 4;
 pub(super) const MAX_CHARACTERS: usize = 16_384;
 
 /// One allowance for the entire request, including pages kept for the PDF.
@@ -64,6 +67,28 @@ pub(super) struct Pages<'a> {
     name: String,
     checked: BTreeSet<DataId>,
     budget: Budget,
+    /// The views so far with how many pieces of line each has.
+    drawn: Vec<(usize, Uuid)>,
+}
+
+/// The refusal of a drawing whose view `last` no longer fits after those `drawn`.
+fn too_many_lines(last: Uuid, drawn: &mut [(usize, Uuid)]) -> Error {
+    drawn.sort_unstable_by(|a, b| b.cmp(a));
+    let limit = untranslated(
+        "The views drawn together have too many lines. At most this many straight pieces fit:",
+    );
+    let at = untranslated("No room was left for this view:");
+    let help = untranslated("Put views on another sheet, leave parts out of them or show a simpler source. A smaller picture does not help.");
+    let mut why = format!("{limit} {MAX_SEGMENTS}. {at} {last}.");
+    if !drawn.is_empty() {
+        let most = drawn.iter().take(LISTED_VIEWS);
+        let most: Vec<_> = most
+            .map(|(count, view)| format!("{view} {count}"))
+            .collect();
+        let costly = untranslated("The views with the most pieces before it:");
+        why = format!("{why} {costly} {}.", most.join(", "));
+    }
+    Error::TooMuch(format!("{why} {help}"))
 }
 
 impl<'a> Pages<'a> {
@@ -81,8 +106,8 @@ impl<'a> Pages<'a> {
             .persistent;
         let mut budget = Budget {
             projection: ProjectionBudget {
-                inputs: 1_000_000,
-                looks: 16_000_000,
+                inputs: 4_000_000,
+                looks: 64_000_000,
             },
             segments: MAX_SEGMENTS,
             annotations: 4096,
@@ -98,6 +123,7 @@ impl<'a> Pages<'a> {
             name: name.into_owned(),
             budget,
             checked: BTreeSet::new(),
+            drawn: Vec::new(),
         })
     }
 
@@ -124,6 +150,7 @@ impl<'a> Pages<'a> {
             if self.checked.insert(source) {
                 design_tools::inspection::complete(self.cache, self.view, source)?;
             }
+            let left = self.budget.segments;
             let p = drawing_edit::projection_bounded(
                 self.view,
                 self.cache,
@@ -131,7 +158,12 @@ impl<'a> Pages<'a> {
                 v.id,
                 &mut self.budget.projection,
                 &mut self.budget.segments,
-            )?;
+            )
+            .map_err(|error| match Error::from(error) {
+                error if error.code() == "too_large" => too_many_lines(v.id, &mut self.drawn),
+                error => error,
+            })?;
+            self.drawn.push((left - self.budget.segments, v.id));
             views.push((v, Arc::clone(&p.lines)));
             projections.insert(v.id, p);
         }

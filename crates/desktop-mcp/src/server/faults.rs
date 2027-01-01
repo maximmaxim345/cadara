@@ -3,7 +3,10 @@
 //! every client can ask for.
 
 use design_commands::{hidden, quoted};
-use desktop_mcp::policy::Operation;
+use desktop_mcp::policy::{
+    render::{DEFAULT_HEIGHT_PX, DEFAULT_WIDTH_PX, MAX_PIXELS},
+    Operation,
+};
 use rmcp::model::Tool;
 use serde_json::Value;
 use texts::untranslated;
@@ -26,7 +29,27 @@ pub fn name(tool: &Tool, arguments: &Value) -> Option<String> {
     // checked against the schema of its own action first.
     let edits = operations.into_iter().flatten().enumerate();
     let mut edits = edits.filter_map(|(i, op)| operation(&format!("operations[{i}]"), op));
-    edits.next().or_else(|| fault("", &schema, arguments))
+    edits
+        .next()
+        .or_else(|| fault("", &schema, arguments))
+        .or_else(|| pixels(tool, arguments))
+}
+
+/// A picture whose sides fit one by one and not together.
+fn pixels(tool: &Tool, arguments: &Value) -> Option<String> {
+    if !matches!(tool.name.as_ref(), "render" | "render_sheet") {
+        return None;
+    }
+    let side =
+        |name: &str, default: u32| arguments[name].as_u64().unwrap_or_else(|| default.into());
+    let count = side("width_px", DEFAULT_WIDTH_PX) * side("height_px", DEFAULT_HEIGHT_PX);
+    (count > MAX_PIXELS.into()).then(|| {
+        let (have, most) = (
+            untranslated("width_px times height_px is"),
+            untranslated("and may be at most"),
+        );
+        format!("{have} {count} {most} {MAX_PIXELS}.")
+    })
 }
 
 fn operation(at: &str, op: &Value) -> Option<String> {

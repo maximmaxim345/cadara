@@ -507,10 +507,12 @@ center in mm and the scale in `mm_per_px`.
 Check the image for label placement. Use the dimension values and trust
 states from inspection for measurements. If a reference is lost or needs
 confirmation, inspect the source before trying again. Each request can
-include up to 128 views, 262,144 projected line segments, 4,096 notes and
+include up to 128 views, 1,048,576 projected line segments, 4,096 notes and
 dimensions combined and 16,384 characters of drawing text. Projection also
-limits the total mesh size and work across views. For a complex assembly,
-try a sheet with fewer views or a simpler source. Reducing the PNG size
+limits the total mesh size and work across views. A refusal names the view that
+no longer fit and those with the most segments. For a complex assembly,
+try a sheet with fewer views or a simpler source. A PDF counts all sheets
+together. Reducing the PNG size
 only helps with raster and reply limits. This tool writes no file.
 To deliver a PDF, request export approval.
 

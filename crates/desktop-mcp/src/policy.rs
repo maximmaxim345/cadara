@@ -109,6 +109,9 @@ pub enum Error {
         untranslated("The result exceeds the size limit. Request a smaller batch or page.")
     )]
     TooLarge,
+    /// [`Error::TooLarge`] that says what is too large.
+    #[error("{0}")]
+    TooMuch(String),
     #[error("{}", untranslated("The job was cancelled before commit."))]
     Cancelled,
     #[error("{source}")]
@@ -794,6 +797,7 @@ impl Error {
                 texts::untranslated("Inspect the design and its issues before retrying.")
             }
             Self::TooLarge => texts::untranslated("Request fewer items or a smaller batch."),
+            Self::TooMuch(_) => texts::untranslated("Make what the message names smaller."),
             Self::Cancelled => texts::untranslated("Read the design before starting a new job."),
             Self::Operation { source, .. } => source.next(),
         }
@@ -810,7 +814,7 @@ impl Error {
             Self::Busy | Self::ExportWaiting => "busy",
             Self::Failed => "failed",
             Self::Design(_) => "design",
-            Self::TooLarge => "too_large",
+            Self::TooLarge | Self::TooMuch(_) => "too_large",
             Self::Cancelled => "cancelled",
             Self::Operation { source, .. } => source.code(),
         }

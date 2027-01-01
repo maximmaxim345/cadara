@@ -106,6 +106,13 @@ fn a_call_that_does_not_fit_its_schema_names_the_field() {
         let said = refused(&mut client, &mut window, "batch", arguments);
         assert!(said.starts_with(expected), "{said}");
     }
+    // Each side fits and the picture does not.
+    let wide = json!({"grant":id,"document":id,"sheet":id,"width_px":1500,"height_px":1060});
+    let said = refused(&mut client, &mut window, "render_sheet", wide);
+    assert!(
+        said.contains("width_px") && said.contains("1048576"),
+        "{said}"
+    );
     // The original main branch has the nil UUID, so that is not what is wrong.
     let on_main = json!({"grant":id,"branch":Uuid::nil()});
     let said = refused(&mut client, &mut window, "batch", on_main);
