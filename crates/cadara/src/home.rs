@@ -565,7 +565,7 @@ impl App {
                 return;
             }
         }
-        self.home.confirm_delete = None;
+        self.cancel_deletions();
         self.home_view = view;
         self.forget_rows_in_view();
         self.refresh_missing_thumbnails();
@@ -1334,6 +1334,13 @@ impl App {
             from: from.to_owned(),
             to,
         }
+    }
+
+    /// Ends the questions before a deletion, whose page goes.
+    pub(crate) fn cancel_deletions(&mut self) {
+        self.home.confirm_delete = None;
+        self.home.confirm_delete_project = None;
+        self.home.confirm_delete_collection = None;
     }
 
     /// Moves a project folder to the Trash, or removes it where there is none, then closes its tabs and drops it from the recents and the page history.

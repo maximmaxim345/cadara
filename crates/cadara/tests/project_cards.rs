@@ -238,4 +238,15 @@ fn a_folder_delete_question_stays_on_its_project() {
     shell.key("Enter");
     assert_eq!(shell.folders(), [("/Parts".to_owned(), false)]);
     assert_eq!(shell.document_names().len(), 1);
+
+    // Nor does it wait behind a document tab.
+    shell.msg("opendoc:0");
+    shell.msg("tab:0");
+    shell.msg("delfolder:Parts");
+    assert!(shell.delete_question().is_some());
+    shell.msg("tab:1");
+    shell.msg("tab:0");
+    assert_eq!(shell.delete_question(), None);
+    shell.key("Enter");
+    assert_eq!(shell.folders(), [("/Parts".to_owned(), false)]);
 }

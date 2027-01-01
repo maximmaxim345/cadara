@@ -44,8 +44,8 @@ Header on every Projects page (`collection.png`):
   (`App::search_width`).
 - `‹` `›`: history back and forward within the Projects tab (Alt+Left,
   Alt+Right, mouse buttons 4 and 5). Greyed at the ends. Both wait while
-  the page asks a question. Leaving the page cancels a pending document
-  or folder deletion.
+  the page asks a question. Leaving the page, also for a document
+  tab, cancels a pending deletion.
 - Breadcrumb segments are clickable, the last one is the current page and is
   plain text. `Hinagata` is the wordmark: the mark in its own colors,
   then the name in serif. The name goes and the mark alone stays where the
