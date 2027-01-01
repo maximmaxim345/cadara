@@ -6,7 +6,8 @@
 #   ci/release-smoke.sh start BIN DIR    starts a build without the driver, checks that it keeps running,
 #                                        writes the example project and ignores a driver command file
 #   ci/release-smoke.sh older BIN DIR    starts the Linux build as on a processor of 2008, without AVX2 and
-#                                        FMA, until it drew the first thumbnails. Needs qemu-x86_64
+#                                        FMA, until it drew the first thumbnails, then hinagata-mcp beside
+#                                        it. Needs qemu-x86_64
 #
 # DIR must not exist yet and must hold no space. The app's output goes to DIR/app.log, the screenshot
 # to DIR/shot.png. Set CADARA_BACKGROUND=1 to keep the driver run's window hidden on your own machine.
@@ -120,6 +121,9 @@ case "$mode" in
         launch qemu-x86_64 -cpu Nehalem "$bin"
         # A thumbnail needs OpenCASCADE, the bridge and the renderer.
         await 600 thumbnails 3
+        # The assistant helper beside it, which says where to turn connections on.
+        said=$(qemu-x86_64 -cpu Nehalem "$(dirname "$bin")/hinagata-mcp" < /dev/null 2>&1) || true
+        grep -q "Assistants (MCP)" <<< "$said" || fail "The assistant helper does not start: $said"
         ;;
     *)
         echo "usage: $0 driver|start|older BIN DIR" >&2
