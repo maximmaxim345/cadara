@@ -66,9 +66,10 @@ jobs:
           tool: cargo-nextest
       - name: Install Flatpak, a virtual display, software rendering and qemu
         if: runner.os == 'Linux'
+        # appstream-compose can't read the SVG icon without librsvg2-common.
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak appstream-compose qemu-user xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
+          sudo apt-get install -y flatpak appstream-compose librsvg2-common qemu-user xvfb mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0
       - name: Look for prebuilt OpenCASCADE
         id: occt
         shell: bash
