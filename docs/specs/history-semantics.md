@@ -1097,8 +1097,10 @@ id.
   its own entry. A thread and a view need it once per merge that made the
   data, an entry of about 400 bytes of JSON. A body that takes a material
   only a merge brought, in the Material dialog or by a choice in a review,
-  adds that material again too, with the values it has, and so does the copy of a document for the materials its bodies
-  name, also a copy into another project. Someone who may not write the
+  adds that material again too, with the values it has, and so does the
+  copy of a document for the materials its bodies name, also a copy into
+  another project. A deleted one is added and deleted in one entry, except
+  in the dialog, which lists it again. Someone who may not write the
   library adds none
   (`a_guest_with_a_branch_of_their_own_keeps_all_of_it_when_main_undoes_the_merge`).
   Whatever the order of writes, merges, Undo and Redo on two devices, what

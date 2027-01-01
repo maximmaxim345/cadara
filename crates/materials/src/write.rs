@@ -178,8 +178,8 @@ fn needs_keeping(project: &Project, id: DataId, material: Uuid) -> bool {
     project.access() == Access::Edit && !project.keeps(id, adds)
 }
 
-/// Plans [`plan_keep`] for each material a body of the Parts among `data` names, before these are
-/// copied.
+/// Plans [`plan_keep_as_is`] for each material a body of the Parts among `data` names, before
+/// these are copied.
 pub fn plan_keep_named(
     project: &Project,
     view: &ProjectView,
@@ -194,7 +194,7 @@ pub fn plan_keep_named(
         .filter_map(|(_, material)| *material)
         .collect();
     for material in named {
-        plan_keep(project, view, id, material, cb);
+        plan_keep_as_is(project, view, id, material, cb);
     }
 }
 

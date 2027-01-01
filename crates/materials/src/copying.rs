@@ -2,7 +2,7 @@
 //! (`docs/specs/copy-to-project.md`).
 
 use crate::write::push_add;
-use crate::{library, library_id, library_in, plan_keep};
+use crate::{library, library_id, library_in, plan_keep_as_is};
 use crate::{Library, LibraryChange, Material, MaterialChange};
 use modeling_module::ModelingModule;
 use module::DataSection;
@@ -26,7 +26,7 @@ pub enum CopyMaterialsError {
 /// `target`, which `view` shows, and plans adding those it lacks.
 ///
 /// A material is the same when its name, density and look are, and one the Undo of a merge could
-/// take out of the library is added again ([`plan_keep`]). One the source lacks stays missing.
+/// take out of the library is added again ([`plan_keep_as_is`]). One the source lacks stays missing.
 ///
 /// # Errors
 /// Returns [`CopyMaterialsError`] for a material that can't be stored.
@@ -56,7 +56,7 @@ pub fn plan_copied(
         };
         if let Some(same) = same_in(&held, material) {
             if !now.values().any(|kept| *kept == same) {
-                plan_keep(target, view, id, same, &mut cb);
+                plan_keep_as_is(target, view, id, same, &mut cb);
             }
             now.insert(used, same);
             continue;
