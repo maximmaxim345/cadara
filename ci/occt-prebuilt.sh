@@ -75,7 +75,8 @@ pack() {
     mkdir -p "$out/$stem"
     cp -R "$build/occt_lib" "$build/occt_include" "$out/$stem/"
     {
-        printf 'commit=%s\ntarget=%s\nprofile=Release\n' "$commit" "$target"
+        printf 'commit=%s\ntarget=%s\n' "$commit" "$target"
+        # The profile and the options.
         cat "$build/.built"
     } > "$out/$stem/cadara-occt.txt"
     cd "$out/$stem"

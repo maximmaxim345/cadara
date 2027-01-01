@@ -100,6 +100,11 @@ impl OpenCascadeSource {
         let lib_dir = build_dir.join(LIB_DIR);
         let include_dir = build_dir.join(INCLUDE_DIR);
         let build_marker = build_dir.join(".built");
+        // Both profiles of OCCT use this folder, so a switch of the debug feature has to build again.
+        let built_config = format!(
+            "profile={}\n{build_config}",
+            self.profile.as_deref().unwrap_or_default()
+        );
 
         // Watch for changes, this is very sensitive, but we will later test if a full rebuild is necessary
         println!("cargo:rerun-if-changed={}", source_path.to_str().unwrap());
@@ -117,7 +122,7 @@ impl OpenCascadeSource {
         // TODO: we split opencascade-sys and their bindings into two crates
         // The complex logic here was necessary to avoid rebuilding the library on every build, when rebuilding
         // bindings. this is not necessary anymore, so simplify this build script
-        if is_rebuild_required(source_path, &build_marker, &build_config) {
+        if is_rebuild_required(source_path, &build_marker, &built_config) {
             // More or less minimal configuration for our use case
             config
                 .define("BUILD_MODULE_Draw", "OFF")
@@ -194,7 +199,7 @@ impl OpenCascadeSource {
             config.build();
 
             // Update/Touch the build marker to indicate that the build was successful
-            fs::write(&build_marker, &build_config).expect("Failed to update build marker");
+            fs::write(&build_marker, &built_config).expect("Failed to update build marker");
         }
 
         // // Opencascade is now successfully built, export environment variables,
