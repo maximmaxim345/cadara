@@ -102,15 +102,19 @@ occ::handle<TopoDS_TShape> blank(TopAbs_ShapeEnum type) {
   }
 }
 
+// A blank falls into each bucket alike, so even the last of 10,000 shapes needs only about 10 for each bucket. This many
+// take less than 100 MB for each kind of 10,000 shapes.
+constexpr size_t BLANKS_PER_BUCKET = 32;
+
 // `TopTools_ShapeMapHasher` of a shape at `address`, whose location has the hash `location`, 0 when it has none.
 size_t hash_at(const TopoDS_TShape *address, size_t location) {
   return location == 0 ? opencascade::hash(address)
                        : opencascade::MurmurHash::hash_combine(address, sizeof(address), location);
 }
 
-// Makes `copy` put each of `shapes` at an address whose bucket follows its `rank`. A shape hashes by its address and its
-// location, so one blank can serve any of the locations.
-void take_seats(TopologyCopy &copy, const ShapeSet &shapes, const std::vector<size_t> &rank) {
+// Makes `copy` put each of `shapes` at an address whose bucket follows its `rank`, until it looked at `most_probes`. A
+// shape hashes by its address and its location, so one blank can serve any of the locations.
+void take_seats(TopologyCopy &copy, const ShapeSet &shapes, const std::vector<size_t> &rank, size_t most_probes) {
   const size_t buckets = bucket_count(shapes), count = rank.size();
   std::vector<occ::handle<TopoDS_TShape>> refused;
   for (const TopAbs_ShapeEnum type : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX}) {
@@ -124,7 +128,12 @@ void take_seats(TopologyCopy &copy, const ShapeSet &shapes, const std::vector<si
       }
     }
     std::vector<std::pair<size_t, Wanted>> groups(by_location.begin(), by_location.end());
+    size_t blanks = BLANKS_PER_BUCKET * buckets;
     while (!groups.empty()) {
+      if (blanks-- == 0 || most_probes < groups.size()) {
+        return;
+      }
+      most_probes -= groups.size();
       const occ::handle<TopoDS_TShape> seat = blank(type);
       const auto group = std::find_if(groups.begin(), groups.end(), [&](auto &group) {
         const auto wanted = group.second.find(hash_at(seat.get(), group.first) % buckets);
@@ -152,10 +161,10 @@ void take_seats(TopologyCopy &copy, const ShapeSet &shapes, const std::vector<si
 } // namespace
 
 TopologyCopy steady_copy(const TopoDS_Shape &solid, const NCollection_List<TopoDS_Shape> &opened, double offset,
-                         double tolerance, unsigned order) {
+                         double tolerance, unsigned order, size_t most_probes) {
   const ShapeSet shapes = offset_shapes(solid, opened, offset, tolerance);
   TopologyCopy copy(true);
-  take_seats(copy, shapes, ranks(static_cast<size_t>(shapes.Extent()), order));
+  take_seats(copy, shapes, ranks(static_cast<size_t>(shapes.Extent()), order), most_probes);
   copy.add(solid);
   return copy;
 }

@@ -3050,6 +3050,8 @@ solid holds at several places, as the two ends of a prism, gets a copy for
 each. The copy follows the map's hash and growth and counts what the kernel
 puts into it, so it has to be looked at again with every new kernel version.
 It also keeps what the kernel writes into its argument away from the body.
+The search for addresses has a bound (`ShellBuilder::MOST_PROBES`), past which
+the kernel takes the rest in an order of its own.
 `tests/steady_shell.rs` of `occara` and of `modeling-module` guard it.
 
 **What the bridge does on a throw.** Most bridge declarations in

@@ -1,7 +1,7 @@
 //! The kernel takes the walls of a shell in the same order wherever the solid lies in memory.
 
 use occara::geom::{Point, Transformation, Vector};
-use occara::shape::{AddableToWire, Compound, Edge, Face, Shape, ShellBuilder, Wire};
+use occara::shape::{AddableToWire, Compound, Edge, Face, Shape, ShapeHistory, ShellBuilder, Wire};
 use wasm_bindgen_test::*;
 
 /// The prism of `height` over `corners` at `z`. Its two ends are one shape at two places.
@@ -67,5 +67,30 @@ fn a_solid_that_holds_one_shape_at_several_places_hollows_the_same_way_every_tim
         let hollows: Vec<Shape> = hollows.map(Result::unwrap).collect();
         let first = middles(&hollows[0]);
         assert!(hollows.iter().all(|hollow| middles(hollow) == first));
+    }
+}
+
+#[wasm_bindgen_test(unsupported = test)]
+fn a_shell_builds_without_addresses_for_its_order() {
+    wasm_libc::init();
+    let solid = pegs();
+    let built = |most_probes: Option<usize>| {
+        let mut shell = shell(&solid, -0.3);
+        if let Some(most_probes) = most_probes {
+            shell.most_probes(most_probes);
+        }
+        let hollow = shell.build().unwrap();
+        assert!(hollow.is_valid());
+        let mut faces = middles(&hollow);
+        faces.sort();
+        let of_faces = solid.faces().map(|face| {
+            let face = Shape::from_face(&face);
+            (shell.modified(&face).len(), shell.generated(&face).len())
+        });
+        (faces, of_faces.collect::<Vec<_>>())
+    };
+    let usual = built(None);
+    for most_probes in [0, 50] {
+        assert_eq!(built(Some(most_probes)), usual);
     }
 }

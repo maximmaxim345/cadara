@@ -99,6 +99,9 @@ struct ChamferBuilder {
 class TopologyCopy;
 
 struct ShellBuilder {
+  // How many addresses `steady_copy` looks at, which takes a few seconds.
+  static constexpr size_t MOST_PROBES = 100'000'000;
+
   TopoDS_Shape shape;
   NCollection_List<TopoDS_Shape> faces_to_remove = NCollection_List<TopoDS_Shape>();
   double tolerance = 1.e-3;
@@ -106,6 +109,7 @@ struct ShellBuilder {
   bool intersect_all = false;
   bool sharp_joins = false;
   unsigned order = 0;
+  size_t most_probes = MOST_PROBES;
   // Kept after build() so history queries can run against it.
   std::shared_ptr<BRepOffsetAPI_MakeThickSolid> maker;
   // What the maker got of `shape`, and the faces, edges and corners it kept of that.
@@ -121,6 +125,7 @@ struct ShellBuilder {
   void set_intersect_all(bool intersect_all);
   void set_sharp_joins(bool sharp_joins);
   void set_order(unsigned order);
+  void set_most_probes(size_t most_probes);
   Shape build();
 
   // The history for the subshapes of `shape`, which counts the copies kept in the result as modified.

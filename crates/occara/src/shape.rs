@@ -2098,6 +2098,14 @@ impl ShellBuilder {
         self
     }
 
+    /// How many addresses in memory the kernel's copy of the solid may be tried at, so a test can reach the end of
+    /// them. Without enough the order is no longer the same every time.
+    #[doc(hidden)]
+    pub fn most_probes(&mut self, most_probes: usize) -> &mut Self {
+        ffi::ShellBuilder_set_most_probes(self.0.pin_mut(), most_probes);
+        self
+    }
+
     /// # Errors
     /// Returns [`ShellError`] when OCCT cannot hollow the solid.
     pub fn build(&mut self) -> Result<Shape, ShellError> {

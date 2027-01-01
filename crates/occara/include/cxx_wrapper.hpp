@@ -1233,6 +1233,10 @@ inline void ShellBuilder_set_order(ShellBuilder& s, uint32_t order) {
     s.set_order(order);
 }
 
+inline void ShellBuilder_set_most_probes(ShellBuilder& s, size_t most_probes) {
+    s.set_most_probes(most_probes);
+}
+
 inline std::unique_ptr<Shape> ShellBuilder_build(ShellBuilder& s) {
     return std::make_unique<Shape>(s.build());
 }

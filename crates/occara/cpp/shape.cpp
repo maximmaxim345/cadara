@@ -370,13 +370,15 @@ void ShellBuilder::set_sharp_joins(bool sharp_joins) {
 
 void ShellBuilder::set_order(unsigned order) { this->order = order; }
 
+void ShellBuilder::set_most_probes(size_t most_probes) { this->most_probes = most_probes; }
+
 Shape ShellBuilder::build() {
   // The squares of such a thickness overflow, and the kernel reads a curve it never made.
   if (!std::isfinite(offset) || Precision::IsInfinite(offset)) {
     throw Standard_ConstructionError("The thickness is infinite");
   }
   copy = std::make_shared<TopologyCopy>(
-      steady_copy(shape, faces_to_remove, offset, tolerance, order));
+      steady_copy(shape, faces_to_remove, offset, tolerance, order, most_probes));
   NCollection_List<TopoDS_Shape> opened;
   for (const TopoDS_Shape &face : faces_to_remove) {
     opened.Append(copy->copied(face));
