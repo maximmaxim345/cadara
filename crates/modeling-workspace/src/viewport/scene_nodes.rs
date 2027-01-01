@@ -1047,8 +1047,18 @@ pub fn run(
                     state.view.cursor_position = at;
                 }
             }
-            GestureKind::Pan { delta } => pan(&mut state, delta, event.bounds),
-            GestureKind::Zoom { factor } => zoom(&mut state, factor, at, mesh, event.bounds),
+            GestureKind::Pan { delta } => {
+                pan(&mut state, delta, event.bounds);
+                if !touch {
+                    state.view.cursor_position = at;
+                }
+            }
+            GestureKind::Zoom { factor } => {
+                zoom(&mut state, factor, at, mesh, event.bounds);
+                if !touch {
+                    state.view.cursor_position = at;
+                }
+            }
             GestureKind::Roll { angle } => roll(&mut state, angle, at, mesh, event.bounds),
             // The first tap picked what lies there, the second opens what made it.
             GestureKind::DoubleTap { first } => {

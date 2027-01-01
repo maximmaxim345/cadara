@@ -498,6 +498,17 @@ fn more_fingers_cancel_a_sketch_drag_then_restore_the_view() {
 }
 
 #[test]
+fn a_wheel_turn_moves_the_pointer_the_next_hover_reads() {
+    let viewport = framed_plate();
+    let top = on_top(&viewport);
+    moved(&viewport, Point::new(20.0, 20.0));
+    let delta = mouse::ScrollDelta::Lines { x: 0.0, y: 1.0 };
+    let wheel = iced::Event::Mouse(mouse::Event::WheelScrolled { delta });
+    feed(&viewport, wheel, top);
+    assert_eq!(state(&viewport).view.cursor_position, top);
+}
+
+#[test]
 fn cancelling_a_pinch_keeps_the_completed_cube_turn() {
     let viewport = framed_plate();
     let camera = || state(&viewport).view.camera.clone();
