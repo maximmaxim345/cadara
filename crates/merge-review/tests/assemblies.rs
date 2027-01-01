@@ -131,7 +131,7 @@ fn merged(shop: &Workshop, choices: &[(&str, &str)]) -> Project {
     let mut project = shop.peer.project.fork_replica(user(1));
     project.start_session();
     project.open_branch(BranchId::main());
-    session.accept(&mut project, &shop.reg).unwrap();
+    session.accept(&mut project, &shop.reg, shop.table).unwrap();
     project
 }
 
