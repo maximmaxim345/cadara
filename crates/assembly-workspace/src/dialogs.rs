@@ -1218,7 +1218,9 @@ impl AssemblyWorkspace {
     pub(crate) fn type_key(&mut self, cx: &mut Cx<'_>, text: String) -> iced::Task<Message> {
         if let Some(id) = self.override_target(&cx.read()) {
             let text = match self.typed_overrides.get(&id) {
-                Some(typed) if self.focused_override == Some(id) => format!("{typed}{text}"),
+                Some(typed) if self.focused_override == Some(id) => {
+                    format!("{}{text}", typed.text)
+                }
                 _ => text,
             };
             self.focused_override = Some(id);

@@ -703,7 +703,7 @@ fn linked_overrides_save_the_shown_size_in_both_id_orders() {
 }
 
 #[test]
-fn accept_waits_for_a_readable_override_to_reach_the_draft() {
+fn a_typed_override_applies_once_the_part_has_what_it_reads() {
     use modeling_module::expression::Parameter;
     use modeling_module::persistent_data::ModelingTransaction;
 
@@ -711,21 +711,43 @@ fn accept_waits_for_a_readable_override_to_reach_the_draft() {
     let source = instances(&assembly)[0].source;
     assembly.msg("partparams:0");
     assembly.msg("override:knob_h=depth");
+    assembly.msg("accept");
+    assert!(assembly.has_dialog(), "the part has no depth yet");
+    let depth = Parameter::new("depth", "20 mm");
     assembly.change_elsewhere::<modeling_module::ModelingModule>(
         source,
-        [ModelingTransaction::SetParameter(Parameter::new(
-            "depth", "20 mm",
-        ))],
+        [ModelingTransaction::SetParameter(depth)],
     );
-    assembly.msg("accept");
-    assert!(
-        assembly.has_dialog(),
-        "the field reads now but was never applied"
-    );
-    assembly.msg("override:knob_h=depth");
     assembly.msg("accept");
     assert!(!assembly.has_dialog());
-    assert_eq!(instances(&assembly)[0].overrides.len(), 1);
+    let set = &instances(&assembly)[0].overrides;
+    let texts: Vec<_> = set.values().map(|set| set.text.as_str()).collect();
+    assert_eq!(texts, ["depth"]);
+}
+
+#[test]
+fn accept_works_when_the_part_no_longer_needs_a_typed_override() {
+    use modeling_module::expression::Parameter;
+    use modeling_module::persistent_data::ModelingTransaction;
+    use modeling_module::ModelingModule;
+
+    let deleted = ModelingTransaction::DeleteParameter {
+        name: "knob_h".into(),
+        value: Some("10 mm".into()),
+        settled: None,
+    };
+    let same = ModelingTransaction::SetParameter(Parameter::new("knob_h", "17 mm"));
+    for change in [deleted, same] {
+        let mut assembly = assembly_with_a_part_parameter();
+        let source = instances(&assembly)[0].source;
+        assembly.msg("partparams:0");
+        assembly.msg("override:knob_h=17 mm");
+        assembly.change_elsewhere::<ModelingModule>(source, [change]);
+        assembly.msg("accept");
+        assert!(!assembly.has_dialog());
+        // Undoing the change of the part brings the size of this copy back.
+        assert_eq!(instances(&assembly)[0].overrides.len(), 1);
+    }
 }
 
 #[test]

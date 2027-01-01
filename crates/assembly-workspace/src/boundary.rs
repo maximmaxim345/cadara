@@ -1532,6 +1532,7 @@ impl AssemblyWorkspace {
     #[allow(clippy::too_many_lines)]
     fn catch_up(&mut self, cx: &mut Cx<'_>) -> iced::Task<Message> {
         self.follow_units(&cx.read());
+        self.apply_waiting_overrides(cx);
         self.cancelled.take_if(|c| !c.holds(cx.project));
         self.land_export(cx);
         Self::sync_draft_numbers(cx);

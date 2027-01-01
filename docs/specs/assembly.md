@@ -1077,9 +1077,9 @@ Where the user sets them:
   works and a `width` that reads `length` follows an overridden
   `length`. It must be the same kind of value as the part's own (a
   length stays a length), else the field says "This is not a length.".
-  When one entry breaks a cycle, the dialog retries the other fields until
-  no more can take effect. Accept stays greyed while any typed value has
-  yet to reach the preview. Invalid text is never stored.
+  A text that does not work yet takes effect on its own once another field
+  or a change of the part makes it work. Accept stays greyed until every
+  text typed has taken effect. Invalid text is never stored.
 - Every parameter of the part can be overridden. Fusion and Onshape ask
   the part to declare which ones are configurable, Hinagata has no such
   flag yet.
