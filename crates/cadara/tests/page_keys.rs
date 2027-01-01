@@ -70,7 +70,11 @@ fn tab_goes_through_the_parts_of_the_page_and_back() {
     let parts = round(&mut shell, "Tab");
     assert_eq!(parts[..2], ["Select", "Panels"], "{parts:?}");
     assert!(parts.contains(&"View".to_owned()), "{parts:?}");
-    assert_eq!(parts.last().map(String::as_str), Some("Untitled 1"));
+    assert_eq!(
+        parts[parts.len() - 2..],
+        ["Untitled 1", "Share"],
+        "{parts:?}"
+    );
     shell.ui_key_with("Tab", &["shift"]);
     assert_eq!(shell.ui_ring(), parts.last().cloned());
 }
@@ -145,8 +149,9 @@ fn delete_on_a_tab_closes_it() {
     let mut shell = part(1400.0);
     shell.msg("newdoc");
     let data = shell.tab_data();
+    // Past the button Share, which is a part of its own.
     shell.ui_key_with("Tab", &["shift"]);
-    assert!(shell.ui_ring().is_some());
+    shell.ui_key_with("Tab", &["shift"]);
     shell.ui_key("Home");
     assert_eq!(shell.ui_ring().as_deref(), Some("Projects"));
     shell.ui_key("ArrowRight");
@@ -168,6 +173,8 @@ fn delete_and_backspace_on_a_tab_leave_the_selected_step() {
         shell.ui_frame();
         let row = shell.text_bounds("Datum 1").expect("the row of the step");
         shell.ui_click(row.center());
+        shell.ui_key_with("Tab", &["shift"]);
+        assert_eq!(shell.ui_ring().as_deref(), Some("Share"));
         shell.ui_key_with("Tab", &["shift"]);
         assert_eq!(shell.ui_ring().as_deref(), Some("Untitled 2"));
         shell.ui_key("ArrowLeft");
