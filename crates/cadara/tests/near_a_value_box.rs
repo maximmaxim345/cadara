@@ -43,6 +43,7 @@ fn plate(size: (f32, f32)) -> Player {
     for msg in ["finish", "add:extrude", "value:12"] {
         player.shell.workspace_msg(msg);
     }
+    player.shell.settle_builds();
     player.shell.settle_page();
     player
 }
@@ -106,6 +107,9 @@ fn a_tap_beside_the_box_of_a_fillet_keeps_its_edges() {
                 player.shell.settle_page();
                 let edge = player.shell.world_point([0.0, -15.0, 12.0]);
                 player.press(edge);
+                // The box shows once the step is built.
+                player.shell.settle_builds();
+                player.shell.settle_page();
                 let picked = dumped(&player, "debug dump fields:");
                 assert!(picked.contains("Edges=Some(\"1 edge\")"), "{picked}");
                 let (at, _) = value_box(&player);
