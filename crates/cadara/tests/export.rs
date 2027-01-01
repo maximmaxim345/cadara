@@ -1169,23 +1169,43 @@ fn a_temporary_file_has_a_name_no_other_program_gives() {
     assert!(!name.contains(&same), "{name}");
 }
 
+/// Block creation of one staged file without triggering the fallback for a read-only folder.
+fn with_blocked_stage<T>(path: &std::path::Path, export: impl FnOnce() -> T) -> T {
+    // On Windows a directory gives PermissionDenied, which permits writing directly instead.
+    // An exclusively open file gives a sharing violation.
+    #[cfg(windows)]
+    let _locked = {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::File::options()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap()
+    };
+    #[cfg(not(windows))]
+    std::fs::create_dir(path).unwrap();
+    export()
+}
+
 #[test]
 fn an_export_that_fails_while_writing_leaves_the_folder_as_it_was() {
     let folder = folder("full");
     let progress = Progress::default();
     let taken = progress.staged(&folder, 1);
-    std::fs::create_dir(&taken).unwrap();
-    let error = write_each(
-        parts(&["Base", "Lid", "Pin"]),
-        None,
-        Choices::default(),
-        &folder,
-        &[],
-        &progress,
-    )
+    let error = with_blocked_stage(&taken, || {
+        write_each(
+            parts(&["Base", "Lid", "Pin"]),
+            None,
+            Choices::default(),
+            &folder,
+            &[],
+            &progress,
+        )
+    })
     .unwrap_err();
     assert!(matches!(error, ExportError::Write(_)), "{error}");
-    assert!(taken.is_dir());
+    assert!(taken.exists());
     assert_eq!(names_in(&folder).len(), 1);
     std::fs::remove_dir_all(&folder).unwrap();
 }
@@ -1523,8 +1543,7 @@ fn a_file_per_part_leaves_the_memory_before_the_next_is_made() {
 
     let progress = Progress::default();
     let taken = progress.staged(&folder, 0);
-    std::fs::create_dir(&taken).unwrap();
-    let error = export(&progress);
+    let error = with_blocked_stage(&taken, || export(&progress));
     assert!(matches!(error, ExportError::Write(_)), "{error}");
     std::fs::remove_dir_all(&folder).unwrap();
 }
