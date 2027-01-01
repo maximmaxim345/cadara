@@ -90,10 +90,34 @@ pub fn spawn_kernel_work(work: impl FnOnce() + Send + 'static) {
 pub fn exit() {
     crate::export::finish_files();
     if native::LIVE.load(std::sync::atomic::Ordering::SeqCst) > 0 {
-        use std::io::Write;
-        let _ = std::io::stdout().flush();
-        let _ = std::io::stderr().flush();
-        native::end_process();
+        native::end_process(0);
+    }
+}
+
+/// Ends the process with exit code 1 when its window can't go on, like [`exit`] without the
+/// teardown of the kernel's statics.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn fail() -> ! {
+    crate::export::finish_files();
+    native::end_process(1)
+}
+
+/// Ends the process with [`fail`] when the X server goes away. libX11 would call the C `exit`, which
+/// destroys the kernel's statics while builds still run in it.
+#[cfg(target_os = "linux")]
+pub fn fail_without_display() {
+    use x11_dl::xlib::{Display, Xlib};
+
+    unsafe extern "C" fn lost(_: *mut Display) -> std::ffi::c_int {
+        log::error!("the connection to the X server is lost");
+        fail()
+    }
+
+    static XLIB: std::sync::OnceLock<Option<Xlib>> = std::sync::OnceLock::new();
+    // Kept loaded, since libX11 would forget the handler. Without the library there is no X server to lose.
+    if let Some(xlib) = XLIB.get_or_init(|| Xlib::open().ok()) {
+        // SAFETY: the handler has the type libX11 asks for and never returns, as it expects.
+        unsafe { (xlib.XSetIOErrorHandler)(Some(lost)) };
     }
 }
 
@@ -143,21 +167,25 @@ mod native {
         }));
     }
 
-    /// Ends the process with exit code 0 without running anything more of it.
-    #[cfg(unix)]
-    pub fn end_process() {
-        // SAFETY: the app wrote everything it keeps before its event loop returned.
-        unsafe { libc::_exit(0) }
-    }
-
-    /// Ends the process with exit code 0 without running anything more of it.
-    #[cfg(windows)]
-    pub fn end_process() {
-        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        // `_exit` would still run the detach code of DLLs, which waits forever for a lock that a thread it ended held.
-        // SAFETY: the app wrote everything it keeps before its event loop returned.
+    /// Ends the process with exit code `code` after writing out what it printed, without running anything more of it.
+    pub fn end_process(code: u8) -> ! {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        let _ = std::io::stderr().flush();
+        // SAFETY: the app wrote everything it keeps before its event loop returned, or can't any more.
+        #[cfg(unix)]
         unsafe {
-            TerminateProcess(GetCurrentProcess(), 0);
+            libc::_exit(code.into())
+        }
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+            // `_exit` would still run the detach code of DLLs, which waits forever for a lock that a thread it ended held.
+            // SAFETY: as above.
+            unsafe {
+                TerminateProcess(GetCurrentProcess(), code.into());
+            }
+            std::process::abort()
         }
     }
 
