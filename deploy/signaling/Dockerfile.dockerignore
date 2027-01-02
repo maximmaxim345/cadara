@@ -7,4 +7,5 @@
 !crates/*/src/lib.rs
 !crates/*/src/main.rs
 !crates/*/benches/*.rs
+!crates/*/benches/*/main.rs
 !crates/signaling/src/*.rs
