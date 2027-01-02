@@ -185,7 +185,7 @@ i_overlay = "9.1.0"
 kurbo = "0.13.1"
 
 [workspace.package]
-version = "0.0.0-dev"
+version = "0.2.0"
 authors = ["Maxim Raznatovski <nda.mr43@gmail.com>"]
 edition = "2021"
 license = "AGPL-3.0-only"
